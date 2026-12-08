@@ -126,7 +126,12 @@ export default defineThemeDecoration(({ host, moving }) => {
   host.append(base, b, a)
   const animations = moving ? [twinkle(b, 5300, -2100), twinkle(a, 3700, 0)] : []
   return () => {
-    for (const animation of animations) animation.cancel()
+    for (const animation of animations) {
+      // Cancelling rejects `finished` with an AbortError. The spec marks that promise handled; happy-dom does not, and
+      // the unhandled rejection failed every unit run that hides a moving theme.
+      animation.finished.catch(() => undefined)
+      animation.cancel()
+    }
     base.remove()
     b.remove()
     a.remove()
