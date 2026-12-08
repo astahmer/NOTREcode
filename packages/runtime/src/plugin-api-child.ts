@@ -18,6 +18,16 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@maocode/runtime-contracts/ui', () => import('@maocode/runtime-contracts/ui')],
   ['@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui')],
   ['effect', () => import('./plugin-api-effect.ts')],
+  ['effect/process', () => import('effect/process')],
+  ['effect/encoding', () => import('effect/encoding')],
+  ['effect/sql', () => import('effect/sql')],
+  ['@effect/platform-node/NodeSocket', () => import('@effect/platform-node/NodeSocket')],
+  ['@maocode/storage', () => import('@maocode/storage')],
+  ['@maocode/tools-core/workspace', () => import('@maocode/tools-core/workspace')],
+  ['@maocode/runtime-contracts/http-streams', () => import('@maocode/runtime-contracts/http-streams')],
+  ['@maocode/runtime-contracts/page-commands', () => import('@maocode/runtime-contracts/page-commands')],
+  ['@maocode/runtime-contracts/redacted-string', () => import('@maocode/runtime-contracts/redacted-string')],
+  ['@maocode/runtime-contracts/secrets', () => import('@maocode/runtime-contracts/secrets')],
 ])
 
 /** The specifiers this file answers: the drift the test guards. */

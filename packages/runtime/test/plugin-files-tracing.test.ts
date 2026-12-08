@@ -156,3 +156,62 @@ describe('an installed plugin that exposes tools', () => {
     30_000,
   )
 })
+
+/**
+ * A plugin kept in its own repository (plans/09 "External plugins") runs processes, keeps SQL tables, opens a TLS
+ * socket, resolves workspace paths and reads secrets. Each of those imports must answer with this process's copy: a
+ * missing one fails the import (the shim package exports only what the host registers), a second copy breaks service
+ * identity (`Secrets` from the plugin would not be the `Secrets` the runtime provides).
+ */
+const packagePluginFile = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
+import { RedactedString } from '@maocode/runtime-contracts/redacted-string'
+import { Secrets } from '@maocode/runtime-contracts/secrets'
+import { migrate } from '@maocode/storage'
+import { makeResolver } from '@maocode/tools-core/workspace'
+import { Effect, Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
+import { ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
+
+const helloGreet = defineOperation({
+  id: 'hello.greet',
+  kind: 'query',
+  description: 'Says which host modules this plugin sees. Read-only.',
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.Struct({ text: Schema.String }),
+})
+
+export default definePlugin({
+  id: 'hello',
+  version: '1.0.0',
+  operations: [helloGreet],
+  setup: Effect.succeed([
+    contribute(helloGreet).impl({
+      name: 'hello',
+      run: () =>
+        Effect.gen(function* () {
+          const services = yield* Effect.all([Effect.serviceOption(Secrets), Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner), Effect.serviceOption(SqlClient.SqlClient)])
+          const helpers = [NodeSocket.makeTls, PageCommands.input, RedactedString, migrate, makeResolver, Base64.encode].map(each => typeof each)
+          return { text: [...services.map(each => each._tag), ...helpers].join(' ') }
+        }),
+    }),
+  ]),
+})
+`
+
+describe('a plugin laid out as a package', () => {
+  it.live(
+    'imports the host modules it needs and resolves the host services through them',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dirs = yield* homeWith({ tracing: false, pluginFile: packagePluginFile })
+          const served = yield* boot({ home: dirs.home, project: dirs.project })
+          assert.deepStrictEqual(Option.getOrNull(served.greet), { text: 'Some Some Some function function function function object function' })
+        }),
+      ).pipe(Effect.provide(platform)),
+    30_000,
+  )
+})
