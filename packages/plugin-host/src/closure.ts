@@ -54,7 +54,15 @@ export interface ImportClosureOptions {
   readonly read: (file: string) => Effect.Effect<string, unknown>
   /** Content hash of one file's text. */
   readonly hash: (text: string) => Effect.Effect<string, unknown>
+  /**
+   * Lists a directory's files recursively, relative to it. Given, the built UI beside the plugin file (`ui/**` files
+   * `ui.module` serves: `.js`, `.mjs`, `.css`, `.html`) is part of the version, so a rebuilt island reloads its panel.
+   */
+  readonly list?: (directory: string) => Effect.Effect<ReadonlyArray<string>, unknown>
 }
+
+/** The files under `ui/` that `ui.module` serves (`@maocode/docklayout/serve-ui`). */
+const servedUi = /\.(?:js|mjs|css|html)$/u
 
 interface Reached {
   readonly file: string
@@ -109,6 +117,18 @@ export const importClosure = (options: ImportClosureOptions) =>
         }
       }
       level = next
+    }
+    if (options.list !== undefined) {
+      const ui = path.join(root, 'ui')
+      const listed = yield* options.list(ui).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- sorted first, so the hash is ordered
+      for (const name of [...listed].filter(name => servedUi.test(name)).sort()) {
+        const file = path.join(ui, name)
+        const text = yield* Effect.option(options.read(file))
+        if (Option.isNone(text) || seen.has(file)) continue
+        seen.add(file)
+        lines.push(`${path.relative(root, file)}:${yield* options.hash(text.value)}`)
+      }
     }
     const files = [...seen].map(file => path.relative(root, file)).sort()
     return { hash: yield* options.hash(lines.sort().join('\n')), files } satisfies ImportClosure

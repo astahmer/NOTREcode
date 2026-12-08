@@ -30,6 +30,8 @@ export interface Version {
    * `plugins.imports: 'closure'` serves and the plain loader cannot.
    */
   readonly fromHelper?: boolean
+  /** Where `fromHelper` imports the helper from, relative to the plugin file. Default `./helper.ts`. */
+  readonly helperAt?: string
 }
 
 const pluginSource = (version: Version) => {
@@ -60,7 +62,7 @@ import { contribute, definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { born, crash, explode, gate, greet, ticker } from '../../../test/fixtures.ts'
 ${version.helper ? "import './helper.ts'" : ''}
-${version.fromHelper === true ? "import { helperGreeting } from './helper.ts'" : ''}
+${version.fromHelper === true ? `import { helperGreeting } from '${version.helperAt ?? './helper.ts'}'` : ''}
 
 const token = Math.random()
 ${check}

@@ -213,6 +213,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
               entry: file,
               read: candidate => fs.readFileString(candidate),
               hash: text => closures.digestHex(Digest.sha256, encoder.encode(text)),
+              list: directory => fs.readDirectory(directory, { recursive: true }),
             }).pipe(
               Effect.map(closure => closure.hash),
               Effect.provideService(Path.Path, path),
@@ -714,10 +715,23 @@ export const makePluginHost = (options: PluginHostOptions) =>
      */
     const watchedFile = (name: string) => isPluginFile(name) || (followsImports && /\.(?:ts|tsx|mts)$/u.test(name) && !name.startsWith('.'))
 
+    /**
+     * With `imports: 'closure'` a plugin laid out as a package keeps its helpers in subdirectories (`src/`) and its built
+     * views in `ui/`, so the source is watched recursively; dependencies and hidden directories (`node_modules`, `.git`, `.jj`) are never part of a graph.
+     */
+    const watchedPath = (relative: string) => {
+      const segments = relative.split(/[\\/]/u)
+      if (segments.length > 1 && !followsImports) return false
+      if (!segments.every(segment => segment !== 'node_modules' && !segment.startsWith('.'))) return false
+      // A plugin's built UI (`ui/**`) is part of its version under closure: a rebuilt island reloads its panel.
+      return watchedFile(segments.at(-1) ?? '') || (followsImports && segments[0] === 'ui' && /\.(?:js|mjs|css|html)$/u.test(relative))
+    }
+
     /** One source's file events, reloading the host on each. Merged by `watch`, one stream per active source. */
     const watchSource = (source: PluginSource) =>
-      fs.watch(source.directory).pipe(
-        Stream.filter(event => watchedFile(path.basename(event.path))),
+      fs.watch(source.directory, { recursive: followsImports }).pipe(
+        // Node's backend reports a path relative to the watched directory; another backend may report it absolute.
+        Stream.filter(event => watchedPath(path.isAbsolute(event.path) ? path.relative(source.directory, event.path) : event.path)),
         Stream.debounce(options.debounce ?? '30 millis'),
         Stream.mapEffect(() => reload),
       )

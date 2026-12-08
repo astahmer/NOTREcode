@@ -62,6 +62,38 @@ describe.concurrent('import closure', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect('the built UI beside a plugin file is part of its version: a rebuilt island is a new version', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const hash = yield* hashOf
+      const root = path.join(import.meta.dirname, '..', '.runtime', `closure-${Math.random().toString(36).slice(2)}`)
+      const built = path.join(root, 'ui', 'panels')
+      yield* fs.makeDirectory(built, { recursive: true })
+      yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
+      const entry = path.join(root, 'printers.plugin.ts')
+      yield* fs.writeFileString(entry, 'export default 1\n')
+      yield* fs.writeFileString(path.join(built, 'panel.js'), 'export default 1\n')
+      yield* fs.writeFileString(path.join(built, 'panel.css'), '.a{color:red}\n')
+      yield* fs.writeFileString(path.join(root, 'ui', 'notes.txt'), 'not served\n')
+
+      const closureOf = importClosure({
+        entry,
+        read: file => fs.readFileString(file),
+        hash,
+        list: directory => fs.readDirectory(directory, { recursive: true }),
+      })
+      const first = yield* closureOf
+      assert.deepStrictEqual(first.files, ['printers.plugin.ts', path.join('ui', 'panels', 'panel.css'), path.join('ui', 'panels', 'panel.js')])
+
+      yield* fs.writeFileString(path.join(built, 'panel.js'), 'export default 2\n')
+      assert.notStrictEqual((yield* closureOf).hash, first.hash, 'a rebuilt module is a new version')
+      const rebuilt = (yield* closureOf).hash
+      yield* fs.writeFileString(path.join(root, 'ui', 'notes.txt'), 'still not served\n')
+      assert.strictEqual((yield* closureOf).hash, rebuilt, 'a file ui.module never serves is not part of it')
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('a plugin file that is gone is the one hard failure; a missing helper is simply not in the graph', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

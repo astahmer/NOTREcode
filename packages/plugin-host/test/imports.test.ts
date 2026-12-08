@@ -38,6 +38,46 @@ describe.concurrent('plugin imports', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('a helper in a subdirectory of the source is watched too: a plugin laid out as a package reloads on its edit', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.makeDirectory(ws.fileOf('installation', 'src'), { recursive: true })
+      const helper = (value: string) => fs.writeFileString(ws.fileOf('installation', 'src/helper.ts'), `export const helperGreeting = '${value}'\n`)
+      yield* helper('salut')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: '1.0.0', fromHelper: true, helperAt: './src/helper.ts' })
+      const { kernel, host } = yield* ws.boot({ imports: 'closure' })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'salut ada')
+
+      const outcomes = yield* host.subscribe
+      const watcher = yield* Effect.forkChild(host.watch)
+      const edited = yield* expectTag(yield* untilOutcome(helper('bonjour'), outcomes), 'Reloaded')
+      assert.deepStrictEqual(edited.changes.changed, ['greeter'])
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'bonjour ada')
+      yield* Fiber.interrupt(watcher)
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a rebuilt view under ui/ is a new version of the plugin beside it, so its panel loads the new build', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const fs = yield* FileSystem.FileSystem
+      yield* fs.makeDirectory(ws.fileOf('installation', 'ui'), { recursive: true })
+      const view = (value: string) => fs.writeFileString(ws.fileOf('installation', 'ui/panel.js'), `export default '${value}'\n`)
+      yield* view('one')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: '1.0.0' })
+      const { host } = yield* ws.boot({ imports: 'closure' })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+
+      const outcomes = yield* host.subscribe
+      const watcher = yield* Effect.forkChild(host.watch)
+      const rebuilt = yield* expectTag(yield* untilOutcome(view('two'), outcomes), 'Reloaded')
+      assert.deepStrictEqual(rebuilt.changes.changed, ['greeter'])
+      yield* Fiber.interrupt(watcher)
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('the plain loader keeps the helper a plugin imported first, which is why closure exists', () =>
     Effect.gen(function* () {
       const ws = yield* workspace
