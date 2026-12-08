@@ -64,6 +64,25 @@ export const s3TargetOf = (block: S3Options, preset: 's3' | 'r2'): S3Target | un
   }
 }
 
+/**
+ * Copying the pictures and videos an agent's message names (`![](/tmp/shot.png)`) into the store as the message is posted,
+ * so a browser on another machine is served them over HTTP and they outlive the path.
+ */
+const NamedMediaOptions = Schema.Struct({
+  /** Copy them. Default true. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** Largest file copied, in bytes. Default 50 MiB. */
+  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))),
+  /** Files copied from one message; the rest stay paths. Default 20. */
+  maxPerMessage: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  /**
+   * Folders an agent's named media is copied from besides its thread's workspace and `tools.readRoots`: the system temp
+   * folders where screenshots land. Default `/tmp`, `/var/tmp` and macOS's `/var/folders`.
+   */
+  extraRoots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+})
+type NamedMediaOptions = typeof NamedMediaOptions.Type
+
 /** `plugins.builtin.artifacts.config`. Every bound has a default, so the plugin works with `{}`. */
 export const ArtifactsOptions = Schema.Struct({
   /**
@@ -143,6 +162,10 @@ export const ArtifactsOptions = Schema.Struct({
    * Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in
    * the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox.
    */
+  namedMedia: Schema.optionalKey(NamedMediaOptions).annotate({
+    description:
+      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a link to a video, a `file://` URL) into the store as it is posted, so a browser on another machine sees them and they outlive the file. Default on, files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots` and the temp folders (`extraRoots`); hidden folders at the top of home and .env files stay closed.",
+  }),
   cards: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Draw a stored `text/html` page or `text/vnd.mermaid` diagram as a sandboxed card under its `artifacts.put` tool row in the web timeline. Default true. A diagram loads the pinned Mermaid build from jsDelivr inside the sandbox.',
@@ -166,9 +189,16 @@ export type ResolvedOptions = { readonly [K in keyof typeof defaults]: number } 
   readonly allowPrivateUrls: boolean
   readonly allowRemotePaths: boolean
   readonly allowHosts: ReadonlyArray<string>
+  readonly namedMedia: { readonly enabled: boolean; readonly maxBytes: number; readonly maxPerMessage: number; readonly extraRoots: ReadonlyArray<string> }
 }
 
-export const resolveOptions = (options: ArtifactsOptions): ResolvedOptions => ({
+const namedMediaDefaults = { enabled: true, maxBytes: 50 * MiB, maxPerMessage: 20, extraRoots: ['/tmp', '/var/tmp', '/var/folders'] } as const
+
+/**
+ * Every bound with its default. `named` is the `namedMedia` block, given apart by a caller that decodes the rest from a
+ * narrower record (the plugin's own options).
+ */
+export const resolveOptions = (options: ArtifactsOptions, named: NamedMediaOptions | undefined = options.namedMedia): ResolvedOptions => ({
   maxBytes: options.maxBytes ?? defaults.maxBytes,
   maxTotalBytes: options.maxTotalBytes ?? defaults.maxTotalBytes,
   retentionDays: options.retentionDays ?? defaults.retentionDays,
@@ -180,4 +210,10 @@ export const resolveOptions = (options: ArtifactsOptions): ResolvedOptions => ({
   allowPrivateUrls: options.allowPrivateUrls ?? false,
   allowRemotePaths: options.allowRemotePaths ?? false,
   allowHosts: options.allowHosts ?? [],
+  namedMedia: {
+    enabled: named?.enabled ?? namedMediaDefaults.enabled,
+    maxBytes: named?.maxBytes ?? namedMediaDefaults.maxBytes,
+    maxPerMessage: named?.maxPerMessage ?? namedMediaDefaults.maxPerMessage,
+    extraRoots: named?.extraRoots ?? namedMediaDefaults.extraRoots,
+  },
 })

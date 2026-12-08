@@ -100,11 +100,13 @@ export const makeCatalog = (sql: SqlClient.SqlClient) => ({
       Effect.mapError(storageFailure),
     ),
 
+  /** Content-addressed: a row another writer inserted first for the same bytes stays, and this insert does nothing. */
   insert: (artifact: Artifact) =>
     Effect.asVoid(
       sql`INSERT INTO artifacts (id, media_type, size, name, created_at, created_by, thread, pinned, expires_at)
         VALUES (${artifact.id}, ${artifact.mediaType}, ${artifact.size}, ${artifact.name}, ${artifact.createdAt},
-          ${JSON.stringify(artifact.createdBy)}, ${artifact.thread}, ${artifact.pinned ? 1 : 0}, ${artifact.expiresAt})`,
+          ${JSON.stringify(artifact.createdBy)}, ${artifact.thread}, ${artifact.pinned ? 1 : 0}, ${artifact.expiresAt})
+        ON CONFLICT (id) DO NOTHING`,
     ).pipe(Effect.mapError(storageFailure)),
 
   /** Storing known bytes again keeps the first metadata but may pin it or push its expiry later, never sooner. */

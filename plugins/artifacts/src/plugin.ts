@@ -60,7 +60,8 @@ import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './
 import { Reveal } from '@maocode/tools-core/reveal'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
-import { loadSource } from './sources.ts'
+import { type Loaded, loadSource } from './sources.ts'
+import { namedMedia } from './message-media.ts'
 import { threadsAttachments } from './thread-attachments.ts'
 import { allMediaCommand, deliverablesPanel, mediaCommand, mediaMenuItem, mediaPanel } from './ui-metadata.ts'
 
@@ -299,7 +300,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
     operations,
     setup: Effect.gen(function* () {
       const config = yield* Schema.decodeUnknownEffect(ArtifactsOptions)(configOf(options))
-      const settings = resolveOptions(config)
+      // `namedMedia` is read beside the decoded fields: the runtime decoded the whole block against `ArtifactsOptions`.
+      const settings = resolveOptions(config, options.namedMedia)
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'artifacts', migrations: catalogMigrations })
       const entries = makeCatalog(sql)
@@ -462,16 +464,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return { removed, freedBytes }
         }).pipe(Effect.withSpan('artifacts release', { attributes: { holder } }))
 
-      const put = Effect.fn('artifacts put')(function* (input: ArtifactPutInput) {
-        const loaded = yield* loadSource({
-          input,
-          maxBytes: settings.maxBytes,
-          localSource,
-          guardUrl,
-          http: sourceHttp,
-          maxRedirects: settings.maxRedirects,
-          fetchTimeoutSeconds: settings.fetchTimeoutSeconds,
-        })
+      /** Bytes in hand, kept: content-addressed, held, pinned or given a lifetime, bounded by the store's total. */
+      const keep = Effect.fn('artifacts keep')(function* (loaded: Loaded, input: Pick<ArtifactPutInput, 'thread' | 'pinned' | 'holder' | 'ttlSeconds'>) {
         const id = `sha256:${yield* digest.digestHex(Digest.sha256, loaded.bytes)}`
         const now = yield* Clock.currentTimeMillis
         const pinned = input.pinned === true
@@ -511,8 +505,37 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         // Bytes first: a crash between the two leaves an orphan blob (rewritten by the next put), never an entry without bytes.
         yield* store.write(id, loaded.bytes).pipe(Effect.mapError(blobFailure))
         yield* entries.insert(artifact)
-        return artifact
+        // Another put of the same bytes may have inserted first: its row stays, with this put's pin or later expiry.
+        yield* entries.refresh({ id, pinned, expiresAt })
+        return (yield* entries.get(id)) ?? artifact
       })
+
+      const put = Effect.fn('artifacts put')(function* (input: ArtifactPutInput) {
+        const loaded = yield* loadSource({
+          input,
+          maxBytes: settings.maxBytes,
+          localSource,
+          guardUrl,
+          http: sourceHttp,
+          maxRedirects: settings.maxRedirects,
+          fetchTimeoutSeconds: settings.fetchTimeoutSeconds,
+        })
+        return yield* keep(loaded, input)
+      })
+
+      // The pictures an agent's message names, copied as it is posted: they need a filesystem to read them from.
+      const named = settings.namedMedia
+      const copiesNamedMedia =
+        named.enabled && Option.isSome(fs) && Option.isSome(path)
+          ? [
+              yield* namedMedia({
+                maxBytes: named.maxBytes,
+                maxPerMessage: named.maxPerMessage,
+                extraRoots: named.extraRoots,
+                store: copy => keep({ bytes: copy.bytes, name: copy.name, declared: copy.mediaType }, { thread: copy.thread, pinned: true }),
+              }).pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value)),
+            ]
+          : []
 
       const handleFor = (artifact: Artifact) =>
         Effect.gen(function* () {
@@ -728,6 +751,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             }),
         }),
         ...threadsAttachments({ put: input => invoke(artifactsPut, input) }).map(whenLoaded),
+        ...copiesNamedMedia.map(whenLoaded),
         // Run records hold their prompt texts: a pruned run releases them, a forked run holds its source's too.
         whenLoaded(
           contribute(runsPrune).around({

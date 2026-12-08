@@ -29,17 +29,14 @@ export const makeLocalSource = (options: {
       let file: string
       if (isLocal) file = options.baseDir === undefined ? path.resolve(input.path) : path.resolve(options.baseDir, input.path)
       else if (caller.kind === 'agent' || options.allowRemotePaths)
-        file = yield* resolveInWorkspace(input.path).pipe(
+        file = yield* resolveInWorkspace(input.path, 'read').pipe(
           Effect.map(resolved => resolved.absolute),
           Effect.mapError(error =>
             error._tag === 'PathOutsideWorkspace'
               ? new ArtifactRejected({
                   reason: 'blocked-path',
-                  message: `${input.path} is outside the workspace ${error.root}`,
-                  hint:
-                    caller.kind === 'agent'
-                      ? 'Agents attach files inside the workspace only: copy the file into the workspace, or ask the user to attach it.'
-                      : 'Remote callers attach files inside the workspace root only: copy the file into the workspace, or send it as base64 or text.',
+                  message: `${input.path} is outside the workspace ${error.root} and its read roots`,
+                  hint: error.hint,
                 })
               : new ArtifactRejected({
                   reason: 'blocked-path',

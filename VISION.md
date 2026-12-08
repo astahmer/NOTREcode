@@ -120,7 +120,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 ## 4. Tools and code intelligence
 
-1. ✓ File tools (read, write, edit, patch, find, search) and a shell, confined to the thread's workspace.
+1. ◐ File tools (read, write, edit, patch, find, search) and a shell. Writes, edits and the shell stay in the thread's workspace; a read also reaches the folders `tools.readRoots` names (the home folder by default, never its hidden top folders or a .env file), so an image or a file of another project shows in the thread by its absolute path. missing: a write outside the workspace.
 2. ✓ Language-server diagnostics come back with the edit that caused them, plus symbol navigation.
 3. ✓ Files are formatted on write (oxfmt, prettier, biome, gofmt, rustfmt, ruff).
 4. ✓ Rename and code actions through the language server, previewed as a diff and applied through the same patch path and approvals as file edits.
@@ -137,6 +137,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ◐ Thread readers can open a scoped, expiring dev-server portal in one click: HTTP and WebSocket so hot reload works over the relay, an expiry per portal, a configurable maximum, extension, revoke, an audit trail, and the agent can open one for the owner. The runtime, the CLI, the web app and a read-only TUI screen exist, relay attach and the browser gateway have focused proof, and two installations were driven in a real browser at desktop and phone widths. missing: public links, which are deferred.
 16. ✗ A portal published at a public link (Amp's "Make Public For 1 h…7 d", through cloudflared or a Tailscale funnel) — deferred.
 17. ◐ Every picture, page card and file sent in a thread, by the person or an agent, attached or only named by path, is visible at any time in a Media view: grouped by day newest at the bottom like the chat, each with who sent it, the turn and the time, before/after pairs side by side, a full-screen viewer that jumps back to the message, and the same view over every thread with a thread filter. missing: a virtual grid for thousands of pictures, server-made thumbnails, keeping a named image as it was when its message was sent, jumping to a message not loaded yet, a compare slider for pairs, drag-scrubbing and phone swipe gestures, and the visual council's bar of 8 (it scored 6.5).
+
+18. ◐ The pictures and videos an agent shows in its answer are seen from any machine, by default: a markdown image, a link to a video or a file URL naming a file on the server (the thread's folder, the home folders tools read, or the temp folders where screenshots land) is copied into the stored files as the answer is posted, drawn in place from the server over HTTP, opens the gallery on a press, keeps showing after the file is deleted, and one that could not be copied says why and what to change; a picture a Claude Code tool answered with (its Read on a PNG, an MCP screenshot) shows in the opened tool row the same way. Copying is on by default and its size limit, per-message count and extra folders are settings. missing: the visual council's score, a per-picture read handle that outlives five minutes for a long video seek, a person's own message naming a path outside the thread's folder, and Copy image from a development page on another port.
 
 ## 5. Threads, workspaces and memory
 

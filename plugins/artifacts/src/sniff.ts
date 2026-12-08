@@ -35,6 +35,11 @@ const byExtension: ReadonlyMap<string, string> = new Map([
   ['toml', 'application/toml'],
   ['sh', 'text/x-shellscript'],
   ['log', 'text/plain'],
+  // A model that was printed as text by its generator (an ASCII STL, an OBJ) is still a model, not a note a reader opens
+  // inline: the name's extension wins over the bytes looking like text, so it downloads instead of rendering.
+  ['stl', 'model/stl'],
+  ['3mf', 'model/3mf'],
+  ['obj', 'model/obj'],
   ['zip', 'application/zip'],
 ])
 

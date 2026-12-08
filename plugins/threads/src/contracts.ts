@@ -68,6 +68,15 @@ export const MessagePart = Schema.Union([
     mediaType: Schema.String,
     name: Schema.optionalKey(Schema.String),
     size: Schema.optionalKey(Schema.Int),
+    /**
+     * The local path the message's text names this file by (`![](/tmp/shot.png)`), when the file is a copy taken as the
+     * message was posted: a page draws the copy where the text names the path, so a browser on another machine sees it
+     * and it outlives the path. Absent for a file attached on its own.
+     */
+    named: Schema.optionalKey(Schema.String),
+    /** A picture's size in pixels, when known: a page reserves its box before the bytes arrive. */
+    width: Schema.optionalKey(Schema.Int),
+    height: Schema.optionalKey(Schema.Int),
   }),
   Schema.TaggedStruct('Extension', { kind: Schema.String, data: Schema.Json }),
 ])

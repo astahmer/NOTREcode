@@ -217,6 +217,12 @@ const isPicture = (item: MediaItem) => item.kind === 'image' || item.kind === 's
 
 const isWeb = (item: MediaItem) => /^https?:\/\//iu.test(item.uri)
 const inlined = (item: MediaItem) => item.src?.startsWith('data:') === true
+/**
+ * A stored file's read handle, on a page that reaches the server over HTTP (`viewer.artifactBase`): the browser fetches
+ * and caches it like any picture, from any machine. Through the relay, which carries no HTTP, the bytes come as data.
+ */
+const servedSrc = (item: MediaItem) =>
+  viewer.artifactBase !== null && item.src?.startsWith('/artifacts/') === true ? `${viewer.artifactBase}${item.src}` : undefined
 
 /** An item's place among its message's items: the `<n>` of its `<messageId>:<n>` id. */
 const placeOf = (item: MediaItem) => Number(item.id.slice(item.id.lastIndexOf(':') + 1)) || 0
@@ -243,7 +249,7 @@ const windowOf = (model: Model) => {
 const wantedOf = (model: Model) =>
   windowOf(model)
     .drawn.toReversed()
-    .filter(item => isPicture(item) && !isWeb(item) && !inlined(item))
+    .filter(item => isPicture(item) && !isWeb(item) && !inlined(item) && servedSrc(item) === undefined)
     .filter(item => {
       const key = thumbKey(item)
       return model.thumbs[key] === undefined && model.unreadable[key] === undefined && !model.asked.includes(key)
@@ -326,7 +332,8 @@ const daysOf = (items: ReadonlyArray<MediaItem>): ReadonlyArray<Day> => {
 const anchorOf = (model: Model, day: string) => `media-${model.instance}-${day}`
 
 /** The source a picture draws from: an http(s) image's own URL or bytes already inlined, else its bytes once read, `''` while unread. */
-const srcOf = (model: Model, item: MediaItem) => (isWeb(item) ? item.uri : inlined(item) ? (item.src ?? '') : (model.thumbs[thumbKey(item)] ?? ''))
+const srcOf = (model: Model, item: MediaItem) =>
+  isWeb(item) ? item.uri : inlined(item) ? (item.src ?? '') : (servedSrc(item) ?? model.thumbs[thumbKey(item)] ?? '')
 
 /** Aspect ratio of a picture tile (width over height), clamped so a panorama or a phone capture stays a usable tile. */
 const ratioOf = (item: MediaItem) =>

@@ -345,6 +345,9 @@ describe('artifacts sources', () => {
     assert.strictEqual(sniffMediaType({ bytes: png, declared: 'text/plain' }), 'image/png')
     assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('hello'), declared: 'image/png', name: 'fake.png' }), 'text/plain')
     assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('{"a":1}'), name: 'data.json' }), 'application/json')
+    // A generator prints an STL as text; its name still makes it a model, so the route downloads it instead of drawing it.
+    assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('solid model\nfacet normal 0 -1 0\n'), name: 'boitier.stl' }), 'model/stl')
+    assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('solid model\n'), name: 'boitier.STL' }), 'model/stl')
     assert.strictEqual(sniffMediaType({ bytes: new Uint8Array([0, 1, 2, 3]) }), 'application/octet-stream')
     assert.strictEqual(sniffMediaType({ bytes: new TextEncoder().encode('%PDF-1.7\n') }), 'application/pdf')
   })

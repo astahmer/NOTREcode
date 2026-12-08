@@ -96,11 +96,15 @@ const itemsOf = (input: { readonly thread: Thread; readonly message: Message; re
       pair: null,
     })
   }
+  // A path the message carries a copy of is that copy: listed once, as the attachment.
+  const copied = new Set(message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : [])))
   for (const part of message.parts) {
     if (part._tag === 'AttachmentRef') add({ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, source: 'attachment' })
     if (part._tag === 'ToolResult' && !part.isError)
       Option.map(storedResult(part.output), stored => add({ uri: stored.uri, mediaType: stored.mediaType, name: stored.name ?? stored.uri, source: 'stored' }))
-    if (part._tag === 'Text') for (const image of InlineRefs.imagesOf(part.text)) add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
+    if (part._tag === 'Text')
+      for (const image of InlineRefs.imagesOf(part.text).filter(each => !copied.has(each.uri)))
+        add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
   }
   return pairsOf(drafts)
 }
