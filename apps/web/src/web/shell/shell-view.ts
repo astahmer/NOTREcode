@@ -6,7 +6,8 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { SettingsGroups } from '../settings-groups.ts'
 import type { LayoutH, makeLayoutView } from '@maocode/docklayout/ui/view'
 import { ModelChanges } from '@maocode/threads/contracts'
-import type { Schema } from 'effect'
+import { Option, Schema } from 'effect'
+import { IslandEvents } from '@maocode/web-plugin'
 import { classes, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
@@ -29,7 +30,7 @@ import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
 import { RailFolderIcons } from './rail-folder-icons.ts'
 import { paletteFrame } from './palette-frame.ts'
-import { makeRegion, type RegionOptions, ShellRegions } from './regions.ts'
+import { makeRegion, type RegionOptions, Regions, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
@@ -87,6 +88,14 @@ const rightDockOpen = (model: ShellModel) => {
 }
 
 const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
+
+const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
+
+/** An island's `OpenPanel` event, read from what its slot emitted; anything else is `undefined`. */
+const openRequest = (event: Schema.Json) => {
+  const decoded = Option.getOrUndefined(decodeIslandEvent(event))
+  return decoded?._tag === 'OpenPanel' ? decoded : undefined
+}
 
 const styles = {
   seat: css.class({ display: 'contents' }),
@@ -162,6 +171,32 @@ export const makeShellView = (options: ShellViewOptions) => {
       // A launcher that opens a panel wears that panel's pill (Notifications' unread count).
       command: item => ShellChrome.commandButton(h, item, { ...options, badge: badgeOf(model, openedKind(item)) }),
     })
+
+  /**
+   * The projects under the rail's + (`shell.rail-projects`, Discord's server column): a hairline, then the slot's items.
+   * A phone draws them as its menu's rows (`compact: false`). A slot nothing fills (or every item hidden) draws no line.
+   */
+  const railProjects = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
+    Regions.drawnIds(registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length === 0
+      ? null
+      : h.div
+          .class(options.compact ? shellStyles.railProjects : shellStyles.menuProjects)
+          .attr('data-rail-projects', options.compact ? 'rail' : 'menu')
+          .children(
+            region(h, model, {
+              name: ShellRegions.railProjects,
+              input: { compact: String(options.compact) },
+              key: options.compact ? 'rail-projects' : 'menu-projects',
+              core: {},
+              // A pick opens what it names through the page command, so the phone's menu makes way for it (`PressedCommand`).
+              onItemEvent: (_item, event) => {
+                const open = openRequest(event)
+                return open === undefined
+                  ? undefined
+                  : ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: open.kind, params: open.params } } })
+              },
+            }),
+          )
 
   /**
    * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone open on the
@@ -692,7 +727,12 @@ export const makeShellView = (options: ShellViewOptions) => {
             name: ShellRegions.drawer,
             input: {},
             key: 'drawer',
-            core: { 'core:drawer': () => (model.panels.phone ? sidebarView(h, model, railFoot(h, model, { compact: false })) : null) },
+            core: {
+              'core:drawer': () =>
+                model.panels.phone
+                  ? sidebarView(h, model, { foot: railFoot(h, model, { compact: false }), projects: railProjects(h, model, { compact: false }) })
+                  : null,
+            },
           }),
           region(h, model, {
             name: ShellRegions.scrim,
@@ -816,6 +856,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                         .attr('data-rail-top', '')
                         .children(railFoot(h, model, { compact: true, pick: { only: lifted }, key: 'rail-top' }))
                     : null,
+                // Under the rail's +: the projects, Discord's servers (Martin Ledoux, 2026-12-07), so tools above keep growing.
+                railBelowAdd: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
                 // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
                 phoneLead: panel =>
                   panel?.kind === shellKinds.thread

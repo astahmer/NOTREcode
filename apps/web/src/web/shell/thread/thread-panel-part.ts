@@ -574,14 +574,20 @@ const styles = {
    * the conversation aside half a second after the thread opened. A folded one keeps its toggle in a 40 px strip, and a box
    * nothing drew in (a new thread, a hidden item) takes no room.
    */
+  // A plugin's item in the slot (a project's dashboard) stacks above the cards, which keep the rest and their own scroll;
+  // the folded 40 px toggle draws the shell's item alone.
   context: css.class({
     flex: 'none',
+    display: 'flex',
+    flexDirection: 'column',
     width: '320px',
     minHeight: 0,
     borderLeftWidth: '1px',
     borderLeftStyle: 'solid',
     borderLeftColor: 'border',
+    '& [data-part="context-column"]': { flex: '1 1 0px', minHeight: 0 },
     '&[data-context-slot="folded"]': { width: '40px' },
+    '&[data-context-slot="folded"] [data-ui-item]:not([data-ui-item="core:context"])': { display: 'none' },
     '&:not([data-context-slot]):not(:has([data-part="context-column"]))': { display: 'none' },
     '@container (inline-size < 56rem)': { display: 'none' },
   }),

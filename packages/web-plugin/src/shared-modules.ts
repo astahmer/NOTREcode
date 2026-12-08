@@ -31,6 +31,13 @@ const lent = {
   '@maocode/kernel': { defineOperation: 'all' },
   '@maocode/runtime-contracts/page-commands': { PageCommands: 'all' },
   '@maocode/runtime-contracts/redacted-string': { RedactedString: 'all' },
+  // The thread list's own reads and helpers, for a view that redraws the list (a layout plugin's channels).
+  '@maocode/threads/contracts': { threadsWatch: 'all' },
+  '@maocode/threads/facts': { ThreadCounts: 'all', threadsCounts: 'all' },
+  '@maocode/threads/list-url': { ListUrl: 'all', ThreadFilter: 'all' },
+  '@maocode/threads/project-picker': { ProjectPicker: 'all' },
+  '@maocode/threads/projects': { byPlacement: 'all', projectsList: 'all', projectsMove: 'all' },
+  '@maocode/threads/thread-list-helpers': { ThreadRow: 'all' },
   // The island's own services (`IslandParams`, `KernelClient`) and the page's shared parts (panel, buttons, icons, fields).
   '@maocode/web-plugin': 'module',
   '@maocode/web-plugin/button-classes': 'module',

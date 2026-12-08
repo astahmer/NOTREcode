@@ -226,7 +226,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
   ToggledProject: { project: Schema.String },
-  /** A `sidebar.sections` item asked the page to run a command or open a panel (a DSH session's row opens it): passed on. */
+  /**
+   * An item another plugin put in the list (`sidebar.sections`, `threads.list-head`, `threads.list-foot`) asked the page
+   * to run a command or open a panel (a DSH session's row opens it, a layout plugin's head + starts a thread): passed on.
+   */
   SectionAsked: { event: IslandEvents },
 })
 export type ThreadListMessage = typeof ThreadListMessage.Type
@@ -1310,12 +1313,7 @@ const glyphs = {
 } as const
 
 /** A project's avatar colour, the same for a project on every row: a hash of its label over three quiet tones. */
-const avatarTone = (label: string) => {
-  const tones = [styles.avatarAccent, styles.avatarSuccess, styles.avatarWarning]
-  let hash = 0
-  for (const char of label) hash = (hash * 31 + char.charCodeAt(0)) % 997
-  return tones[hash % tones.length] ?? styles.avatarAccent
-}
+const avatarTone = (label: string) => [styles.avatarAccent, styles.avatarSuccess, styles.avatarWarning][ThreadRow.toneOf(label)] ?? styles.avatarAccent
 
 const ThreadListDef = Html.component({
   name: 'ThreadList',
@@ -1664,7 +1662,7 @@ const makeThreadList = (compact: boolean) =>
       ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
       TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
       ChoseProject: ($, { project }) => {
-        ListUrl.write({ project }, 'push')
+        ListUrl.pick({ project })
         const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
         return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
       },
@@ -1732,7 +1730,7 @@ const makeThreadList = (compact: boolean) =>
         return $.evolve({ sort, selected: [] })
       },
       ChoseFilter: ($, { filter }) => {
-        ListUrl.write({ filter }, 'push')
+        ListUrl.pick({ filter })
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
         const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
         // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
@@ -2871,6 +2869,9 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
+      // What an item another plugin put in the list asks the page for: a command or a panel, passed on.
+      const passOn = (event: IslandEvents) =>
+        event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined
       /** What other plugins put under the list in its dock (`sidebar.sections`); the phone's landing draws only the rows. */
       const sidebarSections = () =>
         model.compact || pageSlots.ordered('sidebar.sections', {}).length === 0
@@ -2881,16 +2882,26 @@ const makeThreadList = (compact: boolean) =>
                   slot: 'sidebar.sections',
                   params: {},
                   key: 'sidebar',
-                  onEmit: event => (event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined),
+                  onEmit: passOn,
                 }),
               ),
             ]
+
+      /**
+       * What other plugins draw over the list and under its rows (`threads.list-head`, `threads.list-foot`): each item
+       * gets the list's project (`''` for every project) and follows its preset through `ListUrl`. The phone's
+       * landing keeps its short list. A head drawn for a picked project names it, so the picker and Add project step aside.
+       */
+      const listSlot = (slot: string) => (model.compact ? [] : slotItems(h, { slot, params: { project: model.project }, key: slot, onEmit: passOn }))
+      const headItems = listSlot('threads.list-head')
+      const headNamesProject = headItems.length > 0 && model.project !== ''
 
       const sections = sidebarSections()
       const list = h.div
         .attr('id', 'thread-list')
         .class(sections.length === 0 ? styles.list : styles.listShrinks)
         .children(
+          ...headItems,
           h.div.class(styles.searchBox).children(
             h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
             h.input
@@ -2914,7 +2925,7 @@ const makeThreadList = (compact: boolean) =>
           ),
           // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
-          model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), addProject(), filtersMenu()),
+          model.compact ? null : h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
           // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
           !model.startsThreads
             ? null
@@ -2930,6 +2941,7 @@ const makeThreadList = (compact: boolean) =>
           ...selectionBar(),
           ...batchView(),
           listView(),
+          ...listSlot('threads.list-foot'),
           rowMenu(),
           ...toastView(),
         )

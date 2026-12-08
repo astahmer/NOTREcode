@@ -59,6 +59,11 @@ export const ShellRegions = {
   notices: 'shell.notices',
   emptyMain: 'shell.empty-main',
   railFoot: 'shell.rail-foot',
+  /**
+   * Under the left rail's + after a hairline (Discord's server column): one place per project or space a plugin lists.
+   * Its items get `compact: 'true'` on the rail and `'false'` as the phone menu's rows.
+   */
+  railProjects: 'shell.rail-projects',
   phoneLead: 'shell.phone-lead',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',

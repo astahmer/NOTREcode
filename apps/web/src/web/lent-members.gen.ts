@@ -3,26 +3,38 @@ import { Dialog as lent0 } from '@effect/ui-kit'
 import { defineOperation as lent1 } from '@maocode/kernel'
 import { PageCommands as lent2 } from '@maocode/runtime-contracts/page-commands'
 import { RedactedString as lent3 } from '@maocode/runtime-contracts/redacted-string'
-import { CountBadge as lent4 } from '@maocode/web-plugin/count-badge'
-import { classes as lent5, phoneTargets as lent6, truncate as lent7 } from '@maocode/web-plugin/design'
-import { closeButton as lent8, dialogClasses as lent9 } from '@maocode/web-plugin/dialog-chrome'
-import { pageTurns as lent10 } from '@maocode/web-plugin/page-sources'
-import { switchControl as lent11 } from '@maocode/web-plugin/switch'
-import { viewer as lent12 } from '@maocode/web-plugin/viewer'
-import { Duration as lent13, Effect as lent14, Option as lent15, Queue as lent16, Redacted as lent17, Schema as lent18, Stream as lent19 } from 'effect'
-import { Base64 as lent20 } from 'effect/encoding'
+import { threadsWatch as lent4 } from '@maocode/threads/contracts'
+import { ThreadCounts as lent5, threadsCounts as lent6 } from '@maocode/threads/facts'
+import { ListUrl as lent7, ThreadFilter as lent8 } from '@maocode/threads/list-url'
+import { ProjectPicker as lent9 } from '@maocode/threads/project-picker'
+import { byPlacement as lent10, projectsList as lent11, projectsMove as lent12 } from '@maocode/threads/projects'
+import { ThreadRow as lent13 } from '@maocode/threads/thread-list-helpers'
+import { CountBadge as lent14 } from '@maocode/web-plugin/count-badge'
+import { classes as lent15, phoneTargets as lent16, truncate as lent17 } from '@maocode/web-plugin/design'
+import { closeButton as lent18, dialogClasses as lent19 } from '@maocode/web-plugin/dialog-chrome'
+import { pageTurns as lent20 } from '@maocode/web-plugin/page-sources'
+import { switchControl as lent21 } from '@maocode/web-plugin/switch'
+import { viewer as lent22 } from '@maocode/web-plugin/viewer'
+import { Duration as lent23, Effect as lent24, Option as lent25, Queue as lent26, Redacted as lent27, Schema as lent28, Stream as lent29 } from 'effect'
+import { Base64 as lent30 } from 'effect/encoding'
 
 export const lentMembers = {
   '@effect/ui-kit': { Dialog: lent0 },
   '@maocode/kernel': { defineOperation: lent1 },
   '@maocode/runtime-contracts/page-commands': { PageCommands: lent2 },
   '@maocode/runtime-contracts/redacted-string': { RedactedString: lent3 },
-  '@maocode/web-plugin/count-badge': { CountBadge: lent4 },
-  '@maocode/web-plugin/design': { classes: lent5, phoneTargets: lent6, truncate: lent7 },
-  '@maocode/web-plugin/dialog-chrome': { closeButton: lent8, dialogClasses: lent9 },
-  '@maocode/web-plugin/page-sources': { pageTurns: lent10 },
-  '@maocode/web-plugin/switch': { switchControl: lent11 },
-  '@maocode/web-plugin/viewer': { viewer: lent12 },
-  'effect': { Duration: { millis: lent13.millis, seconds: lent13.seconds }, Effect: lent14, Option: lent15, Queue: { offerUnsafe: lent16.offerUnsafe }, Redacted: lent17, Schema: lent18, Stream: { callback: lent19.callback, catch: lent19.catch, catchCause: lent19.catchCause, changes: lent19.changes, debounce: lent19.debounce, empty: lent19.empty, filter: lent19.filter, make: lent19.make, map: lent19.map, mapEffect: lent19.mapEffect, merge: lent19.merge, runForEach: lent19.runForEach, unwrap: lent19.unwrap } },
-  'effect/encoding': { Base64: lent20 },
+  '@maocode/threads/contracts': { threadsWatch: lent4 },
+  '@maocode/threads/facts': { ThreadCounts: lent5, threadsCounts: lent6 },
+  '@maocode/threads/list-url': { ListUrl: lent7, ThreadFilter: lent8 },
+  '@maocode/threads/project-picker': { ProjectPicker: lent9 },
+  '@maocode/threads/projects': { byPlacement: lent10, projectsList: lent11, projectsMove: lent12 },
+  '@maocode/threads/thread-list-helpers': { ThreadRow: lent13 },
+  '@maocode/web-plugin/count-badge': { CountBadge: lent14 },
+  '@maocode/web-plugin/design': { classes: lent15, phoneTargets: lent16, truncate: lent17 },
+  '@maocode/web-plugin/dialog-chrome': { closeButton: lent18, dialogClasses: lent19 },
+  '@maocode/web-plugin/page-sources': { pageTurns: lent20 },
+  '@maocode/web-plugin/switch': { switchControl: lent21 },
+  '@maocode/web-plugin/viewer': { viewer: lent22 },
+  'effect': { Duration: { millis: lent23.millis, seconds: lent23.seconds }, Effect: lent24, Option: lent25, Queue: { offerUnsafe: lent26.offerUnsafe }, Redacted: lent27, Schema: lent28, Stream: { callback: lent29.callback, catch: lent29.catch, catchCause: lent29.catchCause, changes: lent29.changes, debounce: lent29.debounce, empty: lent29.empty, filter: lent29.filter, make: lent29.make, map: lent29.map, mapEffect: lent29.mapEffect, merge: lent29.merge, runForEach: lent29.runForEach, unwrap: lent29.unwrap } },
+  'effect/encoding': { Base64: lent30 },
 }

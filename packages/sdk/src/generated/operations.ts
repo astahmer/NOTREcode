@@ -296,6 +296,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "projects.add",
   "projects.browse",
   "projects.list",
+  "projects.move",
   "projects.remove",
   "questions.answer",
   "questions.ask",
@@ -658,7 +659,7 @@ export type Origin2 = { readonly machine: string | null; readonly owner: string 
 export type WatchersItem = { readonly participant: string; readonly kind: "human" | "device" | "agent" | "peer" | "service"; readonly via: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session: string; readonly name: string | null; readonly agent: Agent2 | null; readonly runId: string | null; readonly focus: Focus | null; readonly source: "lease" | "subscription" | "run"; readonly since: number; readonly seenAt: number; readonly ageMillis: number; readonly stale: boolean; readonly activity: "running" | "waiting-approval" | null; readonly following: string | null; readonly origin: Origin2 | null }
 export type Restart = { readonly policy: "never" | "on-failure" | "always"; readonly maxRestarts: number }
 export type Process = { readonly name: string; readonly command: string; readonly cwd: string; readonly thread: string | null; readonly env: { readonly [key: string]: string }; readonly ports: { readonly [key: string]: Json }; readonly restart: Restart; readonly status: "running" | "exited" | "failed" | "stopped" | "orphaned"; readonly pid: number | null; readonly exitCode: number | null; readonly restarts: number; readonly startedAt: number; readonly updatedAt: number; readonly log: string; readonly note: string | null; readonly terminal: boolean }
-export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number }
+export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number; readonly position: number | null }
 export type OptionsItem = { readonly label: string; readonly description?: string; readonly preview?: string }
 export type Answer = { readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly by: string; readonly at: number; readonly fromMessageId?: string }
 export type Proposal3 = { readonly messageId: string; readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly by: string; readonly at: number }
@@ -1050,6 +1051,7 @@ export interface ExposedOperations {
   readonly "projects.add": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: ProjectsAddOutput }
   readonly "projects.browse": { readonly kind: "query"; readonly input: { readonly path?: string }; readonly output: { readonly directory: string; readonly parent: string | null; readonly home: string; readonly filter: string; readonly folders: ReadonlyArray<{ readonly name: string; readonly path: string; readonly repository: boolean }>; readonly truncated: boolean } }
   readonly "projects.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly projects: ReadonlyArray<ProjectsAddOutput> } }
+  readonly "projects.move": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly before?: string }; readonly output: { readonly path: string; readonly order: ReadonlyArray<string> } }
   readonly "projects.remove": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: { readonly path: string; readonly removed: boolean } }
   readonly "questions.answer": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly selected?: ReadonlyArray<string>; readonly custom?: string; readonly fromMessageId?: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.ask": { readonly kind: "mutation"; readonly input: { readonly question: string; readonly options?: ReadonlyArray<OptionsItem>; readonly multiSelect?: boolean; readonly allowCustom?: boolean; readonly preview?: string; readonly threadId?: string; readonly timeoutSeconds?: number }; readonly output: { readonly questionId: string; readonly status: "open" | "answered" | "skipped" | "withdrawn" | "expired"; readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly note: string } }

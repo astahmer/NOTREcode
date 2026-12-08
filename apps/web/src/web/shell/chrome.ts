@@ -98,6 +98,21 @@ export const shellStyles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
+  // Discord's server column under the rail's + (Martin Ledoux, 2026-12-07): a hairline, then the projects' tiles.
+  railProjects: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 0.75,
+    marginTop: 0.75,
+    paddingTop: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    marginInline: 0.5,
+  }),
+  // The same projects as rows of the phone's menu, under its threads.
+  menuProjects: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   threadsPanel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
   settingsActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
   // Settings fills its tab and each of its columns scrolls on its own (DSH), never the tab around them.

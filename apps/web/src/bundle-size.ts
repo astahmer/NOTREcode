@@ -915,7 +915,10 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // the contract helpers a view's own contracts read (`defineOperation`, `PageCommands`, `RedactedString`, lent by name);
 // the lend table itself loads with the first such island. 75 167 / 354 382 B gz on a Linux x64 machine. Tried first:
 // lending the `effect` barrel (+154 kB), then whole namespaces (`Stream` +13.6 kB): `effect` is lent member by member.
-export const webBudgets = { entryGzipBytes: 75_200, initialGzipBytes: 354_400 } as const
+// Entry 75 200 → 75 500 and initial 354 400 → 354 700 for the places a layout plugin fills: the rail's
+// `shell.rail-projects`, the thread list's head and foot items and the context column's stacking, drawn by the shell
+// view: 75 407 / 354 658 B gz on a Linux x64 machine.
+export const webBudgets = { entryGzipBytes: 75_500, initialGzipBytes: 354_700 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

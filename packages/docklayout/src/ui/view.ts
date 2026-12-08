@@ -1072,6 +1072,11 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly railTop?: (side: 'left' | 'right', lifted: ReadonlyArray<string>) => LayoutChild<M, RV> | null
   /**
+   * Drawn under the rail's +, before its foot (Discord's server column under its Home): the host's own list, such as
+   * its projects, so the views and launchers above it can keep growing. `null` draws nothing.
+   */
+  readonly railBelowAdd?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /**
    * A bar across the top of a side area, over its rail and its list (DSH's sidebar head: collapse, back, forward, new
    * thread, palette). It stays while the area is collapsed, as wide as the rail; it then owns the area's show button.
    */
@@ -2532,6 +2537,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ...(dock.stack?.edge === 'top' ? [] : stackedItems),
           railTopZone(side),
           group === undefined ? null : railAddButton(side),
+          inputs.railBelowAdd?.(side) ?? null,
           group === undefined && foot === null ? null : railFootZone(side, group, foot, footTarget),
         )
       const shown = group === undefined ? undefined : model.layout.panels[group.active]

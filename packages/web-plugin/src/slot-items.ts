@@ -52,7 +52,8 @@ const childOf = (key: string, slot: string, id: string, params: Readonly<Record<
       ),
   )
 
-const cachedChild = (slot: string, id: string, params: Readonly<Record<string, string>>) => {
+/** The child `slotItems` draws for `id` in `slot` with `params`: the same one every draw, so a scene can name it (`childEmit`). */
+export const slotItemChild = (slot: string, id: string, params: Readonly<Record<string, string>>) => {
   const key = `${slot}\u0000${id}\u0000${JSON.stringify(params)}`
   const known = children.get(key)
   if (known !== undefined) return known
@@ -87,7 +88,7 @@ export const slotItems = <Msg>(
         .key(`${options.key}:${item.id}`)
         .attr('data-slot-item', item.id)
         .children(
-          cachedChild(
+          slotItemChild(
             options.slot,
             item.id,
             options.params,

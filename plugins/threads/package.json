@@ -19,6 +19,8 @@
     "./projects": "./src/projects-contracts.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
+    "./list-url": "./src/ui/list-url.ts",
+    "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",
     "./project-picker": "./src/ui/project-picker.ts"
   },
   "dependencies": {

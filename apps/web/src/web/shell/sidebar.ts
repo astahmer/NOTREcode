@@ -43,9 +43,14 @@ const drawerThreads = (h: Html.H<ShellMessage>, model: ShellModel) => {
 
 /**
  * The phone's app menu: a drawer from the left, since a phone draws no rail. `foot` is the rail foot's slot drawn as
- * rows (`shell.rail-foot`): the same items the left rail's foot shows on a wide screen.
+ * rows (`shell.rail-foot`): the same items the left rail's foot shows on a wide screen; `projects` the rail's projects
+ * (`shell.rail-projects`) as rows, before the threads they narrow.
  */
-export const sidebarView = (h: Html.H<ShellMessage>, model: ShellModel, foot: View.Content<ShellMessage, KernelClient>) =>
+export const sidebarView = (
+  h: Html.H<ShellMessage>,
+  model: ShellModel,
+  parts: { readonly foot: View.Content<ShellMessage, KernelClient>; readonly projects: View.Content<ShellMessage, KernelClient> | null },
+) =>
   h.aside
     .attr('id', 'sidebar')
     .class(classes(shellStyles.sidebar, phoneTargets))
@@ -83,7 +88,8 @@ export const sidebarView = (h: Html.H<ShellMessage>, model: ShellModel, foot: Vi
           id: 'drawer-palette',
           className: shellStyles.settingsButton,
         }).attr('data-drawer-row', 'palette'),
+        parts.projects,
         drawerThreads(h, model),
-        foot,
+        parts.foot,
       ),
     )

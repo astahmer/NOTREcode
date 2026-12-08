@@ -1,5 +1,16 @@
 import { PanelUrl } from '@maocode/web-plugin/url-state'
-import { Schema } from 'effect'
+import { Effect, Queue, Schema, Stream } from 'effect'
+
+/**
+ * The views that follow the list's state (the list, and what other plugins draw beside it): a pick in one writes the
+ * address with `pushState`, which fires no `popstate`, so the page's other views hear it here.
+ */
+const pickListeners = new Set<() => void>()
+const picks: Stream.Stream<void> = Stream.callback<void>(queue => {
+  const listener = () => Queue.offerUnsafe(queue, undefined)
+  pickListeners.add(listener)
+  return Effect.addFinalizer(() => Effect.sync(() => pickListeners.delete(listener)))
+})
 
 /** The thread list's order: newest first (the default), oldest first, or by title. */
 export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
@@ -46,6 +57,15 @@ export class ListUrl {
     listUrl.writeShared(changes, mode)
   }
 
-  /** Back and Forward. */
-  static readonly changes = listUrl.changes
+  /**
+   * Picks a project (`''` for every project) or a preset for every view that follows the list, the list included: a
+   * history entry, as the list's own picker writes, then the views hear it through `changes`.
+   */
+  static pick(changes: Partial<Pick<ListUrlState, 'project' | 'filter'>>): void {
+    listUrl.writeShared(changes, 'push')
+    for (const listener of pickListeners) listener()
+  }
+
+  /** Back and Forward, and a project or a preset another view picked. */
+  static readonly changes: Stream.Stream<unknown> = Stream.merge(listUrl.changes, picks)
 }

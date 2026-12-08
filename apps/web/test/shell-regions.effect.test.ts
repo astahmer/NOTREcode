@@ -37,6 +37,8 @@ const regions = {
   'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
+  // The threads plugin's project tiles are its only items (its `ui-metadata.ts`); the shell has none of its own there.
+  'shell.rail-projects': [],
   'shell.phone-lead': ['core:drawer-button'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],

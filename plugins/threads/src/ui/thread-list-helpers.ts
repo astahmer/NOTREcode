@@ -104,7 +104,31 @@ const renameTitle = (title: string): string | null => {
 }
 
 /** What a thread row reads from its thread: when the list reloads, who started it, where it sits. */
+/**
+ * Which of three quiet tones a project's avatar wears: a hash of its label, so a project has the same colour on every
+ * row, in the picker and on its rail tile.
+ */
+const toneOf = (label: string): 0 | 1 | 2 => {
+  let hash = 0
+  for (const char of label) hash = (hash * 31 + char.charCodeAt(0)) % 997
+  const tone = hash % 3
+  return tone === 0 ? 0 : tone === 1 ? 1 : 2
+}
+
+/**
+ * A project's initials for its avatar (Discord's server icon without an image): the first letters of its first two
+ * words (`petit-port` → `PP`, `maocode` → `MA`).
+ */
+const initialsOf = (label: string): string => {
+  const words = label.split(/[\s._-]+/).filter(word => word !== '')
+  const [first, second] = words
+  if (first === undefined) return '?'
+  return (second === undefined ? first.slice(0, 2) : `${first.charAt(0)}${second.charAt(0)}`).toUpperCase()
+}
+
 export class ThreadRow {
+  static readonly toneOf = toneOf
+  static readonly initialsOf = initialsOf
   static readonly creator = creator
   static readonly orderThreads = orderThreads
   static readonly drawnThreads = drawnThreads

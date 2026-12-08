@@ -41,6 +41,8 @@ const PickerProps = Schema.Struct({
   project: Schema.String,
   threadId: Schema.String,
   host: Schema.optionalKey(Schema.String),
+  /** Add mode's trigger drawn as a rail tile (the rail's Add project): its class, and the popup opens to its right. */
+  railTrigger: Schema.optionalKey(Schema.String),
 })
 
 export const ProjectPickerEvents = UiSchema.TaggedEnum({
@@ -528,7 +530,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         inputInPopup: true,
         autoHighlight: true,
         id: props.id,
-        side: props.mode === 'add' ? 'bottom' : 'top',
+        side: props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top',
         align: 'start',
         sideOffset: 4,
       },
@@ -553,8 +555,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
                 .attr('type', 'button')
                 .attr('aria-label', 'Add project')
                 .attr('data-tip', 'Add project')
-                .attr('data-tip-side', 'bottom')
-                .class(classes(buttonClasses.iconSm, phoneTargets))
+                .attr('data-tip-side', props.railTrigger !== undefined ? 'right' : 'bottom')
+                .class(props.railTrigger ?? classes(buttonClasses.iconSm, phoneTargets))
                 .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'))
             : combobox
                 .trigger(h.button)
