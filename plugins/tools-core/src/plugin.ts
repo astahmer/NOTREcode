@@ -14,7 +14,7 @@ import { contribute, CurrentInvocation, definePlugin, type Participant } from '@
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
+import { shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
@@ -43,7 +43,19 @@ export interface ToolsCoreOptions {
   readonly turnContext?: { readonly project: string } | undefined
   /** The installation's own identity: the one caller `fs.reveal` opens a file manager for. Default `{ id: 'local', kind: 'human' }`. */
   readonly localParticipant?: Participant | undefined
+  /**
+   * Absolute folders reads may reach beyond the workspace root (`~` is the user's home), served as `workspace.readRoots`.
+   * Default `['~']`: a file of another project shows in the thread. `[]` keeps every read inside the workspace root.
+   */
+  readonly readRoots?: ReadonlyArray<string> | undefined
 }
+
+/** `~` and `~/…` against the user's home; anything not absolute afterwards is dropped, never resolved against a cwd. */
+const expandedRoots = (roots: ReadonlyArray<string>, home: string | undefined) =>
+  roots.flatMap(root => {
+    const expanded = root === '~' || root.startsWith('~/') ? (home === undefined ? undefined : home + root.slice(1)) : root
+    return expanded !== undefined && expanded.startsWith('/') ? [expanded.replace(/(?<=.)\/+$/u, '')] : []
+  })
 
 /**
  * File and shell tools as operations. Needs `FileSystem`, `Path`, `ChildProcessSpawner` (all in `NodeServices.layer`),
@@ -68,6 +80,15 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
           Effect.map(CurrentInvocation, invocation => {
             const project = invocation.scope.project
             return { root: project !== undefined && project.startsWith('/') ? project : workspace.root }
+          }),
+      })
+      const reads = contribute(workspaceReadRoots).impl({
+        name: 'configured',
+        strength: 'default',
+        run: () =>
+          Effect.gen(function* () {
+            const home = (yield* (yield* Host).env).HOME
+            return { roots: expandedRoots(options.readRoots ?? ['~'], home === '' ? undefined : home) }
           }),
       })
       const fileChanged = resolveFileChanged(options.fileChanged)
@@ -101,6 +122,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const context = options.turnContext === undefined ? [] : [yield* contextEnv(options.turnContext)]
       return [
         root,
+        reads,
         ...context,
         ...files,
         reveal,

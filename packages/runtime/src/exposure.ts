@@ -941,9 +941,10 @@ export const uiOperations: ReadonlyArray<string> = [
   // The thread composer's `@` completion: the workspace paths a mention offers, ranked. Not a tool (`fs.glob` is the
   // agent's read, and this one skips the ledger and the pattern), and nothing it returns is outside the workspace root.
   'fs.mentions',
-  // The timeline's image preview and gallery: an image a message names, read in the thread's workspace (never outside it).
+  // The timeline's image preview and gallery: an image a message names, read in the thread's workspace or a read root
+  // (`workspace.readRoots`, the home folder by default, never its hidden top folders or a .env file).
   'fs.readImage',
-  // The Files panel's tree and viewer: one folder of the thread's workspace, and one whole text file (never outside it).
+  // The Files panel's tree and viewer: one folder of the thread's workspace, and one whole text file (or a read root's).
   'fs.list',
   'fs.readText',
   // Its live refresh: one file or folder of the thread's workspace it shows, followed while it is open.

@@ -127,6 +127,15 @@ export const workspaceRoot = defineOperation({
   output: Schema.Struct({ root: Schema.String }),
 })
 
+export const workspaceReadRoots = defineOperation({
+  id: 'workspace.readRoots',
+  kind: 'query',
+  description:
+    "The folders a read may reach beyond the workspace root (the installation user's home by default): fs.read, fs.readText, fs.readImage, fs.list and the readers built on them (an attached file) accept an absolute path inside one, so a file from another project shows in the thread. A hidden folder at the top of a read root (`~/.ssh`, `~/.config`) and any `.env` file stay closed. Writes, edits and the shell stay inside the workspace root.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ roots: Schema.Array(Schema.String) }),
+})
+
 export const fsRead = defineOperation({
   id: 'fs.read',
   kind: 'query',
@@ -467,6 +476,7 @@ export const workspaceChangeIds: ReadonlyArray<string> = [...fileMutations, ...s
 
 export const toolOperations = [
   workspaceRoot,
+  workspaceReadRoots,
   fsRead,
   fsReadImage,
   fsWrite,

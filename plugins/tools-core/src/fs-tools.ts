@@ -34,7 +34,7 @@ import { applyChunks, parsePatch } from './patch.ts'
 import type { ReadLedger } from './read-ledger.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 import { isDependencyDirectory, isIgnored, makeIgnoreRules, makeWalker, vcsDirectories } from './walk.ts'
-import type { Resolved, Resolver } from './workspace.ts'
+import type { Access, Resolved, Resolver } from './workspace.ts'
 
 type Step = { readonly _tag: 'Write'; readonly target: Resolved; readonly content: string } | { readonly _tag: 'Remove'; readonly target: Resolved }
 
@@ -100,11 +100,11 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
      * resolves in that thread's workspace; an agent's call keeps its own, so `thread` never widens what it reaches. Only
      * the resolution moves: receipts stay the caller's, so a page read never lets the thread's agent write blind.
      */
-    const resolveIn = (input: string, thread: string | undefined) =>
+    const resolveIn = (input: string, thread: string | undefined, access: Access = 'write') =>
       Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
-        if (thread === undefined || invocation.scope.thread !== undefined) return yield* resolve(input)
-        return yield* resolve(input).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
+        if (thread === undefined || invocation.scope.thread !== undefined) return yield* resolve(input, access)
+        return yield* resolve(input, access).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
       })
 
     const statOf = (target: Resolved) =>
@@ -178,7 +178,7 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const target = yield* resolve(input.path)
+          const target = yield* resolve(input.path, 'read')
           const info = yield* existingFile(target, 'and read it')
           const lines = splitLines(yield* readText(target))
           yield* ledger.record(target.absolute, info)
@@ -423,7 +423,7 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const target = yield* resolveIn(input.path, input.thread)
+          const target = yield* resolveIn(input.path, input.thread, 'read')
           const mediaType = imageTypes.get(path.extname(target.relative).toLowerCase())
           if (mediaType === undefined)
             return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
@@ -439,7 +439,7 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const target = yield* resolveIn(input.path ?? '.', input.thread)
+          const target = yield* resolveIn(input.path ?? '.', input.thread, 'read')
           const info = yield* statOf(target)
           if (Option.isNone(info)) return yield* notFound(target, 'and list it')
           if (info.value.type !== 'Directory')
@@ -469,7 +469,7 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
-          const target = yield* resolveIn(input.path, input.thread)
+          const target = yield* resolveIn(input.path, input.thread, 'read')
           const info = yield* existingFile(target, 'and open it')
           const text = yield* readText(target)
           yield* ledger.record(target.absolute, info)

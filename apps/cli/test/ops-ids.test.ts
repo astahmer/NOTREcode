@@ -504,6 +504,7 @@ whiteboard.read
 whiteboard.remove
 whiteboard.restore
 whiteboard.update
+workspace.readRoots
 workspace.root
 workspaces.autoLand
 workspaces.changes

@@ -122,6 +122,10 @@ const modelsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   })
 
 const ToolsConfig = Schema.Struct({
+  readRoots: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'Folders a read reaches beyond the project, as absolute paths (`~` is the home folder): the file tools and a linked image open an absolute path inside one, so a file of another project shows in the thread. Default `["~"]`; `[]` keeps every read in the project. A hidden folder at the top of each (`~/.ssh`) and `.env` files stay closed; writes and the shell stay in the project.',
+  }),
   sandbox: Schema.optionalKey(SandboxOptions).annotate({
     description: 'The OS sandbox around `shell.run`: `off` by default, `enforce` to run every command confined and refuse when the mechanism is missing.',
   }),
@@ -135,7 +139,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'tools',
     description: 'File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).',
-    manifest: { capabilities: { operations: ['fs.*', 'shell.*', 'workspace.root'] } },
+    manifest: { capabilities: { operations: ['fs.*', 'shell.*', 'workspace.root', 'workspace.readRoots'] } },
     enabledByDefault: withProject(options, 'tools'),
     config: ToolsConfig,
     load: async config => {
@@ -173,6 +177,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           const runtime = yield* RuntimeConfig
           return yield* toolsCorePlugin({
             ...(config.sandbox === undefined ? {} : { sandbox: config.sandbox }),
+            readRoots: config.readRoots,
             ...(options.turnContext === true ? { turnContext: { project } } : {}),
             localParticipant: runtime.participant,
           }).setup

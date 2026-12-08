@@ -1,6 +1,6 @@
 import { invoke } from '@maocode/kernel'
 import { Context, Effect, FileSystem, Layer, Path, type PlatformError } from 'effect'
-import { FsFailure, PathOutsideWorkspace, workspaceRoot } from './contracts.ts'
+import { FsFailure, PathOutsideWorkspace, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'
 
 /**
@@ -18,19 +18,27 @@ export interface Resolved {
   readonly relative: string
 }
 
+/** `write` (the default) stays inside the workspace root; `read` also reaches the folders `workspace.readRoots` names. */
+export type Access = 'read' | 'write'
+
 /**
  * Resolves a tool path against the calling thread's workspace root. The lexical check refuses `..` and foreign absolute
- * paths; the real-path check refuses a symbolic link (also a dangling one) that leads outside the root.
+ * paths; the real-path check refuses a symbolic link (also a dangling one) that leads outside the root. A `read` outside
+ * the root is accepted inside a read root, except under a hidden folder at its top (`~/.ssh`) or in a `.env` file; its
+ * `relative` is then the absolute path, since no workspace path names it.
  */
 export const makeResolver = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
 
-  const outside = (input: string, root: string) =>
+  const outside = (input: string, root: string, access: Access) =>
     new PathOutsideWorkspace({
       path: input,
       root,
-      hint: `Use a path inside ${root}; paths are relative to the workspace root. Ask the user to run this outside the workspace if it is really needed.`,
+      hint:
+        access === 'read'
+          ? `Use a path inside ${root} or inside a folder \`mao config search tools.readRoots\` names (the home folder by default); a hidden folder at its top and .env files stay closed.`
+          : `Use a path inside ${root}; paths are relative to the workspace root. Only reads reach other folders: ask the user to run this outside the workspace if it is really needed.`,
     })
 
   // A thread's JJ workspace folder deleted by hand is the usual cause; the tools never fall back to another directory.
@@ -58,14 +66,44 @@ export const makeResolver = Effect.gen(function* () {
       return real === undefined ? undefined : path.join(real, path.basename(absolute))
     })
 
-  return Effect.fn('workspace resolve')(function* (input: string) {
+  /** A path under a read root that stays closed: a hidden folder or file at its top, or a `.env` file anywhere. */
+  const closed = (relative: string) => relative.startsWith('.') || /^\.env(?:\..*)?$/u.test(path.basename(relative))
+
+  /**
+   * The read root that holds what `absolute` really names (a link inside the workspace counts where it leads), or
+   * `undefined`; only asked once the workspace root said no, so a call inside the workspace never pays for it.
+   */
+  const inReadRoot = (absolute: string) =>
+    Effect.gen(function* () {
+      const roots = yield* invoke(workspaceReadRoots, {}).pipe(
+        Effect.map(answer => answer.roots),
+        Effect.orElseSucceed(() => []),
+      )
+      if (roots.length === 0) return undefined
+      const real = yield* realOfNearest(absolute).pipe(Effect.orElseSucceed(() => undefined))
+      if (real === undefined) return undefined
+      for (const readRoot of roots) {
+        const realRoot = yield* Effect.option(fs.realPath(readRoot))
+        if (realRoot._tag === 'None') continue
+        const relative = inside(realRoot.value, real)
+        if (relative !== undefined && !closed(relative)) return readRoot
+      }
+      return undefined
+    })
+
+  return Effect.fn('workspace resolve')(function* (input: string, access: Access = 'write') {
     const root = (yield* invoke(workspaceRoot, {})).root
     const absolute = path.isAbsolute(input) ? path.normalize(input) : path.resolve(root, input)
     const relative = inside(root, absolute)
-    if (relative === undefined) return yield* outside(input, root)
+    const elsewhere = Effect.gen(function* () {
+      const readRoot = access === 'read' ? yield* inReadRoot(absolute) : undefined
+      if (readRoot === undefined) return yield* outside(input, root, access)
+      return { root: readRoot, absolute, relative: absolute } satisfies Resolved
+    })
+    if (relative === undefined) return yield* elsewhere
     const realRoot = yield* fs.realPath(root).pipe(Effect.mapError(error => (isNotFound(error) ? missingRoot(root) : toFsFailure(root)(error))))
     const real = yield* realOfNearest(absolute).pipe(Effect.mapError(toFsFailure(input)))
-    if (real === undefined || inside(realRoot, real) === undefined) return yield* outside(input, root)
+    if (real === undefined || inside(realRoot, real) === undefined) return yield* elsewhere
     return { root, absolute, relative } satisfies Resolved
   })
 })

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceRoot } from '../src/contracts.ts'
+import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceReadRoots, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
 const threadA = agentIn('thread-a')
@@ -50,7 +50,7 @@ describe('fs.read', () => {
 
   it.live('refuses paths outside the workspace: parent traversal, foreign absolute paths and symbolic links', () =>
     Effect.gen(function* () {
-      const { kernel, fs, path, root } = yield* workspace({ files: { 'inside.txt': 'ok' } })
+      const { kernel, fs, path, root } = yield* workspace({ tools: { readRoots: [] }, files: { 'inside.txt': 'ok' } })
       const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-outside-' })
       yield* fs.writeFileString(path.join(outside, 'secret.txt'), 'secret')
       yield* fs.symlink(outside, path.join(root, 'escape'))
@@ -63,6 +63,33 @@ describe('fs.read', () => {
       assert.strictEqual(write._tag, 'PathOutsideWorkspace')
       assert.isFalse(yield* fs.exists(path.join(outside, 'missing.txt')))
       assert.strictEqual((yield* kernel.invoke(fsRead, { path: path.join(root, 'inside.txt') })).content, '1: ok')
+    }),
+  )
+
+  it.live('reads a file of a read root by its absolute path, but never its hidden top folders, a .env file or a write', () =>
+    Effect.gen(function* () {
+      const { fs, path } = yield* workspace()
+      const other = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-other-project-' })
+      yield* fs.makeDirectory(path.join(other, 'project/img'), { recursive: true })
+      yield* fs.makeDirectory(path.join(other, '.ssh'))
+      yield* fs.writeFileString(path.join(other, 'project/img/piece.txt'), 'piece')
+      yield* fs.writeFileString(path.join(other, 'project/.env'), 'TOKEN=x')
+      yield* fs.writeFileString(path.join(other, '.ssh/id_ed25519'), 'key')
+      const { kernel, root } = yield* workspace({ tools: { readRoots: [`${other}/`] } })
+      yield* fs.symlink(path.join(other, 'project'), path.join(root, 'linked'))
+      assert.deepStrictEqual(yield* kernel.invoke(workspaceReadRoots, {}), { roots: [other] })
+
+      const piece = path.join(other, 'project/img/piece.txt')
+      const read = yield* kernel.invoke(fsRead, { path: piece })
+      assert.strictEqual(read.content, '1: piece')
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'linked/img/piece.txt' })).content, '1: piece')
+      for (const target of [path.join(other, '.ssh/id_ed25519'), path.join(other, 'project/.env'), path.join(other, '..', 'elsewhere.txt')]) {
+        const error = yield* Effect.flip(kernel.invoke(fsRead, { path: target }))
+        assert.isTrue(error._tag === 'PathOutsideWorkspace' && error.hint.includes('readRoots'), target)
+      }
+      const write = yield* Effect.flip(kernel.invoke(fsWrite, { path: piece, content: 'changed' }))
+      assert.isTrue(write._tag === 'PathOutsideWorkspace' && write.hint.includes('Only reads reach other folders'))
+      assert.strictEqual(yield* fs.readFileString(piece), 'piece')
     }),
   )
 })
