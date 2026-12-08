@@ -20,6 +20,7 @@
     "./profile": "./src/profile.ts",
     "./render": "./src/render.ts",
     "./schema-fields": "./src/schema-fields.ts",
+    "./redacted-string": "./src/redacted-string.ts",
     "./secret-backends": "./src/secret-backends.ts",
     "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",

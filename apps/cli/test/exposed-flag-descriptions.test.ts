@@ -10,7 +10,7 @@ import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
  * The registry still carries undescribed flags (the cap below). It only goes down: annotate the Schema field and lower the
  * number in the same change, never raise it.
  */
-const undescribed = 587
+const undescribed = 586
 
 const blankFlags = () =>
   builtinOperations.flatMap(operation =>
@@ -52,5 +52,11 @@ describe('a generated flag describes itself', () => {
     })
     const thread = 'Thread id, as `mao threads list` prints it; omitted reads $MAO_THREAD_ID.'
     for (const operation of ['threads.get', 'threads.archive', 'threads.unarchive']) assert.deepStrictEqual(described(operation), { thread })
+  })
+
+  it('describes a redacted field: a pasted secret keeps its text in the flag help', () => {
+    // Effect writes a transformation's JSON Schema from its encoded side, so `RedactedFromValue(String).annotate(…)`
+    // printed `--value string (required)` with an empty column; `RedactedString` carries the text on both sides.
+    assert.strictEqual(described('secrets.set')['value'], 'The credential. The CLI reads it from a prompt or stdin, never a flag.')
   })
 })

@@ -1,6 +1,7 @@
 import { contribute, defineOperation, type EachContribution, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
+import { RedactedString } from './redacted-string.ts'
 
 /** The alias a `secret:ALIAS` reference names, without the prefix (`secret:ANTHROPIC_API_KEY` is `ANTHROPIC_API_KEY`). */
 const SecretAlias = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/)).annotate({
@@ -89,7 +90,7 @@ export const secretsSet = defineOperation({
   description:
     'Stores a pasted credential in the first ready backend (or the one secret-stores.writeTo names) and answers the secret:ALIAS reference to configure in its place. The value never comes back: not to the caller, a log or a span. Runs only when the user asked.',
   input: Schema.Struct({
-    value: Schema.RedactedFromValue(Schema.String).annotate({ description: 'The credential. The CLI reads it from a prompt or stdin, never a flag.' }),
+    value: RedactedString('The credential. The CLI reads it from a prompt or stdin, never a flag.'),
     alias: Schema.optionalKey(SecretAlias),
     for: Schema.optionalKey(SecretProvider),
     replace: Schema.optionalKey(
