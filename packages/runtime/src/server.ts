@@ -22,6 +22,7 @@ import { withLocalParticipant } from './participant.ts'
 import { loadPluginEffect } from './plugin-load.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 import { Secrets } from './secrets.ts'
+import { httpStreamsRoute } from './http-streams-mount.ts'
 import { shareLinksRoute } from './share-links-mount.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { webhookRoute } from './webhook-mount.ts'
@@ -66,6 +67,7 @@ export const routesFor = (options: {
       ...(prefix === undefined ? [] : [webhookRoute({ kernel: options.kernel, prefix })]),
       artifactsRoute({ kernel: options.kernel }),
       shareLinksRoute({ kernel: options.kernel }),
+      httpStreamsRoute({ kernel: options.kernel }),
       ...(tokens === undefined ? [] : [cacheRoute({ kernel: options.kernel, readToken: tokens.readToken, writeToken: tokens.writeToken })]),
     ],
     mcpPath: mcpEndpoint(options.config),
@@ -209,7 +211,7 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
 const browserAddress = (config: MaocodeConfig, bound: RunningServer): Option.Option<string> =>
   wildcardHosts.has(config.server.host) ? Option.none() : Option.some(bound.url.replace(/^https?:\/\//u, ''))
 
-const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
+const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String) })
 
 const admin = new Set(adminOperations)
 
@@ -378,7 +380,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   // `tools.ids` per generation: a plugin that exposes an operation (or a reload that drops one) changes what `@tools` serves.
   const refreshTools = options.kernel.invokeEncoded('tools.ids', {}).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(ToolIds)),
-    Effect.map(list => new Set(list.operations)),
+    Effect.map(list => new Set([...list.operations, ...list.views])),
     withLocalParticipant({ participant: options.config.participant, project: null }),
     Effect.tap(ids =>
       Effect.sync(() => {

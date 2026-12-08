@@ -12,6 +12,7 @@ import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
 import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import { httpStreams, httpStreamsBase } from '@maocode/runtime-contracts/http-streams'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type
@@ -148,6 +149,7 @@ export const runtimePlugin = (
       pluginsEnable,
       pluginsDisable,
       notificationsAudience,
+      httpStreams,
     ],
     setup: Effect.gen(function* () {
       const trust = yield* TrustStore
@@ -168,6 +170,7 @@ export const runtimePlugin = (
             : Effect.succeed(project)
       return [
         ...(yield* pluginSwitch),
+        httpStreamsBase,
         contribute(runtimeInfo).impl({ name: 'runtime', run: () => Ref.get(info) }),
         // What no roster plugin's `around` decided: refused with the plugins that decide audiences, never guessed.
         contribute(notificationsAudience).impl({

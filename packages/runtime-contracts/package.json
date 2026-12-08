@@ -44,7 +44,8 @@
     "./usage": "./src/usage.ts",
     "./usage-purpose": "./src/usage-purpose.ts",
     "./page-commands": "./src/page-commands.ts",
-    "./which": "./src/which.ts"
+    "./which": "./src/which.ts",
+    "./http-streams": "./src/http-streams.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

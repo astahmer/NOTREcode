@@ -96,6 +96,7 @@ export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, re
 export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, PendingRestart } from './live-config.ts'
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
 export type { MountedApp, MountedRoute, ServerControl, ServerHandoff } from './server.ts'
+export { httpStreamsRoute } from './http-streams-mount.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsContracts, operationsExplain, operationsList, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
 export {
