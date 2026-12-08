@@ -27,13 +27,18 @@ export const scrub = (state: Pick<ScratchState, 'dir' | 'url' | 'wsUrl'>, text: 
  * Runs the real `mao` (`apps/cli/src/main.ts`) on the scratch home, from the empty scratch project, in the sealed
  * environment, and appends `$ mao …`, its output and its exit code to `<evidence>/cli.txt`.
  */
-export const mao = Effect.fn('scratch mao')(function* (options: { readonly state: ScratchState; readonly args: ReadonlyArray<string> }) {
+export const mao = Effect.fn('scratch mao')(function* (options: {
+  readonly state: ScratchState
+  readonly args: ReadonlyArray<string>
+  /** `mao --pass-env …`: variables this call also gets (a `secret:ALIAS` the CLI's own kernel resolves), never printed. */
+  readonly passed?: Readonly<Record<string, string>> | undefined
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const host = yield* Host
   const layout = yield* Scratch.layout
-  const env = yield* Scratch.sealedEnvironment(options.state)
+  const env = { ...(yield* Scratch.sealedEnvironment(options.state)), ...options.passed }
   const recording = yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
@@ -311,6 +316,18 @@ const clickAndAwaitDialog = async (page: Page, control: Locator): Promise<void> 
   await before.dispose()
 }
 
+/**
+ * What `--click <text>` and `--phone-tap <name>` press: the first visible element whose text or accessible label is
+ * exactly that. A phone keeps the desktop sidebar's hidden copy of a thread title before its switcher row, and draws its
+ * switcher tabs (Threads) as icons named only by `aria-label`.
+ */
+const visibleNamed = (page: Page, name: string): Locator =>
+  page
+    .getByText(name, { exact: true })
+    .or(page.getByLabel(name, { exact: true }))
+    .filter({ visible: true })
+    .first()
+
 /** Runs the ordered steps on one viewport's page; a dialog opened by an earlier step scopes the later ones. */
 const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<void> => {
   for (const step of steps) {
@@ -325,7 +342,7 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
     try {
       switch (step.kind) {
         case 'text':
-          await page.getByText(step.text, { exact: true }).first().click()
+          await visibleNamed(page, step.text).click()
           break
         case 'select':
           await clickAndAwaitDialog(page, await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector)))
@@ -346,6 +363,12 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
       throw error instanceof ScratchFailure ? error : new Error(`${label}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
     }
   }
+}
+
+/** A capture's steps on a page, and what a text step presses: the shot runs them, tests drive them on a set page. */
+export class ShotSteps {
+  static readonly run = runSteps
+  static readonly visibleNamed = visibleNamed
 }
 
 /**
@@ -448,7 +471,7 @@ export const shoot = Effect.fn('scratch shot')(function* (
           // interrupt all reach this capture, and the page it names is closed by the scope.
           yield* waitConnected({ page, file, log: options.log, refused })
           const phoneTap = options.phoneTap
-          if (phoneTap !== undefined && viewport.touch) yield* attempt(() => page.getByText(phoneTap, { exact: true }).first().click())
+          if (phoneTap !== undefined && viewport.touch) yield* attempt(() => visibleNamed(page, phoneTap).click())
           yield* attempt(() => runSteps(page, options.steps))
           const expected = options.expect
           if (expected !== undefined) {

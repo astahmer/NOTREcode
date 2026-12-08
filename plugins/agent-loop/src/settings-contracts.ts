@@ -22,6 +22,14 @@ const PickedAccount = AccountChoice.annotate({ [settingKindKey]: 'account' })
  * `always`: deferred: the model gets `tools_search`, and the full schemas of what a search found from the next step on.
  * `off`: every catalog tool is in every model call.
  */
+/**
+ * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
+ * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
+ * `fs.reveal` opens the server's file manager for the installation's own user only and refuses an agent, so it stays out.
+ * An agent that names its own `tools` gets it only by naming it in `deferredTools` (the web dev agent does).
+ */
+export const defaultAgentCatalog: ReadonlyArray<string> = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']
+
 export const DeferredMode = Schema.Literals(['auto', 'always', 'off'])
 export type DeferredMode = typeof DeferredMode.Type
 

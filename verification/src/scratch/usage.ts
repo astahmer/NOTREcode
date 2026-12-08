@@ -34,7 +34,9 @@ One scripted scratch maocode instance: web + kernel on --port 0, its own MAOCODE
   gc [--dry-run] [--tmp <dir>]             stop and delete every scratch instance whose owner process is gone or whose
                                            lease expired: exactly its recorded process group, through \`down\`
   doctor --dir <dir>                       read-only health: process group, page, home, scripted model
-  mao --dir <dir> -- <mao args…>           run the real CLI on the scratch home; appended to <evidence>/cli.txt
+  mao --dir <dir> [--pass-env NAME,…] -- <mao args…>
+                                           run the real CLI on the scratch home; appended to <evidence>/cli.txt;
+                                           --pass-env hands this call those variables too, as up does
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
                                            [--select <css>] [--role <role>:<name>] [--phone-tap <button>]
                                            [--viewport desktop|phone|both]

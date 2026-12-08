@@ -658,7 +658,8 @@ const program = Effect.gen(function* () {
       return yield* runDoctor((yield* usedState(parsed)).dir, json).pipe(Effect.asVoid)
     case 'mao': {
       const state = yield* usedState(parsed)
-      const recording = yield* mao({ state, args: parsed.rest })
+      const passed = yield* Scratch.passedEnvironment({ names: parsed.flags.get('--pass-env'), env: yield* (yield* Host).env })
+      const recording = yield* mao({ state, args: parsed.rest, passed })
       yield* Console.log(json ? JSON.stringify(recording) : recording.output)
       if (recording.exitCode !== 0) return yield* new ScratchFailure({ message: `mao exited ${recording.exitCode}`, hint: 'The output above names the fix.' })
       return

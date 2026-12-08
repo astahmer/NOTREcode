@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { ScriptFile, SerializedTurn, toTurn } from '../src/settings.ts'
+import { ScriptedScript, ScriptFile, SerializedTurn } from '../src/settings.ts'
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(ScriptFile))
 
@@ -23,15 +23,18 @@ describe('the scripted-model script file', () => {
   it.effect('maps only the fields a turn sets, so an omitted usage reports none', () =>
     Effect.gen(function* () {
       const turn = yield* Schema.decodeUnknownEffect(SerializedTurn)({ text: ['hi'], match: 'x' })
-      assert.deepStrictEqual(toTurn(turn), { text: ['hi'] })
-      assert.deepStrictEqual(toTurn({ ...turn, usage: { inputTokens: 4, outputTokens: 2 } }), { text: ['hi'], usage: { inputTokens: 4, outputTokens: 2 } })
+      assert.deepStrictEqual(ScriptedScript.toTurn(turn), { text: ['hi'] })
+      assert.deepStrictEqual(ScriptedScript.toTurn({ ...turn, usage: { inputTokens: 4, outputTokens: 2 } }), {
+        text: ['hi'],
+        usage: { inputTokens: 4, outputTokens: 2 },
+      })
     }),
   )
 
   it('keeps a tool call id when the script names one, and the params it was written with', () => {
-    assert.deepStrictEqual(toTurn({ toolCalls: [{ id: 'call-1', name: 'bash', params: { command: 'ls' } }] }), {
+    assert.deepStrictEqual(ScriptedScript.toTurn({ toolCalls: [{ id: 'call-1', name: 'bash', params: { command: 'ls' } }] }), {
       toolCalls: [{ id: 'call-1', name: 'bash', params: { command: 'ls' } }],
     })
-    assert.deepStrictEqual(toTurn({ toolCalls: [{ name: 'bash', params: {} }] }), { toolCalls: [{ name: 'bash', params: {} }] })
+    assert.deepStrictEqual(ScriptedScript.toTurn({ toolCalls: [{ name: 'bash', params: {} }] }), { toolCalls: [{ name: 'bash', params: {} }] })
   })
 })

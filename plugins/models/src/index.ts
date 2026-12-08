@@ -1,6 +1,6 @@
 export { defaultRetry, ModelsConfig, modelsConfig, type RetrySettings, retrySettings } from './config.ts'
 export { Account } from './contracts.ts'
-export { ModelsSettings, ScriptFile, type ScriptedFailure, type ScriptedStep, SerializedTurn, type ScriptedTurn, toTurn } from './settings.ts'
+export { ModelsSettings, ScriptFile, type ScriptedFailure, ScriptedScript, type ScriptedStep, SerializedTurn, type ScriptedTurn } from './settings.ts'
 export {
   CatalogRefresh,
   CatalogRefreshFailed,

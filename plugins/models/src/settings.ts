@@ -138,7 +138,7 @@ export const ScriptFile = Schema.Union([
 type ScriptedToolCall = NonNullable<ScriptedTurn['toolCalls']>[number]
 
 /** The turn a script file line describes: every field it sets, none it leaves out (a turn reports no usage it omitted). */
-export const toTurn = (turn: SerializedTurn): ScriptedTurn => {
+const toTurn = (turn: SerializedTurn): ScriptedTurn => {
   const built: { -readonly [Key in keyof ScriptedTurn]: ScriptedTurn[Key] } = {}
   if (turn.reasoning !== undefined) built.reasoning = turn.reasoning
   if (turn.text !== undefined) built.text = turn.text
@@ -150,4 +150,73 @@ export const toTurn = (turn: SerializedTurn): ScriptedTurn => {
   if (turn.fail !== undefined) built.fail = turn.fail
   if (turn.failAfterParts !== undefined) built.failAfterParts = turn.failAfterParts
   return built
+}
+
+const badMatch = (turns: ReadonlyArray<SerializedTurn>): string | undefined =>
+  turns.find(turn => {
+    if (turn.match === undefined) return false
+    try {
+      new RegExp(turn.match, 'u')
+      return false
+    } catch {
+      return true
+    }
+  })?.match
+
+/**
+ * The `<thread-lineage>` turn the agent loop inserts before a child's own message. It names the parent's
+ * title, so it would route every subagent to its coordinator's turns; the child's conversation starts at its task.
+ */
+const isLineageTurn = (message: ModelRequest['messages'][number]) =>
+  message.role === 'user' && typeof message.content === 'string' && message.content.startsWith('<thread-lineage>')
+
+/** The text a `match` is tested against: the first user message of the request, else every message. */
+const conversationOf = (request: ModelRequest) => {
+  const first = request.messages.find(message => message.role === 'user' && !isLineageTurn(message))
+  return JSON.stringify(first === undefined ? request.messages : first.content)
+}
+
+/**
+ * Routes each call to the first unplayed turn whose `match` fits its conversation. Every call still consumes one step,
+ * so the script length bounds the calls as before; a call no turn fits gets a text saying so.
+ *
+ * A process reads the script afresh, so a conversation first seen here may have been answered by another process
+ * already (a run approved with `mao runs approve` resumes in a new one): its earlier assistant replies mark that many
+ * of its turns as played.
+ */
+const routed = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedStep> => {
+  const remaining = turns.map(turn => ({ turn, pattern: turn.match === undefined ? undefined : new RegExp(turn.match, 'u') }))
+  const seen = new Set<string>()
+  const pick = (request: ModelRequest): ScriptedTurn => {
+    const conversation = conversationOf(request)
+    if (!seen.has(conversation)) {
+      seen.add(conversation)
+      const answered = request.messages.filter(message => message.role === 'assistant').length
+      for (let played = 0; played < answered; played++) {
+        const earlier = remaining.findIndex(entry => entry.pattern !== undefined && entry.pattern.test(conversation))
+        if (earlier < 0) break
+        remaining.splice(earlier, 1)
+      }
+    }
+    const at = remaining.findIndex(entry => entry.pattern === undefined || entry.pattern.test(conversation))
+    const [found] = at < 0 ? [] : remaining.splice(at, 1)
+    return found === undefined ? { text: [`(no scripted turn left for this conversation: ${conversation.slice(0, 80)})`] } : toTurn(found.turn)
+  }
+  return turns.map(() => pick)
+}
+
+/** A `MAOCODE_SCRIPTED_MODEL` script as its readers (`mao` and the web dev server) play it. */
+export class ScriptedScript {
+  /** The turn a script file line describes: every field it sets, none it leaves out (a turn reports no usage it omitted). */
+  static readonly toTurn = toTurn
+
+  /** The first `match` that is not a regular expression, so a reader refuses the file before anything starts. */
+  static readonly badMatch = badMatch
+
+  /**
+   * The steps a script plays: a flat queue in file order, or, as soon as one turn has a `match`, each call routed to
+   * its own conversation's turns. Check the patterns with `badMatch` first.
+   */
+  static readonly steps = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedStep> =>
+    turns.some(turn => turn.match !== undefined) ? routed(turns) : turns.map(toTurn)
 }

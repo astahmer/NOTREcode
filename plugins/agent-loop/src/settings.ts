@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound, type AgentRoute } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'
 import type { ReasoningEffort } from '@maocode/models/contracts'
-import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
+import { type AgentLoopSettings, type CompactionSettings, defaultAgentCatalog, type DeferredMode, type EditFormat } from './settings-contracts.ts'
 import { modelRetryDefaults, type ModelRetrySettings } from './model-retry.ts'
 import { PreExpiryCache } from './pre-expiry-compaction.ts'
 
@@ -45,13 +45,6 @@ export const optionalDefaultTools = [
   // Vision for blind models (`@maocode/vision`): its around removes the tool from requests to a model that reads images.
   'vision.look',
 ] as const
-
-/**
- * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
- * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.
- * `fs.reveal` opens the server's file manager for the installation's own user only and refuses an agent, so it stays out.
- */
-const defaultDeferredTools = ['@exposed', 'mcp.*', '!mcp.servers.*', '!tools.list', '!tools.call', '!tools.surface', '!fs.reveal']
 
 interface ResolvedDeferral {
   readonly mode: DeferredMode
@@ -217,7 +210,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     usesDefaultTools: definition.tools === undefined,
     deferral: {
       mode: definition.deferred ?? settings.deferred ?? 'auto',
-      catalog: definition.deferredTools ?? (definition.tools === undefined ? defaultDeferredTools : []),
+      catalog: definition.deferredTools ?? (definition.tools === undefined ? defaultAgentCatalog : []),
       maxTools: definition.deferThreshold?.tools ?? 8,
       maxTokens: definition.deferThreshold?.tokens ?? 2_000,
     },

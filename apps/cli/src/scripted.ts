@@ -1,61 +1,9 @@
-import type { ModelRequest } from '@maocode/models/contracts'
-import { type ScriptedStep, type ScriptedTurn, ScriptFile, SerializedTurn, toTurn } from '@maocode/models/settings'
+import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@maocode/models/settings'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
 /** The environment variable that points at a JSON script of model turns. */
 const scriptedModelVariable = 'MAOCODE_SCRIPTED_MODEL'
-
-const isPattern = (source: string) => {
-  try {
-    new RegExp(source, 'u')
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * The `<thread-lineage>` turn the agent loop inserts before a child's own message. It names the parent's
- * title, so it would route every subagent to its coordinator's turns; the child's conversation starts at its task.
- */
-const isLineageTurn = (message: ModelRequest['messages'][number]) =>
-  message.role === 'user' && typeof message.content === 'string' && message.content.startsWith('<thread-lineage>')
-
-/** The text a `match` is tested against: the first user message of the request, else every message. */
-const conversationOf = (request: ModelRequest) => {
-  const first = request.messages.find(message => message.role === 'user' && !isLineageTurn(message))
-  return JSON.stringify(first === undefined ? request.messages : first.content)
-}
-
-/**
- * Routes each call to the first unplayed turn whose `match` fits its conversation. Every call still consumes one step,
- * so the script length bounds the calls as before; a call no turn fits gets a text saying so.
- *
- * Each `mao` process reads the script afresh, so a conversation first seen here may have been answered by another
- * process already (a run approved with `mao runs approve` resumes in a new one): its earlier assistant replies mark that
- * many of its turns as played.
- */
-const routed = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedStep> => {
-  const remaining = turns.map(turn => ({ turn, pattern: turn.match === undefined ? undefined : new RegExp(turn.match, 'u') }))
-  const seen = new Set<string>()
-  const pick = (request: ModelRequest): ScriptedTurn => {
-    const conversation = conversationOf(request)
-    if (!seen.has(conversation)) {
-      seen.add(conversation)
-      const answered = request.messages.filter(message => message.role === 'assistant').length
-      for (let played = 0; played < answered; played++) {
-        const earlier = remaining.findIndex(entry => entry.pattern !== undefined && entry.pattern.test(conversation))
-        if (earlier < 0) break
-        remaining.splice(earlier, 1)
-      }
-    }
-    const at = remaining.findIndex(entry => entry.pattern === undefined || entry.pattern.test(conversation))
-    const [found] = at < 0 ? [] : remaining.splice(at, 1)
-    return found === undefined ? { text: [`(no scripted turn left for this conversation: ${conversation.slice(0, 80)})`] } : toTurn(found.turn)
-  }
-  return turns.map(() => pick)
-}
 
 const invalid = (file: string, message: string) =>
   cliErrors.failure(
@@ -93,8 +41,7 @@ export const loadScriptedTurns: Effect.Effect<ScriptedModel | undefined, CliFail
   const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ScriptFile))(text).pipe(Effect.mapError(error => invalid(file, error.message)))
   const turns = Schema.is(Schema.Array(SerializedTurn))(decoded) ? decoded : decoded.turns
   const name = Schema.is(Schema.Array(SerializedTurn))(decoded) ? undefined : decoded.model
-  for (const turn of turns)
-    if (turn.match !== undefined && !isPattern(turn.match)) return yield* invalid(file, `match ${JSON.stringify(turn.match)} is not a regular expression`)
-  const steps = turns.some(turn => turn.match !== undefined) ? routed(turns) : turns.map(toTurn)
-  return { turns: steps, model: name === undefined ? undefined : `scripted/${name}` }
+  const bad = ScriptedScript.badMatch(turns)
+  if (bad !== undefined) return yield* invalid(file, `match ${JSON.stringify(bad)} is not a regular expression`)
+  return { turns: ScriptedScript.steps(turns), model: name === undefined ? undefined : `scripted/${name}` }
 })

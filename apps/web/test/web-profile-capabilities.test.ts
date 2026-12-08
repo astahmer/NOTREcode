@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
+import { defaultAgentCatalog } from '@maocode/agent-loop/settings'
 import { serverCapabilities } from '@maocode/capability-builtins'
-import { webBuiltins } from '../src/server/profile.ts'
+import { devAgent, webBuiltins } from '../src/server/profile.ts'
 
 /**
  * The web dev entry is what a scratch instance serves, and `mao plugins list` on that home reads the CLI's defaults:
@@ -16,5 +17,12 @@ describe('the web dev profile', () => {
     const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project', coreTools: false }).map(entry => entry.id))
     const missing = serverCapabilities.filter(capability => ids.has(capability) && !enabled.has(capability))
     assert.deepStrictEqual(missing, [], 'no capability the server loads is off in the dev entry')
+  })
+
+  it("keeps the default agent's catalog, so a scratch agent reaches a plugin's tools through tools_search as on `mao serve`", () => {
+    // An agent that names its `tools` gets no catalog unless it names one too: the dev agent then had no tools_search,
+    // and a scripted `whiteboard_draw` call on a scratch instance was refused as a tool the turn did not offer.
+    assert.deepStrictEqual(devAgent(false).deferredTools, defaultAgentCatalog)
+    assert.include(defaultAgentCatalog, '@exposed')
   })
 })

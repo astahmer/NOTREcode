@@ -1,4 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { defaultAgentCatalog } from '@maocode/agent-loop/settings'
 import { capabilityBuiltins } from '@maocode/capability-builtins/builtins'
 import { type Capability, serverCapabilities } from '@maocode/capability-builtins'
 import { withConfigBuiltin } from '@maocode/config/builtin'
@@ -11,6 +12,17 @@ const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify', 'goa
 
 /** Read-only file tools, offered by `--core-tools` so a real model can inspect the project without a guard. */
 const coreReadTools: ReadonlyArray<string> = ['fs.read', 'fs.glob', 'fs.grep']
+
+/**
+ * The dev app's one agent: the demo tools always offered (and, with `--core-tools`, the read-only file tools), plus the
+ * catalog `mao serve`'s default agent has, behind `tools_search`. Naming `tools` alone leaves an agent with no catalog,
+ * so a scratch instance could never show a plugin's tool call (a whiteboard drawing) the way a real server does.
+ */
+export const devAgent = (coreTools: boolean) => ({
+  id: 'default',
+  tools: coreTools ? [...demoAgentTools, ...coreReadTools] : [...demoAgentTools],
+  deferredTools: defaultAgentCatalog,
+})
 
 export interface WebProfileOptions {
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
@@ -49,8 +61,7 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
       // The scripted provider lists both ids the dev UI switches a thread's model between; a turn that names none
       // starts on the first, which the agent-loop entry resolves.
       scriptedModelIds: ['default', 'alt'],
-      // The dev app's one agent, with the demo tools and (with `--core-tools`) the read-only file tools.
-      agentLoop: { agents: [{ id: 'default', tools: options.coreTools ? [...demoAgentTools, ...coreReadTools] : [...demoAgentTools] }] },
+      agentLoop: { agents: [devAgent(options.coreTools)] },
       // The dev app renders the web shell: the agent loop serves its timeline views from its own `ui/` folder.
       webUi: true,
     }),
