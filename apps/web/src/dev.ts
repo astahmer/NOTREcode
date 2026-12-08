@@ -303,6 +303,11 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const extraPlugins = safe ? [] : yield* devPlugins
   if (safe) yield* Console.error(safeModeNotice)
 
+  // A plugin file under a plugin directory imports maocode's packages through shims that read this process's copies, as
+  // under `mao serve` (`apps/cli/src/start.ts`): without it the dev kernel refuses every plugin file that imports one.
+  const { registerPluginApiModules } = yield* Effect.promise(() => import('@maocode/runtime/plugin-api-registry'))
+  registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
   const runtimeContext = yield* Layer.build(
     server({

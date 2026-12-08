@@ -216,6 +216,35 @@ const importModuleBody = async (options: {
   throw new Error(refusal)
 }
 
+/** The page's one `<style>` per prebuilt island stylesheet, replaced when a new build of the island loads. */
+const adoptIslandStyle = (name: string, sheet: string) => {
+  if (typeof document === 'undefined') return
+  const found = Array.from(document.head.querySelectorAll('style[data-mao-island-style]')).find(node => node.getAttribute('data-mao-island-style') === name)
+  const node = found ?? document.head.appendChild(document.createElement('style'))
+  node.setAttribute('data-mao-island-style', name)
+  if (node.textContent !== sheet) node.textContent = sheet
+}
+
+/**
+ * Imports a prebuilt island from its source text (`Island.path`): built with `@maocode/web/island-build`, it reads the
+ * page's lent modules at load time, and its default export is an `IslandModule`, like a bundled island's.
+ */
+const importPrebuiltIsland = async <R>(options: {
+  readonly plugin: string
+  readonly name: string
+  readonly source: string
+  readonly style: string | undefined
+}): Promise<IslandModule<unknown, R | IslandParams>> => {
+  if (options.style !== undefined) adoptIslandStyle(options.name, options.style)
+  const module: unknown = await import(/* @vite-ignore */ `data:text/javascript;base64,${toBase64(options.source)}`)
+  const island = typeof module === 'object' && module !== null && 'default' in module ? module.default : undefined
+  if (isIslandModule(island)) return island
+  throw new UiModuleUnavailable({
+    message: `the island ${options.name} of plugin ${options.plugin} has no default export { component, events }`,
+    hint: "Default-export the island module (an Effect UI component and its events schema), rebuild it with the plugin's island build, then reload the panel.",
+  })
+}
+
 /** Whether a frame may call `operation`: an exact id or a `prefix.*` grant. */
 const granted = (allowed: ReadonlyArray<string>, operation: string) =>
   allowed.some(grant => grant === operation || (grant.endsWith('.*') && operation.startsWith(grant.slice(0, -1))))
@@ -500,7 +529,14 @@ const registerContributions = <R>(options: {
     readonly panel: boolean
     /** The slot a slot item is drawn in; a panel kind has none. */
     readonly slot?: string | undefined
+    /** A prebuilt island already imported from the plugin's folder (`Island.path`); absent, the page's bundle answers. */
+    readonly prebuilt?: IslandModule<unknown, R | IslandParams> | undefined
   }) => Promise<IslandModule<unknown, R | IslandParams>>
+  /**
+   * Lends the page's own modules to a prebuilt island (`@maocode/web-plugin/shared-modules`): resolves once
+   * `globalThis.__maocodeWebApi` answers them. Absent, a prebuilt island is refused, naming the update.
+   */
+  readonly lend?: () => Promise<void>
   /** Effect UI's namespaces; absent on a page without them. */
   readonly effectUi?: PluginEffectUi
   readonly invoke: Invoke
@@ -530,15 +566,17 @@ const registerContributions = <R>(options: {
         return builtin === undefined ? Promise.reject(new Error(`the page has no built-in view ${source.id}; update the web app`)) : builtin()
       }
       case 'Island': {
-        const island = options.island?.({
-          id: entry.id,
-          module: source.module,
-          panel: entry._tag === 'PanelKind',
-          slot: entry._tag === 'SlotItem' ? entry.slot : undefined,
-        })
-        return island === undefined
-          ? Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
-          : island.then(module => islandBody({ id: entry.id, island: module, search }))
+        const host = options.island
+        if (host === undefined) return Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
+        const request = { id: entry.id, module: source.module, panel: entry._tag === 'PanelKind', slot: entry._tag === 'SlotItem' ? entry.slot : undefined }
+        const { path, style } = source
+        if (path === undefined) return host(request).then(module => islandBody({ id: entry.id, island: module, search }))
+        const lend = options.lend
+        if (lend === undefined) return Promise.reject(new Error(`this page cannot host the prebuilt island ${entry.plugin}/${path}; update the web app`))
+        return Promise.all([read(entry.plugin, path), style === undefined ? Promise.resolve(undefined) : read(entry.plugin, style), lend()])
+          .then(([code, sheet]) => importPrebuiltIsland<R>({ plugin: entry.plugin, name: `${entry.plugin}/${path}`, source: code, style: sheet }))
+          .then(prebuilt => host({ ...request, prebuilt }))
+          .then(module => islandBody({ id: entry.id, island: module, search }))
       }
       case 'Module': {
         const name = `${entry.plugin}/${source.path}`
@@ -646,14 +684,14 @@ const registeredBy = new WeakMap<object, Map<string, () => void>>()
 
 /**
  * What besides the entry itself decides how its body loads: the plugin's version for code loaded from the plugin's folder
- * (a module, a frame), which a new version may change, and the grants a frame's calls are filtered by. A Builtin or an
+ * (a module, a frame, a prebuilt island), which a new version may change, and the grants a frame's calls are filtered by. A Builtin or an
  * Island is bundled with the page, so neither a version nor the grants moving for another reason (an MCP server added
  * gives mcp a new version and new operations) remounts it and loses its state.
  */
 const loadInputs = (input: { readonly entry: UiContribution; readonly version: string; readonly grants: ReadonlyArray<string> }) => {
   const source = 'source' in input.entry ? input.entry.source : undefined
   if (source?._tag === 'Frame') return [input.version, input.grants]
-  return source?._tag === 'Module' ? [input.version, []] : ['', []]
+  return source?._tag === 'Module' || (source?._tag === 'Island' && source.path !== undefined) ? [input.version, []] : ['', []]
 }
 
 /**
@@ -686,4 +724,4 @@ const syncContributions = <R>(
 }
 
 /** Plugin UI sources on the Effect UI registry: module, island and frame bodies, grants, registration from `ui.contributions`. */
-export const PluginUi = { importModuleBody, sharedApi, granted, grantTable, frameBody, registerContributions, syncContributions }
+export const PluginUi = { importModuleBody, importPrebuiltIsland, sharedApi, granted, grantTable, frameBody, registerContributions, syncContributions }

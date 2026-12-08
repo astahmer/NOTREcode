@@ -15,6 +15,7 @@ const notComponents = new Map<string, string>(
   Object.entries({
     '@maocode/web-plugin': 'the island contract (IslandParams, IslandEvents)',
     '@maocode/web-plugin/island-params': 'param decoding',
+    '@maocode/web-plugin/shared-modules': 'what the page lends prebuilt islands, as data',
     '@maocode/web-plugin/url': 'link parameters',
     '@maocode/web-plugin/url-state': 'URL state',
     '@maocode/web-plugin/address-changes': 'address bar events',

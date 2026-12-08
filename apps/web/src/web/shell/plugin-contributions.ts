@@ -45,6 +45,8 @@ export const makePluginContributions = (registry: ShellRegistry) => (generation:
         ViewTables.drewPlugin(entry)
         return ViewTables.plugins().then(loaders => import('./plugin-island.ts').then(module => module.pluginIsland({ entry, loaders, registry })))
       },
+      // A prebuilt island (a plugin the page does not bundle) reads the page's own modules: the table loads with the first one.
+      lend: () => import('./lend-modules.ts').then(module => module.lendPageModules()),
       effectUi: pluginEffectUi,
       invoke: client.invoke,
       invokeById: client.invokeById,

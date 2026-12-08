@@ -1,7 +1,18 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
-import { kitSourcesFile, pluginIslandsFile, renderKitSources, renderPluginIslands, renderThemeDecorations, themeDecorationsFile } from './generate.ts'
+import {
+  kitSourcesFile,
+  lentMembersFile,
+  pluginIslandsFile,
+  pluginWebApiFile,
+  renderKitSources,
+  renderLentMembers,
+  renderPluginIslands,
+  renderPluginWebApi,
+  renderThemeDecorations,
+  themeDecorationsFile,
+} from './generate.ts'
 
 class IslandTableStale extends Schema.TaggedError<IslandTableStale>()('IslandTableStale', { message: Schema.String }) {}
 
@@ -14,6 +25,8 @@ const program = Effect.gen(function* () {
     [path.join(root, pluginIslandsFile), yield* renderPluginIslands(root)],
     [path.join(root, themeDecorationsFile), yield* renderThemeDecorations(root)],
     [path.join(root, kitSourcesFile), yield* renderKitSources(root)],
+    [path.join(root, pluginWebApiFile), renderPluginWebApi()],
+    [path.join(root, lentMembersFile), renderLentMembers()],
   ] as const
   for (const [file, generated] of outputs) {
     if (!args.includes('--check')) yield* fs.writeFileString(file, generated)

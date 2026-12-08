@@ -36,7 +36,12 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 4. `onboarding` (not needed here) adds guided setup steps: see the greeter example in the manager's README.
 
 The `package.json` beside it holds nothing maocode-specific: maocode, Effect and the kernel are peers the installation
-provides.
+provides. A plugin imports these, and the installation answers each with the copy it runs, so services and schemas are
+the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, `@maocode/kernel`,
+`@maocode/runtime`, `@maocode/mcp`, `@maocode/mcp/contracts`, `@maocode/storage`, `@maocode/tools-core/workspace`,
+`@maocode/docklayout/contracts`, `@maocode/docklayout/serve-ui` and `@maocode/runtime-contracts/` `ui`, `http-streams`, `page-commands`,
+`redacted-string`, `secrets` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
+beside itself.
 
 <!-- include: hello-plugin/package.json -->
 
@@ -80,7 +85,10 @@ transform or watch any operation, yours or another plugin's ([kernel README](../
 `exposeTools` is the one declaration that puts an operation on every channel (golden rule 3): an agent tool, an MCP
 tool on the built-in server, a generated `mao` command with flags from its Schema and completions, and a web palette
 action. An operation you keep local still gets classified, with the reason:
-`{ _tag: 'Internal', operation, reason }`.
+`{ _tag: 'Internal', operation, reason }`. An operation only your own views call (a panel's live feed, a stream it
+plays) is `{ _tag: 'View', operation, reason }`: a client granted `@tools` (the web page) reaches it as it reaches your
+tools, and it is never offered as a tool, so a plugin installed from outside maocode needs no line in the runtime's
+exposure lists.
 
 Each `Tool` entry may carry ([plugins/mcp/README.md](../../plugins/mcp/README.md#exposure-entries-render-cli-complete)):
 
@@ -280,15 +288,25 @@ button {
 
 The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
 
-6. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its
+6. **A full Effect UI view outside the page's bundle** ships as a prebuilt island:
+   `{ _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js', style: 'ui/panel.css' }`. Write the view as a
+   bundled plugin does (`src/ui/panel.ts`, default-exporting its `IslandModule`, importing `@effect/ui`,
+   `@maocode/web-plugin`, `css` from `@maocode/design/css`), and build it with
+   `buildIslands({ root, islands: [{ entry: 'src/ui/panel.ts', name: 'panel' }], watch? })` from
+   `@maocode/web/island-build`: the page lends its own instances of what `LentModules` in
+   `@maocode/web-plugin/shared-modules` lists, so the view's `KernelClient` and `IslandParams` are the page's, and the
+   build refuses an `effect` member the page does not lend. Everything else the view imports is bundled into the one file.
+   With `plugins.imports: 'closure'`, `watch: true` rebuilds on save and the open panel loads the new build
+   ([hot reload](hot-reload.md#multi-file-local-plugins)).
+7. **First-party plugins ship `Module` bodies**, not frames: a frame still cannot use the page's primitives (its
    buttons, dialogs, fonts loaded by the page), only its tokens. Frames are for code the user has not trusted.
-7. **A button needs no code**: a slot item whose source is a `Command`
+8. **A button needs no code**: a slot item whose source is a `Command`
    (`{ _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } }`) is drawn by the page as one of its own controls, from
    the item's `title` and `icon`, and a press runs that page command as a palette row does. The left rail's foot
    (`shell.rail-foot`) takes them: the backlog's Board is `rank: 100`, between the page's own Install (200), theme (500),
    Settings (600) and connection dot (700); the item's `id` is the button's element id. On a phone the same items are
    the menu drawer's rows. `plugins/backlog/src/ui-metadata.ts` (`boardLauncher`) is the worked example.
-8. **A context menu entry needs no code either**: a `MenuItem` adds an entry to one of the page's menus (VS Code's
+9. **A context menu entry needs no code either**: a `MenuItem` adds an entry to one of the page's menus (VS Code's
    `menus`): `tab` (a tab's menu and the thread's ⋯; facts `{panel}`, `{threadId}`), `thread.row` (`{threadId}`),
    `message` (a message's ⋯; `{threadId}`, `{messageId}`, `{text}`, its first 500 characters, and `{title}`, its first
    line) and `file` (a changed or produced file's row; `{path}`, `{threadId}`). Its `input` names those facts as
@@ -296,23 +314,23 @@ The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
    tab that is not a thread) is left out, and a template naming a fact its menu never has is refused when it decodes.
    Entries sort by `group` (`open`, `copy`, `move`, `plugin`), `rank` and id, after the menu's own.
    `plugins/backlog/src/ui-metadata.ts` (`addMessageMenuItem`) is the worked example.
-9. **A file path an answer links to** (`[add](src/add.ts:42)`) opens through a `PathOpener` (opencode's `LinkHandler`):
-   the page command it runs, with `{path}`, `{line}` (a number, left out when the link names none; `:42` and `#L42`
-   both read) and `{threadId}` filled, the `extensions` it claims (without the dot; none: any file) and a `priority`.
-   The highest priority opener that claims a path draws it as a button; with none the path stays code.
-   `plugins/host-open/src/ui-metadata.ts` (`openPathOpener`) is the worked example.
-10. **A page command can carry a default key**: `keys: ['Mod+Shift+D']` on a `PageCommand` (a chord holding `Mod` or
+10. **A file path an answer links to** (`[add](src/add.ts:42)`) opens through a `PathOpener` (opencode's `LinkHandler`):
+    the page command it runs, with `{path}`, `{line}` (a number, left out when the link names none; `:42` and `#L42`
+    both read) and `{threadId}` filled, the `extensions` it claims (without the dot; none: any file) and a `priority`.
+    The highest priority opener that claims a path draws it as a button; with none the path stays code.
+    `plugins/host-open/src/ui-metadata.ts` (`openPathOpener`) is the worked example.
+11. **A page command can carry a default key**: `keys: ['Mod+Shift+D']` on a `PageCommand` (a chord holding `Mod` or
     `Alt`, or a go-to sequence `G B`, at most two) runs it with `{}` from anywhere on the page, after the page's own keys.
     The `?` sheet lists it under your plugin and the palette prints it beside the command's row. A key the page keeps
     (its own, the composer's, the browser's copy, find, reload or close-tab chords) or one two plugins claim binds
     nothing, and the sheet says which: load order never picks. Remapping a key is not offered yet.
-11. **A fenced code block takes buttons and renderers** (opencode's `CodeBlockAction` and `CodeBlock`). A
+12. **A fenced code block takes buttons and renderers** (opencode's `CodeBlockAction` and `CodeBlock`). A
     `CodeBlockAction` puts a button before the block's Copy on the blocks whose language (the fence's word, lowercase)
     is in its `languages`: the page command it runs, with `{text}` (the code), `{language}` and `{threadId}` filled, and a
     `rank`. A slot item of `markdown.code:<language>` draws a whole block in place of its code with
     `{ threadId, language, text }`; the bar keeps its buttons and Copy. Both wait for the closing fence, so a streaming
     block stays code. `plugins/terminal/src/ui-metadata.ts` (`runCodeBlock`) is the worked example of an action.
-12. **A status item needs no code**: a `StatusItem` names a query (`operation`, `input`, a dotted `field`, a `watch`
+13. **A status item needs no code**: a `StatusItem` names a query (`operation`, `input`, a dotted `field`, a `watch`
     subscription), the `label` templates its answer fills (`{count}`, the count `field` reads; `{path}`, a field of the
     answer; the first template that fills wins) and the page command a press runs. The web status bar, the TUI status
     line and `mao status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
@@ -320,6 +338,16 @@ The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
 
 Try it in the dev app: `MAOCODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
 (`MAOCODE_WEB_ENABLE=members` also turns on a built-in that is off by default).
+
+### Serving bytes over HTTP
+
+A view that needs a URL (a `<video src>`, an `<img src>`, a download) gets one on the web app's own origin from a
+stream operation the plugin declares as data, with `contributeHttpStream` from `@maocode/runtime-contracts/http-streams`:
+`{ plugin: 'cameras', path: 'live', operation: 'cameras.stream', param: 'cameraId', query: ['token'],
+contentType: { default: 'video/mp4', by: 'format', values: { … } }, statuses: { 'CameraRefused.check-failed': 403 } }`
+serves `GET /plugins/cameras/live/<cameraId>?token=…`. The route carries no session and runs the operation as a
+service, so the operation is the gate: hand out a short-lived token from an authenticated operation and check it in the
+stream. `mao ops run http.streams` lists what is served.
 
 ## 5. Configuration
 

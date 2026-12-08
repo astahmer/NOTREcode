@@ -50,6 +50,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 34. ○ The distribution, not each plugin, decides which plugins a fresh install runs: a plugin's own default is a suggestion, and a feature that spends tokens or machine time on its own (self-improve, WebMCP) ships off. missing: on/off defaults still live in each built-in, and self-improve and WebMCP are on.
 35. ◐ People comment on code lines, in a diff or a plain file, and send the comments together to a thread they pick: one system (annotations) for the Files panel, the Review panel and the timeline. missing: role rules in multiplayer (viewer none, commenter to people only, members to the agent), comments on any message (a person's as well as an agent's), editing a pending comment in place.
 
+36. ◐ Plugins written for one installation live in their own repository, outside maocode, and still reload live on save, server code and web views alike: a plugin serves its own panels, live feeds and HTTP streams without a line in maocode, and installs elsewhere like any third-party plugin. missing: a public plugin repository that proves it on a second installation.
+
 ## 2. Operations and configuration
 
 1. ✓ Every setting has a schema, a default, a description and scopes. The user sees where each value comes from and what differs from the defaults.

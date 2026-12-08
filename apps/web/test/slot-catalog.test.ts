@@ -13,7 +13,8 @@ import { composerPopoverSlot, ThreadRegions } from '../src/web/shell/thread/thre
  */
 
 /** `slot: 'a.b'` and `slot: \`a.b:${x}\``: a templated name is read up to its `:`, as the catalog's `<…>` rows are. */
-const slotLiteral = /\bslot:\s*(?:'([a-z][a-zA-Z0-9.:-]*)'|`([a-z][a-zA-Z0-9.-]*:)\$\{)/gu
+/** A slot an item fills (`slot: 'x'`), or one a list draws for others to fill (the thread list's `listSlot('x')`). */
+const slotLiteral = /\b(?:slot:\s*|listSlot\(\s*)(?:'([a-z][a-zA-Z0-9.:-]*)'|`([a-z][a-zA-Z0-9.-]*:)\$\{)/gu
 
 const catalogued = (name: string) =>
   slotCatalog.some(entry => {

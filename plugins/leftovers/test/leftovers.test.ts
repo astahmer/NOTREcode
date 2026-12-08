@@ -79,9 +79,7 @@ const withKernel = (reaped: Ref.Ref<ReadonlyArray<string>>) =>
   makeKernel([runtimeFixture, fixturePlugin(reaped), leftoversPlugin({ kinds: ['fixture', 'nobody'] })]).pipe(Effect.provide(NodeServices.layer))
 
 const exposedIds = (kernel: KernelShape) =>
-  kernel
-    .invoke(toolsExposed, {})
-    .pipe(Effect.map(exposed => exposed.map(entry => `${entry._tag}:${entry._tag === 'Internal' || entry._tag === 'Tool' ? entry.operation : entry.uri}`)))
+  kernel.invoke(toolsExposed, {}).pipe(Effect.map(exposed => exposed.map(entry => `${entry._tag}:${entry._tag === 'Resource' ? entry.uri : entry.operation}`)))
 
 describe('leftovers', () => {
   it.effect('lists each kind, reports a kind with no owner as unavailable, and never fails the whole preview', () =>

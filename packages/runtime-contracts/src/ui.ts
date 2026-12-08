@@ -118,7 +118,7 @@ export { settingControls } from './setting-controls.ts'
  * imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
  * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe
  * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
- * bundled plugin's Effect UI component, loaded from its `./ui/*` package export when drawn.
+ * plugin's Effect UI component, loaded when drawn from its `./ui/*` package export (bundled) or its prebuilt `path`.
  */
 /** A panel param's name, as its body reads it from `IslandParams` and a link or `page.panel.open` passes it: `threadId`. */
 export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))
@@ -126,7 +126,17 @@ export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9
 const sources = [
   Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
   Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
-  Schema.TaggedStruct('Island', { module: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Island', {
+    module: Schema.NonEmptyString,
+    /**
+     * A plugin the page does not bundle (one installed or kept in its own repository) ships the island prebuilt in its
+     * `ui/` folder (`ui/panel.js`, built with `@maocode/web/island-build`): the page reads it through `ui.module` and
+     * lends it its own `effect`, `@effect/ui`, `@maocode/web-plugin` and `@maocode/design` instances.
+     */
+    path: Schema.optionalKey(Schema.NonEmptyString),
+    /** The stylesheet built beside it (`ui/panel.css`): its atoms, added to the page when the island first loads. */
+    style: Schema.optionalKey(Schema.NonEmptyString),
+  }),
   Schema.TaggedStruct('Frame', {
     path: Schema.NonEmptyString,
     /**

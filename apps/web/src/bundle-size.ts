@@ -911,7 +911,11 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // against main's 352 621 (entry 75 013, under its 75 100). The new boot code is ~2.4 kB rendered across the registry,
 // page sources and the picker registration; the lazy chunk split was measured and cannot shed it, so initial
 // 352 800 → 353 900 (the next hundred above the measurement).
-export const webBudgets = { entryGzipBytes: 75_200, initialGzipBytes: 354_000 } as const
+// Initial 354 000 → 354 400 for prebuilt plugin islands: the Island contract's `path`/`style`, the page's `lend` hook and
+// the contract helpers a view's own contracts read (`defineOperation`, `PageCommands`, `RedactedString`, lent by name);
+// the lend table itself loads with the first such island. 75 167 / 354 382 B gz on a Linux x64 machine. Tried first:
+// lending the `effect` barrel (+154 kB), then whole namespaces (`Stream` +13.6 kB): `effect` is lent member by member.
+export const webBudgets = { entryGzipBytes: 75_200, initialGzipBytes: 354_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -50,8 +50,11 @@ the runtime's scope, not at module scope: a module-level one leaks once per swap
 
 ## Multi-file local plugins
 
-`plugins.imports: 'closure'` (opt-in) reloads a local plugin together with the helper files it imports; the default
-`file` reloads the plugin file alone.
+`plugins.imports: 'closure'` (opt-in) reloads a local plugin together with the helper files it imports, wherever they
+sit under its source (`src/**`, watched recursively, `node_modules` and hidden folders skipped), and with the built views
+of its `ui/` folder (`.js`, `.mjs`, `.css`, `.html`): a rebuilt view is a new plugin version, so its open panels load the
+new build. The default `file` reloads the plugin file alone. A plugin kept in its own repository is listed in
+`plugins.directories` and developed this way ([plugin author guide](plugin-author.md#4b-user-interface-panels-and-slots)).
 
 ## Not done, on purpose
 

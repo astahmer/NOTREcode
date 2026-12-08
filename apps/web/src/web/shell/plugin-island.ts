@@ -57,13 +57,24 @@ export const pluginIsland = (options: {
     readonly id: string
     readonly module: string
     readonly slot?: string | undefined
+    /** A prebuilt island docklayout imported from the plugin's folder: the page's table is not asked. */
+    readonly prebuilt?: IslandModule<unknown, ShellBodyRequirements> | undefined
   }
   readonly loaders: Readonly<Record<string, () => Promise<{ readonly default: IslandModule<unknown, ShellBodyRequirements> }>>>
   readonly registry: { readonly hideSlotItem: (key: string) => void }
 }): Promise<IslandModule<unknown, ShellBodyRequirements>> => {
   lendComposer()
-  const load = Object.hasOwn(options.loaders, options.entry.module) ? options.loaders[options.entry.module] : undefined
-  if (load === undefined) return Promise.reject(new Error(`Island ${options.entry.module} is not bundled; rebuild the web app with the plugin's UI export`))
+  const prebuilt = options.entry.prebuilt
+  const load =
+    prebuilt !== undefined
+      ? () => Promise.resolve({ default: prebuilt })
+      : Object.hasOwn(options.loaders, options.entry.module)
+        ? options.loaders[options.entry.module]
+        : undefined
+  if (load === undefined)
+    return Promise.reject(
+      new Error(`Island ${options.entry.module} is not bundled; rebuild the web app with the plugin's UI export, or ship it prebuilt (Island.path)`),
+    )
   const slot = options.entry.slot
   return load().then(module =>
     slot === undefined

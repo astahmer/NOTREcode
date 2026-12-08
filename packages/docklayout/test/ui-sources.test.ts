@@ -4,7 +4,7 @@ import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams } from '@maocode/web-plugin'
 import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { contributeUi, settingControls, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
+import { contributeUi, settingControls, uiContributions, UiContribution, type UiSource } from '@maocode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import type { Invoke } from '../src/store.ts'
@@ -213,6 +213,51 @@ describe('plugin UI sources on the Effect UI registry', () => {
     sync([view('Renamed')], [['graph', '2']])
     expect(registry.kind('graph.view')?.title).toBe('Renamed')
     expect(registry.slotItems('rail.end')).toEqual([])
+  })
+
+  it('registers a prebuilt island again when its plugin version moves, and a bundled one never', () => {
+    const registry = createRegistry<IslandParams>()
+    const panel = (id: string, source: UiSource): UiContribution => ({
+      _tag: 'PanelKind',
+      plugin: 'cameras',
+      id,
+      title: id,
+      source,
+    })
+    const entries = [
+      panel('cameras.panel', { _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js', style: 'ui/panel.css' }),
+      panel('cameras.bundled', { _tag: 'Island', module: '@maocode/cameras/ui/panel' }),
+    ]
+    const sync = (version: string) =>
+      PluginUi.syncContributions({ registry, versions: [{ id: 'cameras', version }], entries, builtins: {}, invoke: () => Effect.die('unused') })
+    sync('1.0.0+aaa')
+    const prebuilt = registry.kind('cameras.panel')
+    const bundled = registry.kind('cameras.bundled')
+    // A rebuilt `ui/panel.js` is a new plugin version under closure imports (plugin-host): the panel loads the new build.
+    sync('1.0.0+bbb')
+    expect(registry.kind('cameras.panel')).not.toBe(prebuilt)
+    expect(registry.kind('cameras.bundled')).toBe(bundled)
+  })
+
+  it('imports a prebuilt island only on a page that lends its modules, naming the update otherwise', async () => {
+    const registry = createRegistry<IslandParams>()
+    PluginUi.syncContributions({
+      registry,
+      versions: [{ id: 'cameras', version: '1' }],
+      entries: [
+        {
+          _tag: 'PanelKind',
+          plugin: 'cameras',
+          id: 'cameras.panel',
+          title: 'Camera',
+          source: { _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js' },
+        },
+      ],
+      builtins: {},
+      island: () => Promise.reject(new Error('the page table is not asked for a prebuilt island')),
+      invoke: () => Effect.die('unused: the page refuses before it reads the file'),
+    })
+    await expect(registry.load('cameras.panel')).rejects.toThrow(/cannot host the prebuilt island cameras\/ui\/panel\.js; update the web app/)
   })
 
   it("registers a SettingControl as an item of its kind's setting.control slot, and drops it with its plugin", () => {

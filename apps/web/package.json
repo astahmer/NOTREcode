@@ -7,6 +7,9 @@
   "sideEffects": [
     "*.css"
   ],
+  "exports": {
+    "./island-build": "./src/island-build.ts"
+  },
   "scripts": {
     "dev": "node src/dev.ts",
     "sandbox": "node sandbox/main.ts"
