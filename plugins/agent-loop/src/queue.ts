@@ -1,10 +1,10 @@
 import { contribute, Kernel, KernelHandle } from '@maocode/kernel'
-import { runsGet, runsList, runsWatch } from '@maocode/runs/contracts'
+import { runsGet, runsKinds, runsList, runsWatch } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { messagesSend } from '@maocode/threads/contracts'
 import { Array as Arr, Cause, Clock, Effect, Option, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentRun, agentSteer, turnRunKind } from './contracts.ts'
+import { agentRun, agentSteer } from './contracts.ts'
 import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, type QueuedMessage, QueueFailure } from './queue-contracts.ts'
 
 /**
@@ -75,16 +75,28 @@ export const queueContributions = Effect.gen(function* () {
       }),
     )
 
+  /**
+   * The run kinds that are a thread's turns: every kind `agent.run` starts, the native loop's and each external runtime's
+   * (Claude Code, Codex…), read from the registry so a runtime loaded later counts without this plugin naming it.
+   */
+  const turnKinds = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const kinds = yield* kernel.invoke(runsKinds, {})
+    return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
+  })
+
   const lastTurn = (threadId: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId, limit: 1 })
-      return Option.fromUndefinedOr(last)
+      const latest = yield* Effect.forEach(yield* turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 1 }), { concurrency: 'unbounded' })
+      return Arr.reduce(latest.flat(), Option.none<(typeof latest)[number][number]>(), (last, run) =>
+        Option.isSome(last) && last.value.updatedAt >= run.updatedAt ? last : Option.some(run),
+      )
     })
 
   /**
-   * Sends one claimed message: a steer on the thread's last turn (read at its next step while it runs, a new turn once it
-   * ended, the same agent and model), or a first turn on a thread that never ran one.
+   * Sends one claimed message: a steer on the thread's last turn, whichever runtime ran it (read at its next step while it
+   * runs, a new turn once it ended, the same agent and model), or a first turn on a thread that never ran one.
    */
   const send = (threadId: string, text: string) =>
     Effect.gen(function* () {
@@ -111,7 +123,7 @@ export const queueContributions = Effect.gen(function* () {
       Stream.runForEach(event =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId: event.runId })
-          if (run.kind !== turnRunKind || run.threadId === null) return
+          if (run.threadId === null || !(yield* turnKinds).includes(run.kind)) return
           // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
           const last = yield* lastTurn(run.threadId)
           if (Option.isSome(last) && last.value.runId !== run.runId) return
