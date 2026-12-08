@@ -69,6 +69,7 @@ describe('threads migrations', () => {
           '008-thread-marks',
           '009-projects',
           '010-thread-folder',
+          '011-project-position',
         ],
       )
     }).pipe(Effect.provide(database)),

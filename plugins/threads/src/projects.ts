@@ -9,8 +9,10 @@ import {
   ProjectBrowseRefused,
   ProjectUnavailable,
   projectsAdd,
+  byPlacement,
   projectsBrowse,
   projectsList,
+  projectsMove,
   projectsRemove,
 } from './projects-contracts.ts'
 
@@ -18,16 +20,28 @@ import {
 const maxFolders = 60
 const maxScanned = 2000
 
-export const projectsMigration: Migration = {
-  // A person's projects (`projects.add`) and the ones they removed from the list (`removed_at`): a removed folder a
-  // thread still names stays hidden until a thread there is updated again.
-  id: '009-projects',
-  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-    Effect.asVoid(sql`CREATE TABLE projects (path TEXT PRIMARY KEY, added_at INTEGER, removed_at INTEGER)`),
-  ),
-}
+export const projectsMigrations: ReadonlyArray<Migration> = [
+  {
+    // A person's projects (`projects.add`) and the ones they removed from the list (`removed_at`): a removed folder a
+    // thread still names stays hidden until a thread there is updated again.
+    id: '009-projects',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE projects (path TEXT PRIMARY KEY, added_at INTEGER, removed_at INTEGER)`),
+    ),
+  },
+  {
+    // Where a person dragged the project in the rail (`projects.move`); NULL until then.
+    id: '011-project-position',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE projects ADD COLUMN position INTEGER`)),
+  },
+]
 
-const ProjectRow = Schema.Struct({ path: Schema.String, added_at: Schema.NullOr(Schema.Number), removed_at: Schema.NullOr(Schema.Number) })
+const ProjectRow = Schema.Struct({
+  path: Schema.String,
+  added_at: Schema.NullOr(Schema.Number),
+  removed_at: Schema.NullOr(Schema.Number),
+  position: Schema.NullOr(Schema.Number),
+})
 const UsageRow = Schema.Struct({ path: Schema.String, last_used: Schema.Number, open: Schema.Number })
 const decodeProjectRows = Schema.decodeUnknownEffect(Schema.Array(ProjectRow))
 const decodeUsageRows = Schema.decodeUnknownEffect(Schema.Array(UsageRow))
@@ -44,7 +58,7 @@ const nameOf = (path: string): string =>
 /** Every known project, newest use first: the added ones and the folders threads name, minus the removed ones. */
 const listProjects = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
-    const rows = yield* sql`SELECT path, added_at, removed_at FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
+    const rows = yield* sql`SELECT path, added_at, removed_at, position FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
     const usage = yield* sql`SELECT project AS path, max(updated_at) AS last_used, sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS open
       FROM threads WHERE project LIKE '/%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
     const used = new Map(usage.map(row => [row.path, row]))
@@ -56,7 +70,7 @@ const listProjects = (sql: SqlClient.SqlClient) =>
       const lastUsedAt = Math.max(use?.last_used ?? 0, row?.added_at ?? 0)
       const removedAt = row?.removed_at ?? null
       if (removedAt !== null && lastUsedAt <= removedAt) continue
-      projects.push({ path, name: nameOf(path), addedAt: row?.added_at ?? null, lastUsedAt, threads: use?.open ?? 0 })
+      projects.push({ path, name: nameOf(path), addedAt: row?.added_at ?? null, lastUsedAt, threads: use?.open ?? 0, position: row?.position ?? null })
     }
     return projects.sort((left, right) => right.lastUsedAt - left.lastUsedAt || left.path.localeCompare(right.path))
   }).pipe(Effect.mapError(storageFailure))
@@ -228,7 +242,7 @@ const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed
       ON CONFLICT (path) DO UPDATE SET added_at = ${at}, removed_at = NULL`.pipe(Effect.mapError(storageFailure))
   const known = yield* listProjects(context.sql)
   const project = known.find(each => each.path === directory.named)
-  return project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0 }
+  return project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0, position: null }
 })
 
 const remove = Effect.fn('projects remove')(function* (context: ProjectsContext, typed: string) {
@@ -240,6 +254,34 @@ const remove = Effect.fn('projects remove')(function* (context: ProjectsContext,
   yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${path}, NULL, ${at})
       ON CONFLICT (path) DO UPDATE SET added_at = NULL, removed_at = ${at}`.pipe(Effect.mapError(storageFailure))
   return { path, removed: true }
+})
+
+/** Writes the whole order at once: every known project gets its index, so a later move never ties with a gap. */
+const move = Effect.fn('projects move')(function* (context: ProjectsContext, path: string, before: string | undefined) {
+  const known = (yield* listProjects(context.sql)).toSorted(byPlacement)
+  const unknown = [path, ...(before === undefined ? [] : [before])].find(each => !known.some(project => project.path === each))
+  if (unknown !== undefined)
+    return yield* new ProjectUnavailable({
+      path: unknown,
+      message: `${unknown} is not a known project`,
+      hint: 'Pick a path `mao projects list` prints, or add the folder first (`mao projects add <dir>`).',
+    })
+  const rest = known.map(project => project.path).filter(each => each !== path)
+  // Before itself: it stays where it was.
+  const at = before === undefined ? rest.length : before === path ? known.findIndex(project => project.path === path) : rest.indexOf(before)
+  const order = [...rest.slice(0, at), path, ...rest.slice(at)]
+  yield* context.sql
+    .withTransaction(
+      Effect.forEach(
+        order,
+        (each, position) =>
+          context.sql`INSERT INTO projects (path, added_at, removed_at, position) VALUES (${each}, NULL, NULL, ${position})
+            ON CONFLICT (path) DO UPDATE SET position = ${position}`,
+        { discard: true },
+      ),
+    )
+    .pipe(Effect.mapError(storageFailure))
+  return { path, order }
 })
 
 /**
@@ -266,5 +308,6 @@ export const projectContributions = (context: ProjectsContext) => [
   contribute(projectsList).impl({ name: 'sqlite', strength: 'default', run: () => Effect.map(listProjects(context.sql), projects => ({ projects })) }),
   contribute(projectsAdd).impl({ name: 'sqlite', strength: 'default', run: input => add(context, input.path) }),
   contribute(projectsRemove).impl({ name: 'sqlite', strength: 'default', run: input => remove(context, input.path) }),
+  contribute(projectsMove).impl({ name: 'sqlite', strength: 'default', run: input => move(context, input.path, input.before) }),
   contribute(projectsBrowse).impl({ name: 'file-system', strength: 'default', run: input => browse(context, input.path ?? '~') }),
 ]

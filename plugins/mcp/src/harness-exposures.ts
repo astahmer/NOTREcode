@@ -208,6 +208,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     cli: { capabilities: [], positional: ['path'] },
     render: { _tag: 'Text', lines: ['{removed|yes:removed}{removed|no:not a project:} {path}'] },
   },
+  {
+    _tag: 'Tool',
+    operation: 'projects.move',
+    cli: { capabilities: [], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['moved {path}; the rail shows the new order'] },
+  },
   // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
   { _tag: 'Tool', operation: 'threads.import' },

@@ -46,7 +46,7 @@ describe('threads.facts', () => {
           assert.deepInclude(byId.get(held.id), { state: 'working', activity: 'Using fixture.wait' })
           assert.deepInclude(byId.get('no-such-thread'), { state: 'idle', unread: false }, 'a missing thread keeps the defaults')
           // The list's counts, over every thread: one works, both have news since their reader's place, and marks move them.
-          assert.deepStrictEqual(yield* kernel.invoke(threadsCounts, {}), { all: 2, archived: 0, pinned: 0, done: 0, unread: 2, working: 1 })
+          assert.deepStrictEqual(yield* kernel.invoke(threadsCounts, {}), { all: 2, archived: 0, pinned: 0, done: 0, unread: 2, working: 1, attention: 0 })
           yield* kernel.invoke(threadsMark, { thread: quick.id, done: true })
           yield* kernel.invoke(threadsMark, { thread: held.id, pinned: true })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { pinned: 1, done: 1 })
@@ -61,6 +61,31 @@ describe('threads.facts', () => {
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '' }), { all: 3 })
           yield* Deferred.succeed(gates.release, undefined)
           yield* settled(held.run.runId)
+        }),
+      )
+    }),
+  )
+
+  live('attention counts the threads blocked on the caller, in their project: a turn waiting for an approval', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: 'scripted/default' },
+          approvals: { defaultMode: 'ask' },
+          turns: [{ toolCalls: [{ name: 'fs_write', params: { path: 'new.txt', content: 'created' } }] }],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'write', project: dirs.workspace })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'create new.txt' }] })
+          const parked = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          assert.strictEqual(parked.state, 'waitingApproval')
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { attention: 1, working: 1 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: dirs.workspace }), { attention: 1 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { attention: 0 }, 'another project is not blocked')
         }),
       )
     }),

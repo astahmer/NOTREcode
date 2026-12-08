@@ -17,6 +17,8 @@ export const KnownProject = Schema.Struct({
   lastUsedAt: Schema.Int,
   /** Its threads that are not archived. */
   threads: Schema.Int,
+  /** Where a person placed it in the rail (`projects.move`); `null` until one does, and those follow by name. */
+  position: Schema.NullOr(Schema.Int),
 })
 export type KnownProject = typeof KnownProject.Type
 
@@ -42,6 +44,12 @@ export class ProjectBrowseRefused extends Schema.TaggedError<ProjectBrowseRefuse
   message: Schema.String,
   hint: Schema.String,
 }) {}
+
+/** The rail's order (Discord's server list): the placed projects by position, then the others by name. */
+export const byPlacement = (left: Pick<KnownProject, 'name' | 'path' | 'position'>, right: Pick<KnownProject, 'name' | 'path' | 'position'>) =>
+  (left.position ?? Number.MAX_SAFE_INTEGER) - (right.position ?? Number.MAX_SAFE_INTEGER) ||
+  left.name.localeCompare(right.name) ||
+  left.path.localeCompare(right.path)
 
 const ProjectPath = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
   description: 'Absolute path of a folder on the server; `~` stands for the home folder.',
@@ -77,6 +85,22 @@ export const projectsRemove = defineOperation({
   error: ThreadsStorageFailure,
 })
 
+export const projectsMove = defineOperation({
+  id: 'projects.move',
+  kind: 'mutation',
+  description:
+    "Move a project in the rail's order, as dragging its tile does: before the project `before` names, or last when `before` is omitted. Only the order changes. Runs only when the user asked.",
+  input: Schema.Struct({
+    path: ProjectPath,
+    before: Schema.optionalKey(ProjectPath.annotate({ description: 'The project it goes before; omitted puts it last.' })),
+  }),
+  output: Schema.Struct({
+    path: Schema.String,
+    order: Schema.Array(Schema.String).annotate({ description: "Every known project's path, in the rail's new order." }),
+  }),
+  error: Schema.Union([ProjectUnavailable, ThreadsStorageFailure]),
+})
+
 export const projectsBrowse = defineOperation({
   id: 'projects.browse',
   kind: 'query',
@@ -101,4 +125,4 @@ export const projectsBrowse = defineOperation({
   error: Schema.Union([ProjectUnavailable, ProjectBrowseRefused, ThreadsStorageFailure]),
 })
 
-export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsBrowse] as const
+export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsMove, projectsBrowse] as const

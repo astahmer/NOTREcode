@@ -66,7 +66,7 @@ import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
-import { checkRemoteProject, projectContributions, projectsMigration } from './projects.ts'
+import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
 
 const defaultPageSize = 50
@@ -183,7 +183,7 @@ export const makePortableThreadsPlugin = (
     operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts, ...projectOperations],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'threads', migrations: [...migrations, projectsMigration] })
+      yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
       yield* ThreadSearchIndex.backfill(sql)
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
@@ -363,7 +363,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null })
-              return { ...counts, working: 0 }
+              return { ...counts, working: 0, attention: 0 }
             }),
         }),
         contribute(threadsMark).impl({

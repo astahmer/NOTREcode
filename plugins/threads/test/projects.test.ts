@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@maocode/kernel'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { threadsArchive } from '../src/contracts.ts'
-import { projectsAdd, projectsBrowse, projectsList, projectsRemove } from '../src/projects-contracts.ts'
+import { byPlacement, projectsAdd, projectsBrowse, projectsList, projectsMove, projectsRemove } from '../src/projects-contracts.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database } from './harness.ts'
@@ -59,6 +59,34 @@ describe('projects', () => {
       )
       const missing = yield* Effect.flip(browse('~/nowhere/'))
       assert.strictEqual(missing._tag, 'ProjectUnavailable')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('move: the rail order is the dragged one, a thread-only folder too, and an unknown path says how to recover', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const maocode = path.join(home, 'dev', 'maocode')
+      const notes = path.join(home, 'dev', 'notes')
+      const elsewhere = path.join(home, 'dev', 'elsewhere')
+      yield* (yield* FileSystem.FileSystem).makeDirectory(elsewhere)
+      yield* kernel.invoke(projectsAdd, { path: notes })
+      yield* kernel.invoke(projectsAdd, { path: maocode })
+      // Known only from its thread: no row until a person drags it.
+      yield* createThread(kernel, { title: 'Elsewhere', project: elsewhere })
+      const rail = kernel.invoke(projectsList, {}).pipe(Effect.map(result => result.projects.toSorted(byPlacement).map(project => project.name)))
+      assert.deepStrictEqual(yield* rail, ['elsewhere', 'maocode', 'notes'], 'nobody dragged: by name')
+
+      assert.deepStrictEqual((yield* kernel.invoke(projectsMove, { path: notes, before: elsewhere })).order, [notes, elsewhere, maocode])
+      assert.deepStrictEqual(yield* rail, ['notes', 'elsewhere', 'maocode'])
+      yield* kernel.invoke(projectsMove, { path: notes })
+      assert.deepStrictEqual(yield* rail, ['elsewhere', 'maocode', 'notes'], 'no `before`: last')
+      yield* kernel.invoke(projectsMove, { path: maocode, before: maocode })
+      assert.deepStrictEqual(yield* rail, ['elsewhere', 'maocode', 'notes'], 'before itself: it stays')
+
+      const unknown = yield* Effect.flip(kernel.invoke(projectsMove, { path: path.join(home, 'nowhere') }))
+      assert.strictEqual(unknown._tag, 'ProjectUnavailable')
+      assert.include(unknown._tag === 'ProjectUnavailable' ? unknown.hint : '', 'mao projects list')
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

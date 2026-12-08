@@ -4,6 +4,7 @@ import { messagesList, threadsGet } from '@maocode/threads/contracts'
 import { type ThreadFacts, threadsCounts, threadsFacts } from '@maocode/threads/facts'
 import { Effect, Option, Schema } from 'effect'
 import { turnRunKind } from './contracts.ts'
+import { questionsList } from './question-contracts.ts'
 
 /** The thread list row's state and activity (`threads.facts`): what the thread's last turn is doing, in a few words. */
 
@@ -48,29 +49,55 @@ const threadFactsContribution = whenLoaded(
   }),
 )
 
+/** Of these threads, the ones in `project` (every one when no project is asked). */
+const inProject = Effect.fn('threads count in project')(function* (threads: ReadonlyArray<string>, project: string | undefined) {
+  if (project === undefined) return threads.length
+  const kernel = yield* Kernel
+  const inside = yield* Effect.forEach(
+    threads,
+    thread =>
+      kernel.invoke(threadsGet, { thread }).pipe(
+        Effect.map(found => found.project === project),
+        Effect.orElseSucceed(() => false),
+      ),
+    { concurrency: 8 },
+  )
+  return inside.filter(Boolean).length
+})
+
 /** The thread list's Working count (`threads.counts`): threads with a turn queued, running, waiting or parked. */
 const workingCount = (project: string | undefined) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const active = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
-    const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
-    if (project === undefined) return threads.length
-    const inProject = yield* Effect.forEach(
-      threads,
-      thread =>
-        kernel.invoke(threadsGet, { thread }).pipe(
-          Effect.map(found => found.project === project),
-          Effect.orElseSucceed(() => false),
-        ),
-      { concurrency: 8 },
-    )
-    return inProject.filter(Boolean).length
+    return yield* inProject([...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))], project)
+  }).pipe(Effect.orElseSucceed(() => 0))
+
+/**
+ * Threads blocked on the caller (`threads.counts` attention, the rail's red badge): a turn waiting for an approval, or a
+ * question asked of the caller and not answered, counted in the thread it is relayed to (where the person answers it).
+ */
+const attentionCount = (project: string | undefined) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const approvals = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['waitingApproval'], limit: 500 }).pipe(Effect.orElseSucceed(() => []))
+    const questions = yield* kernel.invoke(questionsList, { status: 'open', limit: 200 }).pipe(Effect.orElseSucceed(() => []))
+    const threads = new Set([
+      ...approvals.flatMap(run => (run.threadId === null ? [] : [run.threadId])),
+      ...questions.flatMap(question => [question.relayThreadId ?? question.threadId ?? ''].filter(thread => thread !== '')),
+    ])
+    return yield* inProject([...threads], project)
   }).pipe(Effect.orElseSucceed(() => 0))
 
 const threadCountsContribution = whenLoaded(
   contribute(threadsCounts).finalize({
     name: 'agent-loop-working',
-    map: (output, input) => Effect.map(workingCount(input.project), working => ({ ...output, working })),
+    map: (output, input) =>
+      Effect.map(Effect.all([workingCount(input.project), attentionCount(input.project)], { concurrency: 2 }), ([working, attention]) => ({
+        ...output,
+        working,
+        attention,
+      })),
   }),
 )
 
