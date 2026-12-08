@@ -2,8 +2,8 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { accountsList } from '@maocode/ai-accounts/contracts'
-import { configGet, configSet } from '@maocode/config/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { configGet, configSet, configUnset } from '@maocode/config/contracts'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
@@ -12,6 +12,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { adoptDrawn } from './echoes.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { Picker, type PickerRow } from './picker.ts'
+import { type DefaultWrite, PickerDefault, PickerDefaults, pickerDefaultsInitial } from './picker-default.ts'
 import { PickerFacts, pickerChannel } from './picker-facts.ts'
 import { SettingsFix, SettingsFixTarget } from './settings-fix.ts'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
@@ -54,7 +55,10 @@ export const PickerMessage = UiSchema.TaggedEnum({
   PickedEffort: { effort: Schema.String },
   Dismissed: {},
   Focused: {},
-  LoadedDetails: { accounts: Schema.Array(PickerAccount), chains: Chains },
+  LoadedDetails: { accounts: Schema.Array(PickerAccount), chains: Chains, defaults: PickerDefaults },
+  /** Default: the row in the details becomes what new threads start on (`agent-loop.defaultAgent` and its model). */
+  PressedDefault: {},
+  SavedDefault: { defaults: PickerDefaults, error: Schema.String },
   /** Add fallback: the next row picked joins this model's chain instead of becoming the thread's model. */
   ToggledAddFallback: { on: Schema.Boolean },
   RemovedFallback: { model: Schema.String },
@@ -81,6 +85,10 @@ const PickerModel = Schema.Struct({
   chains: Chains,
   /** The model whose fallback the next pick adds, `''` when a pick chooses the thread's model. */
   addingFallbackTo: Schema.String,
+  /** What new threads start on, as the installation settings say it; Default writes them. */
+  defaults: PickerDefaults,
+  /** True while Default writes, so a second press does not race the first. */
+  savingDefault: Schema.Boolean,
   error: Schema.String,
   /** The Settings section a plugin declares fixes a picker with nothing to run (`settings-fix.ts`), while one does. */
   fix: Schema.NullOr(SettingsFixTarget),
@@ -101,7 +109,36 @@ const leftOf = (
   return { left: quota.exhausted ? 0 : Math.max(0, Math.round(100 - tightest.usedPercent)), window: tightest.label }
 }
 
-/** The accounts (`accounts.list`, the last recorded quota: no tokens spent) and the fallback chains, read as it opens. */
+/** One installation setting as `config.get` answers it, `null` when it is unset or cannot be read. */
+const settingOf = (client: KernelClient['Service'], key: string) =>
+  client.invoke(configGet, { key }).pipe(
+    Effect.map(found => found.settings[0]?.value ?? null),
+    Effect.orElseSucceed(() => null),
+  )
+
+const decodeCliModels = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String))
+const decodeAgents = Schema.decodeUnknownOption(Schema.Array(Schema.Json))
+
+/** The settings Default reads: the default agent, the native loop's model, each CLI's kept model and the saved agents. */
+const readDefaults = (client: KernelClient['Service']) =>
+  Effect.all(
+    [
+      settingOf(client, 'agent-loop.defaultAgent'),
+      settingOf(client, 'agent-loop.defaultModel'),
+      settingOf(client, 'agent-runtimes.models'),
+      settingOf(client, 'agent-loop.agents'),
+    ],
+    { concurrency: 4 },
+  ).pipe(
+    Effect.map(([agent, model, cliModels, agents]): PickerDefaults => ({
+      agent: typeof agent === 'string' && agent !== '' ? agent : 'default',
+      model: typeof model === 'string' ? model : '',
+      cliModels: Option.getOrElse(decodeCliModels(cliModels), () => ({})),
+      agents: Option.getOrElse(decodeAgents(agents), () => []),
+    })),
+  )
+
+/** The accounts (`accounts.list`, the last recorded quota: no tokens spent), the fallback chains and the defaults, read as it opens. */
 export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDetails', { args: {}, success: PickerMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -125,12 +162,44 @@ export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDeta
               Effect.flatMap(found => Schema.decodeUnknownEffect(Chains)(found.settings[0]?.value ?? [])),
               Effect.orElseSucceed((): Chains => []),
             ),
+            readDefaults(client),
           ],
-          { concurrency: 2 },
-        ).pipe(Effect.map(([accounts, chains]) => PickerMessage.LoadedDetails({ accounts, chains })))
+          { concurrency: 3 },
+        ).pipe(Effect.map(([accounts, chains, defaults]) => PickerMessage.LoadedDetails({ accounts, chains, defaults })))
     }),
   )
 }
+
+/**
+ * Writes what Default decided (installation settings, the owner's page), in order, then reads the defaults back so the
+ * badge shows what the installation now says; a refused write names the command that does the same.
+ */
+export class SaveDefault extends Command.Service<SaveDefault>()('picker/SaveDefault', {
+  args: { writes: Schema.Array(Schema.Struct({ _tag: Schema.Literals(['Set', 'Unset']), key: Schema.String, value: Schema.optionalKey(Schema.Json) })) },
+  success: PickerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ writes }) =>
+        Effect.forEach(writes, write =>
+          write._tag === 'Unset' ? client.invoke(configUnset, { key: write.key }) : client.invoke(configSet, { key: write.key, value: write.value ?? null }),
+        ).pipe(
+          Effect.flatMap(() => readDefaults(client)),
+          Effect.map(defaults => PickerMessage.SavedDefault({ defaults, error: '' })),
+          Effect.catch(() =>
+            Effect.map(readDefaults(client), defaults =>
+              PickerMessage.SavedDefault({ defaults, error: 'The default could not be saved: run `mao config set agent-loop.defaultAgent <agent>` instead.' }),
+            ),
+          ),
+        )
+    }),
+  )
+}
+
+/** The writes as the command carries them. */
+const writesArg = (writes: ReadonlyArray<DefaultWrite>) =>
+  writes.map(write => (write._tag === 'Unset' ? { _tag: 'Unset' as const, key: write.key } : { _tag: 'Set' as const, key: write.key, value: write.value }))
 
 /** Opens the section that fixes an empty picker (`settings-fix.ts`); the shell closes the picker as the command runs. */
 export const OpenSettingsFix = Command.make('picker/OpenSettingsFix', { args: { section: Schema.String } }, ({ section }) =>
@@ -449,9 +518,14 @@ const emptyText = (input: { readonly loading: boolean; readonly query: string; r
 /** The tag an empty picker carries, as the turn that finds no model fails with it. */
 const nothingToRun = 'AgentModelMissing'
 
-/** Whether a model row is what the thread runs. */
+/**
+ * Whether a model row is what the thread runs. A CLI's row runs as `<agent>/<id>`; a choice saved before that names the
+ * bare id it reads as (`row.label`), and is the same model.
+ */
 const modelSelected = (row: PickerRow, facts: PickerFacts) =>
-  row.kind === 'model' && row.model === facts.selectedModel && (row.agentId === '' || row.agentId === facts.selectedAgent)
+  row.kind === 'model' &&
+  (row.model === facts.selectedModel || (row.agentId !== '' && row.label === facts.selectedModel)) &&
+  (row.agentId === '' || row.agentId === facts.selectedAgent)
 
 /**
  * Whether a row is what the thread runs, one row at most: the model's own row when the list has it, else the agent's
@@ -482,6 +556,8 @@ const PickerNoDeps = PickerDef.make({
       accounts: [],
       chains: [],
       addingFallbackTo: '',
+      defaults: pickerDefaultsInitial,
+      savingDefault: false,
       error: '',
       fix: SettingsFix.for(nothingToRun),
     }).run(LoadDetails.make())
@@ -515,7 +591,14 @@ const PickerNoDeps = PickerDef.make({
     PickedEffort: ($, { effort }) => $.emit(PickerEvents.Effort({ effort })),
     Dismissed: $ => $.emit(PickerEvents.Closed()),
     Focused: $ => $,
-    LoadedDetails: ($, { accounts, chains }) => $.evolve({ accounts, chains }),
+    LoadedDetails: ($, { accounts, chains, defaults }) => $.evolve({ accounts, chains, defaults }),
+    PressedDefault: $ => {
+      const { rows, active } = listed($.model)
+      const shown = rows.find(row => row.key === active) ?? rows.find(row => selectedRow(row, $.model.facts, rows))
+      if (shown === undefined || $.model.savingDefault || PickerDefault.isDefault(shown, $.model.defaults)) return $
+      return $.evolve({ savingDefault: true, error: '' }).run(SaveDefault.make({ writes: writesArg(PickerDefault.writes(shown, $.model.defaults)) }))
+    },
+    SavedDefault: ($, { defaults, error }) => $.evolve({ defaults, error, savingDefault: false }),
     ToggledAddFallback: ($, { on }) => {
       const { rows, active } = listed($.model)
       const shown = rows.find(row => row.key === active)
@@ -575,12 +658,11 @@ const PickerNoDeps = PickerDef.make({
         .on('mouseenter', PickerMessage.Hovered({ key: row.key }))
         .children(
           h.span.class(styles.mark).children(providerIcon(h, { agent: row.agentId, provider: row.provider, model: row.model })),
-          h.span
-            .class(classes(styles.name, truncate))
-            .children(
-              row.kind === 'agent' ? (row.model === '' ? 'Default model' : row.label) : row.model,
-              ...(row.kind === 'agent' && row.model !== '' ? [h.span.class(styles.subtle).children(' · default model')] : []),
-            ),
+          h.span.class(classes(styles.name, truncate)).children(
+            // A CLI's model reads as its CLI spells it (`gpt-6-sol`); `row.model` is the id a run takes (`codex/gpt-6-sol`).
+            row.kind === 'agent' ? (row.model === '' ? 'Default model' : row.label) : row.label,
+            ...(row.kind === 'agent' && row.model !== '' ? [h.span.class(styles.subtle).children(' · default model')] : []),
+          ),
           badge(row),
           leftCell(row),
           h.span
@@ -607,11 +689,21 @@ const PickerNoDeps = PickerDef.make({
           .class(styles.head)
           .children(
             h.span.class(styles.mark).children(providerIcon(h, { agent: shown.agentId, provider: shown.provider, model: shown.model })),
-            h.h2.class(classes(styles.title, truncate)).children(shown.kind === 'agent' ? shown.label : shown.model),
+            h.h2.class(classes(styles.title, truncate)).children(shown.label),
             h.p.class(styles.headLine).children(accounts[0]?.name ?? (shown.provider !== '' ? shown.provider : shown.agentId)),
             ...(selectedRow(shown, model.facts, rows)
               ? [h.p.class(styles.inUse).children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'In use')]
               : []),
+            PickerDefault.isDefault(shown, model.defaults)
+              ? h.p.attr('id', 'picker-default').class(styles.inUse).attr('data-tip', 'New threads start on it').children('Default for new threads')
+              : h.button
+                  .attr('type', 'button')
+                  .attr('id', 'picker-default')
+                  .class(styles.addFallback)
+                  .attr('data-tip', 'New threads start on it')
+                  .disabled(model.savingDefault || !shown.available)
+                  .on('click', PickerMessage.PressedDefault())
+                  .children(model.savingDefault ? 'Saving…' : 'Set as default'),
           ),
         ...(accounts.length === 0
           ? []
@@ -826,4 +918,4 @@ const PickerNoDeps = PickerDef.make({
 })
 
 /** The picker on Effect UI: its reads and its one write go through the page's connection. */
-export const PickerPanel = PickerNoDeps.pipe(Component.provide([LoadDetails.layer, SaveChains.layer]))
+export const PickerPanel = PickerNoDeps.pipe(Component.provide([LoadDetails.layer, SaveChains.layer, SaveDefault.layer]))

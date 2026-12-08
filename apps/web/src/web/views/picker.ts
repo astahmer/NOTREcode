@@ -63,6 +63,13 @@ const clis = new Map([
   ['vibe', { kind: 'vibe', name: 'Mistral Vibe' }],
 ])
 
+/**
+ * The id `agent.run` takes for a model an agent's CLI listed: `<agent>/<id>` (`codex/gpt-6-sol`), the shape a run's model
+ * must have and the runtime strips again before `--model`; an id that already names its provider (OpenCode's
+ * `opencode-go/kimi-k3`) is the CLI's own and goes as is.
+ */
+const runnableId = (agent: string, id: string) => (id.includes('/') ? id : `${agent}/${id}`)
+
 /** The agent or model a picked row means for the current thread: an agent keeps its own model, a model row keeps the agent. */
 export interface PickedChoice {
   readonly agentId: string
@@ -71,6 +78,8 @@ export interface PickedChoice {
 
 /** Agent and model rows, their keyboard order, and what a picked row means for a thread. */
 export class Picker {
+  static readonly runnableId = runnableId
+
   /**
    * The rows a person can pick, as DSH lists them (owner round 4): an agent only with a model configured for it (its
    * \"default model\" is not a choice), then the models an account can run; a model no signed-in, enabled account
@@ -133,7 +142,7 @@ export class Picker {
         label: choice.id,
         description: `${agent.id} · ${choice.source === 'discovered' ? 'from the CLI' : 'configured'}`,
         agentId: agent.id,
-        model: choice.id,
+        model: runnableId(agent.id, choice.id),
         available: choice.available,
         provider: '',
         accounts: choice.accounts,
@@ -193,10 +202,16 @@ export class Picker {
   /**
    * The choice a picked row means. An agent row is that agent and its own model; a row from an agent's catalog is that
    * agent AND that model, because only the CLI that listed the id can run it; a native model row keeps the agent the
-   * thread already runs with.
+   * thread already runs with when the native loop runs it, and otherwise moves to the native default agent: a CLI
+   * (Claude Code, Codex…) cannot run `opencode-go/…`, and keeping it failed every such turn at once (owner, 2026-12-07).
    */
-  static choiceOfRow(row: PickerRow, currentAgent: string): PickedChoice {
+  static choiceOfRow(row: PickerRow, currentAgent: string, agents: ReadonlyArray<AgentInfo> = []): PickedChoice {
     if (row.kind === 'agent') return { agentId: row.agentId, model: row.model }
-    return row.agentId === '' ? { agentId: currentAgent, model: row.model } : { agentId: row.agentId, model: row.model }
+    if (row.agentId !== '') return { agentId: row.agentId, model: row.model }
+    const external = (id: string) => agents.some(agent => agent.id === id && (agent.external === true || (agent.harness ?? null) !== null))
+    if (!external(currentAgent)) return { agentId: currentAgent, model: row.model }
+    const native = agents.filter(agent => !external(agent.id))
+    const fallback = native.find(agent => agent.isDefault) ?? native.find(agent => agent.id === 'default') ?? native[0]
+    return { agentId: fallback?.id ?? 'default', model: row.model }
   }
 }

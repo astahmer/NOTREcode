@@ -911,7 +911,9 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // against main's 352 621 (entry 75 013, under its 75 100). The new boot code is ~2.4 kB rendered across the registry,
 // page sources and the picker registration; the lazy chunk split was measured and cannot shed it, so initial
 // 352 800 → 353 900 (the next hundred above the measurement).
-export const webBudgets = { entryGzipBytes: 75_200, initialGzipBytes: 354_000 } as const
+// Initial 354 000 → 354 100 for the model picker's Default (`Picker.isDefault`/`defaultWrites`) and a CLI model's
+// runnable id (`Picker.runnableId`): 75 104 / 354 074 B gz on a Linux x64 machine; the Default's writes load with the picker.
+export const webBudgets = { entryGzipBytes: 75_200, initialGzipBytes: 354_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

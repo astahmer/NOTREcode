@@ -898,7 +898,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const row = Picker.rows(model.picker).find(candidate => candidate.key === message.key)
         if (row === undefined || !row.available) return step(model)
         const item = ShellRead.currentThread(model)
-        const picked = Picker.choiceOfRow(row, item?.threadView.agent.id ?? '')
+        const picked = Picker.choiceOfRow(row, item?.threadView.agent.id ?? '', model.picker.agents)
         const choice = { id: picked.agentId, model: picked.model, effort: item?.threadView.effort ?? '' }
         const threadId = item?.threadView.threadId ?? ''
         const choiceKey = threadId === '' ? newThreadChoiceKey : threadId

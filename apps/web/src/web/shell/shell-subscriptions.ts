@@ -595,21 +595,25 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         model.pageRun === null ? Stream.empty : Stream.fromEffect(options.shellActions.load.pipe(Effect.as(ShellMessage.LoadedShellActions()))),
       ),
       // Every open reads the catalog again: a plugin reload can add an agent or a model without a page reload. The agents
-      // come with the model ids their CLIs last reported (`includeModels`); opening the picker never starts a CLI (owner
-      // round 37): each one starts on its own default model, and AI accounts reads a CLI's models when asked.
-      Subscription.make('picker-catalog', model.picker.open, open =>
-        open
-          ? Stream.fromEffect(
-              Effect.gen(function* () {
-                const client = yield* KernelClient
-                const [agents, models] = yield* Effect.all([client.invoke(agentsList, { includeModels: true }), client.invoke(modelsList, {})], {
-                  concurrency: 'unbounded',
-                })
-                return ShellMessage.PickerCatalog({ agents, models })
-              }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) })))),
-            )
-          : Stream.empty,
-      ),
+      // come with the model ids their CLIs last reported (`includeModels`), else the ids AI accounts keeps for them;
+      // opening the picker never starts a CLI (owner round 37). The API providers' own lists come second: the picker
+      // shows what is known at once, then the lists the providers answered (`read`, one bounded request each).
+      Subscription.make('picker-catalog', model.picker.open, open => {
+        if (!open) return Stream.empty
+        const catalog = (read: boolean) =>
+          Effect.gen(function* () {
+            const client = yield* KernelClient
+            const [agents, models] = yield* Effect.all([client.invoke(agentsList, { includeModels: true }), client.invoke(modelsList, read ? { read } : {})], {
+              concurrency: 'unbounded',
+            })
+            return ShellMessage.PickerCatalog({ agents, models })
+          })
+        return Stream.concat(
+          Stream.fromEffect(catalog(false).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PickerFailed({ message: describeError(error) }))))),
+          // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
+          Stream.fromEffect(catalog(true)).pipe(Stream.catch(() => Stream.empty)),
+        )
+      }),
       // The look an island asked for (the active profile's) repaints the theme (the person's own pick still wins); its
       // layout preset applies once per owner and preset on this browser, so a later rearrangement is not undone at reload.
       Subscription.make('page-look', [model.look.owner, model.look.theme ?? '', model.look.layout ?? ''], ([profile, theme, layout]) =>
