@@ -9,6 +9,7 @@ import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/cont
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { codexRuntime } from '../../../plugins/agent-runtimes/src/index.ts'
+import { ModelId } from '@maocode/models/contracts'
 import { Picker } from '../src/web/views/picker.ts'
 
 /**
@@ -151,16 +152,19 @@ describe('the external model choices a served agents list carries', () => {
         assert.isUndefined(plainCodex.modelChoices, 'a plain list carries no catalog, because reading one starts a CLI')
         assert.deepStrictEqual(yield* starts(record), [], 'the plain list started no catalog read')
 
-        // The picker's own list starts no CLI either (owner round 37): nothing was read yet, so it offers the CLI's default.
+        // The picker's own list starts no CLI either (owner round 37): nothing was read yet, so it offers the CLI's default
+        // and the ids AI accounts keeps for Codex, labelled configured, never as if a read had found them.
         const unread = yield* kernel.invoke(agentsList, { includeModels: true })
-        assert.deepStrictEqual(rowOf(unread, 'codex')?.modelChoices, [], 'no catalog was read, and none is invented')
+        const kept = rowOf(unread, 'codex')?.modelChoices ?? []
+        assert.isAbove(kept.length, 0, 'the kept ids answer before any read')
+        assert.deepStrictEqual([...new Set(kept.map(choice => choice.source))], ['configured'], 'no kept id is called discovered')
         assert.deepStrictEqual(yield* starts(record), [], 'opening the picker started no catalog read')
         assert.deepStrictEqual(
           Picker.rows({ agents: unread, models: [], query: '' })
             .map(row => row.key)
             .filter(key => key.includes('codex')),
-          ['agent:codex'],
-          'the CLI starts on its own default model',
+          ['agent:codex', ...kept.map(choice => `choice:codex:${choice.id}`)],
+          'the CLI starts on its own default model, or on a kept id a person picks',
         )
 
         // An explicit read (AI accounts, `readModels`) asks the CLI once; the picker then draws what it recorded.
@@ -194,7 +198,9 @@ describe('the external model choices a served agents list carries', () => {
         assert(picked !== undefined)
         assert.isTrue(picked.available, 'an id an enabled account lists can be picked')
         const choice = Picker.choiceOfRow(picked, 'default')
-        assert.deepStrictEqual(choice, { agentId: 'codex', model: 'gpt-5-codex' }, 'the pick travels as the pair the CLI can run')
+        assert.deepStrictEqual(choice, { agentId: 'codex', model: 'codex/gpt-5-codex' }, 'the pick travels as the pair the CLI can run')
+        // A served `agent.run` decodes its input: a bare CLI id fails its model Schema there, which an in-process invoke never shows.
+        assert.isTrue(Schema.is(ModelId)(choice.model), 'the pick is a model id agent.run accepts')
 
         // The picked pair runs: the exact id reaches the CLI this runtime spawns, and no native provider stands in.
         const thread = yield* kernel.invoke(threadsCreate, { title: 'codex models' })

@@ -1,6 +1,6 @@
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Option, type Redacted, Schema, Stream } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import type { ReasoningEffort } from './contracts.ts'
+import type { Account, ReasoningEffort } from './contracts.ts'
 import { type CatalogEntry, defineProvider } from './provider.ts'
 
 export interface CompatibleOptions {
@@ -15,7 +15,35 @@ export interface CompatibleOptions {
   readonly headers?: Readonly<Record<string, string>>
   /** Vision for models the catalog does not list (a local vision model). Default false. */
   readonly vision?: boolean
+  /**
+   * Whether `models.list { read: true }` asks the server for its own `GET /models` list. Default true; a router that
+   * lists every model it can reach (hundreds) keeps its catalog instead.
+   */
+  readonly listModels?: boolean
 }
+
+/**
+ * The OpenAI `GET /models` answer, with the fields gateways add: `type` (`chat`, `embedding`, …) when the server says
+ * what a model is for, and the input `modalities` when it says what a model reads.
+ */
+const ModelList = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      type: Schema.optionalKey(Schema.String),
+      modalities: Schema.optionalKey(Schema.Struct({ input: Schema.optionalKey(Schema.Array(Schema.String)) })),
+    }),
+  ),
+})
+
+/** The chat models of one `GET /models` answer: a model the server types as anything else (embedding, decision) is not one a turn can run. */
+const chatModels = (list: typeof ModelList.Type): ReadonlyArray<CatalogEntry> =>
+  list.data
+    .filter(model => model.type === undefined || model.type === 'chat')
+    .map(model => {
+      const inputs = model.modalities?.input
+      return inputs === undefined ? { name: model.id } : { name: model.id, vision: inputs.some(input => input.startsWith('image')) }
+    })
 
 /** Unknown request properties pass through to the chat-completions body. */
 const reasoningConfig = (style: CompatibleOptions['reasoning'], effort: ReasoningEffort | undefined) => {
@@ -130,6 +158,17 @@ const withCacheRead = (response: HttpClientResponse.HttpClientResponse): HttpCli
   return HttpClientResponse.fromWeb(response.request, new Response(body, { status: response.status, headers }))
 }
 
+/** `GET <baseUrl>/models` with the paying key and the provider's own headers: the chat models the server lists. */
+const listModelsFrom =
+  (options: CompatibleOptions) => (call: { readonly account: Account | undefined; readonly apiKey: Redacted.Redacted<string> | undefined }) =>
+    Effect.gen(function* () {
+      const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+      const base = (call.account?.baseUrl ?? options.baseUrl).replace(/\/+$/u, '')
+      const request = HttpClientRequest.get(`${base}/models`).pipe(HttpClientRequest.setHeaders(options.headers ?? {}))
+      const response = yield* http.execute(call.apiKey === undefined ? request : HttpClientRequest.bearerToken(request, call.apiKey))
+      return chatModels(yield* HttpClientResponse.schemaBodyJson(ModelList)(response))
+    })
+
 /** Any OpenAI-compatible chat-completions server: DeepSeek, OpenRouter, a local llama.cpp or vLLM. */
 export const openAiCompatibleProvider = (options: CompatibleOptions) =>
   defineProvider({
@@ -139,6 +178,7 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
     catalog: options.catalog,
     // Unset and `false` mean the same thing here (`provider.ts` reads `spec.vision === true`), so the spec is always explicit.
     vision: options.vision === true,
+    listModels: options.listModels === false ? undefined : listModelsFrom(options),
     languageModel: call =>
       Effect.gen(function* () {
         // The provider SDK loads on the first call, not at boot (plans/03-harness.md "Performance budgets").

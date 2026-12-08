@@ -1,5 +1,5 @@
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-/* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf`/`toTurn` mappers from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
+/* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf` mappers and `ScriptedScript` from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
 import { defineOperation } from '@maocode/kernel'
 import { UsagePurpose } from '@maocode/runtime-contracts/usage-purpose'
 import { Context, Effect, Schema } from 'effect'
@@ -320,7 +320,12 @@ export const modelsList = defineOperation({
   id: 'models.list',
   kind: 'query',
   description: 'Language models the installed providers offer, with prices and whether an account is configured for them.',
-  input: Schema.Struct({ provider: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    provider: Schema.optionalKey(Schema.String),
+    read: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Read each provider’s own model list.',
+    }),
+  }),
   output: Schema.Array(ModelInfo),
 })
 

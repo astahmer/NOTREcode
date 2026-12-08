@@ -38,7 +38,7 @@
     {
       "id": "catalog",
       "title": "What a model costs, how much it holds, and which one to pick",
-      "summary": "models.list shows every known model with its provider, availability, price, vision support and context window; models.limits answers one id; models.recommend names the cheapest usable model for a setup, with the reason. The web composer's picker lists agents before models and sets the thread's model; configured prices override the provider default, and the catalog fills what a provider leaves out.",
+      "summary": "models.list shows every known model with its provider, availability, price, vision support and context window; models.limits answers one id; models.recommend names the cheapest usable model for a setup, with the reason. An OpenAI-compatible provider lists its server's own GET /models chat models after a read (models.list { read: true }, which the composer's picker asks for once it has shown the kept lists), and the list kept in its source otherwise. The web composer's picker lists agents before models and sets the thread's model; configured prices override the provider default, and the catalog fills what a provider leaves out.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["models.list", "models.limits", "models.recommend"],
       "settings": ["models.prices", "models.catalog"],

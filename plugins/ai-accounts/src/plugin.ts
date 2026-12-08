@@ -70,6 +70,7 @@ import {
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
+import { maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
@@ -612,7 +613,9 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         return {
           binary: override?.binary ?? drivers[kind].binary,
           args: override?.args ?? [],
-          configured: override?.models ?? [],
+          // Every kind offers the ids this plugin keeps for it before anyone reads its CLI, so a fresh installation always has
+          // models to pick; `cli.<kind>.models` replaces the list whole, and either stays `configured` until a read answers.
+          configured: override?.models ?? maintainedModelIds[kind],
         }
       }
       const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
@@ -636,7 +639,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               recorded?.reading ??
               (configured.length === 0
                 ? { ids: [], state: 'unavailable', detail: `${kind} models not read yet: AI accounts reads them.` }
-                : { ids: configured, state: 'configured', detail: `${kind} models from cli.${kind}.models, not read yet.` })
+                : { ids: configured, state: 'configured', detail: `${kind} models: the ${configured.length} id(s) AI accounts keeps, until its CLI is read.` })
             )
           }
           const cli = cliOf(kind)
@@ -800,7 +803,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 input.model === undefined
                   ? []
                   : Object.entries(yield* Ref.get(catalogs))
-                      .filter(([key, entry]) => key.startsWith(`${kind}:`) && entry.reading.ids.length > 0 && !entry.reading.ids.includes(input.model ?? ''))
+                      // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or
+                      // the aliases a CLI documents) says what an installation can name, not what a profile cannot run, and
+                      // an alias never matches an exact id (`opus` against `claude-opus-4-1`).
+                      .filter(
+                        ([key, entry]) =>
+                          entry.reading.state === 'discovered' &&
+                          key.startsWith(`${kind}:`) &&
+                          entry.reading.ids.length > 0 &&
+                          !entry.reading.ids.includes(input.model ?? ''),
+                      )
                       .map(([key]) => key.slice(kind.length + 1))
               const excluded = [...new Set([...input.exclude, ...unlisted])]
               /** The lease for `host`, which is `local` here or the worker whose CLI profile the account uses. */

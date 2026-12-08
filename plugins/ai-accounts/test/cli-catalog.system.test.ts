@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentExternalModels } from '@maocode/agent-runtime-contracts'
 import { Effect, Tracer } from 'effect'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
+import { maintainedModelIds } from '../src/maintained-models.ts'
 import { accountsKernel, recordingTracer } from './harness.ts'
 
 /**
@@ -53,6 +54,14 @@ const catalogKernel = (options: { readonly models?: ReadonlyArray<string> } = {}
   const configured = options.models === undefined ? codex : { ...codex, models: [...options.models] }
   return accountsKernel({ accounts: { cli: { codex: configured }, cliTimeoutMs: 10_000, probeOnSelect: false } })
 }
+
+/** `opencode models`, as OpenCode prints it: one `<provider>/<model>` per line, among lines that are not ids. */
+const opencodeModels = `
+if (process.argv.at(-2) !== 'models' || process.argv.at(-1) !== '--standalone') {
+  process.stderr.write('fake opencode: unexpected args\\n')
+  process.exitCode = 2
+} else process.stdout.write(['Models:', 'opencode-go/kimi-k3', 'opencode/deepseek-v4.1-flash-free', '{"json":true}', ''].join('\\n'))
+`
 
 const idsOf = (catalog: { readonly choices: ReadonlyArray<{ readonly id: string; readonly source: string }> }) =>
   [...catalog.choices].map(choice => [choice.id, choice.source])
@@ -106,15 +115,18 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
-    'a CLI with no read and no configured ids leaves the catalog unavailable, and its agent row still answers',
+    'a CLI with no machine read and no configured ids offers the ids AI accounts keeps for it, labelled configured',
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
         yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
         const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot', read: true })
-        assert.deepStrictEqual(catalog.choices, [])
-        assert.strictEqual(catalog.state, 'unavailable')
-        assert.match(catalog.detail, /cli\.copilot\.models/)
+        assert.deepStrictEqual(
+          idsOf(catalog),
+          maintainedModelIds.copilot.map(id => [id, 'configured']),
+        )
+        assert.strictEqual(catalog.state, 'configured')
+        assert.match(catalog.detail, /cli\.copilot\.models/, 'the way to replace them is named')
       }),
     20_000,
   )
@@ -144,8 +156,12 @@ describe('an account-backed CLI model catalog', () => {
         const runs = () => spans.filter(span => span.name === 'account catalog run').length
         const unread = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
         assert.strictEqual(runs(), 0, 'listing models never starts a CLI')
-        assert.deepStrictEqual(unread.choices, [])
-        assert.match(unread.detail, /not read yet/u)
+        // Before any read, the kept ids answer, so the picker is never empty for a login nobody read yet.
+        assert.deepStrictEqual(
+          idsOf(unread),
+          maintainedModelIds.codex.map(id => [id, 'configured']),
+        )
+        assert.match(unread.detail, /until its CLI is read/u)
         yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }))
         assert.strictEqual(runs(), 1)
         const recorded = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex' }))
@@ -179,6 +195,34 @@ describe('an account-backed CLI model catalog', () => {
         const second = yield* traced(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }))
         assert.deepStrictEqual(idsOf(second).sort(), idsOf(first).sort())
         assert.strictEqual(runs(), 1, 'a recorded catalog within its TTL starts no second process')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'OpenCode answers its own `opencode models` list in the profile, and falls back to the kept ids when it cannot',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: { opencode: { binary: process.execPath, args: ['-e', opencodeModels] } }, cliTimeoutMs: 10_000, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'opencode-1', kind: 'opencode' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'opencode', read: true })
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['opencode-go/kimi-k3', 'discovered'],
+          ['opencode/deepseek-v4.1-flash-free', 'discovered'],
+        ])
+        assert.strictEqual(catalog.state, 'discovered')
+
+        // A CLI that cannot answer (missing, signed out) never empties the list.
+        const missing = yield* accountsKernel({ accounts: { cli: { opencode: { binary: '/nonexistent/opencode' } }, probeOnSelect: false } })
+        yield* missing.kernel.invoke(accountsAdd, { id: 'opencode-1', kind: 'opencode' })
+        const fallback = yield* missing.kernel.invoke(agentExternalModels, { agent: 'opencode', read: true })
+        assert.deepStrictEqual(
+          idsOf(fallback),
+          maintainedModelIds.opencode.map(id => [id, 'configured']),
+        )
+        assert.strictEqual(fallback.state, 'configured')
       }),
     20_000,
   )

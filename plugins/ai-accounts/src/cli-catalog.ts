@@ -10,8 +10,8 @@ import type { CliOutput, ProfileEnvironment } from './drivers.ts'
  *
  * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent, no
  * file of the profile is opened and no token is touched. A CLI that documents no such channel gets no invented one: its
- * catalog is the exact ids the installation lists for that kind (`cli.<kind>.models`), labelled `configured` so nothing
- * calls them verified.
+ * catalog is the ids this plugin keeps for that kind (`maintained-models.ts`) or the installation lists instead
+ * (`cli.<kind>.models`), labelled `configured` so nothing calls them verified.
  */
 
 /** A CLI account kind (`api` keys have no CLI, and so no catalog). */
@@ -33,7 +33,8 @@ export interface CatalogReading {
 interface CatalogSource {
   readonly args: ReadonlyArray<string>
   readonly stdin: ReadonlyArray<string>
-  readonly done: (line: string) => boolean
+  /** The line that ends the read; absent, the read lasts until the CLI exits. */
+  readonly done?: ((line: string) => boolean) | undefined
   /** None when the answer is not the shape this source knows (an older CLI, a refused request). */
   readonly parse: (lines: ReadonlyArray<string>) => Option.Option<CatalogReading>
 }
@@ -95,22 +96,41 @@ const codexCatalog: CatalogSource = {
 }
 
 /**
- * Why a kind has no catalog read. Claude Code, the Copilot SDK, OpenCode Go and Vibe document no non-interactive model
- * list this plugin can run without a sign-in prompt or a turn, so their catalog is what the installation lists, and each
- * id is checked by the person against that CLI's own picker.
+ * A documented model identifier, as `opencode models` prints it: `<provider>/<model>` (`opencode-go/kimi-k3`,
+ * `opencode/deepseek-v4.1-flash-free`). Anything else — a JSON payload, a heading, a provider in the wrong case — is not
+ * a model, so it is dropped rather than turned into a row that would be guessed at.
+ */
+export const opencodeModelIdentifier = /^[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/
+
+/**
+ * OpenCode lists the models its profile can run with `opencode models`, one id per line, then exits. `--standalone` runs
+ * a private server inside this profile's XDG directories: OpenCode 2 otherwise asks one background service shared by
+ * every profile, which would answer for its own home instead of this account's.
+ */
+const opencodeCatalog: CatalogSource = {
+  args: ['models', '--standalone'],
+  stdin: [],
+  parse: lines => {
+    const ids = dedupe(lines.map(line => line.trim()).filter(line => opencodeModelIdentifier.test(line)))
+    return ids.length === 0 ? Option.none() : Option.some({ ids, state: 'discovered', detail: `${ids.length} model(s) from the CLI's own catalog` })
+  },
+}
+
+/**
+ * Why a kind has no catalog read. Claude Code, the Copilot CLI and Vibe document no non-interactive model list this
+ * plugin can run without a sign-in prompt or a turn, so their catalog is the list this plugin keeps for them.
  */
 const catalogUnknown = {
   claude:
-    'Claude Code documents no non-interactive model list: list the exact ids its own picker offers under cli.claude.models, and they show as configured, not discovered.',
-  codex: 'Codex app-server lists its models; a profile whose app-server did not answer falls back to cli.codex.models.',
-  opencode: 'OpenCode Go documents no model list outside its interactive picker: list the exact ids under cli.opencode.models, and they show as configured.',
-  copilot:
-    'The Copilot CLI documents no non-interactive model list: list the exact ids its own picker offers under cli.copilot.models, and they show as configured.',
-  vibe: 'Vibe 3 documents no model list outside its session picker: list the exact ids under cli.vibe.models, and they show as configured.',
+    'Claude Code documents no non-interactive model list, so its catalog is the aliases and ids AI accounts keeps for it (cli.claude.models replaces them).',
+  codex: 'Codex app-server lists its models; a profile whose app-server did not answer falls back to the ids AI accounts keeps for it.',
+  opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
+  copilot: 'The Copilot CLI documents no non-interactive model list, so its catalog is the ids AI accounts keeps for it (cli.copilot.models replaces them).',
+  vibe: 'Vibe 3 documents no model list outside its session picker, so its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them).',
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */
-const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => (kind === 'codex' ? codexCatalog : undefined)
+const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => (kind === 'codex' ? codexCatalog : kind === 'opencode' ? opencodeCatalog : undefined)
 
 const dedupe = (ids: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(ids.filter(id => id.trim() !== ''))]
 
@@ -122,7 +142,7 @@ interface CatalogRead {
   readonly args: ReadonlyArray<string>
   /** The profile's environment: the account the read answers for, selected by environment only. */
   readonly environment: ProfileEnvironment
-  /** The exact ids the installation lists for this kind (`cli.<kind>.models`). */
+  /** The ids this kind falls back to: the installation's `cli.<kind>.models`, else the plugin's maintained list. */
   readonly configured: ReadonlyArray<string>
   readonly runner: CliRunner
   readonly timeout: number
@@ -140,7 +160,7 @@ export const readCatalog = (input: CatalogRead): Effect.Effect<CatalogReading, n
     const configuredReading = (why: string): CatalogReading =>
       configured.length === 0
         ? { ids: [], state: 'unavailable', detail: why }
-        : { ids: configured, state: 'configured', detail: `${why} Listing the ${configured.length} id(s) this installation configured.` }
+        : { ids: configured, state: 'configured', detail: `${why} Listing the ${configured.length} kept id(s).` }
     if (source === undefined) return configuredReading(catalogUnknown[input.kind])
     const output = yield* (
       input.runner

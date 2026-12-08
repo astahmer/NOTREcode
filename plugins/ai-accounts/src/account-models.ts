@@ -4,19 +4,13 @@ import { type Duration, Effect, Option } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { CliRunner } from './cli-runner.ts'
 import { CliRunners } from './cli-runner.ts'
+import { opencodeModelIdentifier } from './cli-catalog.ts'
 import { type Account, AccountCliFailure, type AccountModel, accountsModels, AccountNotFound, InvalidAccount, localHost } from './contracts.ts'
 import { type ProfileEnvironment, ShellCommands } from './drivers.ts'
 import type { Store } from './store.ts'
 
 /** Rows one read returns: a picker never needs more, and a runaway CLI must not grow the reply. */
 const maxModels = 200
-
-/**
- * A documented model identifier, as the CLI itself prints it: `<provider>/<model>` (`opencode-go/kimi-k2-0905`,
- * `opencode/deepseek-v4.1-flash-free`). Anything else — a JSON payload, a heading, a provider in the wrong case — is not
- * a model, so it is dropped rather than turned into a row that would be guessed at.
- */
-const modelIdentifier = /^[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/
 
 /**
  * The listing command: `--standalone` runs a private server inside this profile's XDG directories. OpenCode 2 otherwise
@@ -87,7 +81,7 @@ export const makeAccountModels = (deps: AccountModelsDeps) => {
             }),
         ),
       )
-    const found = [...new Set(output.stdout.map(line => line.trim()).filter(line => modelIdentifier.test(line)))].sort()
+    const found = [...new Set(output.stdout.map(line => line.trim()).filter(line => opencodeModelIdentifier.test(line)))].sort()
     // No identifier at all is a refusal: the CLI answered, but not with a catalogue this account is entitled to.
     if (found.length === 0)
       return yield* new AccountCliFailure({

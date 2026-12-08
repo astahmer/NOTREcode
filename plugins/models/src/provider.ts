@@ -1,5 +1,5 @@
 import { contribute, definePlugin, invoke, type Kernel } from '@maocode/kernel'
-import { Cause, Clock, Effect, Exit, Option, type Redacted, Result, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Exit, Option, type Redacted, Ref, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account } from './contracts.ts'
 import { currentSettings } from './config.ts'
@@ -53,6 +53,12 @@ export interface ProviderSpec<R> {
   /** Vision for models the catalog does not list (every Claude model reads images). Default false. */
   readonly vision?: boolean
   readonly languageModel: (call: ProviderCall) => Effect.Effect<LanguageModel.LanguageModel, never, R>
+  /**
+   * The provider's own list of the models the paying account can call (`GET /models`), read for `models.list { read:
+   * true }`. It replaces `catalog` in the listing while it is fresh; `catalog` stays the list kept by hand, which answers
+   * before any read, without an account, and whenever a read fails. Absent: `catalog` is the only list.
+   */
+  readonly listModels?: ((call: Omit<ProviderCall, 'model' | 'request'>) => Effect.Effect<ReadonlyArray<CatalogEntry>, unknown, R>) | undefined
   /** Rewrites the converted prompt before the call: provider options such as cache breakpoints. Default: unchanged. */
   readonly preparePrompt?: (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest) => Array<Prompt.MessageEncoded>
 }
@@ -223,6 +229,12 @@ export const dollarsPerMillion = (input: number, output: number, cachedInput: nu
   cachedInputPerMillion: Math.round(cachedInput * 1_000_000),
 })
 
+/** How long a provider's own model list stands for its catalog before the next `read: true` asks again. */
+const modelListTtlMs = 10 * 60_000
+
+/** Bound on one model list read: a provider that does not answer keeps its kept catalog, never a hung listing. */
+const modelListTimeout = '5 seconds'
+
 /** The environment alias a provider's account key reads by default: `opencode-go` → `secret:OPENCODE_GO_API_KEY` (a Schema-valid reference). */
 const keyVariableOf = <R>(spec: ProviderSpec<R>): string | null =>
   spec.needsAccount ? (spec.keyVariable ?? `${spec.id.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}_API_KEY`) : null
@@ -251,7 +263,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
       const timingFirstEvent = settings.firstUsefulEventTiming === true
 
       /** `models.account` decides who pays: the settings by default, an account plugin when one is loaded. */
-      const accountFor = (request: ModelRequest) =>
+      const accountFor = (request: Pick<ModelRequest, 'model' | 'account'>) =>
         spec.needsAccount
           ? invoke(
               modelsAccount,
@@ -430,23 +442,67 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
         ).pipe(Stream.withSpan('model call', { attributes: spanAttributes(request) }))
 
       const keyVariable = keyVariableOf(spec)
-      const listed = spec.catalog.map(entry => {
+      const kept = new Map(spec.catalog.map(entry => [entry.name, entry]))
+      const rowOf = (entry: CatalogEntry) => {
         const id = `${spec.id}/${entry.name}`
         const model = {
           id,
           provider: spec.id,
           available: !spec.needsAccount || configured,
           price: priceOf(id) ?? null,
-          vision: visionOf.get(id) ?? false,
+          vision: settings.vision?.[id] ?? entry.vision ?? spec.vision === true,
         }
         return keyVariable === null ? model : { ...model, keyVariable }
-      })
+      }
+
+      /** The provider's own list as last read, with the time; empty until a read answers with at least one model. */
+      const read = yield* Ref.make<{ readonly entries: ReadonlyArray<CatalogEntry>; readonly at: number } | undefined>(undefined)
+      /**
+       * One read of the provider's own list with the account that would pay, skipped while the last one is fresh. Nothing
+       * it fails with is logged but its kind: an HTTP error carries the request, and the request carries the key.
+       */
+      const readList = (listModels: NonNullable<ProviderSpec<R>['listModels']>) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const last = yield* Ref.get(read)
+          if (last !== undefined && now - last.at < modelListTtlMs) return
+          const target = { model: `${spec.id}/${spec.catalog[0]?.name ?? ''}` }
+          const account = yield* accountFor(target)
+          if (spec.needsAccount && account === undefined) return
+          const apiKey = yield* resolveKey(target, account)
+          const entries = yield* listModels({ account, apiKey }).pipe(Effect.provideContext(services), Effect.timeout(modelListTimeout))
+          // A list with no model says nothing about what the account can call: the kept catalog keeps answering.
+          if (entries.length > 0) yield* Ref.set(read, { entries, at: now })
+        }).pipe(
+          Effect.catch(error =>
+            Effect.logWarning(`could not read the ${spec.id} model list; listing its kept catalog`, {
+              error: typeof error === 'object' && error !== null && '_tag' in error ? String(error._tag) : 'unknown',
+            }),
+          ),
+          Effect.withSpan('model list read', { attributes: { 'model.provider': spec.id } }),
+        )
+      /** The rows `models.list` answers: the provider's own list while it is fresh, else the kept catalog. */
+      const listed = Effect.map(Ref.get(read), last =>
+        (last === undefined
+          ? spec.catalog
+          : last.entries.map(entry => {
+              const keptEntry = kept.get(entry.name)
+              return { name: entry.name, price: keptEntry?.price ?? entry.price, vision: entry.vision ?? keptEntry?.vision }
+            })
+        ).map(rowOf),
+      )
 
       return [
         contribute(modelsInvoke).impl({ name: 'call', match: { keys: [spec.id] }, run: request => call(request) }),
         contribute(modelsList).finalize({
           name: 'catalog',
-          map: (models, input) => Effect.succeed(input.provider === undefined || input.provider === spec.id ? [...models, ...listed] : models),
+          map: (models, input) =>
+            input.provider !== undefined && input.provider !== spec.id
+              ? Effect.succeed(models)
+              : Effect.gen(function* () {
+                  if (input.read === true && spec.listModels !== undefined) yield* readList(spec.listModels)
+                  return [...models, ...(yield* listed)]
+                }),
         }),
       ]
     }),

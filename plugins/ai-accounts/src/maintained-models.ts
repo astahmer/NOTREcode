@@ -1,0 +1,97 @@
+/**
+ * The model ids each subscription CLI offers, kept by hand: what a picker lists while no read of that CLI's own catalog
+ * answered, so a person with only a Claude Code, Copilot or Vibe login (no machine-readable list) or a Codex login nobody
+ * read yet still picks a real model instead of an empty list. A read the CLI answers replaces it whole (`discovered`);
+ * these stay `configured`, never `discovered`, and `cli.<kind>.models` replaces a kind's list.
+ *
+ * Keeping it current: each list names where its ids were read and when. Refresh a list from the same source, keep the
+ * exact spelling the CLI's `--model` takes, and leave out what the CLI's own picker does not offer (embeddings, hidden
+ * models, decision models). An id a CLI refuses only fails the turn that asked for it, with the CLI's own message.
+ */
+import type { AccountKind } from './contracts.ts'
+
+type CliKind = Exclude<AccountKind, 'api'>
+
+export const maintainedModelIds = {
+  /**
+   * `claude --help` (Claude Code 2.1.314): `--model` takes "an alias for the latest model (e.g. 'fable', 'opus', or
+   * 'sonnet') or a model's full name"; https://code.claude.com/docs/en/model-config adds `haiku`. The aliases follow
+   * each new release on their own; the full names are the current ones of each tier (models.dev, 2026-12-06).
+   */
+  claude: ['opus', 'sonnet', 'haiku', 'fable', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+  /** `codex app-server` `model/list`, its visible models (codex-cli 0.163.0, read 2026-12-06). */
+  codex: ['gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna'],
+  /**
+   * The OpenCode Go gateway's chat models (`GET https://opencode.ai/inference/go/openai/v1/models`, `type: "chat"`, read
+   * 2026-12-06), as `opencode models` names them: `opencode-go/<id>`.
+   */
+  opencode: [
+    'opencode-go/deepseek-v4.1-flash',
+    'opencode-go/deepseek-v4-pro',
+    'opencode-go/glm-5.4',
+    'opencode-go/glm-5.3',
+    'opencode-go/glm-5.3-flash',
+    'opencode-go/kimi-k3.1-pro',
+    'opencode-go/kimi-k3',
+    'opencode-go/qwen4-max',
+    'opencode-go/qwen3.8-max',
+    'opencode-go/qwen3.8-flash',
+    'opencode-go/qwen3.7-plus',
+    'opencode-go/minimax-m4',
+    'opencode-go/minimax-m3.1-flash',
+    'opencode-go/minimax-m3',
+    'opencode-go/mimo-v2.6-pro',
+    'opencode-go/mimo-v2.6-flash',
+    'opencode-go/gpt-6-luna',
+    'opencode-go/gpt-5.6-luna',
+    'opencode-go/claude-haiku-5-5',
+    'opencode-go/gemini-4-argon',
+    'opencode-go/grok-4.7',
+    'opencode-go/hy4',
+    'opencode-go/hy4-preview',
+    'opencode-go/hy4-flash',
+    'opencode-go/hy3',
+    'opencode-go/longcat-2.5',
+    'opencode-go/step-5',
+    'opencode-go/muse-spark-1.3-contributor',
+    'opencode-go/muse-spark-1.2-contributor',
+    'opencode-go/beam-contributor',
+    'opencode-go/iceman-contributor-free',
+    'opencode-go/subq-savant-1.4-free',
+  ],
+  /**
+   * The models GitHub lists for Copilot CLI (github/docs `data/tables/copilot/model-supported-clients.yml`, `cli: true`,
+   * read 2026-12-06), spelled as `copilot --model` takes them: the display name lowercased, words joined by hyphens.
+   */
+  copilot: [
+    'claude-sonnet-5.5',
+    'claude-opus-5.5',
+    'claude-haiku-5.5',
+    'claude-fable-5.2',
+    'claude-sonnet-5',
+    'claude-sonnet-4.6',
+    'claude-opus-4.8',
+    'claude-haiku-4.5',
+    'gpt-6.2-sol',
+    'gpt-6.2-astra',
+    'gpt-6.1-terra',
+    'gpt-6-sol',
+    'gpt-6-luna',
+    'gpt-6-astra',
+    'gpt-5.6-sol',
+    'gpt-5.6-luna',
+    'gpt-5.3-codex',
+    'gemini-4-argon',
+    'gemini-4-carbon',
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
+    'gemini-3.8-flash',
+    'grok-4.7',
+    'kimi-k3',
+  ],
+  /**
+   * Vibe's built-in chat models on Mistral's API (https://docs.mistral.ai/vibe/code/cli/configuration, "Providers and
+   * models", read 2026-12-06), plus the one this harness asks for by default (`agent-runtimes`' `vibeDefaultModel`).
+   */
+  vibe: ['mistral-large-4-0', 'mistral-medium-latest', 'zai-glm-5-3', 'zai-glm-5-3-flash', 'deepseek-v4-1-flash-1017'],
+} satisfies Readonly<Record<CliKind, ReadonlyArray<string>>>
