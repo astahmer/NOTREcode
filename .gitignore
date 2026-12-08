@@ -21,3 +21,6 @@ docs/reference/operations.md
 bench/payload/.cache/
 # Alchemy writes its bundle, logs and version check next to the stack it deploys (state lives in the account).
 .alchemy/
+
+# Claude Code keeps a person's own permissions here; never shipped.
+.claude/settings.local.json
