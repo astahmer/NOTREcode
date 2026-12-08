@@ -246,7 +246,8 @@ describe('the Review screen on a real workspace', () => {
 
         // Two shift+tabs reach the sidebar; Enter opens the thread whose change set the screen reads.
         yield* term.press('shift+tab', 'shift+tab', 'return')
-        yield* frameMatching(frames, seen => seen.model.selected === thread.id, 'the opened thread')
+        // The status line's `ctx` comes from a read of its own: wait for it, or a loaded run snapshots the line without it.
+        yield* frameMatching(frames, seen => seen.model.selected === thread.id && seen.model.context !== null, 'the opened thread and its context')
 
         yield* term.type('/review')
         yield* term.press('return')
