@@ -8,6 +8,14 @@ import { Context, Effect } from 'effect'
  */
 export const McpGateway = Context.Reference<McpGatewayServer | undefined>('@maocode/agent-runtimes/McpGateway', { defaultValue: () => undefined })
 
+/**
+ * Where a plain chat's CLI runs (a thread started with no folder, `threads.create { folder: "none" }`): one private,
+ * empty directory per thread under this root, so the CLI and its own tools never work in the server's own folder, and a
+ * resumed session finds the same directory. Unset (a test, a distribution that wires no home), such a turn is refused
+ * as before, with the way to pick a folder. Like the gateway, the built-in registry provides it from the installation home.
+ */
+export const PlainChatRoot = Context.Reference<string | undefined>('@maocode/agent-runtimes/PlainChatRoot', { defaultValue: () => undefined })
+
 /** How the gateway a CLI turn is handed is built. */
 export class McpGatewayServers {
   /**

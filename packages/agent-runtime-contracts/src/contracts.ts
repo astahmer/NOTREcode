@@ -297,6 +297,13 @@ export interface ExternalProtocolArgs {
    */
   readonly trustWorkspace?: boolean
   /**
+   * Folders a person added to maocode (`projects.list`) that the CLI may reach beside the thread's own: a CLI's
+   * permission scope starts at its working directory, so without these a restricted thread could not even read a sibling
+   * project the person added, and an agent had to be handed every file by hand. Absent or empty on a turn that runs on
+   * another machine, where these paths do not exist; a protocol whose CLI has no such flag ignores them.
+   */
+  readonly directories?: ReadonlyArray<string> | undefined
+  /**
    * maocode's own MCP server for this turn; absent or null when the gateway is off or the turn runs on a worker, where
    * `mao mcp serve` would reach another installation. A protocol whose CLI takes no MCP config ignores it.
    */
@@ -447,7 +454,7 @@ export const agentExternalModels = defineOperation({
   id: 'agent.external.models',
   kind: 'query',
   description:
-    "The exact model ids an external agent's CLI offers for its enabled accounts, under cli.<kind>.models: discovered when that CLI documents a machine read (Codex app-server model/list), configured when only the installation lists them. Answers the recorded readings; `read: true` starts each stale profile's CLI for one page, spending no tokens. Never returns a path or a credential.",
+    "The exact model ids an external agent's CLI offers for its enabled accounts: discovered when that CLI documents a machine read (Codex, OpenCode), else configured (cli.<kind>.models or the kept list). Answers the recorded readings; `read: true` starts each stale profile's CLI for one page, spending no tokens. Never returns a path or a credential.",
   seam: true,
   input: Schema.Struct({
     agent: Schema.String,

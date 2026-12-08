@@ -5,7 +5,8 @@ import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
 import { activity, approvalDigest, awaitApproval, RunScope, runsRecord } from '@maocode/runs'
-import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
+import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsGet, threadsModel } from '@maocode/threads/contracts'
+import { projectsList } from '@maocode/threads/projects'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
@@ -164,6 +165,8 @@ export interface TurnDeps {
   readonly globalInstructions: boolean
   /** maocode's MCP server, handed to each CLI turn that runs on this machine; absent when the gateway is off. */
   readonly mcpGateway: McpGatewayServer | undefined
+  /** The root of the plain chats' own directories (`PlainChatRoot`); unset, a plain chat's turn is refused. */
+  readonly plainChatRoot: string | undefined
   readonly publish: (event: AgentEvent) => Effect.Effect<void>
   readonly register: (run: { readonly runId: string; readonly thread: string; readonly started: StartedCli }) => void
   readonly unregister: (runId: string) => void
@@ -176,6 +179,28 @@ export interface TurnDeps {
 
 /** How long a keeper waits for a server to re-attach before it stops its CLI: a takeover re-attaches within seconds. */
 const keeperAttachTimeoutMs = 60_000
+
+/**
+ * The directory a plain chat's CLI runs in (`PlainChatRoot`/<thread>), created on first use; undefined for a thread with a
+ * folder, or when no root is wired. A thread that gets a folder later (`threads.setProject`) runs its next turn there.
+ */
+const plainChatDirectory = Effect.fn('plain chat directory')(function* (deps: TurnDeps, threadId: string, as: Invocation) {
+  if (deps.plainChatRoot === undefined) return undefined
+  const kernel = yield* Kernel
+  const thread = yield* kernel.invoke(threadsGet, { thread: threadId }).pipe(withInvocation(as), Effect.option)
+  if (Option.isNone(thread) || thread.value.folder !== 'none' || thread.value.project !== null) return undefined
+  const directory = deps.path.join(deps.plainChatRoot, threadId)
+  yield* deps.fileSystem.makeDirectory(directory, { recursive: true }).pipe(
+    Effect.mapError(
+      error =>
+        new ExternalAgentFailure({
+          message: `could not create the plain chat's own directory: ${error.message}`,
+          hint: 'Check that the installation home is writable, or pick a folder for this thread (its folder chip, or mao threads set-project).',
+        }),
+    ),
+  )
+  return directory
+})
 
 /**
  * One `agent.external` run: spawn the CLI in the thread's workspace on the pending messages, journal the turn as one
@@ -224,8 +249,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `no pending messages for ${input.agent} on thread ${input.threadId}`,
         hint: 'Post a message with messages.send, then call agent.run.',
       })
-    // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's.
-    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as))
+    // As the agent, in the thread: a per-thread workspace plugin resolves this thread's directory, not the project's. A
+    // plain chat has no folder, and its workspace refuses to name one; its CLI runs in the chat's own empty directory.
+    const chatDirectory = yield* plainChatDirectory(deps, input.threadId, as)
+    const root = chatDirectory === undefined ? yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as)) : { root: chatDirectory }
+    /**
+     * The folders a person added to maocode, which this CLI may reach beside the thread's own working directory: a CLI's
+     * tools start confined to the directory it runs in, so a restricted thread could not even read a sibling project the
+     * person added, and an agent had to be handed every file by hand (a file written in one project could not be read,
+     * copied or shown from a thread in another). The person's own list decides — a folder never added to maocode is
+     * not handed over — and the thread's own root is left out, because the CLI already starts in it. A worker run gets
+     * none of them: those paths live on this machine.
+     */
+    const projectDirectories = yield* kernel.invoke(projectsList, {}).pipe(
+      withInvocation(as),
+      Effect.map(listed => listed.projects.filter(project => project.path !== root.root).map(project => project.path)),
+      Effect.orElseSucceed(() => []),
+    )
     // Only a full-access thread lets the CLI pass its own auto-approve flag. Without the approvals plugin nothing is
     // approved, so a turn that needs a tool is refused instead of running unasked.
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
@@ -804,6 +844,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               askPermission,
               editsAllowed: mode === 'auto-edit',
               exportDir,
+              // A worker's snapshot has none of the projects this machine's person added.
+              directories: local ? projectDirectories : [],
               register: (started: StartedCli) => deps.register({ runId, thread: input.threadId, started }),
               unregister: () => deps.unregister(runId),
               onEvents,

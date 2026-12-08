@@ -63,6 +63,8 @@ export interface ProcessRequest<E> {
   readonly mcpGateway?: McpGatewayServer | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
   readonly images?: ReadonlyArray<ExternalImage> | undefined
+  /** The projects a person added, which this CLI may reach beside its working directory (`ExternalProtocolArgs.directories`). */
+  readonly directories?: ReadonlyArray<string> | undefined
   /**
    * Asks the person about one call the CLI wants to make, on the run's approval card, and answers whether it may run.
    * Absent on a full-access thread, and for a CLI with no way to ask mid-turn.
@@ -180,6 +182,7 @@ export const runExternalProcess = <E>(
         exportDir: request.exportDir,
         mcpGateway: request.mcpGateway ?? null,
         images,
+        directories: request.directories,
         effort: request.effort ?? null,
         asks: prompt === undefined ? null : request.editsAllowed === true ? 'commands' : 'all',
       })
@@ -331,7 +334,10 @@ export const runExternalProcess = <E>(
               binary: request.binary,
               args: [...request.extraArgs, ...args],
               cwd: request.cwd,
-              env: { ...base, ...environment, PWD: request.cwd },
+              // A profile variable set to null (`ANTHROPIC_API_KEY` on a subscription account) means "unset": the keeper
+              // starts its CLI without extending its own environment, so leaving the name out removes it, and the spec's
+              // Schema takes strings only (an undefined there failed every Claude turn).
+              env: inherited({ ...base, ...environment, PWD: request.cwd }),
               stdin,
               owner: { home: keeper.home, pid: host.pid },
               attachTimeoutMs: keeper.attachTimeoutMs,

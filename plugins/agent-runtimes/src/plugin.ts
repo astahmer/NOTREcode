@@ -38,7 +38,7 @@ import {
 } from '@maocode/agent-runtime-contracts'
 import { ExternalThreadHistory } from './history.ts'
 import { cliModel, Protocols } from './protocols.ts'
-import { McpGateway } from './mcp-gateway.ts'
+import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { cliToolViews } from './tool-views.ts'
 import { externalTurnBody } from './turn.ts'
 import { cliInstalled } from './cli-installed.ts'
@@ -230,6 +230,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         remoteTurnTimeoutMs: definition.remoteTurnTimeoutMs ?? 14_400_000,
         globalInstructions: definition.globalInstructions ?? true,
         mcpGateway: yield* McpGateway,
+        plainChatRoot: yield* PlainChatRoot,
         publish: event => bus.publish(agentEventsTopic, event),
         spawner,
         fileSystem,
@@ -299,7 +300,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // The thread's own `agent-loop.defaultModel` selects the model when the caller names none, read here at the
               // turn's boundary: this turn runs what the thread asked for, not what the next one sets.
               const selected = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: thread.id, schema: Schema.String, threadOnly: true })
-              const selectedModel = Option.getOrUndefined(selected)
+              const ambient = Option.getOrUndefined(selected)
+              // An ambient default from another provider is dropped here, not refused: a thread can hold `opencode-go/…`
+              // while this runtime runs its own model (a Claude login beside an opencode-go key), and the runtime's model
+              // is what an unasked turn runs. Only the thread's own namespace is kept — never dropped silently as if it
+              // were absent — and an explicit `agent.run { model }` is still refused by the turn when it is foreign.
+              const selectedModel = ambient === undefined || Option.isSome(cliModel(definition.id, ambient)) ? ambient : undefined
               // The effort a native turn on this thread would ask for: the caller's, else the thread's setting (and the
               // project's and installation's under it), frozen with the turn like its model.
               const effort =

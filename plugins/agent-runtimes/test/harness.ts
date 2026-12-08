@@ -16,6 +16,7 @@ import {
   externalAgentPlugin,
   opencodeRuntime,
   piRuntime,
+  PlainChatRoot,
   sessionMarkerKind,
   vibeRuntime,
   withProtocols,
@@ -126,6 +127,8 @@ export interface SessionOptions {
   }>
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /** The root of the plain chats' own directories, as the built-in registry sets it from the home; unset by default. */
+  readonly plainChatRoot?: string
 }
 
 /**
@@ -174,11 +177,21 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
   if (options.mode === 'protocols')
     for (const provider of options.providers ?? [])
       runtimes.push(withSpawner(externalAgentPlugin(provider.definition), Layer.merge(NodeServices.layer, withProtocols(provider.protocols))))
+  const plainChatRoot = options.plainChatRoot
+  const chatting = (plugin: Plugin<RuntimeServices>): Plugin<RuntimeServices> =>
+    plainChatRoot === undefined
+      ? plugin
+      : definePlugin({
+          id: plugin.id,
+          version: plugin.version,
+          operations: plugin.operations ?? [],
+          setup: Effect.provideService(plugin.setup, PlainChatRoot, plainChatRoot),
+        })
   const runtime = local({
     project: null,
     pluginLoad: 'off',
     builtins: [...builtinPlugins, agentLoop],
-    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes, ...(options.plugins ?? [])],
+    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))

@@ -73,12 +73,20 @@ const threadModelSetting = (values: ReadonlyMap<string, string>) =>
   })
 
 /**
+ * The model a runtime's definition carries: left out entirely when the runtime configures none, because an absent key and
+ * an explicit `undefined` are not the same definition.
+ */
+const configuredModel = (model: string | undefined): { readonly model?: string } => (model === undefined ? {} : { model })
+
+/**
  * One boot of the claude-code runtime as a distribution ships it, on the fake CLI plus that CLI's own `--fake-echo-argv`
  * so the answer carries the argv the protocol built; `plugins` ride beside it (the thread's settings).
  */
 const withClaude = (
   use: (dirs: Scratch) => Effect.Effect<void, unknown, Kernel | NodeServices.NodeServices>,
   plugins: ReadonlyArray<Plugin<RuntimeServices>> = [],
+  /** The model this runtime configures (`claudeCodeRuntime({ model })`); none by default, so the CLI runs its own. */
+  runtime: { readonly model?: string } = {},
 ) =>
   Effect.flatMap(scratch, (dirs: Scratch) =>
     session(
@@ -93,6 +101,7 @@ const withClaude = (
               protocol: 'claude-code',
               binary: process.execPath,
               args: [dirs.fakeCli, '--fake-echo-argv'],
+              ...configuredModel(runtime.model),
             },
             protocols: [claudeCodeProtocol],
           },
@@ -202,6 +211,41 @@ describe.concurrent('the model a thread asks an external CLI to run', () => {
         )
       }),
     spawns(3),
+  )
+
+  live(
+    "ignores a thread default from another provider and runs the runtime's own model, while an explicit foreign model is still refused",
+    () =>
+      Effect.gen(function* () {
+        const chosen = new Map<string, string>()
+        const foreign = 'opencode-go/deepseek-v4.1-flash'
+        yield* withClaude(
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('run whatever this runtime runs')
+              // The installation holds a Claude login and an opencode-go key, and the thread's default names the latter.
+              chosen.set(threadId, foreign)
+
+              // It is ignored here, never a refusal: the turn runs the model this runtime configures.
+              const ambient = yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, wait: true })
+              assert.strictEqual(ambient.state, 'completed')
+              const argv = argvOf(textOf(yield* messagesOf(threadId)))
+              assert.include(argv, '--model opus', 'the runtime’s own model ran')
+              assert.notInclude(argv, 'deepseek', 'the other provider’s default never reached this CLI')
+              assert.isUndefined((yield* turnInputOf(ambient.runId)).selectedModel, 'the ignored default is not journaled as a choice')
+
+              // A model the caller names is a request, not a default: a foreign one is still refused, never replaced.
+              yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'run kimi' }] })
+              const explicit = yield* kernel.invoke(agentRun, { threadId, agent: claudeCodeAgentId, model: foreign, wait: true })
+              assert.strictEqual(explicit.state, 'failed')
+              assert.include(String((yield* detailOf(explicit.runId)).reason), 'opencode-go', 'the refusal names the provider it cannot run')
+            }),
+          [threadModelSetting(chosen)],
+          { model: 'opus' },
+        )
+      }),
+    spawns(2),
   )
 
   live(

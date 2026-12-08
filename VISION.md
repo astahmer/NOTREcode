@@ -118,6 +118,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 32. ◐ A long root thread keeps its prompt cache across idle gaps: warm before expiry for Anthropic routes, and compaction that reuses the cached prefix; missing: pre-expiry compaction for root threads
 
+33. ◐ A CLI turn reaches every folder the person added to maocode, not only the thread's own: `ExternalProtocolArgs.directories` carries the `projects.list` folders to Claude Code as `--add-dir`, the thread's own working directory is never repeated, and a turn that runs on a worker carries none because those paths are not on that machine. missing: the other CLIs' own scope flags (Codex's `--add-dir` grants writes, so it waits for a full-access proof).
+
 ## 4. Tools and code intelligence
 
 1. ✓ File tools (read, write, edit, patch, find, search) and a shell, confined to the thread's workspace.

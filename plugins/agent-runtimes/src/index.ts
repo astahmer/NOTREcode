@@ -30,7 +30,7 @@ export {
   withProtocols,
 } from './protocols.ts'
 export { externalAgentPlugin } from './plugin.ts'
-export { McpGateway, McpGatewayServers } from './mcp-gateway.ts'
+export { McpGateway, McpGatewayServers, PlainChatRoot } from './mcp-gateway.ts'
 export { CliLedger } from './cli-ledger.ts'
 export { keeperPlugin } from './keeper/plugin.ts'
 export { vibeDefaultModel } from './protocol-vibe.ts'

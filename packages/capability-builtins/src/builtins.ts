@@ -605,6 +605,10 @@ const AgentRuntimesConfig = Schema.Struct({
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString)).annotate({
+    description:
+      'The model each CLI runs when neither the turn nor its thread names one, by agent id, as the CLI spells it: { "codex": "gpt-6-sol" }. The model picker\'s Default sets it. Unset, a CLI runs its own default.',
+  }),
 })
 
 const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
@@ -627,6 +631,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         McpGatewayServers,
         opencodeRuntime,
         piRuntime,
+        PlainChatRoot,
         protocolsLayer,
         vibeRuntime,
       } = await import('@maocode/agent-runtimes')
@@ -643,30 +648,40 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
           : { globalInstructions: config.globalInstructions, remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
       // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.
       const auth = config.auth
+      // The model a CLI runs when nothing names one (`agent-runtimes.models`); a CLI with none keeps its own default.
+      const modelOf = (agent: string): { readonly model?: string } => {
+        const model = config.models?.[agent]
+        return model === undefined ? {} : { model }
+      }
       // The gateway reaches this installation, whose home is known only once the runtime resolved it at setup; the CLI
       // processes a turn starts are written down under the same home, so the next start stops what a killed server left.
+      // A plain chat (a thread with no folder) runs its CLI in a directory of its own under the home, never the server's.
       const homed = <R>(plugin: Plugin<R>, gateway: boolean): Plugin<R | RuntimeConfig> =>
         definePlugin({
           id: plugin.id,
           version: plugin.version,
           operations: plugin.operations ?? [],
-          setup: Effect.flatMap(RuntimeConfig, runtimeConfig =>
-            plugin.setup.pipe(
+          setup: Effect.flatMap(RuntimeConfig, runtimeConfig => {
+            const homedSetup = plugin.setup.pipe(
               Effect.provideService(CliLedger, { home: runtimeConfig.home }),
-              gateway && config.mcpGateway ? Effect.provideServiceEffect(McpGateway, McpGatewayServers.of(runtimeConfig.home)) : effect => effect,
-            ),
-          ),
+              Effect.provideService(PlainChatRoot, `${runtimeConfig.home}/chats`),
+            )
+            // Started the way this server starts `mao` itself: a service manager's `PATH` often holds no `mao`.
+            return gateway && config.mcpGateway
+              ? Effect.flatMap(McpGatewayServers.of(runtimeConfig.home), mcp => Effect.provideService(homedSetup, McpGateway, mcp))
+              : homedSetup
+          }),
         })
       return [
-        homed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...turnOptions, ...setup }), platform), true),
-        homed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...turnOptions, ...setup }), platform), true),
-        homed(withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...turnOptions, ...setup }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(claudeCodeRuntime({ ...modelOf('claude-code'), ...turnOptions, ...setup }), platform), true),
+        homed(withSetupServices<EventBus, PlatformServices>(codexRuntime({ ...modelOf('codex'), ...turnOptions, ...setup }), platform), true),
+        homed(withSetupServices<EventBus, PlatformServices>(copilotRuntime({ ...modelOf('copilot'), ...turnOptions, ...setup }), platform), false),
         // Command Code is keyed: it leases an `api/commandcode` account and never runs on an ambient key or `cmd login`,
         // so it takes neither the subscription `auth` mode nor a worker (`remoteSetup`): its key is set in the child here.
-        homed(withSetupServices<EventBus, PlatformServices>(commandcodeRuntime(turnOptions), platform), false),
-        homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...turnOptions, ...setup }), platform), true),
-        homed(withSetupServices<EventBus, PlatformServices>(piRuntime({ ...turnOptions, ...setup }), platform), false),
-        homed(withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...turnOptions, ...setup }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(commandcodeRuntime({ ...modelOf('commandcode'), ...turnOptions }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(opencodeRuntime({ ...modelOf('opencode'), ...turnOptions, ...setup }), platform), true),
+        homed(withSetupServices<EventBus, PlatformServices>(piRuntime({ ...modelOf('pi'), ...turnOptions, ...setup }), platform), false),
+        homed(withSetupServices<EventBus, PlatformServices>(vibeRuntime({ auth, ...modelOf('vibe'), ...turnOptions, ...setup }), platform), false),
         // The keeper registry these runtimes share: the draining `mao serve` hands their CLI turns over through it.
         keeperPlugin(),
       ]
