@@ -26,7 +26,7 @@ import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
-import { CallGroups, type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
+import { CallGroups, type Item, type SteerStatus, timelineItems, timelinePage, TimelineRead, windowItems, type ToolRow } from '../../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
@@ -44,6 +44,7 @@ import { followWebSettings } from '../../web-settings.ts'
 import { PageUrl } from '../../url-state.ts'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '../../replay/thread-replay.ts'
 import { onServerMachine } from '@maocode/web-plugin/viewer'
+import { Picker } from '../../views/picker.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
@@ -447,6 +448,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   PreviewedImage: { uri: Schema.String },
   /** The images the messages name, read as the gallery opens on `open`. */
   ReceivedNamedImages: { images: Schema.Array(NamedImage), open: Schema.String },
+  /** The paths new messages show in place (`![](path)`) with no copy beside them: read now, since they are drawn now. */
+  ReceivedEmbeds: { uris: Schema.Array(Schema.String) },
   /** An image a message names could not be read (outside the workspace, missing, too large). */
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
   /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
@@ -662,6 +665,28 @@ const ReadNamedImages = Command.make('ReadNamedImages', { args: { texts: Schema.
     }),
     Effect.orElseSucceed(() => ThreadViewMessage.ReceivedNamedImages({ images: [], open })),
   ),
+)
+
+/**
+ * The local paths `texts` show in place (`![](path)`) that their message holds no copy of and no reason for (`skip`):
+ * a person's message, or an answer posted where the copy is off. The page reads those through `fs.readImage`.
+ */
+const ReadEmbeds = Command.make(
+  'ReadEmbeds',
+  { args: { entries: Schema.Array(Schema.Struct({ text: Schema.String, skip: Schema.Array(Schema.String) })) } },
+  ({ entries }) =>
+    inlineRefs.pipe(
+      Effect.map(refs =>
+        ThreadViewMessage.ReceivedEmbeds({
+          uris: entries.flatMap(entry =>
+            refs.InlineRefs.embedsOf(entry.text)
+              .filter(embed => embed.kind === 'image' && !httpImage.test(embed.uri) && !embed.uri.startsWith('artifact:') && !entry.skip.includes(embed.uri))
+              .map(embed => embed.uri),
+          ),
+        }),
+      ),
+      Effect.orElseSucceed(() => ThreadViewMessage.ReceivedEmbeds({ uris: [] })),
+    ),
 )
 
 /** Copy image: the picture itself onto the clipboard; a refusal (no permission, an unreadable image) says so. */
@@ -1021,20 +1046,41 @@ const missingNames = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMess
     ...new Set(messages.flatMap(message => (message.author.id in model.names || model.askedNames.includes(message.author.id) ? [] : [message.author.id]))),
   ].slice(0, 200)
 
-/** Thumbnails to fetch: image attachments of `messages` not loaded or requested yet. */
+/**
+ * Thumbnails to fetch: image attachments of `messages` not loaded or requested yet, and the videos an answer shows from
+ * its copies (their address, which the page streams from).
+ */
 const missingThumbs = (thumbs: ThreadViewModel['thumbs'], messages: ReadonlyArray<ThreadMessage>) => [
   ...new Set(
     messages.flatMap(message =>
-      message.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) && !(part.uri in thumbs) ? [part.uri] : [])),
+      message.parts.flatMap(part => {
+        if (part._tag === 'ToolResult') return TimelineRead.toolImages(part.output).flatMap(image => (image.uri in thumbs ? [] : [image.uri]))
+        return part._tag === 'AttachmentRef' &&
+          (Attachments.isImage(part.mediaType) || (part.named !== undefined && part.mediaType.startsWith('video/'))) &&
+          !(part.uri in thumbs)
+          ? [part.uri]
+          : []
+      }),
     ),
   ),
 ]
 
+/** The paths a message names that it carries a copy of or a reason for: the page never reads those itself. */
+const coveredPaths = (message: ThreadMessage): ReadonlyArray<string> => [
+  ...message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : [])),
+  ...TimelineRead.unshown(message).map(item => item.path),
+]
+
 const withThumbs = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>): ThreadViewStep => {
   const uris = missingThumbs(model.thumbs, messages)
+  // Only a text that shows something in place (`![`) is parsed, so a long thread costs nothing more to open.
+  const embeds = messages.flatMap(message => {
+    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+    return text.includes('![') ? [{ text, skip: coveredPaths(message) }] : []
+  })
   return {
     model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
-    commands: uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+    commands: [...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })), ...(embeds.length === 0 ? [] : [ReadEmbeds.make({ entries: embeds })])],
   }
 }
 
@@ -1563,7 +1609,6 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, queued: model.queued + 1 })
     case 'ReceivedPreferences':
       return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter, fontSize: message.fontSize })
-    // The gallery walks every image the thread holds: the named ones not read yet are read as it opens.
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
     case 'OpenedImage': {
       const texts = model.messages.flatMap(item => item.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
@@ -1574,15 +1619,19 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'ReceivedNamedImages': {
       const next = { ...model, named: message.images }
       const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
+      // A path a message carries a copy of, or a reason for, is never read by the page itself.
+      const covered = new Set(model.messages.flatMap(coveredPaths))
       const opened = withFull(open)
       const read = readNamed(
         opened.model,
-        message.images.map(image => image.uri),
+        message.images.map(image => image.uri).filter(uri => !covered.has(uri)),
       )
       return { ...read, commands: [...read.commands, ...opened.commands] }
     }
     case 'PreviewedImage':
       return readNamed(model, [message.uri])
+    case 'ReceivedEmbeds':
+      return readNamed(model, message.uris)
     case 'UnreadableImage':
       return only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } })
     case 'OpenedPanel':
@@ -2242,8 +2291,10 @@ const imagesOf = (model: ThreadViewModel) => {
       return src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src, place: { number: at + 1, of: images.length } }]
     })
   })
+  // A path a message carries a copy of is that copy, already among the attachments.
+  const copied = new Set(model.messages.flatMap(coveredPaths))
   const named = model.named
-    .filter(image => !attached.some(sent => sent.uri === image.uri))
+    .filter(image => !attached.some(sent => sent.uri === image.uri) && !copied.has(image.uri))
     .map(image => ({
       uri: image.uri,
       name: image.name,
@@ -2251,8 +2302,20 @@ const imagesOf = (model: ThreadViewModel) => {
       place: null,
     }))
   const drafted = model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ file, index }] : []))
+  // What tools answered with (a screenshot, a picture a tool read), once each, in the order the thread holds them.
+  const fromTools = [
+    ...new Set(
+      model.messages.flatMap(message =>
+        message.parts.flatMap(part => (part._tag === 'ToolResult' ? TimelineRead.toolImages(part.output).map(image => image.uri) : [])),
+      ),
+    ),
+  ].flatMap(uri => {
+    const src = model.thumbs[uri]
+    return src === undefined || src === '' || attached.some(sent => sent.uri === uri) ? [] : [{ uri, name: 'Tool image', src, place: null }]
+  })
   return [
     ...attached,
+    ...fromTools,
     ...named,
     ...drafted.map(({ file, index }, at) => ({ uri: pendingUri(index), name: file.name, src: file.dataUrl, place: { number: at + 1, of: drafted.length } })),
   ]

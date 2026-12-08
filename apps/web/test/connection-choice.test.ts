@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { connectionOf } from '../src/web/connection-choice.ts'
+import { artifactBaseOf, connectionOf } from '../src/web/connection-choice.ts'
 
 /**
  * Which transport a page opens. The verification suite drives a remote `mao serve` by serving the repo's app locally with
@@ -26,5 +26,15 @@ describe('the page connection a served app opens', () => {
   it('connects a served page to its own origin, whatever meta it carries', () => {
     assert.strictEqual(connectionOf({ served: true, search: '', ws: '', token: '' }), 'served')
     assert.strictEqual(connectionOf({ served: true, search: '', ws: 'ws://127.0.0.1:1', token: 't' }), 'served')
+  })
+})
+
+/** Where a page fetches stored pictures over HTTP: the server beside its transport, never inlined data unless it must. */
+describe('where a page fetches stored files', () => {
+  it("is its own origin when served, the transport's http(s) origin when given one, and none through the relay", () => {
+    assert.strictEqual(artifactBaseOf({ served: true, search: '', ws: '', token: '' }), '')
+    assert.strictEqual(artifactBaseOf({ served: false, search: '', ws: 'ws://127.0.0.1:4391/', token: 't' }), 'http://127.0.0.1:4391')
+    assert.strictEqual(artifactBaseOf({ served: false, search: '', ws: 'wss://maocode.example.org', token: 't' }), 'https://maocode.example.org')
+    assert.strictEqual(artifactBaseOf({ served: false, search: '?relay=1', ws: 'ws://127.0.0.1:1', token: 't' }), null)
   })
 })

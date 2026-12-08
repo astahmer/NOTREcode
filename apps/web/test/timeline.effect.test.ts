@@ -6,6 +6,7 @@ import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { ReachEdge } from '@maocode/web-plugin/reach-edge'
+import { pageSlots, slotSource } from '@maocode/web-plugin/page-sources'
 import { CodeHighlight } from '@maocode/web-plugin/markdown'
 import {
   CopyMessage,
@@ -48,6 +49,9 @@ const items: ReadonlyArray<Item> = [
     text: 'Here is a helper:\n\n```ts\nexport const add = (a: number, b: number) => a + b\n```\n\n| a | b |\n| - | -: |\n| 1 | 2 |\n\nSee [docs](https://example.com) and [the file](src/add.ts).',
     live: false,
     at: 0,
+    media: {},
+    unshown: {},
+    sizes: {},
   },
   {
     _tag: 'Tool',
@@ -247,7 +251,19 @@ describe('the message chrome DSH draws around the rows', () => {
           { _tag: 'Divider', key: 'divider:m1', at },
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
           { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, ms: 72_000, open: false },
-          { _tag: 'Prose', key: 'm2:0', messageId: 'm2', author: undefined, authorName: undefined, text: 'Shipped.', live: false, at },
+          {
+            _tag: 'Prose',
+            key: 'm2:0',
+            messageId: 'm2',
+            author: undefined,
+            authorName: undefined,
+            text: 'Shipped.',
+            live: false,
+            at,
+            media: {},
+            unshown: {},
+            sizes: {},
+          },
           { _tag: 'Working', key: 'working', since: 0, thought: 'Reading the tests' },
         ],
       })
@@ -274,9 +290,33 @@ describe('an expanded turn', () => {
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
           { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, ms: 72_000, open: true },
           { _tag: 'Thought', key: 'thought:m2', text: 'Reading the tests', open: false },
-          { _tag: 'Prose', key: 'm2:0', messageId: 'm2', author: undefined, authorName: undefined, text: 'Looking around.', live: false, at },
+          {
+            _tag: 'Prose',
+            key: 'm2:0',
+            messageId: 'm2',
+            author: undefined,
+            authorName: undefined,
+            text: 'Looking around.',
+            live: false,
+            at,
+            media: {},
+            unshown: {},
+            sizes: {},
+          },
           { _tag: 'Thought', key: 'thought:m3', text: 'Checking the diff', open: false },
-          { _tag: 'Prose', key: 'm3:0', messageId: 'm3', author: undefined, authorName: undefined, text: 'Shipped.', live: false, at },
+          {
+            _tag: 'Prose',
+            key: 'm3:0',
+            messageId: 'm3',
+            author: undefined,
+            authorName: undefined,
+            text: 'Shipped.',
+            live: false,
+            at,
+            media: {},
+            unshown: {},
+            sizes: {},
+          },
         ],
       })
       s.expect(Locator.attr('data-part', 'fold-group')).toHaveCount(1)
@@ -406,7 +446,19 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
 })
 
 describe('an image a message names (owner round 5, r5-img2)', () => {
-  const named = (text: string): Item => ({ _tag: 'Prose', key: 'm9:0', messageId: 'm9', author: undefined, authorName: undefined, text, live: false, at: 0 })
+  const named = (text: string): Item => ({
+    _tag: 'Prose',
+    key: 'm9:0',
+    messageId: 'm9',
+    author: undefined,
+    authorName: undefined,
+    text,
+    live: false,
+    at: 0,
+    media: {},
+    unshown: {},
+    sizes: {},
+  })
   const ref = (uri: string) => Locator.attr('data-image-ref', uri)
 
   it.effect('previews in its card once read, with its name under it, and a press opens the gallery', () =>
@@ -441,6 +493,113 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
       s.focus(ref('/etc/shot.png')).emitted(TimelineEvents.PreviewedImage({ uri: '/etc/shot.png' }))
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
       s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
+    }),
+  )
+})
+
+/**
+ * `![alt](path)` in an answer (owner, 2026-12-07: "I don't see the screenshots agents take"): the copy its message carries,
+ * drawn in place from its HTTP address, a press opening the gallery on the copy; a video with its controls; a path that
+ * was not copied says why, and a streaming answer loads nothing until its message is posted.
+ */
+describe('a picture an answer shows in place', () => {
+  const shown = (input: {
+    readonly text: string
+    readonly media?: Record<string, string>
+    readonly unshown?: Record<string, string>
+    readonly live?: boolean
+  }): Item => ({
+    _tag: 'Prose',
+    key: 'm10:0',
+    messageId: 'm10',
+    author: undefined,
+    authorName: undefined,
+    text: input.text,
+    live: input.live ?? false,
+    at: 0,
+    media: input.media ?? {},
+    unshown: input.unshown ?? {},
+    sizes: {},
+  })
+  const copy = 'artifact:sha256:aaaa'
+  const served = '/artifacts/sha256%3Aaaaa?token=t1'
+
+  it.effect('draws the copy over HTTP where the text names the path, and a press opens the gallery on the copy', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-embed', {
+        items: [shown({ text: 'Done: ![the desktop](/tmp/shots/desk.png)', media: { '/tmp/shots/desk.png': copy } })],
+        thumbs: { [copy]: served },
+      })
+      s.expect(Locator.attr('data-part', 'embed-image')).toHaveAttribute('aria-label', 'Open the desktop')
+      s.expect(Locator.inside(Locator.attr('data-part', 'embed-image'), Locator.attr('alt', 'the desktop'))).toHaveAttribute('src', served)
+      s.expect(Locator.inside(Locator.attr('data-part', 'embed-image'), Locator.attr('alt', 'the desktop'))).toHaveAttribute('loading', 'lazy')
+      s.expect(Locator.text('!', { exact: false })).toBeAbsent()
+      s.click(Locator.attr('data-part', 'embed-image')).emitted(TimelineEvents.OpenedImage({ uri: copy }))
+    }),
+  )
+
+  it.effect('a picture of known size holds its box while it loads, and keeps it once drawn (no jump in the column)', () =>
+    Effect.gen(function* () {
+      const sized = { ...shown({ text: '![the desktop](/tmp/desk.png)', media: { '/tmp/desk.png': copy } }), sizes: { [copy]: { width: 1280, height: 720 } } }
+      const loading = yield* opened('t-embed-sized', { items: [sized], thumbs: { [copy]: '' } })
+      loading.expect(Locator.attr('data-part', 'embed-loading')).toHaveAttribute('style', 'aspect-ratio: 1280 / 720; width: min(100%, 746.67px); height: auto')
+      const drawn = yield* opened('t-embed-sized-drawn', { items: [sized], thumbs: { [copy]: served } })
+      const image = Locator.inside(Locator.attr('data-part', 'embed-image'), Locator.tag('img'))
+      drawn.expect(image).toHaveAttribute('width', '1280')
+      drawn.expect(image).toHaveAttribute('height', '720')
+      drawn.expect(image).toHaveAttribute('style', 'aspect-ratio: 1280 / 720; width: 100%; height: auto')
+      // The button holds the width: an image with no bytes yet has none of its own to give a fit-content parent.
+      drawn.expect(Locator.attr('data-part', 'embed-image')).toHaveAttribute('style', 'width: min(100%, 746.67px)')
+    }),
+  )
+
+  it.effect('a video plays in place with its controls', () =>
+    Effect.gen(function* () {
+      const video = 'artifact:sha256:bbbb'
+      const s = yield* opened('t-embed-video', {
+        items: [shown({ text: '![the run](out/run.webm)', media: { 'out/run.webm': video } })],
+        thumbs: { [video]: '/artifacts/sha256%3Abbbb?token=t2' },
+      })
+      s.expect(Locator.attr('data-part', 'embed-video')).toHaveAttribute('src', '/artifacts/sha256%3Abbbb?token=t2')
+      s.expect(Locator.attr('data-part', 'embed-video')).toHaveAttribute('controls', '')
+      // A video's size is not known before its metadata: it holds a 16:9 box rather than growing from nothing.
+      s.expect(Locator.attr('data-part', 'embed-video')).toHaveAttribute('style', 'aspect-ratio: 16 / 9; width: min(100%, 746.67px); height: auto')
+    }),
+  )
+
+  it.effect('an opened tool row shows the picture the tool answered with (Claude Code’s Read on a PNG), over HTTP', () =>
+    Effect.gen(function* () {
+      const image = 'artifact:sha256:cccc'
+      const read: Item = {
+        _tag: 'Tool',
+        key: 'call-r',
+        callId: 'call-r',
+        tool: 'Read',
+        input: { file_path: '/tmp/shot.png' },
+        result: { output: { content: [{ type: 'image', uri: image, mediaType: 'image/png', size: 70 }] }, isError: false },
+        status: 'done',
+        at: 0,
+      }
+      const s = yield* opened('t-tool-image', { items: [read], expanded: ['call-r'], thumbs: { [image]: '/artifacts/sha256%3Acccc?token=t3' } })
+      s.expect(Locator.inside(Locator.attr('data-part', 'tool-body'), Locator.attr('data-part', 'embed-image'))).toHaveAttribute('data-embed', image)
+      s.expect(Locator.inside(Locator.attr('data-part', 'tool-body'), Locator.tag('img'))).toHaveAttribute('src', '/artifacts/sha256%3Acccc?token=t3')
+      s.click(Locator.attr('data-part', 'embed-image')).emitted(TimelineEvents.OpenedImage({ uri: image }))
+    }),
+  )
+
+  it.effect('a path that was not copied says why and what to do, and a streaming answer waits for its message', () =>
+    Effect.gen(function* () {
+      const reason = '/root/x.png is outside this thread’s workspace: ask the agent to save it under /tmp.'
+      // The server's reason wins over the page's own read of the path (the gallery reads what a message names).
+      const refused = yield* opened('t-embed-refused', {
+        items: [shown({ text: '![](/root/x.png)', unshown: { '/root/x.png': reason } })],
+        unreadable: { '/root/x.png': 'fs.readImage is not exposed by this server' },
+      })
+      refused.expect(Locator.attr('data-part', 'embed-problem')).toHaveText(`/root/x.png${reason}`)
+      refused.expect(Locator.tag('img')).toBeAbsent()
+      const streaming = yield* opened('t-embed-live', { items: [shown({ text: '![shot](/tmp/a.png)', live: true })], thumbs: { '/tmp/a.png': 'data:x' } })
+      streaming.expect(Locator.attr('data-part', 'embed-loading')).toHaveText('shot')
+      streaming.expect(Locator.tag('img')).toBeAbsent()
     }),
   )
 })
@@ -514,6 +673,9 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
             text: 'Picked up from @thread:t9 as asked.',
             live: false,
             at: 0,
+            media: {},
+            unshown: {},
+            sizes: {},
           },
         ],
       })
@@ -537,6 +699,9 @@ describe("a message's ⋯ lists the plugins' entries", () => {
     text: 'Fix the login\n\nIt loops.',
     live: false,
     at: 1,
+    media: {},
+    unshown: {},
+    sizes: {},
   }
 
   it.effect('no ⋯ while no plugin adds an entry', () =>
@@ -582,6 +747,9 @@ describe('a file an answer links to', () => {
     text: 'See [add](src/add.ts:42).',
     live: false,
     at: 0,
+    media: {},
+    unshown: {},
+    sizes: {},
   }
 
   it.effect('stays code while no plugin opens files', () =>
@@ -625,6 +793,9 @@ describe('a fenced code block in an answer', () => {
     text: 'Run this:\n\n```bash\npnpm test\n```',
     live: false,
     at: 0,
+    media: {},
+    unshown: {},
+    sizes: {},
   }
 
   it.effect('has Copy only while no plugin acts on its language', () =>
@@ -657,6 +828,37 @@ describe('a fenced code block in an answer', () => {
         RunPageCommand,
         TimelineMessage.SentCommand(),
       )
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('two calls of one thread with the same call id', () => {
+  it.effect('both rows draw, each with its own slot items, and the thread stays readable', () =>
+    Effect.gen(function* () {
+      // Two runs of a scripted or replayed model can reuse a call id (`call-1-0` in each run): the rows are told apart by
+      // their run-scoped key, and a slot item under each must be too, or the whole timeline fails to draw.
+      const before = slotSource()
+      pageSlots.provide({
+        ordered: slot => (slot === 'timeline.tool.meta' ? [{ id: 'demo-meta' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
+      const row = (run: string) =>
+        ({
+          _tag: 'Tool',
+          key: `tool:${run}:1:call-1-0`,
+          callId: 'call-1-0',
+          tool: 'fs.read',
+          input: { path: `${run}.txt` },
+          result: { output: 'ok', isError: false },
+          status: 'done',
+          at: run === 'r1' ? 1 : 2,
+        }) as const
+      const s = yield* opened('t-duplicate-call', { items: [row('r1'), row('r2')] })
+      s.expect(Locator.attr('data-part', 'tool')).toHaveCount(2)
+      s.expect(Locator.attr('data-slot-item', 'demo-meta')).toHaveCount(2)
     }).pipe(Effect.scoped),
   )
 })

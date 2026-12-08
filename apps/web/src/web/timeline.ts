@@ -69,6 +69,15 @@ export const TimelineItem = Schema.Union([
     live: Schema.Boolean,
     /** When it was posted; `0` for the streamed preview. */
     at: Schema.Number,
+    /**
+     * The copies its message carries of the files the text names (`AttachmentRef.named`), path as written → `artifact:`
+     * uri: the page draws the copy where the text names the path, served over HTTP.
+     */
+    media: Schema.Record(Schema.String, Schema.String),
+    /** Why a file the text names was not copied (the artifacts plugin's `artifacts.unshown-media` part), by path. */
+    unshown: Schema.Record(Schema.String, Schema.String),
+    /** The pixel size of each copy that has one, by `artifact:` uri: the page reserves the picture's box before it loads. */
+    sizes: Schema.Record(Schema.String, Schema.Struct({ width: Schema.Number, height: Schema.Number })),
   }),
   ToolItem,
   /**
@@ -173,6 +182,36 @@ const compactionKind = 'agent.compaction'
 const reasoningKind = 'agent.reasoning'
 const ReasoningData = Schema.Struct({ text: Schema.String })
 const decodeReasoning = Schema.decodeUnknownOption(ReasoningData)
+/** The artifacts plugin's list of the paths an agent named that it could not copy, each with why. */
+const unshownMediaKind = 'artifacts.unshown-media'
+
+/**
+ * Each path an agent named that the artifacts plugin could not copy, with why. Read field by field rather than through a
+ * Schema: this module is in the page's entry chunk, and an entry that is not a path and a reason is skipped either way.
+ */
+const unshownOf = (message: ThreadMessage): ReadonlyArray<{ readonly path: string; readonly reason: string }> =>
+  message.parts.flatMap(part => {
+    const data = part._tag === 'Extension' && part.kind === unshownMediaKind ? part.data : null
+    const items: Json = typeof data === 'object' && data !== null && 'items' in data ? (data['items'] ?? null) : null
+    return typeof items === 'object' && items !== null
+      ? Object.values(items).flatMap((item: Json) =>
+          typeof item === 'object' && item !== null && 'path' in item && typeof item['path'] === 'string' && typeof item['reason'] === 'string'
+            ? [{ path: item['path'], reason: item['reason'] }]
+            : [],
+        )
+      : []
+  })
+
+/** A message's copies of the files its text names, and why the others were not copied. */
+const namedMediaOf = (message: ThreadMessage) => ({
+  media: Object.fromEntries(message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [[part.named, part.uri]] : []))),
+  unshown: Object.fromEntries(unshownOf(message).map(item => [item.path, item.reason])),
+  sizes: Object.fromEntries(
+    message.parts.flatMap(part =>
+      part._tag === 'AttachmentRef' && part.width !== undefined && part.height !== undefined ? [[part.uri, { width: part.width, height: part.height }]] : [],
+    ),
+  ),
+})
 const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Number })
 const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
@@ -295,12 +334,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     }
     const drawsPart = (part: ThreadMessage['parts'][number]) => part._tag === 'Extension' && (input.partViews?.(part.kind) ?? false)
     const viewed = message.parts.some(drawsPart)
+    const mediaNamed = namedMediaOf(message)
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Extension' && drawsPart(part))
         items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at })
       if (part._tag === 'Text' && part.text.trim() !== '' && !viewed) {
-        items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at })
+        items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at, ...mediaNamed })
         if (runId !== '') runOfItem.set(key, runId)
         author = undefined
         authorName = undefined
@@ -365,7 +405,19 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     })
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
     if (input.live.text !== '')
-      shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true, at: 0 })
+      shown.push({
+        _tag: 'Prose',
+        key: 'live',
+        messageId: '',
+        author: undefined,
+        authorName: undefined,
+        text: input.live.text,
+        live: true,
+        at: 0,
+        media: {},
+        unshown: {},
+        sizes: {},
+      })
     for (const call of input.live.calls)
       if (!drawn.has(callKey(input.live, call.callId)) && !drawn.has(call.callId))
         shown.push({
@@ -538,8 +590,33 @@ export const windowItems = (options: { readonly items: ReadonlyArray<Item>; read
   return { items: options.items.slice(start), earlier: hidden }
 }
 
+/**
+ * The stored images a tool's result holds, `{ type: 'image', uri: 'artifact:…' }` anywhere in it (the artifacts plugin
+ * keeps a tool's inline images that way: Claude Code's Read on a PNG, an MCP screenshot), in order, once each.
+ */
+/** A stored image a tool answered with, and its pixel size when the artifacts plugin read one. */
+export interface ToolImage {
+  readonly uri: string
+  readonly width: number | null
+  readonly height: number | null
+}
+
+const toolImagesOf = (output: Json, depth = 0): ReadonlyArray<ToolImage> => {
+  if (depth > 6 || typeof output !== 'object' || output === null) return []
+  if ('uri' in output && output['type'] === 'image' && typeof output['uri'] === 'string' && output['uri'].startsWith('artifact:')) {
+    const width = 'width' in output && typeof output['width'] === 'number' ? output['width'] : null
+    const height = 'height' in output && typeof output['height'] === 'number' ? output['height'] : null
+    return [{ uri: output['uri'], width, height }]
+  }
+  const children: ReadonlyArray<Json> = Object.values(output)
+  const found = children.flatMap(value => toolImagesOf(value, depth + 1))
+  return found.filter((image, index) => found.findIndex(other => other.uri === image.uri) === index)
+}
+
 /** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
 export class TimelineRead {
+  static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
+  static readonly unshown = unshownOf
   /** The turn waits on a person and on nothing else: a call is parked on an approval and none runs. */
   static readonly parked = (toolStatus: TimelineInput['toolStatus']): boolean => {
     const statuses = Object.values(toolStatus)

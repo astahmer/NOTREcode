@@ -21,6 +21,18 @@ export interface PageDeclarations {
  * which wins over the relay: a served app with injected meta tags (a capture against a remote `mao serve`, a page behind
  * a proxy) is a transport page whatever its build, and it carries no pairing of its own.
  */
+/**
+ * Where a page fetches stored files over HTTP, beside the transport it connects to (`artifactsRoute`): its own origin when
+ * served (`''`, a relative path), the `http(s)` origin of a transport address it was given, none through the relay.
+ */
+export const artifactBaseOf = (page: PageDeclarations): string | null => {
+  const connection = connectionOf(page)
+  if (connection === 'served') return ''
+  if (connection === 'relay' || !URL.canParse(page.ws)) return null
+  const url = new URL(page.ws)
+  return url.protocol === 'wss:' || url.protocol === 'ws:' ? `${url.protocol === 'wss:' ? 'https:' : 'http:'}//${url.host}` : null
+}
+
 export const connectionOf = (page: PageDeclarations): 'served' | 'relay' | 'transport' => {
   if (page.served) return 'served'
   if (BootFlags.read(page.search).relay) return 'relay'

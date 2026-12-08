@@ -2,7 +2,8 @@ import { HtmlFiles } from '@effect/ui/html'
 import { artifactsGet, artifactsPut } from '@maocode/artifacts/contracts'
 import type { MessagePart } from '@maocode/threads/contracts'
 import { fsReadImage } from '@maocode/tools-core/contracts'
-import { Effect } from 'effect'
+import { viewer } from '@maocode/web-plugin/viewer'
+import { Effect, Schema } from 'effect'
 import { KernelClient } from '../../kernel-client.ts'
 import { maxBytes, type Pending } from '../../views/attachments.ts'
 
@@ -40,19 +41,43 @@ export const readFiles = (files: ReadonlyArray<globalThis.File>) =>
   })
 
 /**
- * One image as a data URL, through the same operations agents and the CLI use: an `artifact:` uri (a sent attachment, or
- * one a message names) through `artifacts.get`, as the server's small thumbnail or whole, a path a message names through
- * `fs.readImage` in the thread's workspace, which refuses one outside it.
+ * Where the page draws one picture or video from, through the same operations agents and the CLI use: an `artifact:` uri
+ * (a sent attachment, a copy of a file an agent's message names) is its read handle's HTTP address on the server that
+ * stores it (`viewer.artifactBase`), so the browser fetches and caches the bytes like any image, from any machine; only a
+ * page with no HTTP route to the server (the relay) gets the bytes as data, as the server's small thumbnail or whole. A
+ * path a message names is read through `fs.readImage` in the thread's workspace, which refuses one outside it.
  */
+/** A picture a message names by path that this page may not have read for it: why, and what to do instead. */
+class PathImageUnread extends Schema.TaggedError<PathImageUnread>()('PathImageUnread', { message: Schema.String, hint: Schema.String }) {}
+
+/**
+ * The page reads a named path through `fs.readImage`, which a server without its file tools (one started with no project
+ * folder) does not serve; the transport refuses an operation it lacks in the same words as one it does not expose, so
+ * the generic "ask the owner to expose it" sent people after the wrong fix. A refusal by the transport becomes the cause
+ * and the two ways out; any other failure (outside the read roots, missing) keeps its own words.
+ */
+export const pathReadFailure = <E>(error: E, path: string): E | PathImageUnread =>
+  typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'OperationDenied' && 'by' in error && error.by === 'transport'
+    ? new PathImageUnread({
+        message: `${path}: this server does not read files for this page (its file tools are off, or not open to this page)`,
+        hint: 'start the server in the thread’s project folder so its file tools load, or ask the agent to show the picture (an agent’s pictures are copied for every page)',
+      })
+    : error
+
 export const loadImage = Effect.fn('image load')(function* (
   client: KernelClient['Service'],
   input: { readonly uri: string; readonly threadId: string; readonly size: 'thumbnail' | 'full' },
 ) {
   if (input.uri.startsWith('artifact:')) {
-    const found = yield* client.invoke(artifactsGet, { id: input.uri.slice('artifact:'.length), include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
+    const id = input.uri.slice('artifact:'.length)
+    const base = viewer.artifactBase
+    if (base !== null) return `${base}${(yield* client.invoke(artifactsGet, { id })).handle.path}`
+    const found = yield* client.invoke(artifactsGet, { id, include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
     return found.base64 === null ? '' : `data:${found.thumbnail?.mediaType ?? found.artifact.mediaType};base64,${found.base64}`
   }
-  const image = yield* client.invoke(fsReadImage, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
+  const image = yield* client
+    .invoke(fsReadImage, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
+    .pipe(Effect.mapError(error => pathReadFailure(error, input.uri)))
   return `data:${image.mediaType};base64,${image.base64}`
 })
 

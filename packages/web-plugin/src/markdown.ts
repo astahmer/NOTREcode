@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { copyText } from './clipboard.ts'
 import { srOnly } from './design.ts'
-import { type InlineRef, InlineRefs } from './inline-refs.ts'
+import { type Embed, type InlineRef, InlineRefs } from './inline-refs.ts'
 import {
   type Block,
   cell,
@@ -77,6 +77,11 @@ const listenForCopies = (document: Document) => {
 export interface MarkdownRefs<Msg> {
   readonly token: (token: Extract<InlineRef, { _tag: 'Token' }>) => View.Children<Msg> | null
   readonly image: (image: Extract<InlineRef, { _tag: 'Image' }>, label: View.Children<Msg>) => View.Children<Msg>
+  /**
+   * `![alt](target)`: the picture or video itself, in place (DSH draws a reply's `![](path)` inline). Without it an
+   * embedded image is drawn as `image` around its alt text (or its name), and a video as its path.
+   */
+  readonly embed?: (embed: Embed) => View.Children<Msg>
   /** An `@kind:target` mention in the text, as the chip the composer drew it with; without it the token stays text. */
   readonly mention?: (span: MentionSpan) => View.Children<Msg>[number]
   /** A workspace file the text links to, around its label: what opens it (`PathOpener`), `null` to keep it code. */
@@ -102,7 +107,19 @@ interface CodeOf {
 const refNode = <Msg>(refs: MarkdownRefs<Msg>, ref: InlineRef, shown: View.Children<Msg>): View.Children<Msg> =>
   ref._tag === 'Image' ? refs.image(ref, shown) : (refs.token(ref) ?? shown)
 
+/**
+ * Plain text with its `![alt](target)` drawn as the image they name (the chip around the alt text) and the rest through
+ * `bareRefs`: a person's message is drawn without Markdown, and its `![` and `](` were left around the chip.
+ */
 const bareNodes = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+  text.split(InlineRefs.embedPiece).flatMap<View.Children<Msg>[number]>((piece, index) => {
+    const match = index % 2 === 1 ? InlineRefs.embed.exec(piece) : null
+    const embed = match === null ? null : InlineRefs.embedOf(match[1] ?? '', match[2] ?? '')
+    if (embed === null || embed.kind !== 'image') return bareRefs(piece, refs)
+    return refs.image({ _tag: 'Image', uri: embed.uri, name: embed.name }, [embed.alt === '' ? embed.name : embed.alt])
+  })
+
+const bareRefs = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
   text.split(InlineRefs.bare).flatMap<View.Children<Msg>[number]>((part, index) => {
     if (part === '') return []
     // `split` puts the captured refs at the odd indexes.
@@ -140,12 +157,24 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
         return refs === undefined || ref === null ? [code] : refNode(refs, ref, [code])
       }
       if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong.children(piece.slice(2, -2))]
+      const embedded = links ? InlineRefs.embed.exec(piece) : null
+      if (embedded !== null) {
+        const alt = embedded[1] ?? ''
+        const embed = InlineRefs.embedOf(alt, embedded[2] ?? '')
+        // Something `![…](…)` cannot show (a page, a script) stays its alt text: never a stray `!` before a link.
+        if (embed === null || refs === undefined) return [alt === '' ? (embed?.name ?? embedded[2] ?? '') : alt]
+        if (refs.embed !== undefined) return refs.embed(embed)
+        return embed.kind === 'image'
+          ? refs.image({ _tag: 'Image', uri: embed.uri, name: embed.name }, [alt === '' ? embed.name : alt])
+          : [h.code.class(codeSpan).attr('data-file-path', embed.uri).children(embed.uri)]
+      }
       const link = links ? InlineRefs.link.exec(piece) : null
       if (link === null) return refNodes(piece, refs)
       const label = inline(h, link[1] ?? '', undefined, false)
       const image = refs === undefined ? null : InlineRefs.imageOf(link[2] ?? '')
       if (refs !== undefined && image !== null) return refs.image(image, label)
-      const target = linkTarget(link[2] ?? '')
+      const raw = (link[2] ?? '').trim()
+      const target = linkTarget(raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw)
       if (target._tag === 'External')
         return [
           h.a

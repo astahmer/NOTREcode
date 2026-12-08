@@ -8,7 +8,7 @@ import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
 import { BuildSkew } from './build-skew.ts'
 import { islandDevtools } from './effect-ui/island.ts'
 import { KernelClient, kernelClientLayer } from './kernel-client.ts'
-import { connectionOf } from './connection-choice.ts'
+import { artifactBaseOf, connectionOf } from './connection-choice.ts'
 import { registerServiceWorker } from './install.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
@@ -49,7 +49,10 @@ if (container === null) throw new Error('the page has no #app element; restore i
  * connects through the relay with the credentials this browser paired with; otherwise the address the page was given.
  * The pairing page and the relay client (its X25519/AES-GCM handshake) load only on their paths.
  */
-const connection = () => connectionOf({ served, search: globalThis.location.search, ws: meta('maocode-ws'), token: meta('maocode-token') })
+const declarations = () => ({ served, search: globalThis.location.search, ws: meta('maocode-ws'), token: meta('maocode-token') })
+const connection = () => connectionOf(declarations())
+// Pictures and videos a thread shows are fetched over HTTP from the server that stores them, never inlined as data.
+viewer.artifactBase = artifactBaseOf(declarations())
 
 const relayConnection = async () => {
   const [{ Pairing }, { RelaySocket }] = await Promise.all([import('./pair.ts'), import('@maocode/relay/client')])

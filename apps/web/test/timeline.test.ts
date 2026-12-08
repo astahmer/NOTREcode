@@ -619,3 +619,23 @@ describe('timeline model changes', () => {
     })
   })
 })
+
+/** An answer's copies of the files it names (`AttachmentRef.named`) and the reasons for the others, carried by its rows. */
+describe('the pictures an answer names', () => {
+  it('maps each named path to its copy, and each uncopied one to why', () => {
+    const [prose] = rows(
+      input({
+        messages: [
+          message(1, agent, [
+            { _tag: 'Text', text: 'Shots: ![a](/tmp/a.png) ![b](/root/b.png)' },
+            { _tag: 'AttachmentRef', uri: 'artifact:sha256:aa', mediaType: 'image/png', name: 'a.png', named: '/tmp/a.png' },
+            { _tag: 'Extension', kind: 'artifacts.unshown-media', data: { items: [{ path: '/root/b.png', reason: 'outside' }] } },
+          ]),
+        ],
+      }),
+    )
+    assert(prose?._tag === 'Prose')
+    assert.deepStrictEqual(prose.media, { '/tmp/a.png': 'artifact:sha256:aa' })
+    assert.deepStrictEqual(prose.unshown, { '/root/b.png': 'outside' })
+  })
+})

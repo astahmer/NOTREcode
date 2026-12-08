@@ -7,6 +7,9 @@ export const onServerMachine = (hostname: string) => loopbackHostnames.includes(
 
 export const remoteView = (options: { readonly served: boolean; readonly hostname: string }) => options.served && !onServerMachine(options.hostname)
 
+/** No HTTP route to stored files until `entry.ts` knows how the page connects. */
+const unknownArtifactBase = (): string | null => null
+
 /**
  * Who this page speaks for, once the transport answered: the served page's session participant, or the participant the
  * dev/paired transport authenticated. Views that name another person (the thread list's creator label) compare against
@@ -25,6 +28,12 @@ export const viewer = {
    * `mao setup` on the host instead of drawing it.
    */
   remote: false,
+  /**
+   * Where this page fetches a stored file's bytes over HTTP (`GET /artifacts/<id>?token=…` from `artifacts.get`): `''`
+   * for the served page (its own origin), the transport's `http(s)` origin for a page given one, `null` through the relay,
+   * which carries no HTTP, so pictures come as data over the connection instead. `entry.ts` fills it before mounting.
+   */
+  artifactBase: unknownArtifactBase(),
   /**
    * Whether this page speaks for an invitation's guest (`guest:<invite>:<n>`, minted only by `web.guestLogin`): it acts
    * on the one thread it was invited to, and its `@guest` ceiling never holds `threads.create`, so no surface offers to

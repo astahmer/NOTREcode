@@ -17,7 +17,7 @@ import { pageRegistry } from '../shell/page-registry.ts'
 import { codeSpan, prose } from '@maocode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@maocode/web-plugin/code-block-actions'
-import { type FileRef, type Item, MessageLines, type SteerStatus, type ToolRow } from '../timeline.ts'
+import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import type { IslandEvents } from '@maocode/web-plugin'
@@ -25,6 +25,7 @@ import { Attachments } from './attachments.ts'
 import { chipStyles, MentionChips, MentionLabels } from './mention-chips.ts'
 import { MentionLabelReads } from './mention-labels.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@maocode/web-plugin/markdown'
+import type { Embed } from '@maocode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 import { Quotes } from '@maocode/threads/contracts'
@@ -624,6 +625,68 @@ const styles = {
     '& > [data-part="image-ref-icon"]': { alignSelf: 'center', width: '14px', height: '14px' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px', borderRadius: 'xs' },
   }),
+  /**
+   * A picture or video an answer shows in place (`![alt](path)`), as DSH draws a reply's image: its own line, as wide as
+   * the column allows and at most 420 px tall, rounded like a card's media, the whole picture (never cropped).
+   */
+  embed: css.class({
+    display: 'block',
+    width: 'fit-content',
+    maxWidth: '100%',
+    marginBlock: 1,
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    cursor: 'zoom-in',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  embedMedia: css.class({
+    display: 'block',
+    boxSizing: 'border-box',
+    maxWidth: '100%',
+    maxHeight: '420px',
+    height: 'auto',
+    borderRadius: 'md',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    backgroundColor: 'bg-muted',
+    objectFit: 'contain',
+  }),
+  embedPending: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    boxSizing: 'border-box',
+    width: 'min(320px, 100%)',
+    height: '180px',
+    marginBlock: 1,
+    paddingInline: 2,
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    textAlign: 'center',
+  }),
+  /** Why a picture the answer shows is not there, and what to do: one quiet block in place of the picture. */
+  embedProblem: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    boxSizing: 'border-box',
+    maxWidth: '100%',
+    marginBlock: 1,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'dashed',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    overflowWrap: 'anywhere',
+  }),
+  embedProblemName: css.class({ color: 'fg', fontFamily: 'mono', fontSize: 'xs' }),
   previewPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   previewPopup: css.class({
     display: 'flex',
@@ -968,6 +1031,36 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan
   )
 }
 
+/** An answer's copies of the files it names, why the others were not copied, and whether it is still streaming. */
+interface NamedMedia {
+  readonly media: Readonly<Record<string, string>>
+  readonly unshown: Readonly<Record<string, string>>
+  readonly live: boolean
+  /** Pixel sizes by `artifact:` uri, when the server read them. */
+  readonly sizes: Readonly<Record<string, { readonly width: number; readonly height: number }>>
+}
+const noNamedMedia: NamedMedia = { media: {}, unshown: {}, live: false, sizes: {} }
+
+/** The tallest an answer's picture is drawn (DESIGN.md: an embed is at most 420 px tall). */
+const embedMaxHeight = 420
+
+/** A video's size is unknown until its metadata loads: it holds this ratio (not a pixel size) instead of growing from nothing. */
+const videoRatio = { width: 16, height: 9 }
+
+/**
+ * The box a picture of known size takes before and after it loads, so the column never jumps when its bytes arrive: as
+ * wide as the column allows, never wider than its own pixels or than 420 px of height allows (`width`), at its own ratio
+ * (`ratio`). The width goes on the picture's button: an image with no bytes yet has no width of its own to give it.
+ */
+const reservedBox = (size: { readonly width: number; readonly height: number } | undefined, pixels: boolean) => {
+  if (size === undefined || size.width <= 0 || size.height <= 0) return undefined
+  const tallest = (embedMaxHeight * size.width) / size.height
+  const widest = Math.round((pixels ? Math.min(size.width, tallest) : tallest) * 100) / 100
+  const width = `width: min(100%, ${widest}px)`
+  const ratio = `aspect-ratio: ${size.width} / ${size.height}`
+  return { width, ratio, whole: `${ratio}; ${width}; height: auto`, filled: `${ratio}; width: 100%; height: auto` }
+}
+
 /** An http(s) image is drawn from its address; a workspace path or an artifact from what the thread view read. */
 const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//iu.test(uri) ? uri : (facts.thumbs[uri] ?? ''))
 
@@ -1126,8 +1219,10 @@ export const Timeline = TimelineDef.make({
      * `markdown.inline:<scheme>` (the revision chip), an image as its preview's trigger. Each ref takes the message's key
      * and its place in the message, so a ref keeps its instance while the answer streams.
      */
-    const refsOf = (itemKey: string, triggerOf: Trigger): MarkdownRefs<typeof TimelineMessage.Type> => {
+    const refsOf = (itemKey: string, triggerOf: Trigger, named: NamedMedia = noNamedMedia): MarkdownRefs<typeof TimelineMessage.Type> => {
       let index = 0
+      /** What the page loads for a path the text names: the copy its message carries, when there is one. */
+      const resolved = (uri: string) => named.media[uri] ?? uri
       return {
         threadId: facts.threadId,
         key: itemKey,
@@ -1174,6 +1269,7 @@ export const Timeline = TimelineDef.make({
         },
         image: (image, label) => {
           index += 1
+          const uri = resolved(image.uri)
           return [
             triggerOf(domId(`${id('image-ref')}-${itemKey}-${index}`))
               .attr('role', 'button')
@@ -1181,15 +1277,73 @@ export const Timeline = TimelineDef.make({
               .attr('data-image-ref', image.uri)
               .attr('aria-label', `Open ${image.name}`)
               .class(styles.imageRef)
-              .on('mouseenter', TimelineMessage.HoveredImage({ uri: image.uri }))
-              .on('focus', TimelineMessage.HoveredImage({ uri: image.uri }))
-              .on('click', TimelineMessage.OpenedImage({ uri: image.uri }))
-              .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: image.uri, x, y }), { preventDefault: true })
-              .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri: image.uri }) : undefined))
+              .on('mouseenter', TimelineMessage.HoveredImage({ uri }))
+              .on('focus', TimelineMessage.HoveredImage({ uri }))
+              .on('click', TimelineMessage.OpenedImage({ uri }))
+              .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri, x, y }), { preventDefault: true })
+              .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri }) : undefined))
               .children(h.span.class(iconMasks.image).attr('data-part', 'image-ref-icon').attr('aria-hidden', 'true'), ...label),
           ]
         },
+        embed: embed => [embedView(embed, resolved(embed.uri), named)],
       }
+    }
+
+    /**
+     * `![alt](path)` in an answer: the picture itself (a press opens the gallery), or a video with its controls, served
+     * over HTTP from the copy its message carries. While it loads, a quiet box names it; when it cannot be shown, the
+     * box says why and what to do (golden rule 11); a streaming answer waits for its message before loading anything.
+     */
+    const embedView = (embed: Embed, uri: string, named: NamedMedia) => {
+      const name = embed.alt === '' ? embed.name : embed.alt
+      const size = named.sizes[uri]
+      const box = size === undefined && embed.kind === 'video' ? reservedBox(videoRatio, false) : reservedBox(size, true)
+      // The server's reason first: it knows why it could not copy the file, the page only that its own read failed.
+      const problem = named.unshown[embed.uri] ?? facts.unreadable[uri]
+      if (problem !== undefined)
+        return h.span
+          .class(styles.embedProblem)
+          .attr('data-part', 'embed-problem')
+          .attr('role', 'note')
+          .children(h.span.class(styles.embedProblemName).children(embed.uri), h.span.children(problem))
+      const src = named.live ? '' : sourceOf(facts, uri)
+      if (src === '')
+        return h.span
+          .class(styles.embedPending)
+          .attr('data-part', 'embed-loading')
+          .attr('style', box?.whole)
+          .attr('aria-busy', 'true')
+          .children(named.live ? name : `Loading ${name}…`)
+      if (embed.kind === 'video')
+        return h.video
+          .class(classes(styles.embed, styles.embedMedia))
+          .attr('data-part', 'embed-video')
+          .attr('data-embed', embed.uri)
+          .attr('style', box?.whole)
+          .attr('src', src)
+          .attr('controls', '')
+          .attr('preload', 'metadata')
+          .attr('aria-label', name)
+      return h.button
+        .attr('type', 'button')
+        .class(styles.embed)
+        .attr('data-part', 'embed-image')
+        .attr('data-embed', embed.uri)
+        .attr('style', box?.width)
+        .attr('aria-label', `Open ${name}`)
+        .on('click', TimelineMessage.OpenedImage({ uri }))
+        .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri, x, y }), { preventDefault: true })
+        .children(
+          h.img
+            .class(styles.embedMedia)
+            .attr('src', src)
+            .attr('alt', name)
+            .attr('width', size === undefined ? undefined : String(size.width))
+            .attr('height', size === undefined ? undefined : String(size.height))
+            .attr('style', box?.filled)
+            .attr('loading', 'lazy')
+            .attr('decoding', 'async'),
+        )
     }
 
     /** The image the preview card shows (DSH's r5-img2): in ~320 px, its name under it; why when it could not be read. */
@@ -1326,10 +1480,19 @@ export const Timeline = TimelineDef.make({
       const meta = slotItems(h, {
         slot: 'timeline.tool.meta',
         params: { threadId: facts.threadId, callId: row.callId, tool: row.tool, at: String(row.at), status: row.status },
-        key: `meta:${row.callId}`,
+        key: `meta:${row.key}`,
         onEmit: openedPanel,
       })
-      const card = slotItems(h, { slot: `timeline.card:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `card:${row.callId}` })
+      // Slot items are keyed by the row's run-scoped key, not its call id: two runs may reuse a call id (`call-1-0`), and
+      // two hosts under one key made the whole timeline fail to draw.
+      // A card or an opened body may open a panel (a 3D view of the file a tool showed) or run a page command, as a
+      // row's meta can: the same handler, so no card needs the shell to know it.
+      const card = slotItems(h, {
+        slot: `timeline.card:${row.tool}`,
+        params: { threadId: facts.threadId, callId: row.callId },
+        key: `card:${row.key}`,
+        onEmit: openedPanel,
+      })
       // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise. The call travels with
       // the slot: the page holds it already, and the body decodes it with the tool's own contract.
       const body = open
@@ -1343,7 +1506,8 @@ export const Timeline = TimelineDef.make({
               output: row.result === undefined ? '' : JSON.stringify(row.result.output),
               isError: row.result?.isError === true ? 'true' : 'false',
             },
-            key: `body:${row.callId}`,
+            key: `body:${row.key}`,
+            onEmit: openedPanel,
           })
         : []
       return [
@@ -1375,7 +1539,19 @@ export const Timeline = TimelineDef.make({
                           h.pre.class(styles.toolPre).children(Format.prettyJson(row.input)),
                           ...(row.result === undefined
                             ? []
-                            : [h.pre.class(classes(styles.toolPre, row.result.isError && styles.toolError)).children(Format.prettyJson(row.result.output))]),
+                            : [
+                                // The pictures the tool answered with (a screenshot, an image it read), above its JSON.
+                                ...TimelineRead.toolImages(row.result.output).map(image =>
+                                  embedView(
+                                    { kind: 'image', uri: image.uri, name: 'Tool image', alt: '' },
+                                    image.uri,
+                                    image.width === null || image.height === null
+                                      ? noNamedMedia
+                                      : { ...noNamedMedia, sizes: { [image.uri]: { width: image.width, height: image.height } } },
+                                  ).key(`${row.callId}:${image.uri}`),
+                                ),
+                                h.pre.class(classes(styles.toolPre, row.result.isError && styles.toolError)).children(Format.prettyJson(row.result.output)),
+                              ]),
                         ]),
                   )
               : h.div.attr('id', bodyId).attr('hidden', ''),
@@ -1398,7 +1574,7 @@ export const Timeline = TimelineDef.make({
         const meta = slotItems(h, {
           slot: 'timeline.tool.meta',
           params: { threadId: facts.threadId, callId: call.callId, at: String(call.at), status: call.status },
-          key: `meta:${call.callId}`,
+          key: `meta:${call.key}`,
         })
         return h.li.key(call.key).children(
           h.button
@@ -1730,7 +1906,15 @@ export const Timeline = TimelineDef.make({
                         .attr('data-tip', item.authorName?.handle ?? undefined)
                         .children(item.author),
                     ]),
-                h.div.class(classes(prose, item.live && styles.liveCaret)).children(...markdownNodes(h, item.text, refsOf(item.key, triggerOf))),
+                h.div
+                  .class(classes(prose, item.live && styles.liveCaret))
+                  .children(
+                    ...markdownNodes(
+                      h,
+                      item.text,
+                      refsOf(item.key, triggerOf, { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes }),
+                    ),
+                  ),
                 ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
           ]

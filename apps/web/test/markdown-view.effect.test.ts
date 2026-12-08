@@ -7,7 +7,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@maocode/web-plugin/inline-refs'
 import { linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
-import { CodeHighlight, type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
+import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@maocode/web-plugin/markdown'
 import { pageSlots } from '@maocode/web-plugin/page-sources'
 
 /** The timeline's Markdown on Effect UI (`views/markdown-view.ts`): the parser's blocks drawn as elements, never HTML. */
@@ -128,7 +128,9 @@ describe('what a message names', () => {
     assert.deepStrictEqual(InlineRefs.of('jj:kxqpmzvw'), { _tag: 'Token', scheme: 'jj', value: 'kxqpmzvw' })
     assert.deepStrictEqual(InlineRefs.of('shots/after.png'), { _tag: 'Image', uri: 'shots/after.png', name: 'after.png' })
     assert.deepStrictEqual(InlineRefs.of('https://example.com/a%20b.webp?x=1'), { _tag: 'Image', uri: 'https://example.com/a%20b.webp?x=1', name: 'a b.webp' })
-    assert.strictEqual(InlineRefs.of('file:///etc/a.png'), null)
+    // A `file://` URL names a file on the server: the page asks for it by its path, under the same read rules as a tool.
+    assert.deepStrictEqual(InlineRefs.of('file:///tmp/a%20b.png'), { _tag: 'Image', uri: '/tmp/a b.png', name: 'a b.png' })
+    assert.strictEqual(InlineRefs.of('file://other-host/a.png'), null)
     assert.strictEqual(InlineRefs.of('src/web/main.ts'), null)
     assert.deepStrictEqual(
       InlineRefs.imagesOf(
@@ -156,6 +158,80 @@ describe('what a message names', () => {
       s.expect(Locator.text('node:fs')).toExist()
       s.expect(Locator.attr('data-file-path')).toBeAbsent()
       s.expect(Locator.tag('p')).toHaveText(/see src\/a\.ts:12\./u)
+    }),
+  )
+
+  it('reads a stored file by its real `artifact:sha256:<hex>` uri, embedded, in a code span or bare', () => {
+    const uri = `artifact:sha256:${'ab12'.repeat(16)}`
+    assert.deepStrictEqual(InlineRefs.of(uri), { _tag: 'Image', uri, name: uri })
+    assert.deepStrictEqual(
+      InlineRefs.imagesOf(`See ![shot](${uri}), \`${uri}\` and ${uri}.`).map(image => image.uri),
+      [uri],
+    )
+    assert.deepStrictEqual(InlineRefs.embedsOf(`![shot](${uri})`), [{ kind: 'image', uri, name: uri, alt: 'shot' }])
+    assert.deepStrictEqual(InlineRefs.localMediaOf(`![shot](${uri})`), [])
+  })
+
+  it('reads what `![alt](target)` shows and every local file a text names as media, for the server to copy', () => {
+    const text =
+      'Before ![desktop](/tmp/shots/a-desktop.png), after ![](<shots/my shot.png>), [the demo](file:///tmp/demo%20x.mp4), `out/c.png`, ![clip](clip.webm) and https://x.dev/d.png'
+    assert.deepStrictEqual(InlineRefs.embedsOf(text), [
+      { kind: 'image', uri: '/tmp/shots/a-desktop.png', name: 'a-desktop.png', alt: 'desktop' },
+      { kind: 'image', uri: 'shots/my shot.png', name: 'my shot.png', alt: '' },
+      { kind: 'video', uri: 'clip.webm', name: 'clip.webm', alt: 'clip' },
+    ])
+    assert.deepStrictEqual(InlineRefs.localMediaOf(text), ['/tmp/shots/a-desktop.png', 'shots/my shot.png', 'out/c.png', '/tmp/demo x.mp4', 'clip.webm'])
+    assert.strictEqual(InlineRefs.embedOf('page', 'notes.html'), null)
+  })
+
+  it.effect('draws `![alt](path)` as the picture or video itself, in place, with no stray "!"', () =>
+    Effect.gen(function* () {
+      const Embeds = Html.component({ name: 'Embeds', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) =>
+          h.div.children(
+            ...markdownNodes(h, source, {
+              ...refs,
+              embed: embed => [h.span.attr('data-embed', embed.uri).attr('data-kind', embed.kind).children(embed.alt)],
+            }),
+          ),
+      })
+      const s = yield* HtmlScene.make(Embeds, { source: 'Desktop: ![the desktop](/tmp/a.png) and the run ![](<out/run 1.webm>).' })
+      s.expect(Locator.attr('data-embed', '/tmp/a.png')).toHaveAttribute('data-kind', 'image')
+      s.expect(Locator.attr('data-embed', '/tmp/a.png')).toHaveText('the desktop')
+      s.expect(Locator.attr('data-embed', 'out/run 1.webm')).toHaveAttribute('data-kind', 'video')
+      s.expect(Locator.tag('p')).toHaveText('Desktop: the desktop and the run .')
+    }),
+  )
+
+  it.effect('without an embed ref, `![alt](image)` is the image chip around its alt text, and without refs its alt text', () =>
+    Effect.gen(function* () {
+      const chip = yield* HtmlScene.make(RefProse, { source: 'Look ![the desktop](/tmp/a.png) now.' })
+      chip.expect(Locator.attr('data-image', '/tmp/a.png')).toHaveText('the desktop')
+      chip.expect(Locator.tag('p')).toHaveText('Look the desktop now.')
+      const plain = yield* drawn('Look ![the desktop](/tmp/a.png) now.')
+      plain.expect(Locator.tag('p')).toHaveText('Look the desktop now.')
+    }),
+  )
+
+  it.effect('a person’s plain message draws `![alt](path)` as the image chip around its alt text, never `![` and `](`', () =>
+    Effect.gen(function* () {
+      const Bubble = Html.component({ name: 'Bubble', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) =>
+          h.p.children(
+            ...refNodes(source, {
+              ...refs,
+              image: (image, label) => [h.span.attr('data-image', image.uri).children(...label)],
+            }),
+          ),
+      })
+      const s = yield* HtmlScene.make(Bubble, { source: 'Mine: ![my sketch](shots/after-phone.png) and ![](<shots/b c.png>)' })
+      s.expect(Locator.attr('data-image', 'shots/after-phone.png')).toHaveText('my sketch')
+      s.expect(Locator.attr('data-image', 'shots/b c.png')).toHaveText('b c.png')
+      s.expect(Locator.tag('p')).toHaveText('Mine: my sketch and b c.png')
     }),
   )
 
