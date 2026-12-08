@@ -38,12 +38,12 @@ interface FileReport {
   readonly operations: ReadonlyArray<DefinedOperation>
   /** Identifiers named inside `exposeTools(...)` calls, and string literals in exposure lists. */
   readonly exposedNames: ReadonlyArray<string>
-  /** `{ _tag: 'Tool' | 'Internal', operation }` objects: the operation as a literal id or as `<const>.id`. */
+  /** `{ _tag: 'Tool' | 'Internal' | 'View', operation }` objects: the operation as a literal id or as `<const>.id`. */
   readonly exposureEntries: ReadonlyArray<ExposureEntry>
 }
 
 interface ExposureEntry {
-  readonly tag: 'Tool' | 'Internal'
+  readonly tag: 'Tool' | 'Internal' | 'View'
   readonly id: string | undefined
   readonly constName: string | undefined
 }
@@ -214,7 +214,7 @@ const analyzeFile = (file: SourceFile): FileReport => {
   new Visitor({
     ObjectExpression(node) {
       const tag = staticText(propertyValue(node, '_tag'), constants)
-      if (tag !== 'Tool' && tag !== 'Internal') return
+      if (tag !== 'Tool' && tag !== 'Internal' && tag !== 'View') return
       const operation = propertyValue(node, 'operation')
       if (operation === undefined) return
       const id = staticText(operation, constants)
@@ -225,7 +225,7 @@ const analyzeFile = (file: SourceFile): FileReport => {
             : undefined
           : undefined
       exposureEntries.push({ tag, id, constName })
-      if (tag !== 'Internal' || test) return
+      if ((tag !== 'Internal' && tag !== 'View') || test) return
       const reason = staticText(propertyValue(node, 'reason'), constants)
       if (reason !== undefined && reason.trim().length >= 12) return
       add({
@@ -440,7 +440,7 @@ const exposureFindings = (input: {
       severity: 'info' as const,
       path: operation.path,
       line: operation.line,
-      message: `${operation.id} is unclassified: no { _tag: 'Tool' } or { _tag: 'Internal', reason } exposure entry names it`,
+      message: `${operation.id} is unclassified: no { _tag: 'Tool' }, { _tag: 'View', reason } or { _tag: 'Internal', reason } exposure entry names it`,
       fix: "mark it with exposeTools (a tool, MCP, CLI and palette from one declaration), or as { _tag: 'Internal', operation, reason }",
       principle: 'Golden rule 3 (every channel) / Architecture 12',
     }))

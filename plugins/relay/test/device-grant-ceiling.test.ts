@@ -46,7 +46,7 @@ const toolsIds = defineOperation({
   kind: 'query',
   description: 'The operation ids this generation offers as tools. The MCP plugin declares it; this kernel stands in for it.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ operations: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ operations: Schema.Array(Schema.String), views: Schema.Array(Schema.String) }),
 })
 
 /** The tool catalog this kernel answers with: a read a device holding `@tools` keeps, and two `@admin` writes. */
@@ -57,7 +57,7 @@ const catalogPlugin = definePlugin({
   version: '0.0.0',
   operations: [toolsIds, secretsSet, webLogin],
   setup: Effect.succeed([
-    contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ operations: toolIds }) }),
+    contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ operations: toolIds, views: [] }) }),
     contribute(secretsSet).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ stored: true }) }),
     contribute(webLogin).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
   ]),

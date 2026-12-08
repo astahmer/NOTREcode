@@ -200,7 +200,14 @@ export const listTools = (input: ToolsListInput) =>
   })
 
 /** `tools.ids`: the same selection, keeping only the ids: no JSON Schema is built. */
-const listToolIds = (input: ToolsListInput) => Effect.map(selectTools(input), selected => ({ operations: selected.entries.map(entry => entry.operation.id) }))
+const listToolIds = Effect.fn('tool ids list')(function* (input: ToolsListInput) {
+  const selected = yield* selectTools(input)
+  const kernel = yield* Kernel
+  const served = new Set((yield* kernel.operations).map(operation => operation.id))
+  // A plugin's own views' operations: reached by a client granted `@tools`, never listed as tools.
+  const views = (yield* kernel.invoke(toolsExposed, {})).flatMap(entry => (entry._tag === 'View' && served.has(entry.operation) ? [entry.operation] : []))
+  return { operations: selected.entries.map(entry => entry.operation.id), views: [...new Set(views)].sort() }
+})
 
 /** The catalog every caller starts from: the selection without schemas (`select`), and its ids (`ids`). */
 export class ToolCatalog {

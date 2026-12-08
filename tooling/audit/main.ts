@@ -65,7 +65,7 @@ const packagesUnder = (files: ReadonlyArray<string>, repoRoot: string) =>
   })
 
 /**
- * Everything the repository classifies: every `{ _tag: 'Tool' | 'Internal', operation }` exposure entry, and the
+ * Everything the repository classifies: every `{ _tag: 'Tool' | 'Internal' | 'View', operation }` exposure entry, and the
  * identifiers inside `exposeTools(...)` calls (entries built by mapping over operation constants), in the source of
  * every plugin, package and app. The transport allowlist (`packages/runtime/src/exposure.ts`) is not exposure: it says
  * which client may call what, not which channels offer it.
@@ -81,7 +81,10 @@ const exposureIndex = (repoRoot: string) =>
       repoRoot,
     )
     const reports = sources
-      .filter(source => source.text.includes("'Tool'") || source.text.includes("'Internal'") || source.text.includes('exposeTools('))
+      .filter(
+        source =>
+          source.text.includes("'Tool'") || source.text.includes("'Internal'") || source.text.includes("'View'") || source.text.includes('exposeTools('),
+      )
       .map(Audit.analyzeFile)
     const entries = reports.flatMap(report => report.exposureEntries)
     return {

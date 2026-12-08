@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { ToolDescribes } from '../src/catalog.ts'
 import { toolsIds, toolsList, toolsSurface } from '../src/contracts.ts'
-import { mcpPlugin } from '../src/index.ts'
+import { exposeTools, mcpPlugin } from '../src/index.ts'
 import { notesList, notesPlugin } from './fixtures/notes.ts'
 import { services } from './harness.ts'
 
@@ -50,4 +50,35 @@ describe('the tool catalog is built on request', () => {
       }).pipe(Effect.provide(Layer.mergeAll(services(), recording(described)))),
     )
   })
+})
+
+describe('a plugin’s own views', () => {
+  it.live('a View exposure is reached through @tools (tools.ids views) and never listed as a tool', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const panel = definePlugin({
+          id: 'panel',
+          version: '1',
+          setup: Effect.succeed([
+            exposeTools({
+              name: 'panel',
+              entries: [
+                { _tag: 'View', operation: 'notes.watch', reason: 'the notes panel’s live feed; notes.list is the tool' },
+                { _tag: 'View', operation: 'ghost.feed', reason: 'an operation this generation does not serve' },
+              ],
+            }),
+          ]),
+        })
+        const kernel: KernelShape = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin, panel])
+        const ids = yield* kernel.invoke(toolsIds, {})
+        assert.deepStrictEqual(ids.views, ['notes.watch'], 'served view operations only')
+        assert.notInclude(ids.operations, 'notes.watch')
+        const listed = yield* kernel.invoke(toolsList, {})
+        assert.isFalse(
+          listed.tools.some(tool => tool.operation === 'notes.watch'),
+          'a view operation is not a tool',
+        )
+      }).pipe(Effect.provide(services())),
+    ),
+  )
 })
