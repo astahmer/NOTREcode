@@ -40,4 +40,4 @@ export { type CompatibleOptions, openAiCompatibleProvider } from './openai-compa
 export { openRouterProvider } from './openrouter.ts'
 export { openAiProvider } from './openai.ts'
 export { offlineModels, offlineReply, type ScriptedOptions, scriptedModels } from './scripted.ts'
-export { envSecrets, SecretMissing, Secrets, type SecretsShape } from './secrets.ts'
+export { envSecrets, Secrets, type SecretsShape } from './secrets.ts'

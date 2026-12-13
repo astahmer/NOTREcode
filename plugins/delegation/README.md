@@ -46,7 +46,7 @@ or a first call that fails, never holds the batch; a sibling whose previous chil
 interruptible — a cancelled `agent.delegate` stops it and disables the wake trigger, so no run is left half-started.
 `enabled: false` starts every child at once.
 
-The response is read from a `models.invoke` observer bound by operation id (`src/stagger.ts`), so delegation carries no
+The response is read from a `models.invoke` observer bound by operation id (`packages/fanout/src/stagger.ts`), so delegation carries no
 dependency on the models plugin and a kernel without it simply never staggers. Set it with
 `plugins.builtin.delegation.config.stagger` (`{ enabled, maxWaitMs }`), or `delegationPlugin({ stagger })`. Runtime
 built-in `delegation` (`plugins.builtin.delegation.config`). The supervisor (`triggers.run`) must run for the wake: `notre serve` or

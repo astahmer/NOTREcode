@@ -26,7 +26,7 @@ TUI screens are generated from plugin contributions (`node tooling/plugin-surfac
 | Thread header names parent, sub-threads, backlog item, issue, PR | 06e2111, be839f4, 09a0e9a | ✗ | no `breadcrumb`/`sub-thread`/`parent` in `apps/tui/src/app/view.ts` or `timeline.ts` |
 | Files panel: open any file on the machine | f0a4cff | ✗ | no `files` screen in `screens.gen.ts`; only `mentions.ts` reads files for `@` |
 | Composer image attachments, inline `@Image N` chips, thumbnails | 3611200, 5615e8f, 6122143, fe313c8 | ✗ | `apps/tui/src/app/pastes.ts` has no `image`; `timeline.ts` only decodes image parts |
-| Markdown list continues on Enter in the composer | 8180090 | ✗ | `apps/tui/src/app/editor.ts` has no list-marker continuation |
+| Markdown list continues on Enter in the composer | 8180090 | ✗ | `apps/tui/src/app/field.ts` has no list-marker continuation |
 | Thread turn rail scoped and timestamped | cd45146 | ? | `apps/tui/src/app/timeline.ts` timestamps turns; per-turn rail unchecked |
 | VCS graph easier to scan and traverse | 870202e | ? | `plugins/workspace-jj/src/tui/` has `workspaces`/`pull-requests` screens; no graph view found |
 | Copying a message copies its annotations and attachments | 4aae721 | ? | no copy-with-annotations path found in `apps/tui/src/app` |
@@ -58,13 +58,13 @@ cachyos (`CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> ...`); no l
    workspace".
 
 4. **Composer attachments.** Paste or `@` an image and keep it as an attachment chip (`@Image N`) on send.
-   Files: `apps/tui/src/app/pastes.ts`, `apps/tui/src/app/editor.ts`, `apps/tui/src/app/timeline.ts`.
+   Files: `apps/tui/src/app/pastes.ts`, `apps/tui/src/app/field.ts`, `apps/tui/src/app/timeline.ts`.
    Test: `apps/tui/test/composer-attachments.test.ts` — "an image pasted in the composer sends as an attachment
    chip, not a path".
 
 5. **Markdown list continuation in the editor.** Enter after a `- ` line starts the next item; Enter on an empty
    item ends the list.
-   Files: `apps/tui/src/app/editor.ts`.
+   Files: `apps/tui/src/app/field.ts`.
    Test: `apps/tui/test/markdown-list-enter.test.ts` — "Enter continues a Markdown list in the composer".
 
 6. **Turn rail and machine view.** Scope the per-turn rail to the open turn, timestamp it, and give the

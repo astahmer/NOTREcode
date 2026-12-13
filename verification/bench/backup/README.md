@@ -51,5 +51,5 @@ byte: the source is live with a WAL and `VACUUM INTO` compacts it, so the two fi
 - **One filesystem, one machine.** WSL2 on ext4 here; a network filesystem or a phone-reachable server changes the IO
   side and nothing else.
 - **No timing assertion.** This measures a hand-run scenario; the archive's correctness is what
-  [packages/runtime/test/backup.test.ts](../../../packages/runtime/test/backup.test.ts) proves, on small homes, in the
+  [plugins/backup/test/backup.test.ts](../../../plugins/backup/test/backup.test.ts) proves, on small homes, in the
   suite.

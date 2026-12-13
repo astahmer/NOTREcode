@@ -11,7 +11,7 @@ through `backlog.start` or says exactly what held it.
 instructions and its executor, and answers the canonical packet with one digest.
 
 ```sh
-notre ops run plans.previewOrders /tmp/batch.json   # the request: { version, title, landing, base, orders }
+notre ops run plans.previewOrders - < /tmp/batch.json   # the request: { version, title, landing, base, orders }
 ```
 
 Keep the request, its `digest` and its full `base` commit. They are what the lane is approved against: a packet edited

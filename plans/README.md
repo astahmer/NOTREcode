@@ -52,7 +52,7 @@ An assistant recommendation is not a decision until the user accepts it. Do not 
 32. [VISION.md](../VISION.md) — every capability we want, one line each with its status, and the intent check against the original conversation.
 33. [31-deferred.md](31-deferred.md) — the index of every deferred, candidate and open item from the plans that had no versioned home (portals, spaces, team space, invites, secrets, runtimes, onboarding, obvious, lazy boot, ui parity, remote visibility, profiles, delta, and the assists, ACP, notifications, sharing, browser UI, features and queue holds).
 34. [32-plans-as-steps.md](32-plans-as-steps.md) — `DECIDED` 2026-11-28: a plan is steps with win conditions (checks, an event, a judge through `decide.ask`, or a rare human gate that must name its reason); `goals` stays its own plugin.
-35. [Working plans](work/README.md) — the roadmap of agreed work not yet done and the working plans (2026-11-26 to 2026-12-05) that still hold open chunks.
+35. [Working plans](work/README.md) — the roadmap of agreed work not yet done and the working plans that still hold open chunks.
 36. [Dropped ideas](dropped/README.md) — every idea the owner or the lead dropped or rejected, one line each with why and when, so the live plans carry current intent only.
 
 ## Sources

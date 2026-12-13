@@ -1,6 +1,6 @@
 # New workspace: what the recipe copy costs, cold and warm
 
-[Inspiration](plans/15-inspiration.md) row S2 (Clove's warm copy-on-write recipes) is an `ADAPT` gated on one number:
+[Inspiration](../../../plans/15-inspiration.md) row S2 (Clove's warm copy-on-write recipes) is an `ADAPT` gated on one number:
 what `workspaces.create` costs to ready when the recipe copies a large untracked payload, and what the same copy would
 cost as a clone. DL9 is deferred, so this measured before anything was built. No product change came with it.
 

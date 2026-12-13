@@ -4,7 +4,7 @@ Goal (user, 2026-11-24): validate every PoC, fix what is left, combine them so t
 
 ## Resume here
 
-First milestone built; W1 (the daily-driver wave of [14-gap-audit.md](14-gap-audit.md#wave-1--make-the-daily-driver-real-highest-value-per-week-of-work)) built and wired into the runtime and the CLI. Next: the W1 open items below, the manual checks in verification/acceptance/README.md, the open items each package README lists, then later milestones (resource pools, security hardening, cross-language plugin host out of `poc/interop`).
+First milestone built; W1 (the daily-driver wave of [14-gap-audit.md](14-gap-audit.md#wave-1--make-the-daily-driver-real-highest-value-per-week-of-work)) built and wired into the runtime and the CLI. Next: the W1 open items below, the manual checks in verification/acceptance/README.md, the open items each package README lists, then later milestones (resource pools, security hardening).
 
 ## Progress
 

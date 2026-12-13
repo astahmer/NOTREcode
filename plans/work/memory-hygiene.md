@@ -1,7 +1,7 @@
 # Memory hygiene: distill into the repository, purify, transfer from DSH
 
 Status: `DECIDED` 2026-12-06 for the rows in §2 (owner ask 2026-12-06; council of three providers converged at 8/10
-each after three rounds). Nothing is built yet. Research and the answers verbatim:
+each after three rounds). Research and the answers verbatim:
 [research/memory-hygiene-2026-12-06.md](../../research/memory-hygiene-2026-12-06.md).
 
 Owner: "a 'dump' of a project's memory: look at all memories of a project and extract everything that should live in

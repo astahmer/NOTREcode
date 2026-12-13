@@ -266,7 +266,7 @@ Tests wait on frames (`makeFrames().until(predicate)`: a `SubscriptionRef` of dr
 
 ## Open
 
-1. Real terminals are not in CI: iTerm2, Ghostty, kitty, tmux, Windows Terminal and an SSH session were not driven (plans/17-verification-debt.md T-TUI1); Esc, clicks, the wheel, shift+drag selection and restoring the modes after quit / SIGTERM are checked by hand there (T-TUI4). The renderer only emits CUP, SGR, ED 2 and DEC private modes 1049/25/2004/2026/1000/1006, which all of them support.
+1. Real terminals are not in CI: iTerm2, Ghostty, kitty, tmux, Windows Terminal and an SSH session were not driven (plans/17-verification-debt.md T-TUI1); Esc, clicks, the wheel, shift+drag selection and restoring the modes after quit / SIGTERM are checked by hand there (T-TUI4). The renderer only emits CUP, SGR, ED 2 and DEC private modes 1049/25/2004/2026/1000/1002/1006, which all of them support. It also sends the kitty keyboard and modifyOtherKeys requests, which a terminal without them ignores, and an OSC 52 clipboard write when a selection is copied.
 2. Grapheme width is a table (CJK, Hangul, emoji ranges, VS16), not the full East Asian Width data; rare symbols may be measured one column off (T-TUI2).
 3. No scrollback search, no copy mode beyond the drag selection above, no image rendering; the review card shows counts, not the diff, and the `/review` screen reads the thread's whole change set, not one file or one turn.
 4. Quitting while this process drives a run (after `runs.approve` locally) leaves the run to boot recovery (`runs.recover`) instead of interrupting it first as the CLI's Ctrl-C does.

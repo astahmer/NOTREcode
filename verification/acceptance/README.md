@@ -6,7 +6,7 @@ profiles, plugin files dropped into an installation home, `notre serve` and the 
 workers and crashes, the VPS entry and the Worker bundle in local workerd. One test file per criterion; no mocks.
 
 ```sh
-pnpm exec vitest run acceptance          # all twelve (system project), ~18 s on an M4 under load (12 alone: ~8 s)
+pnpm exec vitest run acceptance          # every file in acceptance/test (acceptance project); 12 alone: ~8 s on an M4
 pnpm exec vitest run verification/acceptance/test/04-hot-reload-during-active-run.test.ts
 ```
 

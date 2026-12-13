@@ -78,11 +78,11 @@ diff and files are unchanged (it skips with a line on stderr outside a jj worksp
    file list and the commit that owns it.
 6. **Checkout.** `jj new <tip>`, verified: `@-` is the tip and the working copy is empty (a failed checkout leaves the old
    tree on disk — the silent revert the shell script once recorded).
-7. **Regenerate.** `node --run regen` when it exists (chunk A of `.tmp/plans/deterministic.md`); until then the same three
-   commands the old script ran, in order: `pnpm install --lockfile-only --prefer-offline`, `node --run sdk:gen`,
-   `node --run docs:build`. The output is folded into the tip (`jj squash --into`, or `jj abandon @` when it changed
-   nothing): one commit per change, no separate `chore: regenerate`.
-8. **Gates.** typecheck, lint, fmt:check, docs (or `regen --check` once it exists), `sdk:gen --check` while regen does not,
+7. **Regenerate.** `node --run regen` (a tip without a `regen` script, such as an older stack, runs
+   `pnpm install --lockfile-only --prefer-offline`, `node --run sdk:gen`, `node --run docs:build` instead). The output
+   is folded into the tip (`jj squash --into`, or `jj abandon @` when it changed nothing): one commit per change, no
+   separate `chore: regenerate`.
+8. **Gates.** budget-ratchet, typecheck, lint, fmt:check, `regen --check` (`docs` and `sdk:gen --check` on a tip without `regen`),
    `map --check`, `features:check`, `obvious:check`, then the tests. Each is read structurally — a process exit code, or
    vitest's `--reporter=json` report; never a grep over human output. Each gate declares the repo paths it reads
    ([`paths`](./gates.ts)); a gate that declares none reads the whole tree and is therefore invalidated by any move. The
@@ -130,7 +130,7 @@ selector, so a lead can compare the two.
 | `jj.ts`        | every jj read and write, each write with its postcondition; the stages (`prepareStack`, `rebaseStack`, `restoreGenerated`, `checkoutTip`, `foldRegeneratedOutput`, `setBookmark`, `verifyPushed`) |
 | `queue.ts`     | the lock and its FIFO queue                                                                                                                                                                       |
 | `gates.ts`     | gate definitions with the paths each reads, the process runner, path-based reuse of a finished run, vitest report parsing, flake classification                                                   |
-| `generated.ts` | the generated paths: the list that becomes `tooling/regen/generated.ts` when chunk A lands                                                                                                        |
+| `generated.ts` | the generated paths, from `tooling/regen/generated.ts`, plus the recorded evidence paths                                                                                                          |
 
 Tests: `test/land.system.test.ts` runs the pipeline against throwaway colocated jj repos with a local bare Git remote
 (never the real one), proves each refusal, and guards repository pinning (`acts only on the repository it was given`,

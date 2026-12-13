@@ -69,8 +69,7 @@ Figma) and ends on any input of your own. The approval card says who started the
 
 ## Open items
 
-1. The web shell does not draw the `settings.sections` slot yet, and the runtime's layout built-in gets no `uiRoots`, so `ui.module` cannot serve a built-in plugin's `ui/` folder: the frame is proven by `test/ui.test.ts`, not in the running app (plans/17).
-2. Cross-process revocation of a live subscription needs the `sqlite` event-bus backend (the runtime default on a file home, proven by `test/cross-process.test.ts`); with an in-process bus another process sees changes only through `cacheMillis`.
+1. Cross-process revocation of a live subscription needs the `sqlite` event-bus backend (the runtime default on a file home, proven by `test/cross-process.test.ts`); with an in-process bus another process sees changes only through `cacheMillis`.
 
 ## Progress
 

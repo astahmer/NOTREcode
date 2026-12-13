@@ -4,11 +4,6 @@ import { Config, Effect, Layer, Redacted } from 'effect'
 /** The credential contract lives in the runtime; one `Secrets` layer serves models, transport tokens and the tools. */
 export { Secrets, type SecretsShape }
 
-/**
- * The models package used to own this error. It is the runtime's `SecretNotFound` now: callers keep their imports.
- */
-export { SecretNotFound as SecretMissing }
-
 const prefix = 'secret:'
 
 const aliasOf = (reference: string): string | undefined =>

@@ -224,10 +224,9 @@ tailnet) were decided on 2026-11-26 13:10 and 13:50.
 
 ## Remote visibility
 
-| Item                                                              | Status   | Why                                                                       | Source               | Date       |
-| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------- | -------------------- | ---------- |
-| Generic `--watch` on generated query commands with a subscription | DEFERRED | separate task after this plan                                             | remote-visibility.md | 2026-11-26 |
-| Chunk D's Foldkit view as an Effect UI plugin module              | DEFERRED | ships as Foldkit v1 now; migrates with plugin modules in plans/30 phase 2 | remote-visibility.md | 2026-11-26 |
+| Item                                                              | Status   | Why                           | Source               | Date       |
+| ----------------------------------------------------------------- | -------- | ----------------------------- | -------------------- | ---------- |
+| Generic `--watch` on generated query commands with a subscription | DEFERRED | separate task after this plan | remote-visibility.md | 2026-11-26 |
 
 ## Fleet threads
 

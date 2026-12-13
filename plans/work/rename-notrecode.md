@@ -1,10 +1,11 @@
 # Rename maocode → NOTREcode, phase 2 (the deep rename)
 
-Status: `PREFERRED` plan, not started. Owner decision 2026-12-11: the product is NOTREcode (`notrecode` where lower case is
-needed); row "Product name: NOTREcode" in [09-decisions.md](../09-decisions.md), VISION 1.37.
+Status: `PREFERRED` plan, landed in code except slices 6 (the one-time `~/.maocode` move) and 10 (scope `@notrecode/*`,
+command `notre`, `NOTRECODE_*`, default home `~/.notrecode`); the repository is `astahmer/notrecode`. Owner decision
+2026-12-11: the product is NOTREcode (`notrecode` where lower case is needed); row "Product name: NOTREcode" in [09-decisions.md](../09-decisions.md), VISION 1.37.
 
 Phase 1 (`l-z8-rename-brand`, 2026-12-11) changed only what a person reads: README, docs prose, web UI title, sign-in,
-setup, about line, CLI help, REPL banner, `mao guide`, `mao installation version`. Everything below still says maocode.
+setup, about line, CLI help, REPL banner, `mao guide`, `mao installation version`.
 
 ## Why a separate phase
 
@@ -58,8 +59,7 @@ alone. Slices 1–4 touch no live data and can land any day the queue is quiet; 
       dry-run first (destructive-call rule: preview without the opt-in);
    5. prove: `mao doctor` on the new home, thread count and last message equal before and after.
    Rehearse on a copy of the owner's home on a scratch path first; never on the live one in a test.
-7. **Binary.** Keep `mao` (muscle memory, every doc and skill uses it). Option: also ship `notre` as a second bin name
-   pointing at the same entry. Owner decides.
+7. **Binary.** `notre` replaces `mao`, no alias (owner, 2026-12-11).
 8. **GitHub repository** (`gh repo rename notrecode`, run by the owner, never by an agent). GitHub redirects the old
    URL for git and web, so nothing breaks the same day; afterwards update every hardcoded place:
    1. git remotes: every checkout and jj workspace root (`~/dev/maocode`, `~/dev/maocode-main`, the lander's clone on
@@ -79,14 +79,15 @@ alone. Slices 1–4 touch no live data and can land any day the queue is quiet; 
 10. **Plans history.** Not rewritten (golden rule 17); a note at the top of `plans/README.md` says plans before
     2026-12-11 call the product maocode.
 
-## Open questions for the owner
+## Owner answers (2026-12-11 23:54)
 
-1. Binary: keep only `mao`, or add `notre` (or `notrecode`) as a second name?
-2. Home: `~/.notrecode` with a one-release `~/.maocode` symlink, or no symlink?
-3. Env vars: `NOTRECODE_*` (long) or a short prefix (`NOTRE_*`)?
-4. Repo rename: when, and do the release attestations need re-signing under the new name?
-5. Checkout and memory paths (`~/dev/maocode*`): rename them or leave them?
+1. Binary: `notre` replaces `mao`, no alias.
+2. Home: one-time move `~/.maocode` → `~/.notrecode` after a backup, no symlink.
+3. Env vars: `NOTRECODE_*`.
+4. Repo rename: last, by the owner; done, the remote is `astahmer/notrecode`.
+5. Checkout and memory paths (`~/dev/maocode*`): last, by the owner.
 
 ## Resume here
 
-Nothing started. Next: owner answers 1–5, then slice 1 on a quiet queue.
+Left: slice 6 (the one-time `~/.maocode` → `~/.notrecode` move, not in code), slice 10 (`plans/README.md` has no note
+yet) and slice 9 on the owner's machines.

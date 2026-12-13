@@ -8,12 +8,12 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 
 ## What it provides
 
-| Entry                        | Exports                                                                                                                                                                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@notrecode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                                            |
-| `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
-| `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
-| `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                                     |
+| Entry                        | Exports                                                                                                                                                                                                                      |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                               |
+| `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`), errors, `operations` |
+| `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                  |
+| `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                        |
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
 `notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.

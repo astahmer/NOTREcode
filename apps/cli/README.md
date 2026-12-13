@@ -2,7 +2,7 @@
 
 The `notre` command: an interactive REPL, a headless `notre -p` that speaks Claude Code's `-p` contract, and one-shot
 commands over operations, threads, durable runs, plugins, memory, workspaces, the transport server, fleet and
-federation — one process, no daemon, every behavior through the kernel's operation registry.
+federation — every behavior through the kernel's operation registry.
 
 It is a thin boundary. Commands parse argv with `effect/cli`, boot a runtime profile, call operations through
 `kernel.invoke` / `invokeEncoded` / `streamEncoded`, and render what comes back. No business logic lives here.
@@ -108,7 +108,7 @@ desktop monitor shows.
 | `notre runs pause [<id>]` / `resume [<id>] [--re-pin]` / `retry [<id>] [--re-pin]` / `kinds`                                                                               | `runs.pause/resume/retry/kinds`                                                   | `{recorded, run}` / `RunSummary` / `RunKindInfo[]`                                               |
 | `notre wake <thread> on <timer\|cron\|run\|thread\|process\|tests\|event\|poll\|script\|pr\|webhook> [target] [--event --match --every --secret --message --agent --once]` | `wake.me`                                                                         | `{trigger, summary}`                                                                             |
 | `notre triggers list [--enabled --thread]` / `show <id>` / `history [<id>] [--limit]` / `sources`                                                                          | `triggers.list/get/history/sources`                                               | `Trigger[]` / `Trigger` / `Fire[]` / `SourceInfo[]`                                              |
-| `notre triggers enable\|disable <id>` / `remove <id> --confirm` / `fire <id> [--data --summary --dry-run]` / `run`                                                         | `triggers.enable/disable/remove/fire/run`                                         | `Trigger` / `{removed, trigger}` / `Fire` / JSONL                                                |
+| `notre triggers enable\|disable <id>` / `remove <id> --yes` / `fire <id> [--data --summary --dry-run]` / `run`                                                             | `triggers.enable/disable/remove/fire/run`                                         | `Trigger` / `{removed, trigger}` / `Fire` / JSONL                                                |
 | `notre agents list` / `agents show <id>`                                                                                                                                   | `agents.list` / `agents.get`                                                      | `AgentInfo[]` / `AgentInfo`                                                                      |
 | `notre models list [--provider]`                                                                                                                                           | `models.list`                                                                     | `ModelInfo[]`                                                                                    |
 | `notre usage [report] [--by participant\|thread\|model] [--since 7d\|<date>]`                                                                                              | `usage.report`                                                                    | `{groups: UsageGroup[]}`                                                                         |
@@ -285,30 +285,30 @@ hand-written vs 146.1 ± 7.7 ms generated with `capabilities: []` (without it, t
 `notre --help` 92.0 ± 4.3 vs 95.8 ± 6.9 ms, `notre ops` 117.0 ± 5.5 vs 127.7 ± 20.1 ms, `notre __complete -- runs ''`
 132.4 ± 69.1 vs 116.3 ± 16.5 ms (manifest current in both).
 
-What stays hand-written, and why:
+What stays hand-written, and why (a selection: the full list is `apps/cli/src/command-table.ts` and each plugin's `cli`
+contributions):
 
-| Command                                                                                                  | Why it is not generated                                                                           |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| bare `notre`, `-p`, `repl`, `tui`, `chat`                                                                | a turn: streams, approvals, Ctrl-C, the REPL's line editor                                        |
-| `serve`, `mcp serve`, `worker join`                                                                      | long-running processes                                                                            |
-| `setup`, `plugins add                                                                                    | install                                                                                           | update                                                                                         | sync                                                     | remove                 | enable | disable     | configure | onboarding`, `packs *`                                                      | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
-| `lkg *`, `guide`, `completions`, `__complete`, `ops *`, `tool`                                           | local actions, or any operation by id                                                             |
-| `wake`                                                                                                   | `<thread> on <source> [target]` shorthand                                                         |
-| `threads tail`, `runs watch`, `triggers run`, `processes logs`                                           | streams that resume from a cursor or follow (`-f`)                                                |
-| `threads show`, `threads digest`, `threads steer                                                         | interrupt`, `identity`, `status`, `tests run`, `share`                                            | several operations per command                                                                 |
-| `threads new`, `workspaces create                                                                        | recipe`, `processes start`                                                                        | fill the project (or `$NOTRE_THREAD_ID`) from the invocation; `processes start` joins `<cmd…>` |
-| `threads import`, `threads send`, `config set                                                            | import                                                                                            | edit`                                                                                          | read a file or stdin (`-`), decode it, or open `$EDITOR` |
-| `trust`, `checkpoints rewind`, `workspaces remove`, `devices revoke                                      | self`                                                                                             | their own confirmation wording                                                                 |
-| `triggers remove`                                                                                        | confirms with `--confirm`, not `--yes`                                                            |
-| `review list`, `envelopes list`, `sessions enable`                                                       | a flag maps to another value (`pending` unless `--all`, `active: !--all`, `enabled: !--off`)      |
-| `review comment`, `envelopes create`, `mcp add`, `memory note`, `pair`                                   | parse their arguments (`file:line`, `--op` into a scope, `-- <command…>` or `--url`, comma lists) |
-| `decisions`, `usage`                                                                                     | defaults the operation does not have (`--limit 20`), `--since 7d` parsing                         |
-| `fleet *`, `federation id`, `accept`, `devices list`, `relay status`, `threads remote list`, `budgets *` | a precondition with its own recovery hint (the feature is off)                                    |
-| `config get                                                                                              | unset                                                                                             | diff                                                                                           | search                                                   | schema`, `plugins list | info   | permissions | history   | revert`, `skills show`, `tools`, `threads messages`, `workspaces integrate` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
+| Command                                                                                                                          | Why it is not generated                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| bare `notre`, `-p`, `repl`, `tui`, `chat`                                                                                        | a turn: streams, approvals, Ctrl-C, the REPL's line editor                                                                        |
+| `serve`, `mcp serve`, `worker join`                                                                                              | long-running processes                                                                                                            |
+| `setup`, `plugins add\|install\|update\|remove\|enable\|disable\|configure\|onboarding`, `packs *`                               | prompts (grants, confirmation), the generation diff and onboarding after the call                                                 |
+| `lkg *`, `guide`, `completions`, `__complete`, `ops *`, `tool`                                                                   | local actions, or any operation by id                                                                                             |
+| `wake`                                                                                                                           | `<thread> on <source> [target]` shorthand                                                                                         |
+| `threads tail`, `runs watch`, `triggers run`, `processes logs`                                                                   | streams that resume from a cursor or follow (`-f`)                                                                                |
+| `threads show`, `threads digest`, `threads steer\|interrupt`, `identity`, `status`, `tests run`, `share`                         | several operations per command                                                                                                    |
+| `threads new`, `workspaces create\|recipe`                                                                                       | fill the project (or `$NOTRE_THREAD_ID`) from the invocation                                                                      |
+| `threads import`, `threads send`, `config set\|import\|edit`                                                                     | read a file or stdin (`-`), decode it, or open `$EDITOR`                                                                          |
+| `trust`, `checkpoints rewind`, `devices revoke\|self`                                                                            | their own confirmation wording                                                                                                    |
+| `review list`, `envelopes list`, `sessions enable`                                                                               | a flag maps to another value (`pending` unless `--all`, `active: !--all`, `enabled: !--off`)                                      |
+| `review comment`, `mcp add`, `memory note`, `pair`                                                                               | parse their arguments (`file:line`, `-- <command…>` or `--url`, comma lists)                                                      |
+| `usage`                                                                                                                          | `--since 7d` parsing                                                                                                              |
+| `fleet *`, `federation id`, `accept`, `devices list`, `relay status`, `threads remote list`, `budgets *`                         | a precondition with its own recovery hint (the feature is off)                                                                    |
+| `config get\|unset\|diff\|search\|schema`, `plugins list\|info\|permissions\|revert`, `skills show`, `tools`, `threads messages` | conditional or computed text (column widths, per-part message text, value layers, filtered rows) a render spec cannot express yet |
 
 A hand-written command at the generated path wins (its table entry must name the operation: `test/generated.test.ts`
 checks it); one at another path lists the operation in its `replaces` field (`wake` replaces `wake.me`, `tools` replaces
-`tools.list`). A hand-written group gets the remaining generated verbs as subcommands (`notre triggers create`), so
+`tools.list`, `activity` replaces `activity.list`). A hand-written group gets the remaining generated verbs as subcommands (`notre triggers create`), so
 does a hand-written leaf without arguments (`notre tools search`); a leaf with a positional argument (`wake <thread>`)
 cannot also take verbs, so such operations stay reachable with `notre tool <id>`. `notre ops exposed [--json]` lists the
 generated commands and which hand-written command overrides each other exposed operation.
@@ -537,7 +537,7 @@ Two profiles compose the runtime (`@notrecode/runtime`) with the CLI's built-in 
    policy treats `processes.start/stop/restart` like `shell.run`; the default agent gains `code.diagnostics`,
    `code.symbols`, `processes.start/list/logs/stop` and `checkpoints.list` when their plugin is loaded.
 3. **Registry only** (`notre ops`): `src/contracts.ts` defines the operation contracts and no implementations, and
-   `runOps` boots `makeKernel([contractsPlugin])` inside `Effect.scoped`. No SQLite, no model provider, no tools, no
+   `src/commands/ops.ts` boots `makeKernel([contractsPlugin])` inside `Effect.scoped`. No SQLite, no model provider, no tools, no
    agent loop — the structural test asserts the built entry and the `ops` chunk do not contain the provider code.
 
 **Plugin files.** One-shot commands load the installation's and (trusted) project's `*.plugin.ts` files once (never watch), so a
@@ -668,8 +668,9 @@ The compile order matters: Bun 1.4.2 drops an `export * from <external>` binding
 
 `.github/workflows/release-cli.yml` runs that command on a `cli-v*` tag (or by hand with an existing tag), refuses a tag
 that does not match the built binary's `--version`, verifies `SHA256SUMS`, smoke-runs the runner's own asset, then creates
-or updates the GitHub Release with the four assets and `SHA256SUMS`. It builds on `ubuntu-24.04` only: the darwin assets
-are cross-compiled, not built on a Mac (open item 24 below).
+or updates the GitHub Release with the four assets, `SHA256SUMS` and `SHA256SUMS.sig` (an Ed25519 signature `notre upgrade`
+checks). It builds on one Linux runner (`RELEASE_RUNNER`, else `ubuntu-24.04`): the darwin assets
+are cross-compiled, not built on a Mac (open item 21 below).
 
 **Verifying a download** (`shasum` on macOS, `sha256sum` on Linux), exactly what the `get-help` one-liner does (plan
 `help-link` §5.4):
@@ -1144,10 +1145,8 @@ $ notre threads digest <thread>
     would exit under it.
 21. **Exposure is the command table** (gap P-9/P-13, golden rule 3). Generated commands are `effect/cli` commands built
     from `tools.list` at startup (adopt the parser, build the mapping); hand-written commands override explicitly (same
-    path naming the operation, or `replaces`). Built-in hand-written commands that only call one operation were kept:
-    each renders a table or hints the generated JSON output lacks, so replacing them would be a UX regression. The
-    manifest cache is keyed by file stats, not by a generation id, because a one-shot command must decide staleness
-    without booting a kernel.
+    path naming the operation, or `replaces`). The manifest cache is keyed by file stats, not by a generation id,
+    because a one-shot command must decide staleness without booting a kernel.
 
 ## Open
 
@@ -1190,39 +1189,25 @@ $ notre threads digest <thread>
 14. **A trusted project with a broken `.notrecode/config.json` blocks every command**, `notre trust revoke` included: the
     runtime reads the file at boot and the error names it, so the recovery is fixing the file (which then reads as
     `changed` until it is trusted again).
-15. **No web inbox badge yet.** `inbox.*` is in the transport's `@default` exposure, so the web shell can add the badge
-    and popover over `inbox.list`/`inbox.watch` without a server change.
-16. **125 oxlint warnings** (`pnpm exec oxlint apps/cli`, 2026-11-24) remain (mostly `no-conditional-empty-object-spread`, which the optional operation-input
+15. **125 oxlint warnings** (`pnpm exec oxlint apps/cli`, 2026-11-24) remain (mostly `no-conditional-empty-object-spread`, which the optional operation-input
     spreads follow; many pre-existing); 0 errors.
-17. **`notre decisions` lists every process's verdicts.** The runtime's ring is `sqlDecisionRing`
+16. **`notre decisions` lists every process's verdicts.** The runtime's ring is `sqlDecisionRing`
     (`plugins/observability/src/decisions-sql.ts`): verdicts go to the `decisions` table too, so a one-shot `notre decisions`
     shows what `notre serve` or the REPL recorded (`test/w2.test.ts`). A `decisions.watch` stream is still not added.
-18. **`notre models use <id>` is not added.** A model is chosen per turn (`--model`, `/model`); a persisted default is config
+17. **`notre models use <id>` is not added.** A model is chosen per turn (`--model`, `/model`); a persisted default is config
     (`plugins.builtin.agent-loop.config.defaultModel` or an agent's `model`): `notre config set agent-loop.defaultModel <id>`.
-19. **`threads.digest` is not an operation yet**, so agents, MCP clients and the web palette do not get it (golden rule 3).
+18. **`threads.digest` is not an operation yet**, so agents, MCP clients and the web palette do not get it (golden rule 3).
     The pure derivation in `plugins/runs/src/cli/thread-digest.ts` is ready to become a `threads.digest` query
     whose attention heuristics plugins can extend; token/context use, jj revisions and goal/todos (dshx's digest) need
     `usage.report` by thread and `workspaces.status` composed in.
-20. **`messages.watch` crosses processes only through the event bus**: a `:memory:` home or `events.backend:
+19. **`messages.watch` crosses processes only through the event bus**: a `:memory:` home or `events.backend:
     in-process` keeps it local, and `threads tail` covers that with its poll.
-21. **`notre identity` shows the installation's federation key, not a per-participant one**: `identities.ensure` creates a
+20. **`notre identity` shows the installation's federation key, not a per-participant one**: `identities.ensure` creates a
     key, so a read command does not call it.
-22. **`notre doctor` exits 0 even when `worst` is `fail`.** The report carries `worst` in its JSON, so a script can check
-    it, but `notre doctor && deploy` does not stop on a failing check. A non-zero exit (1 for `fail`, 2 for `warn`?) needs a
-    decision first: a warn is often expected (no last known good build on a fresh home), and the failure code must not
-    collide with `config_invalid`.
-23. **Release assets are unsigned beyond `SHA256SUMS`.** Plan `help-link` §12.5 leaves minisign to the user, so v1 ships
-    hashes only: a binary is as trustworthy as the HTTPS download of `SHA256SUMS` itself (a compromised release account
-    can replace both). Open. Adding it later: a `NOTRECODE_MINISIGN_KEY` (**a `secret:` reference, never printed**) signs
-    `dist/SHA256SUMS` into `dist/SHA256SUMS.minisig`, the workflow uploads both, and the `get-help` one-liner gains a
-    `minisign -Vm` step before `chmod +x`.
-24. **The darwin assets are cross-compiled on Linux, never run on macOS in CI.** `build-targets.system.test.ts` proves the
+21. **The darwin assets are cross-compiled on Linux, never run on macOS in CI.** `build-targets.system.test.ts` proves the
     host's own target boots, and an arm64 Mac ran `notre-darwin-arm64 --version` by hand (2026-11-26), but the first real
     macOS runner job (a `macos-14` matrix leg) is what would catch a target-specific regression, and nothing yet proves
     `notre-darwin-x64` beyond Rosetta on that same Mac.
-25. **No release has been created.** The workflow is written and linted (`actionlint`, with `shellcheck` on its run
-    blocks) but pushing a `cli-v*` tag is the lead's call; the tag must equal `apps/cli/src/cli.ts`'s `version`
-    (`cli-v0.0.1` today), and `version` is still the hard-coded `0.0.1` rather than a tag-derived value.
 
 ## Runtime / kernel changes wanted (not made)
 

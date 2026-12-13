@@ -8,7 +8,7 @@ these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `review-ani
 
 Provenance of the page, pane and state rules: [dshfiles PR 271](https://github.com/astahmer/dshfiles/pull/271) (pinned
 head `5a2e93e31d7c`), adapted to the tokens here. The values are DSH's own (owner, round 4): the default theme paints
-dshfiles' neutral tones, indigo accent, status trios, radii, elevation and density text sizes
+dshfiles' neutral tones, indigo accent, status trios, elevation and density text sizes
 (`plugins/@dshfiles/ui-styles/src/theme.generated.css`, `plugins/@dshfiles/plugin-ui/src/styles.css`), and Settings
 keeps its geometry (see "Panels").
 

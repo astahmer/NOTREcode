@@ -2,7 +2,7 @@
 
 **Research, 2026-11-29.** Answers WebMCP chunk 3 (the retired webmcp-research plan) "evaluate
 existing `page.call`, Chrome DevTools MCP and MCP-B against pinned native/polyfill versions" and evidentiality row WM1 in
-[plans/17](../../../agent-sol-plan/plans/17-verification-debt.md#L541). Everything below is a command on this Mac and its
+[plans/17](../17-verification-debt.md). Everything below is a command on this Mac and its
 output; the verdict table is **proposed to the owner, not applied**.
 
 ## What was run

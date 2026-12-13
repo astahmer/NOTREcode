@@ -8,7 +8,7 @@ profile builder, local only); phases 3–6 (guide split, versions, deploy, previ
 | Phase                           | State       | Evidence                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 0 — spike                       | done        | Astro 7.3.1 + Starlight 0.42.0 + starlight-links-validator 0.26.0 as `@notrecode/docs` dependencies (no new workspace package); Astro's own Vite coexists with the catalog's 8.3.8; `astro build` 137 pages + Pagefind in 9 s, `docs:build` ≈25 s end to end (Apple M4, arm64, at load average ~30 shared with other agents); Pagefind index 2.2 MB, `dist` 21 MB (4.4 MB of copied screenshots) |
-| 1 — reference through Starlight | done        | `docs/src/starlight.ts` writes `src/content/docs/**.md` with front matter; `docs/reference/*.md` stays checked in, `docs:check` unchanged in guarantee and extended (catalog.json, catalog pages, links)                                                                                                                                                                                         |
+| 1 — reference through Starlight | done        | `docs/src/starlight.ts` writes `src/content/docs/**.md` with front matter; `docs/reference/*.md` is generated and git-ignored (`docs:build` writes it before the site reads it), and `docs:check` (`regen --check`) regenerates and verifies it, extended to catalog.json, catalog pages and links                                                                                               |
 | 2 — source pages                | done        | README/PRINCIPLES/AGENTS/guide/package/plugin/app pages through the prebuild; relative links → page routes, `/media/` copies or GitHub URLs; missing targets and broken anchors fail the build (generator + links validator); `marked` and `Site.render` deleted, their tests ported to `Starlight.generate`                                                                                     |
 | + plugin catalog                | done        | one page per built-in from `docs/reference/catalog.json` + `docs/catalog/<id>.md` (use cases, key settings, screenshots, CLI recordings as terminal blocks); `docs:check` fails on a built-in without a page                                                                                                                                                                                     |
 | + profile builder               | done        | `/builder/`, client-side: presets (`minimal`/`full` from `profiles.list`, everything on), toggles, validated key settings, diff vs defaults, `notre1.` and `notreprofile1.` strings, profile file, `config set` lines, state in the URL fragment                                                                                                                                                 |
@@ -92,12 +92,12 @@ read), and `alchemy` exposes `--stage` (as [deploy/README.md](../deploy/README.m
    `src/content.config.ts` (`docsLoader`/`docsSchema`), a generated sidebar manifest (Reference, Packages, Plugins, Apps
    generated; Start and Guides hand-written), `src/styles/theme.css` over the notrecode/YumCSS tokens, one `SiteTitle`.
 3. **Prebuild step feeds content collections.** `docs/src/starlight.ts` writes MDX before `astro build`:
-   `reference/*.mdx` from the checked-in `docs/reference/*.md` (frontmatter + `sidebar.order`),
+   `reference/*.mdx` from the generated `docs/reference/*.md` (frontmatter + `sidebar.order`),
    `packages|plugins|apps/*.mdx` from each README (what the generator does today),
    `start/{overview,principles,golden-rules}.mdx` from `README.md`, `PRINCIPLES.md` and the golden-rules section of
    `AGENTS.md`, and `guide/*.mdx` from `docs/guide/plugin-author.md` with includes turned into imports of
-   `docs/guide/hello-plugin/**`, so the code the guide shows is the code its test runs. Generated pages are build output;
-   the checked-in artifacts remain `docs/reference/*.md`.
+   `docs/guide/hello-plugin/**`, so the code the guide shows is the code its test runs. Generated pages are build output,
+   and so is `docs/reference/*.md` (git-ignored, written by `docs:build`).
 4. **Search.** Starlight's Pagefind build: no configuration; hide the per-schema JSON pages from the index; measure the
    index size with the 250 KB of reference tables included.
 5. **Links.** Keep GitHub heading anchors. Repository-file links stop being checkout-relative (`../../<path>`, which is a
@@ -124,7 +124,7 @@ read), and `alchemy` exposes `--stage` (as [deploy/README.md](../deploy/README.m
    proof that the toolchain coexists (Astro's Vite vs the repo's Vite 8.3, TypeScript 6 in yumcss vs the repo's 7) and a
    build time the maintainer accepts. The existing site is untouched.
 2. **Phase 1 — reference through Starlight (1–2 days).** `docs/src/starlight.ts` + frontmatter; confirm the 137 KB
-   operations page builds and indexes; keep `docs/reference/*.md` checked in and `docs:check` unchanged; port
+   operations page builds and indexes; keep `docs:check` able to regenerate and verify `docs/reference/*.md`; port
    `docs/test/reference.test.ts` to the generated MDX.
 3. **Phase 2 — source pages (1 day).** README/PRINCIPLES/AGENTS and package/plugin/app README pages through the prebuild;
    the golden-rules extraction and include expansion move into it; stale-link warnings become build errors.
@@ -145,18 +145,16 @@ Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that
 2. **Large generated reference.** 137 KB of table-heavy markdown on one page inflates the Pagefind index and the build.
    Mitigation: split Reference per operation group in the prebuild, or keep one page with `data-pagefind-ignore` on the
    biggest tables; measure both.
-3. **`docs:check` must keep its guarantee.** The generated markdown stays checked in (so a contract change shows in
-   review) and the check keeps diffing it; the Starlight app consumes it, it does not replace it.
-4. **Deployed links.** Moving repository links to forge URLs is a behavior change: today they open the checkout, after
+3. **Deployed links.** Moving repository links to forge URLs is a behavior change: today they open the checkout, after
    migration they open GitHub. The `docs:serve` note in [docs/README.md](../docs/README.md) then goes away.
-5. **Versions multiply everything.** Two versions double build time and index size; add them only when a release exists
+4. **Versions multiply everything.** Two versions double build time and index size; add them only when a release exists
    to keep readable, and cap at current + next.
-6. **Deploy is unverified.** No Cloudflare credentials on this machine and nothing in `deploy/` has ever run against a
+5. **Deploy is unverified.** No Cloudflare credentials on this machine and nothing in `deploy/` has ever run against a
    real account (VISION 12.3/12.4). The StaticSite API exists in the installed Alchemy, but the deploy and the preview
    stages land as plans/17 debts until one runs.
-7. **Preview stage cost and naming.** One Worker version per branch; clean up on branch end, sanitize stage names, never
+6. **Preview stage cost and naming.** One Worker version per branch; clean up on branch end, sanitize stage names, never
    echo env values (config keeps `secret:ALIAS` references).
-8. **Tests must move, not vanish.** `docs/test/reference.test.ts`, `docs/test/docs-current.system.test.ts`,
+7. **Tests must move, not vanish.** `docs/test/reference.test.ts`, `docs/test/docs-current.system.test.ts`,
    `docs/test/serve.system.test.ts` and `docs/test/hello-plugin.system.test.ts` encode today's claims; the port keeps
    them (or proves the equivalent), and `marked` + `Site.render` are deleted only after that.
 
@@ -166,7 +164,8 @@ Total ≈5–7 working days; phases 0–2 alone (≈2 days) are the minimum that
    `guide commands --json`, `config schema --json`) on a scratch installation — unchanged.
 2. `docs/src/reference.ts`: the operations/commands/config tables and the per-operation JSON Schema files — same text,
    new container.
-3. `docs/reference/*.md` checked in, and `pnpm run docs:check` failing when they are stale, with the fix command.
+3. `docs/reference/*.md` generated and git-ignored, and `node --run docs:check` (`regen --check`) failing when the
+   generator's output and its check disagree, with the fix command.
 4. `docs/guide/hello-plugin/**` and its tests (`docs/test/hello-plugin.system.test.ts`): the executable guide, its
    snippets imported so they cannot drift.
 5. Deterministic output: sorted tables, the scratch home scrubbed to `<home>`. (Pagefind emits hashed assets; the HTML

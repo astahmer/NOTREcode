@@ -38,7 +38,7 @@ The plugin lives in this checkout, so the project's own plugin directory is wher
 config below. With the project's `.notrecode/` trusted (`notre trust`), add `.notrecode/plugins/ci-throttle.plugin.ts`:
 
 ```ts
-import { ciThrottlePlugin } from '../../../tooling/ci-circleci/notre-throttle.ts'
+import { ciThrottlePlugin } from '../../tooling/ci-circleci/notre-throttle.ts'
 
 // Every value here is installation config, read once per generation: no operation input can point the tick at another
 // repository, another CircleCI project or another endpoint.

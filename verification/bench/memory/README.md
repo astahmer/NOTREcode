@@ -84,8 +84,7 @@ subscribe/unsubscribe cycles, then the heap after a forced GC at round 10 and ro
 
 ## Numbers
 
-`plans/mem-compare.md` §1 holds the cross-harness table measured with these scenarios' reference implementation
-(`/tmp/mem-compare`), and `plans/03-harness.md` "Performance budgets" the budgets that follow from it.
+`plans/03-harness.md` "Performance budgets" holds the budgets.
 
 ## Thin terminals vs in-process (plans/03 §9, 2026-11-26)
 

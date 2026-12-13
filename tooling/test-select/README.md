@@ -141,12 +141,12 @@ page source reaches them through no import, exactly like the table readers above
 They were tree guards until 2026-12-08, which cost the landed gate their 43 recorded seconds on every landing
 (`results.json`, 84acee08). Now a change to one of these adds both:
 
-| A changed path that…                  | Example                                          |
-| ------------------------------------- | ------------------------------------------------ |
-| is a page source                      | `apps/web/src/web/views/x.ts`                    |
-| is the scene viewer or the sandbox    | `apps/web/sandbox/serve.ts`                      |
-| is the page entry or its Vite config  | `apps/web/index.html`, `apps/web/vite.config.ts` |
-| is the scene tooling or a declaration | `tooling/ui-scenes/**`, `plugins/*/ui/scenes.ts` |
+| A changed path that…                  | Example                                              |
+| ------------------------------------- | ---------------------------------------------------- |
+| is a page source                      | `apps/web/src/web/views/x.ts`                        |
+| is the scene viewer or the sandbox    | `apps/web/sandbox/serve.ts`                          |
+| is the page entry or its Vite config  | `apps/web/index.html`, `apps/web/src/vite-config.ts` |
+| is the scene tooling or a declaration | `tooling/ui-scenes/**`, `plugins/*/ui/scenes.ts`     |
 
 `webBuildInputs` and `webBuildTests` in `plugins/project-checks/src/test-select.ts` hold them; the receipt says
 `web-build-readers`, and every other landing leaves them to main-check's whole unit project after the push. A page source

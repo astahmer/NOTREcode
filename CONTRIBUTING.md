@@ -18,22 +18,22 @@ node apps/cli/build.ts                    # bundle (dist/notre.mjs) and Bun bina
 
 ## Layout
 
-| Directory              | What lives there                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `packages/kernel`      | Operations, contributions, plans, generations, pins                               |
-| `packages/runtime`     | Composition root: config, secrets, local / server / worker profiles               |
-| `packages/transport`   | Authenticated WebSocket/HTTP transport and browser-safe client                    |
-| `packages/sdk`         | TypeScript SDK: `connectLocal()` in-process or `connect(url, { token })` remote   |
-| `packages/plugin-host` | Hot plugin directories with versioned history and revert                          |
-| `plugins/*`            | Every capability, from storage and threads to the agent loop and the web shell    |
-| `apps/cli`, `apps/web` | The `notre` CLI, the web UI (Effect UI) and `apps/tui`                            |
-| `deploy/`              | Cloudflare Durable Object and VPS entries, the installer, the CI runner installer |
-| `verification/acceptance/`          | One end-to-end test per first-milestone criterion                                 |
-| `verification/`        | Periodic checks, scratch instances and the evidence they record                   |
-| `verification/bench/`               | Benchmarks behind every speed or memory claim                                     |
-| `verification/evals/`               | Model and agent evaluations                                                       |
-| `poc/`                 | Proofs of concept that are still evidence                                         |
-| `tooling/`             | Repository checks: lint ratchet, unused code, landing, test selection             |
+| Directory                  | What lives there                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `packages/kernel`          | Operations, contributions, plans, generations, pins                               |
+| `packages/runtime`         | Composition root: config, secrets, local / server / worker profiles               |
+| `packages/transport`       | Authenticated WebSocket/HTTP transport and browser-safe client                    |
+| `packages/sdk`             | TypeScript SDK: `connectLocal()` in-process or `connect(url, { token })` remote   |
+| `packages/plugin-host`     | Hot plugin directories with versioned history and revert                          |
+| `plugins/*`                | Every capability, from storage and threads to the agent loop and the web shell    |
+| `apps/cli`, `apps/web`     | The `notre` CLI, the web UI (Effect UI) and `apps/tui`                            |
+| `deploy/`                  | Cloudflare Durable Object and VPS entries, the installer, the CI runner installer |
+| `verification/acceptance/` | One end-to-end test per first-milestone criterion                                 |
+| `verification/`            | Periodic checks, scratch instances and the evidence they record                   |
+| `verification/bench/`      | Benchmarks behind every speed or memory claim                                     |
+| `verification/evals/`      | Model and agent evaluations                                                       |
+| `poc/`                     | Proofs of concept that are still evidence                                         |
+| `tooling/`                 | Repository checks: lint ratchet, unused code, landing, test selection             |
 
 ## Checks
 
@@ -56,11 +56,12 @@ The one word in [.github/ci-provider](.github/ci-provider) picks the lane that r
 GitHub-hosted, then CircleCI, each while its free allowance lasts) or `sengi`, `github`, `circleci` to force one.
 [plans/work/ci-providers.md](plans/work/ci-providers.md) has the token `auto` needs and the CircleCI setup.
 
-The `CI_RUNNER` repository variable picks the runner label for every job in `ci` (unset: `ubuntu-latest`; for example
-`blacksmith-2vcpu-ubuntu-2404` once the Blacksmith GitHub App can access the repository). For a self-hosted fallback,
-run [deploy/ci-runner/install.sh](deploy/ci-runner/install.sh) in disposable Ubuntu 24.04 x86_64 guests, never on a shared
-host: `--help` prints the `gh api` command for the short-lived registration token, each runner takes one job and
-deregisters, and it must not run untrusted pull request code or sit on a network with access to private keys.
+The `CI_RUNNER` repository variable holds the `sengi` lane's runner label
+([plans/work/ci-providers.md](plans/work/ci-providers.md)); a forced `sengi` lane needs it. For a self-hosted fallback,
+set it to `self-hosted` and run [deploy/ci-runner/install.sh](deploy/ci-runner/install.sh) in disposable Ubuntu 24.04
+x86_64 guests, never on a shared host: `--help` prints the `gh api` command for the short-lived registration token,
+each runner takes one job and deregisters, and it must not run untrusted pull request code or sit on a network with
+access to private keys.
 
 ## Release mirror
 

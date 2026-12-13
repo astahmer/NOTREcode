@@ -36,10 +36,6 @@ with its lowest-risk view, the sidebar's thread list (`views/thread-list-compone
 shell channel that carries the shell's own facts to any island), `97aeb93d` (the island itself) and `95bc3164` (its URL
 state); 3c (Settings › Triggers) landed 2026-11-29. Phase 3b's first view, the command palette, moved 2026-11-29
 (`views/palette-component.ts`: query, rows, keys, search hits and generated forms are the body's own; the shell keeps
-with its lowest-risk view, the sidebar's thread list (`views/thread-list-component.ts`), landed as 3a: `44148b63` (the
-shell channel that carries the shell's own facts to any island), `97aeb93d` (the island itself) and `95bc3164` (its URL
-state); 3c (Settings › Triggers) landed 2026-11-29. Phase 3b's first view, the command palette, moved 2026-11-29
-(`views/palette-component.ts`: query, rows, keys, search hits and generated forms are the body's own; the shell keeps
 whether it is open and the seed a command gives it, and a reseed remounts the body by revision). The composer moved
 next (`views/composer-component.ts`: field, keys, controls, tray and the mention, shared-draft and starter hosts; the
 thread view keeps the draft, files and run that `page.composer.*` read, and publishes them on the tab's own channel,
@@ -341,7 +337,6 @@ Rows (2026-11-26 sweep; sources `.tmp/plans/effect-ui.md` and `.tmp/plans/tui-re
 | Item                                                                   | Status    | Why                                                                                                | Source          | Date       |
 | ---------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- | --------------- | ---------- |
 | Effect UI `Host` over our `Canvas`/`Paint` (the three gates in item 1) | CANDIDATE | +17 % first-frame instructions and +28 % per update today (3.6× peak memory); ours stays `DECIDED` | tui-renderer.md | 2026-11-26 |
-| Plugin Module API shape for Effect UI                                  | OPEN      | phase 2 needs its own short plan first                                                             | effect-ui.md    | 2026-11-26 |
 
 ## 7. Traps found while planning
 

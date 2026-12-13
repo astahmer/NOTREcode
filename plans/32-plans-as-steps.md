@@ -1,7 +1,7 @@
 # 32 — Plans as steps with win conditions
 
-Status: `DECIDED` 2026-11-28 for the five rows in §1 (the user answered the open decisions of
-`.tmp/plans/goals-as-steps.md` (an unversioned working note)). The feature itself is
+Status: `DECIDED` 2026-11-28 for rows 1–5 in §1 (the user answered the open decisions of
+`.tmp/plans/goals-as-steps.md` (an unversioned working note)) and 2026-12-12 for row 6. The feature itself is
 `◐` in [VISION.md](../VISION.md) §8.7: the data, the operations and the step engine are built (§3.1); the step budget
 (B8) and the web/TUI surfaces stay open.
 

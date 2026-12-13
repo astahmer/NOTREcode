@@ -7,7 +7,7 @@ the built-in registry and tests import it without loading `@notrecode/agent-runt
 | Entry       | What                                                                                                                                                                                                                                                                        |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.`         | The operations (`agent.external.account`, `agent.external.rateLimits`, `agent.external.accountFailed`, `harness.versionTargets`), the option Schemas, the turn and event types, the errors, the protocol port, `protocolRegistry`, the `agent.osc` kind and its dedupe key. |
-| `./testing` | `protocolCases`, the cases any protocol must satisfy, `fakeProtocol` as a starting point, `fakeProtocolCli` — the executable that speaks `fakeProtocol`'s line format, for a test that spawns it — and `ProtocolContractBreach`.                                            |
+| `./testing` | `protocolCases`, the cases any protocol must satisfy, `fakeProtocol` as a starting point, and `fakeProtocolCli`, the executable that speaks `fakeProtocol`'s line format, for a test that spawns it.                                                                        |
 
 ## Protocols
 

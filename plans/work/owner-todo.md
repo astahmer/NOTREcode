@@ -10,7 +10,7 @@ where it comes from, the exact steps, and what it unblocks. Remove an item once 
 1. Create two Discord test accounts: one to link to the owner's notrecode identity, one left unlinked to exercise the
    approval queue for guests.
 2. Create a Discord application and bot in the Discord developer portal; store its token and public key as
-   `secret:DISCORD_BOT_TOKEN` and `secret:DISCORD_PUBLIC_KEY` with `notre secrets` (never in a file or a message).
+   `secret:DISCORD_BOT_TOKEN` and `secret:DISCORD_PUBLIC_KEY` with `notre secrets set` (never in a file or a message).
 3. Decide which machine runs `notre serve` for the bot and give it a public HTTPS address Discord can call for
    interactions (a Tailscale Funnel on a fleet host, or a Cloudflare Worker / Durable Object deployment, which suits a
    resident bot).

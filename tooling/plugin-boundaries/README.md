@@ -28,7 +28,7 @@ the way in. Test files are skipped on purpose: a test drives another plugin's re
 matches that exact pair, so an edited path or specifier stops matching and the crossing fails again.
 
 It is empty: no plugin source reaches into another plugin's internals today. The crossings that exist are test files
-(`plugins/web-app/test/guests.test.ts` imports `../../members/src/plugin.ts`, and its neighbours), which the check skips
+(`plugins/web-auth/test/guests.test.ts` imports `../../members/src/plugin.ts`, and its neighbours), which the check skips
 by design.
 
 ## 2. CLI command modules

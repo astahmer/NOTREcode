@@ -50,8 +50,9 @@ the palette action. `spaces.scopeOf` is internal: members decides a call's right
 
 A page body is Markdown inside the draft's `text`, never a second document type. Media is
 `![alt](artifact:sha256:…)` and a renderer picks image, video or file from the media type (C5/C7). Agents edit text, the
-existing textarea binding already edits text, and a preview uses `packages/docklayout/src/markdown.ts`. A rich editor is
-`CANDIDATE` in the spaces rows of [plans/31](../../plans/31-deferred.md#spaces), not built.
+existing textarea binding already edits text, and the opt-in preview parses the draft with `@effect/ui/html/MarkdownParser`
+(no raw HTML) and draws it with `@effect/ui/html/Markdown`. A rich editor is `CANDIDATE` in the spaces rows of
+[plans/31](../../plans/31-deferred.md#spaces), not built.
 
 ## Server-side edits and co-editing
 

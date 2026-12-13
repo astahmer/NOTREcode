@@ -13,7 +13,7 @@ and raw numbers: [verification/bench/build-experiment/](../verification/bench/bu
 | Bun binary compiled from the rolldown bundle, not from the sources | done        | Bug fix: the binary crashed on `notre serve`                                                                         |
 | Per-package `dist/` builds (tsdown or rolldown, per package)       | `REJECTED`  | User, 2026-11-25: no gain over whole-program bundles, lose laziness (below)                                          |
 | turbo                                                              | `REJECTED`  | User, 2026-11-25: nothing to cache without per-package builds; revisit only for npm publishing                       |
-| `NODE_COMPILE_CACHE` for the Node bundle                           | `CANDIDATE` | Recommendation: skip; no measurable gain                                                                             |
+| `NODE_COMPILE_CACHE` for the Node bundle                           | `DECIDED`   | On for the shipped bundle (owner, 2026-12-08); finding 3                                                             |
 | Bundling the web dev server (`apps/web/src/dev.ts`)                | `DECIDED`   | Stays on sources (user, 2026-11-25): a dev tool; measured only                                                       |
 | LKG gate starts `notre serve`                                      | done        | A build whose server crashes is refused (`serve` check)                                                              |
 

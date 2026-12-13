@@ -26,14 +26,6 @@ reruns it, and a red run is never recorded, so the skip never hides a stale file
 [`generated.ts`](generated.ts) is the only place a generated path is declared. It is data: `generatedPaths` is what the
 land tool restores from `main` before rebasing a stack, and what a lint or a test can read.
 
-| Generator          | Files                                                      | Source                                                  |
-| ------------------ | ---------------------------------------------------------- | ------------------------------------------------------- |
-| `pnpm-lock`        | `pnpm-lock.yaml`                                           | `pnpm install --lockfile-only`                          |
-| `packages/sdk`     | `packages/sdk/src/generated/operations.ts`                 | `tools.list` (`packages/sdk/src/bin/sdk-gen.ts`)        |
-| `docs/reference`   | `docs/reference/commands.md`, `config.md`, `operations.md` | the registry (`node docs/src/main.ts reference`)        |
-| `cli-alias-levels` | `apps/cli/src/command-aliases.gen.ts`                      | the declared commands (`tooling/regen/alias-levels.ts`) |
-| `research-index`   | `research/README.md`                                       | each note's first heading and dated file name           |
-
 The order matters: the lockfile first, then the SDK, then the docs (the docs boot the CLI).
 
 `cli-alias-levels` is what a boot reads instead of walking the command table: the alias levels, resolved once. A plugin

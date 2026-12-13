@@ -46,7 +46,7 @@ An agent shows the user a page or a diagram by storing it: `artifacts.put { text
 | `maxTotalBytes`       | 2 GiB      | all artifacts together; a put past it fails with `store-full` and a hint to prune                                              |
 | `retentionDays`       | 30         | unpinned artifacts expire after this; message attachments are pinned                                                           |
 | `handleTtlSeconds`    | 300        | read handle lifetime                                                                                                           |
-| `maxInlineTextChars`  | 50 000     | text attachment characters inlined into a prompt                                                                               |
+| `maxInlineTextChars`  | 400 000    | text attachment characters inlined into a prompt                                                                               |
 | `maxImagesPerRequest` | 8          | images sent per model request (newest first); older ones are described                                                         |
 | `allowPrivateUrls`    | false      | let `url` sources reach loopback, link-local, private and unique-local addresses                                               |
 | `allowHosts`          | []         | host names, IP addresses or CIDR ranges a `url` source may reach although private (intranet, dev server)                       |

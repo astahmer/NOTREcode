@@ -151,8 +151,8 @@ program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'memory.db' })))
 
 The `project` and `thread` on a stored note come from the invocation's scope chain, never from the input, so a caller
 cannot file a note under another project. `memory.digest` also defaults them from the invocation scope. `memory.forget`
-without `confirm: true` fails with `MemoryConfirmRequired` and changes nothing; an unknown id fails with
-`MemoryNoteNotFound`. Both hints say what to do next.
+without `confirm: true` is rejected as invalid input and changes nothing; an unknown id fails with
+`MemoryNoteNotFound`, whose hint says what to do next.
 
 ## With the agent loop
 

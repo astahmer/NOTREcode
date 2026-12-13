@@ -6,15 +6,12 @@ clients: refactor/unify, maintain 1 system instead of 2+". Read-only survey of `
 
 Not repeated here, cited instead:
 
-1. [dupes-knip](dupes-knip.v2026-11-27.md): test kits (C2 `@notrecode/kernel-test`, C3 shared-server kit), markdown
-   (`packages/docklayout/src/markdown.ts`), bounded output, the secret runner. Still open there: T3 served-UI boot,
-   T8 scripted boot (now **35** CLI test files write `turns.json` against **24** using `withScript`).
+1. dupes-knip: test kits (C3 shared-server kit), markdown (`packages/web-plugin/src/markdown.ts`), bounded output, the
+   secret runner. Its T3 served-UI boot and T8 scripted boot are D10 below.
 2. [ownership-round-2](ownership-round-2.md) C1/T2/T4: REPL and TUI slash tables and the TUI `@` menu belong to plugins.
    §1 D5 below is only the "one registry" half and lands with those slices.
-3. [plugin-ui-kit-and-slots](plugin-ui-kit-and-slots.md): slot hosts, kit parts, S9 text helpers for web plugins.
-   D2 below is the cross-client version of S9; do D2 and S9 as one change.
-4. [web-polish-phase](web-polish-phase.md) PP3 (settings controls from the schema): D6 is its cross-client half.
-5. [web-load-and-fetch](web-load-and-fetch.md) L2–L5 (one follower per read): request dedup is decided there.
+3. [web-polish-phase](web-polish-phase.md) PP3 (settings controls from the schema): D6 is its cross-client half.
+4. [web-load-and-fetch](web-load-and-fetch.md) L2–L5 (one follower per read): request dedup is decided there.
 
 ## 1. Findings
 

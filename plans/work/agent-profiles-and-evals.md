@@ -20,7 +20,7 @@ the notrecode lead, build only if it is worth it.
    `maxSteps`; built-ins `reviewer` and `planner` (read-only tools). A preset only narrows tools, never adds.
 3. **Runtimes** (`plugins/agent-runtimes`): Claude Code, Codex, OpenCode, Copilot, Vibe CLIs as external agents, one
    profile per account (golden rule 7). The native loop calls API-key providers (`opencode-go/deepseek-v4.1-flash`).
-4. **Best-of-N** (`plans/work/best-of-n.md`): one task, N candidates in their own workspaces from one pinned base, each
+4. **Best-of-N** (`plugins/best-of`): one task, N candidates in their own workspaces from one pinned base, each
    with its own agent and model, evidence per candidate (diffstat, checks, cost, tokens), a person picks.
 5. **Usage and traces**: every model call records tokens and cost (`usage.record`), every turn has spans, route
    attempts are recorded per step (`step:<n>:routes`).

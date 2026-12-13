@@ -28,8 +28,8 @@ A sandboxed `shell.run` promises exactly this, and nothing it cannot keep is sil
 
 Caps are kernel-enforced limits, not a cgroup: an OOM inside `RLIMIT_AS` surfaces as a failed allocation
 (`ENOMEM`) rather than a `SIGKILL`, and there is no memory accounting to report afterwards. A cgroup v2 scope
-(`systemd-run --user --scope -p MemoryMax=…`) is the better mechanism and stays a follow-up: it needs a session bus
-inside every entry point, and this machine's `/sys/fs/cgroup` does expose the `memory` controller.
+(`systemd-run --user --scope -p MemoryMax=…`) is the better mechanism; it is the optional `memoryCgroupMb` cap, which
+needs a reachable user manager and refuses without one, and `memoryMb` stays `RLIMIT_AS`.
 
 ## The seam
 
@@ -44,7 +44,8 @@ One contribution, `contribute(shellRun)`, from `plugins/tools-core/src/sandbox.t
 
 Options (`SandboxOptions`, `plugins.builtin.tools.config.sandbox`, decoded by the `tools` builtin entry):
 `mode` (`off` | `enforce`, default `off`), `network` (default `false`), `allowWrite` (default `[]`), `memoryMb`,
-`fileSizeMb`, `openFiles`, `processes` (all unset by default), `bwrap` (binary; discovered by default). Per project,
+`fileSizeMb`, `openFiles`, `processes` (all unset by default), `memoryCgroupMb` (unset by default; Linux only, through
+`systemd-run --user`), `bwrap` (binary; discovered by default). Per project,
 `.notrecode/config.json` replaces the installation's whole `tools.config` (`mergeConfig` rule 2,
 `packages/runtime/test/config.test.ts`), so a repository can turn the sandbox on or off for itself.
 
@@ -84,13 +85,11 @@ namespaces), which is why the probe decides enforcement instead of the platform 
 
 ## Follow-ups
 
-1. **macOS**: `sandbox-exec` with a Seatbelt profile (`(version 1)(allow default)(deny file-write*)` plus
-   `(allow file-write* (subpath "<root>"))`, `(deny network*)` when the network is denied). Deprecated by Apple but
-   present and used by the plugin host's own network denial; a harder boundary is the `sandbox_init` API from a
-   signed helper. Not testable on this machine, so it ships nothing until a Mac runs the same four proofs.
+1. **macOS**: `sandbox-exec` is deprecated by Apple; a harder boundary is the `sandbox_init` API from a signed helper.
 2. **Windows**: a restricted token plus a job object (memory and process limits) and an AppContainer profile for the
    filesystem and network view; `Combine`d ACLs on the workspace.
-3. **cgroup v2 memory cap** replacing `RLIMIT_AS`, with a reported peak instead of an `ENOMEM`.
+3. **cgroup v2 memory cap by default**: the optional `memoryCgroupMb` cap exists; replacing `RLIMIT_AS` with it by
+   default and reporting a peak instead of an `ENOMEM` do not.
 4. **Per-host network allow lists** (VISION 13.9) once a mechanism exists: a network namespace plus a nftables
    allow list in a helper, or a user-mode proxy.
 
