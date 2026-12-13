@@ -65,6 +65,55 @@ const CodexModelList = Schema.Struct({
 /** One answer line, decoded at the boundary: a line this schema does not know is not a catalog. */
 const decodeCodexModelList = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelList))
 
+/** Claude Code's answer to the stream-json `initialize` control request: the models its own `/model` picker offers. */
+const ClaudeInitialize = Schema.Struct({
+  type: Schema.Literal('control_response'),
+  response: Schema.Struct({
+    request_id: Schema.String,
+    response: Schema.Struct({
+      models: Schema.Array(
+        Schema.Struct({
+          value: Schema.String,
+          resolvedModel: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  }),
+})
+const decodeClaudeInitialize = Schema.decodeUnknownOption(Schema.fromJsonString(ClaudeInitialize))
+
+/**
+ * `claude -p` in stream-json answers `initialize` with the login's model list before any prompt: no message is sent and
+ * no token is spent. The aliases (`opus`, `fable`, …) come with the id each resolves to today, and the older models the
+ * picker keeps under "more" come by id. `default` is the CLI's own choice, not a model to pick.
+ */
+const claudeCatalog: CatalogSource = {
+  args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
+  stdin: [JSON.stringify({ type: 'control_request', request_id: catalogRequestId, request: { subtype: 'initialize' } })],
+  done: line => line.includes(`"request_id":"${catalogRequestId}"`),
+  parse: lines => {
+    const line = Array.findLast(lines, each => each.includes(`"request_id":"${catalogRequestId}"`))
+    if (Option.isNone(line)) return Option.none()
+    const decoded = decodeClaudeInitialize(line.value)
+    if (Option.isNone(decoded))
+      return Option.some({ ids: [], state: 'unavailable', detail: 'the CLI answered its model list in a shape this version does not know; update notrecode' })
+    const ids = dedupe(
+      decoded.value.response.response.models.flatMap(model =>
+        model.value === 'default'
+          ? []
+          : model.resolvedModel === undefined || model.resolvedModel === model.value
+            ? [model.value]
+            : [model.value, model.resolvedModel],
+      ),
+    )
+    return Option.some({
+      ids,
+      state: Array.isReadonlyArrayEmpty(ids) ? 'unavailable' : 'discovered',
+      detail: Array.isReadonlyArrayEmpty(ids) ? 'the CLI listed no model for this profile' : `${ids.length} model(s) from the CLI's own catalog`,
+    })
+  },
+}
+
 const codexCatalog: CatalogSource = {
   args: ['app-server'],
   stdin: [
@@ -146,8 +195,7 @@ const opencodeCatalog: CatalogSource = {
  * plugin can run without a sign-in prompt or a turn, so their catalog is the list this plugin keeps for them.
  */
 const catalogUnknown = {
-  claude:
-    'Claude Code documents no non-interactive model list, so its catalog is the aliases and ids AI accounts keeps for it (cli.claude.models replaces them).',
+  claude: 'Claude Code lists its models when a stream-json session starts; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   codex: 'Codex app-server lists its models; a profile whose app-server did not answer falls back to the ids AI accounts keeps for it.',
   opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   copilot: 'The Copilot CLI documents no non-interactive model list, so its catalog is the ids AI accounts keeps for it (cli.copilot.models replaces them).',
@@ -155,7 +203,18 @@ const catalogUnknown = {
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */
-const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => (kind === 'codex' ? codexCatalog : kind === 'opencode' ? opencodeCatalog : undefined)
+const catalogSourceOf = (kind: CliKind): CatalogSource | undefined => {
+  switch (kind) {
+    case 'codex':
+      return codexCatalog
+    case 'claude':
+      return claudeCatalog
+    case 'opencode':
+      return opencodeCatalog
+    default:
+      return undefined
+  }
+}
 
 const dedupe = (ids: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(ids.filter(id => id.trim() !== ''))]
 
