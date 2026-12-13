@@ -1376,6 +1376,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                             ),
                                           ),
                                           h.div.class(classes(styles.barEnd, phoneTargets)).children(
+                                            // A phone folds the meter line under this small ⓘ beside the model chip (base.css; the start group scrolls sideways and hid it): a checkbox, so it needs no message.
+                                            model.threadView.threadId !== '' &&
+                                              h.label
+                                                .attr('data-meter-toggle', '')
+                                                .attr('aria-label', 'Usage of this thread')
+                                                .children(
+                                                  h.input.attr('type', 'checkbox').attr('aria-label', 'Show usage of this thread'),
+                                                  h.span.attr('aria-hidden', 'true').children('i'),
+                                                ),
                                             inputs.region(
                                               ThreadRegions.composerEnd,
                                               {
@@ -1526,6 +1535,7 @@ const folderChip = <M>(
   h.span
     .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
     .class(seat)
+    .attr('data-folder-seat', '')
     .children(
       ProjectPicker(h, {
         key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
@@ -1664,6 +1674,7 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   return h.div
     .key(`column-handle:${inputs.panel}`)
     .class(styles.columnHandle)
+    .attr('data-column-handle', '')
     .style({ left: `max(0px, calc(50% - min(${width}px, 100%) / 2 - 24px))` })
     .children(
       ColumnHandle(h, {

@@ -67,9 +67,20 @@ export const pickOption = (page: Page, id: string, value: string): Effect.Effect
     await option.waitFor({ state: 'hidden', timeout: 5_000 })
   })
 
-/** The thread list: a phone shows it from the switcher's Threads tab; a wide screen docks it on the left already. */
+/**
+ * The thread list: a phone shows it from the switcher's Threads tab, or from More panels while a thread is shown (its
+ * header is then the phone's one bar, the strip folded away); a wide screen docks it on the left already.
+ */
 export const openThreads = (page: Page, viewport: Viewport) =>
-  isPhone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()) : Effect.void
+  isPhone(viewport)
+    ? Effect.promise(async () => {
+        const tab = page.locator('[data-wb-switch]', { hasText: /^Threads$/u })
+        await page.locator('[data-wb-switcher]').first().waitFor()
+        if (await tab.isVisible()) return tab.click()
+        await page.locator('[data-wb-panels-more]').click()
+        await page.locator('[data-wb-tab-list-item]', { hasText: /^Threads$/u }).click()
+      })
+    : Effect.void
 
 /** The app's controls (Board, Settings, theme): a phone's Menu drawer, a wide screen's rail foot (nothing to open). */
 export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? click(page, 'button', 'Menu') : Effect.void)

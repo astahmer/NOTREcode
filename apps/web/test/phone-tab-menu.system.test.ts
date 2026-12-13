@@ -21,6 +21,8 @@ const longPress = (page: Page, selector: string, opens: string) =>
     const box = await target.boundingBox()
     if (box === null) throw new Error(`${selector} has no box to press`)
     const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, pointerType: 'touch', isPrimary: true, bubbles: true }
+    // The pointer rests where the finger does: left where an earlier click put it, it could hover the menu that opens.
+    await page.mouse.move(at.clientX, at.clientY)
     await target.dispatchEvent('pointerdown', at)
     // The hold opens the menu while the finger still rests, so the menu itself says the hold has passed.
     await page.locator(opens).waitFor({ state: 'attached', timeout: 10_000 })

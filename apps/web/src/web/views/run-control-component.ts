@@ -261,7 +261,8 @@ const styles = {
   waitDetail: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
-  failureText: css.class({ flex: '1', minWidth: 0, display: 'grid', gap: 0.25 }),
+  // One column no wider than the card: a long unbroken reason (a whole CLI command line) wraps instead of widening it.
+  failureText: css.class({ flex: '1', minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.25, overflowWrap: 'anywhere' }),
   failureGlyph: css.class({ display: 'inline-block', width: '14px', height: '14px', marginRight: 0.75, verticalAlign: '-2px', color: 'danger-ink' }),
   actions: css.class(answersRow),
   answer: css.class(answerSeat),

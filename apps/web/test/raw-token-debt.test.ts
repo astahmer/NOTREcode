@@ -290,6 +290,9 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(16px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The iPhone home-screen app clears the status bar, which no token spells.
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },

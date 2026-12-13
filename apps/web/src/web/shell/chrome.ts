@@ -45,7 +45,18 @@ const connectionDot = (status: string): string =>
 
 export const shellStyles = {
   // The main area, then the status bar under it when a plugin fills it.
-  app: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)', gridAutoRows: 'auto', height: '100dvh' }),
+  // On a phone the app starts under the status bar (viewport-fit=cover draws under it, and iOS blurs what sits there);
+  // a theme's decoration, fixed behind the page, still fills it.
+  app: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: 'minmax(0, 1fr)',
+    gridAutoRows: 'auto',
+    height: '100dvh',
+    // The insets sit inside the 100dvh, never on top of it: added to it they made the whole page scroll on an iPhone.
+    boxSizing: 'border-box',
+    phone: { $raw: { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' } },
+  }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   scrim: css.class({
     display: 'none',
