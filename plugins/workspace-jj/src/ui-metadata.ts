@@ -135,10 +135,10 @@ export const vcsHistoryPanel = {
   _tag: 'PanelKind',
   plugin: 'workspace-jj',
   id: 'vcs-history',
-  title: 'VCS graph',
+  title: 'VCS',
   description: 'Version control graph: the commits, branches and tags of the project.',
   // The words a person searches by are the tools' and their nouns, not the panel's name (dogfood 2026-12-04 #10).
-  keywords: 'jj jujutsu git revisions commits changes history log branches bookmarks',
+  keywords: 'graph jj jujutsu git revisions commits changes history log branches bookmarks',
   icon: 'graph',
   multiple: true,
   rail: true,

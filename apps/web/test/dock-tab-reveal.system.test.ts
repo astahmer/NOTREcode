@@ -22,7 +22,7 @@ const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [d
  */
 const railOffered = (page: Page) =>
   Effect.promise(async () => {
-    for (const title of ['Usage', 'VCS graph']) await page.locator('[data-wb-switch]', { hasText: title }).waitFor({ timeout: 0 })
+    for (const title of ['Usage', 'VCS']) await page.locator('[data-wb-switch]', { hasText: title }).waitFor({ timeout: 0 })
   })
 
 /** More than a strip holds: eleven New thread tabs beside the one the default layout opens. */

@@ -23,6 +23,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   place: 'main',
   maximized: false,
   copiable: false,
+  shown: true,
   pluginEntries: [],
   ...over,
 })

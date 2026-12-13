@@ -114,7 +114,7 @@ describe('VCS graph on git', () => {
             const page = yield* openAt(viewport, '/')
             yield* seeAttached(page, '#connection[data-status="connected"]')
             const phone = viewport.width < 768
-            if (!phone) yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS graph")', 60_000)
+            if (!phone) yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
 
             const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             yield* Effect.promise(() => page.locator(selector).first().click())

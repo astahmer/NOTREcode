@@ -118,7 +118,7 @@ describe('Pull request panel', () => {
         // keep their own filter and folds, `workspaces-ui.effect.test.ts`) its third.
         [
           ['pull-request', 'Pull request', true, 'Island', '@notrecode/workspace-jj/ui/pull-request'],
-          ['vcs-history', 'VCS graph', true, 'Island', '@notrecode/workspace-jj/ui/vcs-history'],
+          ['vcs-history', 'VCS', true, 'Island', '@notrecode/workspace-jj/ui/vcs-history'],
           ['workspaces', 'Workspaces', true, 'Island', '@notrecode/workspace-jj/ui/workspaces'],
         ],
       )

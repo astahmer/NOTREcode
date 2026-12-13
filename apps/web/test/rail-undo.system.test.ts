@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The rail's × hides a view one pixel from its icon (dogfood 2026-12-04 #13): the toast that follows names the view and
+ * The rail icon's menu removes a view from the strip (dogfood 2026-12-04 #13): the toast that follows names the view and
  * its Undo puts it back on the rail.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
@@ -20,11 +20,11 @@ describe('rail undo', () => {
           const usage = page.locator('[data-wb-rail="left"] [data-wb-rail-item]', { hasText: 'Usage' }).first()
           yield* Effect.promise(() => usage.waitFor({ timeout: 60_000 }))
           yield* Effect.promise(async () => {
-            await usage.hover()
-            await usage.locator('[data-wb-rail-hide]').click()
+            await usage.click({ button: 'right' })
+            await page.locator('[data-tab-menu-item="rail:hide"]').click()
           })
           yield* seeVisible(page, '#rail-undo')
-          assert.include(yield* Effect.promise(() => page.locator('#rail-undo').innerText()), 'Usage removed from the strip')
+          assert.include(yield* Effect.promise(() => page.locator('#rail-undo').innerText()), 'Usage hidden from rail')
           assert.strictEqual(yield* Effect.promise(() => usage.count()), 0, 'hidden')
           yield* paths.shoot(page, 'dogfood-fixes/13-rail-undo-desktop.png')
           yield* Effect.promise(() => page.locator('[data-rail-undo]').click())

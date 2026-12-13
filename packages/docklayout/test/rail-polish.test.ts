@@ -146,17 +146,18 @@ const scene = (phone: boolean) =>
   })
 
 describe('rail polish scenes', () => {
-  it.effect("a rail icon's × hides it from the rail in one click and leaves its view open", () =>
+  // A hover × inside a 40 px tile took loose clicks meant to open it (owner, 2026-12-13): the whole tile opens, and
+  // Hide from rail lives in the icon's own menu (VS Code's activity bar, Chrome's pinned tabs, the macOS Dock).
+  it.effect('a rail icon holds no remove control, so a click anywhere on it only shows its view', () =>
     Effect.gen(function* () {
       const { s, idOf } = yield* scene(false)
       const notes = idOf('notes')
-      s.expect(Locator.attr('data-wb-rail-hide', notes))
-        .toHaveAccessibleName('Remove Notes from the strip')
-        .click(Locator.attr('data-wb-rail-hide', notes))
-        .expect(Locator.attr('data-wb-rail-item', notes))
-        .toBeAbsent()
-        .expect(Locator.attr('data-wb-rail-add', 'left'))
+      s.expect(Locator.attr('data-wb-rail-item', notes))
         .toExist()
+        .expect(Locator.attr('data-wb-rail-hide', notes))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-rail-item', notes))
+        .toHaveAttribute('aria-haspopup', 'menu')
     }),
   )
 

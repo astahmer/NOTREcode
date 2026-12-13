@@ -52,7 +52,7 @@ describe('the shell as docklayout areas', () => {
           yield* ready(page)
           // Usage, Traces and the VCS graph are their plugins' rail views, the VCS graph offered last (round 12 gave it a
           // rail tab on purpose, like DSH's Jujutsu page): it says the rail is complete.
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS graph"]'))
+          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS"]'))
           assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'Threads, Usage, Traces and the VCS graph in the rail')
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           yield* shoot('01-rail')

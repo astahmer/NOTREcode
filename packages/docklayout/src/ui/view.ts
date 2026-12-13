@@ -615,8 +615,7 @@ const styles = {
     // A finger on a rail item takes it back into the main area; the rail itself never pans.
     touchAction: 'none',
     outlineOffset: '-2px',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg', '& [data-wb-rail-hide]': { opacity: 1 } },
-    '&:focus-visible [data-wb-rail-hide]': { opacity: 1 },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     '&[data-insert="before"]::after': { content: '""', position: 'absolute', insetInline: '4px', top: '-2px', height: '2px', backgroundColor: 'accent' },
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetInline: '4px', bottom: '-2px', height: '2px', backgroundColor: 'accent' },
@@ -640,31 +639,6 @@ const styles = {
   }),
   folderMini: css.class({ width: '8px', height: '8px', overflow: 'visible', '& > span': { transform: 'scale(0.5)', transformOrigin: '0 0' } }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
-  // A rail item's one-click Remove from strip (owner round 12): a small × in its top-right corner while hovered or
-  // focused, as a browser's tab close; a finger has the long-press menu's Remove from strip instead.
-  railHide: css.class({
-    position: 'absolute',
-    top: '1px',
-    right: '1px',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '16px',
-    height: '16px',
-    padding: 0,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'xs',
-    backgroundColor: 'bg-raised',
-    color: 'fg-muted',
-    cursor: 'pointer',
-    opacity: 0,
-    '& > span': { width: '10px', height: '10px' },
-    _hover: { color: 'fg', borderColor: 'border-strong' },
-    '&:focus-visible': { opacity: 1 },
-    touch: { display: 'none' },
-  }),
   // DSH's Inbox pill: over the icon's top right corner, so the label below keeps its width.
   railBadge: css.class({ position: 'absolute', top: '2px', left: 'calc(50% + 2px)' }),
   tabBadge: css.class({ marginInline: 0.5 }),
@@ -2182,19 +2156,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('aria-hidden', 'true')
             .children(h.span.class(kindLook(panel.kind)?.icon ?? glyphs.sidebar)),
           h.span.class(styles.railLabel).children(shownTitle(panel)),
+          // No remove × in the tile: a hover × took loose clicks meant to open it (owner, 2026-12-13). Hide from rail
+          // is in the icon's menu (right-click, long-press, Shift+F10), and the shell's toast undoes it.
           badgeOf(panel, 'rail'),
-          h.button
-            .attr('type', 'button')
-            .class(styles.railHide)
-            .attr('tabindex', '-1')
-            .attr('data-wb-rail-hide', panel.id)
-            .attr('aria-label', `Remove ${title} from the strip`)
-            .attr('data-tip', model.phone ? undefined : 'Remove from strip')
-            .attr('data-tip-side', 'right')
-            // Its own press: the item under it starts no drag, and its click neither shows nor collapses the item.
-            .on('pointerdown', focusOnly(group.id))
-            .on('click', wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: true } })))
-            .children(glyph('close')),
         )
     }
 
@@ -2521,7 +2485,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                           icon: item.action,
                         }),
                       ),
-                      // Collapse folds the column, its icon staying; the rail icon's own menu has Remove from strip.
+                      // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
                       menuItem({ label: 'Collapse', message: LayoutMessage.ToggledDock({ side }), data: ['data-wb-dock-toggle', side], icon: 'toLeft' }),
                       menuItem({
                         label: `Close ${title}`,

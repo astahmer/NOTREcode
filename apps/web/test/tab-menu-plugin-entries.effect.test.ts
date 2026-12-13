@@ -1,9 +1,9 @@
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type TabFacts, TabMenuView } from '../src/web/shell/tab-menu-view.ts'
+import { sectionsOf, type TabFacts, TabMenuView } from '../src/web/shell/tab-menu-view.ts'
 
 /**
  * A plugin's `MenuItem` on the `tab` menu is an entry of a tab's menu and of a thread's ⋯ (rule 16: declared as data, no
@@ -30,6 +30,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   place: 'main',
   maximized: false,
   copiable: false,
+  shown: true,
   pluginEntries: [subscriptions],
   ...over,
 })
@@ -88,20 +89,54 @@ describe("a tab's menu offers Open another in a tab", () => {
 
 /**
  * The lead's review of round 33 item 9 (VS Code's activity-bar Hide / Hide from activity bar): a rail item's menu names
- * both ways to hide, Collapse first (the column folds, its icon stays), then Remove from strip.
+ * both ways to hide, Collapse first (the column folds, its icon stays), then Hide from rail. A rail icon is not a tab, so
+ * its menu has no Pin tab or Close… rows (council 2026-12-13: the tab rows buried the rail's own).
  */
-describe("a rail item's menu offers Collapse and Remove from strip", () => {
-  it.effect('Collapse folds its sidebar through page.sidebar.collapse; Remove from strip runs page.rail.hide', () =>
+describe("a rail item's menu offers Collapse and Hide from rail", () => {
+  it.effect('Collapse folds its sidebar through page.sidebar.collapse; Hide from rail runs page.rail.hide', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [], place: 'right' }), submenu: '', header: false })
-      s.expect(Locator.attr('data-tab-menu-item', 'rail:collapse'))
-        .toHaveText('Collapse')
+      s.expect(Locator.attr('data-tab-menu-item', 'pin'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-tab-menu-item', 'close'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-tab-menu-item', 'close-others'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-tab-menu-item', 'layout:toMain'))
+        .toHaveText('Move to main area')
+        .expect(Locator.attr('data-tab-menu-item', 'rail:collapse'))
+        .toHaveText('Collapse sidebar')
         .expect(Locator.attr('data-tab-menu-item', 'rail:hide'))
-        .toHaveText('Remove from strip')
+        .toHaveText('Hide from rail')
         .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'rail:collapse' }))
         .emitted({ _tag: 'Ran', command: { id: 'page.sidebar.collapse', input: { side: 'right', collapsed: true } } })
         .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'rail:hide' }))
         .emitted({ _tag: 'Ran', command: { id: 'page.rail.hide', input: { panel: 'p1', hidden: true } } })
     }),
   )
+
+  // Council 2026-12-13 round 3: Collapse only on the open icon (it folds that dock), in its own group above the rail
+  // rows; the two moves as direct rows, not a two-row Layout › submenu.
+  const rows = (over: Partial<TabFacts>) =>
+    sectionsOf(facts({ threadId: '', pluginEntries: [], editable: false, ...over }), false).map(section => section.map(entry => entry.value))
+
+  it('the open rail icon offers Collapse in its own group, over Hide from rail and Organize rail…', () => {
+    assert.deepStrictEqual(rows({ place: 'left', shown: true }), [
+      ['layout:toMain', 'layout:toRight'],
+      ['rail:collapse'],
+      ['rail:hide', 'rail:organize'],
+    ])
+  })
+
+  // Council round 4: each rail row draws its own glyph (no three rows on the sidebar one), and Collapse names what folds.
+  it("a rail icon's rows each draw a glyph of their own", () => {
+    const entries = sectionsOf(facts({ threadId: '', pluginEntries: [], editable: false, place: 'left', shown: true }), false).flat()
+    const icons = entries.map(entry => entry.icon)
+    assert.strictEqual(new Set(icons).size, icons.length)
+    assert.strictEqual(entries.find(entry => entry.value === 'rail:collapse')?.label, 'Collapse sidebar')
+  })
+
+  it('a rail icon whose panel is not open has no Collapse, and its moves name the other side', () => {
+    assert.deepStrictEqual(rows({ place: 'right', shown: false }), [['layout:toMain', 'layout:toLeft'], ['rail:hide', 'rail:organize']])
+  })
 })

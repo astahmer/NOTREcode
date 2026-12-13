@@ -1,0 +1,4 @@
+{"kind":"visual","seats":[
+{"name":"opus","provider":"claude","images":["menu.png","undo.png"],"answer":"opus.md"},
+{"name":"astra","provider":"codex","images":["menu.png","undo.png"],"answer":"astra.md"},
+{"name":"flash","provider":"opencode","images":["menu.png","undo.png"],"answer":"flash.md"}]}

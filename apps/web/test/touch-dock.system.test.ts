@@ -124,7 +124,7 @@ const dragging = (page: Page) =>
  * says the rail is complete before they count it.
  */
 const railViews = { env: { NOTRECODE_WEB_ENABLE: 'tracing' } }
-const lastRailView = '[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS graph"]'
+const lastRailView = '[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS"]'
 
 describe('touch pointers on the dock', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -264,7 +264,7 @@ describe('touch pointers on the dock', () => {
           const page = yield* open(phone)
           yield* ready(page)
           assert.strictEqual(yield* count(page, '[data-wb-rail]'), 0, 'a phone draws no rail')
-          yield* wait(page.locator('[data-wb-switch]', { hasText: 'VCS graph' }))
+          yield* wait(page.locator('[data-wb-switch]', { hasText: 'VCS' }))
           assert.strictEqual(yield* count(page, '[data-wb-switch]'), 5, 'every panel is in the switcher')
           const shown = () => Effect.promise(() => page.locator('[data-wb-body]').first().getAttribute('data-wb-body'))
 

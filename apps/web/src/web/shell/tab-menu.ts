@@ -67,6 +67,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
     maximized: layout.maximized === group.id,
     copiable: Bodies.copiable(pageRegistry.kind(panel.kind), panel.params),
+    shown: group.active === panel.id && (dock === undefined || !Layouts.docksOf(layout)[dock].collapsed),
     pluginEntries: pageMenuItems.entries({ menu: 'tab', facts: { panel: panel.id, threadId } }),
   }
 }

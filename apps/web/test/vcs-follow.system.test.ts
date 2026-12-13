@@ -102,7 +102,7 @@ const graph = '#vcs-history-panel[data-vcs="git"]'
 const focusThenGraph = (page: Page, text: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => tab(page, text).click())
-    yield* Effect.promise(() => tab(page, 'VCS graph').click())
+    yield* Effect.promise(() => tab(page, 'VCS').click())
   })
 
 const seeRoot = (page: Page, root: string) => seeVisible(page, `${graph}[data-vcs-root="${root}"] [data-vcs-rows]`, 60_000)
@@ -170,7 +170,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
           yield* Effect.promise(() => page.reload())
           yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* Effect.promise(() => tab(page, 'VCS graph').click())
+          yield* Effect.promise(() => tab(page, 'VCS').click())
           yield* seeRoot(page, gamma)
 
           // The phone layout draws the panel anew: still C. The drawn panel is marked first, so the check waits for the new one.

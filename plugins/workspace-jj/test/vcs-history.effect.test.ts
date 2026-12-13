@@ -170,7 +170,7 @@ describe('VCS graph', () => {
   it('the workspace plugin contributes the panel kind, drawn by its own island, with a rail tab', () => {
     assert.deepStrictEqual(
       [vcsHistoryPanel.id, vcsHistoryPanel.title, vcsHistoryPanel.multiple, vcsHistoryPanel.rail, vcsHistoryPanel.source.module],
-      ['vcs-history', 'VCS graph', true, true, '@notrecode/workspace-jj/ui/vcs-history'],
+      ['vcs-history', 'VCS', true, true, '@notrecode/workspace-jj/ui/vcs-history'],
     )
     assert.isDefined(VcsHistoryIsland.component)
     assert.strictEqual(VcsHistoryIsland.events, VcsHistoryEvents)
@@ -198,7 +198,7 @@ describe('VCS graph on Effect UI', () => {
   it.effect('scene: every revision is a row with its lanes, badges, an italic (empty), its age and its change id', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS graph')
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS')
       s.expect(Locator.attr('data-vcs-kind', 'jj')).toHaveText('jj')
       s.expect(Locator.attr('data-vcs-rows', '6')).toExist()
       s.expect(Locator.attr('data-vcs-revision')).toHaveCount(6)
@@ -587,7 +587,7 @@ describe('VCS graph on Effect UI', () => {
   it.effect('scene: a git repository shows the git badge and leaves out Undo and the jj-only rewrites, never dimmed', () =>
     Effect.gen(function* () {
       const s = yield* opened('git')
-      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS graph')
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS')
       s.expect(Locator.attr('data-vcs-kind', 'git')).toHaveText('git')
       s.expect(Locator.attr('data-vcs-action', 'undo')).toBeAbsent()
       s.expect(Locator.attr('data-vcs-action', 'fetch')).toBeDisabled(false)
@@ -684,7 +684,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
       s.expectNone()
       s.expect(Locator.attr('data-vcs-kind', 'git')).toExist()
-      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS graph')
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS')
     }),
   )
 

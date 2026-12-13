@@ -134,7 +134,7 @@ describe('VCS graph on jj', () => {
             const phone = viewport.width < 768
             if (!phone) {
               // The kind asked for a place in the left rail: the first load offers it a tab there, named for no one tool.
-              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS graph")', 60_000)
+              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
             }
 
             const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })

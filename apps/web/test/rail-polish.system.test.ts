@@ -45,7 +45,7 @@ const count = (page: Page, selector: string) => Effect.promise(() => page.locato
 describe('rail polish', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      "hides an icon with its ×, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet",
+      "hides an icon from its menu, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet",
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_ENABLE: 'tracing' } })
@@ -53,14 +53,19 @@ describe('rail polish', () => {
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* seeVisible(page, railItem('Usage'), 30_000)
 
-          // Hover shows the ×; one click hides Usage from the rail.
-          yield* Effect.promise(() => page.locator(railItem('Usage')).hover())
-          const hide = `${railItem('Usage')} [data-wb-rail-hide]`
-          yield* Effect.promise(() =>
-            page.waitForFunction(selector => getComputedStyle(document.querySelector(selector) ?? document.body).opacity === '1', hide),
-          )
+          // The open icon's menu offers Collapse in its own group; a closed icon's has none (council 2026-12-13).
+          yield* Effect.promise(() => page.locator(railItem('Threads')).click({ button: 'right' }))
+          yield* seeVisible(page, '[data-tab-menu-item="rail:collapse"]')
+          yield* paths.shoot(page, 'rail-polish/desktop-00-open-menu.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* seeGone(page, '[data-tab-menu-item="rail:collapse"]')
+
+          // The icon's own menu removes Usage from the rail (no hover × in the tile to catch a loose click).
+          yield* Effect.promise(() => page.locator(railItem('Usage')).click({ button: 'right' }))
+          yield* seeVisible(page, '[data-tab-menu-item="rail:hide"]')
+          assert.strictEqual(yield* count(page, '[data-tab-menu-item="rail:collapse"]'), 0)
           yield* paths.shoot(page, 'rail-polish/desktop-01-hide.png')
-          yield* Effect.promise(() => page.locator(hide).click())
+          yield* Effect.promise(() => page.locator('[data-tab-menu-item="rail:hide"]').click())
           yield* seeGone(page, railItem('Usage'))
           yield* seeVisible(page, railItem('Traces'))
 

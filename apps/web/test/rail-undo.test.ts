@@ -100,7 +100,7 @@ describe('hiding a rail view offers Undo', () => {
       const side = yield* HtmlScene.make(RailUndo, { title: 'Usage', last: 'right' })
       side.expect(Locator.attr('id', 'rail-undo')).toHaveText(/^Right side hiddenUndo(⌃⌥⇧B|Ctrl\+Alt\+Shift\+B)$/u)
       const one = yield* HtmlScene.make(RailUndo, { title: 'Usage', last: null })
-      one.expect(Locator.attr('id', 'rail-undo')).toHaveText('Usage removed from the strip' + 'Undo')
+      one.expect(Locator.attr('id', 'rail-undo')).toHaveText('Usage hidden from rail' + 'Undo')
     }),
   )
 })

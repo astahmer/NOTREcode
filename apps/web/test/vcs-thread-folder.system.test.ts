@@ -114,7 +114,7 @@ describe('VCS graph of a thread folder', () => {
           yield* seeText(page, '#messages', 'Hi.')
 
           // The rail offers the graph under its kind's title, and the palette opens it on the folder used last.
-          yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS graph")', 60_000)
+          yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS")', 60_000)
           const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
           yield* Effect.promise(() => page.locator(selector).first().click())
           yield* seeVisible(page, `${panel}[data-vcs-root="${project}"] [data-vcs-rows]`, 60_000)

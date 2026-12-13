@@ -2007,7 +2007,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       .children(
         h.div.class(styles.head).children(
           // The tab names the panel: the heading is for screen readers only (owner round 8).
-          h.h1.attr('data-vcs-title', '').class(srOnly).children('VCS graph'),
+          h.h1.attr('data-vcs-title', '').class(srOnly).children('VCS'),
           toolbar(h, model),
         ),
         model.confirmingPush

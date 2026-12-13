@@ -102,7 +102,7 @@ describe('web: revisions and images an answer names', () => {
           const small = yield* open(phone)
           // A phone's first load offers the rail's panels: the VCS graph switch lands without taking the screen
           // (53b4eb75a), and the New thread switch is the one shown.
-          yield* seeAttached(small, '[data-wb-switch]:has-text("VCS graph")')
+          yield* seeAttached(small, '[data-wb-switch]:has-text("VCS")')
           yield* Effect.promise(() => small.locator('[data-wb-switch]', { hasText: 'New thread' }).click())
           yield* send(small)
           yield* seeVisible(small, chip, 30_000)

@@ -15,8 +15,8 @@ import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
  * A main-area tab also offers Add to left sidebar and Add to right sidebar before Close: the same `page.tab.layout`
  * `toLeft` / `toRight` that Layout › and the panel's own Move to … menu run, so the panel lands in that rail's dock (as a
  * stacked panel when the rail already holds one) without a submenu in the way.
- * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item adds Collapse,
- * Remove from strip and Organize rail…
+ * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item drops Pin and
+ * Close… (it is not a tab) and adds Collapse, Hide from rail and Organize rail…
  *
  * DSH's "Show plugin in thread panel" and "Show in thread panel" are not here: notrecode has no thread side panel to show
  * a plugin or a thread in (a thread tab is the thread panel); Layout › moves a tab into a sidebar instead.
@@ -41,6 +41,8 @@ const TabFacts = Schema.Struct({
   maximized: Schema.Boolean,
   /** Its kind may open a second instance with its own state (Open another in a tab); a thread keeps one tab. */
   copiable: Schema.Boolean,
+  /** Its panel is the one its dock shows, unfolded: only then does a rail icon offer Collapse (that dock folds). */
+  shown: Schema.Boolean,
   /** The plugins' `tab` menu entries, filled from this tab (`pageMenuItems`), after its own Copy and before Close. */
   pluginEntries: Schema.Array(
     Schema.Struct({
@@ -140,13 +142,20 @@ const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
   ]
 }
 
+/** The tab is a sidebar's rail item. */
+const rail = (facts: TabFacts): boolean => facts.place === 'left' || facts.place === 'right'
+
 /**
  * What the menu offers for the tab, section by section (a separator between two). The thread's own ⋯ also offers Replay:
  * a phone's header has no room for its button beside the title (`thread-panel-part.ts`), so the ⋯ carries it.
  */
-const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> => [
+export const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> =>
+  allSectionsOf(facts, header).filter(section => section.length > 0)
+
+const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> => [
   [
-    { value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' },
+    // A rail icon is not a tab: no Pin tab or Close… rows bury its own (council 2026-12-13).
+    ...(rail(facts) ? [] : [{ value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' } satisfies Entry]),
     ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
     // A browser's Duplicate tab, VS Code's split of one editor: the same view again, among the main area's tabs.
     ...(facts.copiable ? [{ value: 'layout:openCopy', label: 'Open another in a tab', icon: 'plus' } satisfies Entry] : []),
@@ -178,20 +187,25 @@ const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArr
         ] satisfies ReadonlyArray<Entry>,
       ]
     : []),
-  [
-    { value: 'close', label: 'Close tab', icon: 'close' },
-    { value: 'close-others', label: 'Close other tabs', icon: 'close', disabled: !facts.othersClosable },
-    { value: 'close-right', label: 'Close tabs to the right', icon: 'close', disabled: !facts.rightClosable },
-  ],
-  [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
-  // A rail item's own (VS Code's activity bar menu): the two ways to hide it, labelled, Collapse first (the column folds,
-  // its icon stays) then Remove from strip; or arrange the whole rail.
-  ...(facts.place === 'left' || facts.place === 'right'
+  ...(rail(facts)
+    ? []
+    : [
+        [
+          { value: 'close', label: 'Close tab', icon: 'close' },
+          { value: 'close-others', label: 'Close other tabs', icon: 'close', disabled: !facts.othersClosable },
+          { value: 'close-right', label: 'Close tabs to the right', icon: 'close', disabled: !facts.rightClosable },
+        ] satisfies ReadonlyArray<Entry>,
+      ]),
+  // A rail icon's two moves are rows of their own: a two-row Layout › only adds a hover (council 2026-12-13).
+  rail(facts) ? layoutEntries(facts) : [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
+  // A rail item's own (VS Code's activity bar menu). Collapse folds the dock, so only the open icon offers it, in a group
+  // of its own: a quick press on it never lands on Hide from rail, which changes the rail itself (council 2026-12-13).
+  ...(rail(facts) && facts.shown ? [[{ value: 'rail:collapse', label: 'Collapse sidebar', icon: 'collapse' }] satisfies ReadonlyArray<Entry>] : []),
+  ...(rail(facts)
     ? [
         [
-          { value: 'rail:collapse', label: 'Collapse', icon: 'sidebar' },
-          { value: 'rail:hide', label: 'Remove from strip', icon: 'collapse' },
-          { value: 'rail:organize', label: 'Organize rail…', icon: 'sidebar' },
+          { value: 'rail:hide', label: 'Hide from rail', icon: 'eyeOff' },
+          { value: 'rail:organize', label: 'Organize rail…', icon: 'listChecks' },
         ] satisfies ReadonlyArray<Entry>,
       ]
     : []),
