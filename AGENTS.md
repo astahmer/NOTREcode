@@ -144,7 +144,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 11. `work-recap` — when reporting the lead's work status, blockers and remaining core work.
 12. `chat-ux` — designing how a thread reads, how a message is sent, quoted, edited or reacted to, how unread work is triaged and who gets notified; patterns from messaging apps translated to agent threads.
 13. `fleet-machine-change` — changing a tool or service on the fleet hosts through nixfiles, one host at a time, with the land queue idle and a rollback.
-14. `replicate-best` — before building or redesigning any panel, page, dashboard or flow: study the best existing software for that exact need, replicate it, compare side by side.
+14. `replicate-best` — before building or redesigning anything good software already solved, a surface (panel, page, flow, command, API shape) or a system (architecture, backend, data, product decision): name the decision, study the leaders, an open-source implementation and the standard, replicate the best, compare side by side.
 15. `ask-rephrased` — validating or improving anything of ours that is weak: describe the need neutrally (never our version), ask agents and the other lead which software solved it best, fold the answers in.
 16. `ask-council` — a multi-model council (Opus, Astra, DeepSeek Flash) as read-only subagents to review or debate code, a design or a decision over rounds.
 17. `blind-council` — an outside read of notrecode: a "Harness X" snapshot with agent files and plans removed, one seat set per question through the official CLIs, answers verbatim, every claim verified on main before acting.
