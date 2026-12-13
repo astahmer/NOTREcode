@@ -75,7 +75,7 @@ import {
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
-import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
+import { type CatalogReading, type CliKind, codexCachedReading, codexModelsCacheFile, readCatalog } from './cli-catalog.ts'
 import { maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
@@ -676,7 +676,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             return { ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' }
           const kind = account.kind
           const key = `${kind}:${account.id}`
-          const recorded = (yield* Ref.get(catalogs))[key]
+          const lastRead = (yield* Ref.get(catalogs))[key]
+          // Codex refreshes its own cache on every run: a newer fetch there beats this plugin's last read, with no process.
+          const cached =
+            kind === 'codex'
+              ? Option.flatMap(yield* Effect.option(fs.readFileString(path.join(account.profileDir, codexModelsCacheFile))), codexCachedReading)
+              : Option.none()
+          const recorded = Option.isSome(cached) && (lastRead === undefined || cached.value.at > lastRead.at) ? cached.value : lastRead
           const now = yield* Clock.currentTimeMillis
           if (recorded !== undefined && now - recorded.at < catalogTtl) return recorded.reading
           // Listing models never starts a CLI (owner round 37): the last reading, however old, else nothing yet.

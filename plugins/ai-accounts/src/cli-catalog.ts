@@ -1,5 +1,5 @@
 import type { Kernel } from '@notrecode/kernel'
-import { Effect, Option, Schema } from 'effect'
+import { Array, Effect, Option, Schema } from 'effect'
 import type { CliRunner } from './cli-runner.ts'
 import type { AccountKind } from './contracts.ts'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
@@ -8,8 +8,8 @@ import type { CliOutput, ProfileEnvironment } from './drivers.ts'
  * The model catalog of one subscription CLI, read in one account profile's environment: which exact model ids that CLI
  * offers for that login, so a picker offers a (agent, model) pair the CLI can really run instead of a name it may refuse.
  *
- * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent, no
- * file of the profile is opened and no token is touched. A CLI that documents no such channel gets no invented one: its
+ * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent and
+ * no token is touched. The one profile file read is Codex's own model cache, which holds no credential. A CLI that documents no such channel gets no invented one: its
  * catalog is the ids this plugin keeps for that kind (`maintained-models.ts`) or the installation lists instead
  * (`cli.<kind>.models`), labelled `configured` so nothing calls them verified.
  */
@@ -95,6 +95,30 @@ const codexCatalog: CatalogSource = {
     return Option.none()
   },
 }
+
+/**
+ * What Codex itself last fetched for a login: every Codex run refreshes `models_cache.json` in its home from the
+ * provider's model endpoint, filtered for that login's plan and the installed client's version. The file holds no
+ * credential, so reading it discovers a new model with no process and no token, as soon as the account has run once.
+ */
+const CodexModelsCache = Schema.Struct({
+  fetched_at: Schema.String,
+  models: Schema.Array(Schema.Struct({ slug: Schema.String, visibility: Schema.optionalKey(Schema.String) })),
+})
+const decodeCodexModelsCache = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelsCache))
+
+/** The cache file's name inside a Codex home (`CODEX_HOME`, the account's profile directory). */
+export const codexModelsCacheFile = 'models_cache.json'
+
+/** A reading from Codex's own cache and when Codex fetched it, or None when the text is not that cache. */
+export const codexCachedReading = (text: string): Option.Option<{ readonly reading: CatalogReading; readonly at: number }> =>
+  Option.flatMap(decodeCodexModelsCache(text), cache => {
+    const at = Date.parse(cache.fetched_at)
+    // Codex's own picker lists only `visibility: list`; a hidden slug is a route it keeps for itself.
+    const ids = dedupe(cache.models.filter(model => model.visibility === 'list').map(model => model.slug))
+    if (Number.isNaN(at) || Array.isReadonlyArrayEmpty(ids)) return Option.none()
+    return Option.some({ at, reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Codex last fetched for this login` } })
+  })
 
 /**
  * A documented model identifier, as `opencode models` prints it: `<provider>/<model>` (`opencode-go/kimi-k3`,

@@ -1,6 +1,7 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
-import { Effect, Tracer } from 'effect'
+import { Clock, Effect, FileSystem, Path, Tracer } from 'effect'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
 import { maintainedModelIds } from '../src/maintained-models.ts'
 import { accountsKernel, recordingTracer } from './harness.ts'
@@ -171,6 +172,38 @@ describe('an account-backed CLI model catalog', () => {
         ])
         assert.strictEqual(runs(), 1, 'the recorded reading answers, with no second process')
       }),
+    20_000,
+  )
+
+  it.live(
+    'a plain ask answers the models Codex itself last fetched for the login, newer than the kept list, with no process',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel, profilesRoot } = yield* catalogKernel()
+        const added = yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        // As Codex writes it on each run: the provider's list for this plan and client, hidden routes flagged.
+        const cache = {
+          fetched_at: new Date(yield* Clock.currentTimeMillis).toISOString(),
+          client_version: '0.177.4',
+          models: [
+            { slug: 'gpt-next-astra', visibility: 'list' },
+            { slug: 'gpt-next-sol', visibility: 'list' },
+            { slug: 'gpt-reserve', visibility: 'hide' },
+          ],
+        }
+        yield* fs.writeFileString(path.join(added.profileDir ?? '', 'models_cache.json'), JSON.stringify(cache))
+        const catalog = yield* Effect.provideService(kernel.invoke(agentExternalModels, { agent: 'codex' }), Tracer.Tracer, tracer)
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['gpt-next-astra', 'discovered'],
+          ['gpt-next-sol', 'discovered'],
+        ])
+        assert.strictEqual(catalog.state, 'discovered')
+        assert.strictEqual(spans.filter(span => span.name === 'account catalog run').length, 0, 'no CLI started')
+        assert.notInclude(JSON.stringify(catalog), profilesRoot)
+      }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
   )
 
