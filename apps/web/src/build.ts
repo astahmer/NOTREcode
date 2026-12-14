@@ -1,5 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { Console, Effect, Option, Schema } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -161,6 +163,24 @@ const watchWeb = (options: { readonly outDir: string }) =>
     })
   }).pipe(Effect.scoped)
 
+/**
+ * `.source-commit` beside the build: the Git commit it was built from, the way `apps/cli/build.ts` stamps the CLI. A server
+ * that runs other code names the stale build and the rebuild at boot, instead of a page that keeps answering "was not
+ * sent: the server was updated" after every reload (owner 2026-12-14). No Git (a tarball): no stamp, and nothing is said.
+ */
+const stampSource = Effect.fn('web build stamp')(function* (outDir: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const file = path.join(path.resolve(packageDirectory, outDir), '.source-commit')
+  const commit = yield* spawner.string(ChildProcess.make('git', ['rev-parse', 'HEAD'], { cwd: packageDirectory })).pipe(
+    Effect.map(text => text.trim()),
+    Effect.option,
+  )
+  if (Option.isSome(commit) && /^[0-9a-f]{40,64}$/u.test(commit.value)) return yield* fs.writeFileString(file, `${commit.value}\n`)
+  yield* fs.remove(file, { force: true })
+})
+
 /** `--out-dir <directory>`, or `dist/` under the app: a flag without a value refuses instead of building elsewhere. */
 const outDirFlag = () => {
   const args = globalThis.process.argv
@@ -177,7 +197,9 @@ if (import.meta.main) {
     watchWeb({ outDir: flag.value ?? 'dist' }).pipe(NodeRuntime.runMain)
   } else {
     buildWeb(flag.value === undefined ? { write: true } : { write: true, outDir: flag.value }).pipe(
+      Effect.tap(() => stampSource(flag.value ?? 'dist')),
       Effect.flatMap(files => Console.log(files.map(file => `${flag.value ?? 'dist'}/${file.fileName} ${file.text.length} B`).join('\n'))),
+      Effect.provide(NodeServices.layer),
       NodeRuntime.runMain,
     )
   }

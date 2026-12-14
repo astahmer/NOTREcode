@@ -337,6 +337,26 @@ const ignoredFlags = (options: { readonly live: LiveServer; readonly port: numbe
 }
 
 /**
+ * The web UI on disk built from other source than this server runs (owner 2026-12-14: the checkout moved, the server
+ * restarted, the page did not get rebuilt): every page it serves speaks the old contracts, so a send says "was not sent:
+ * the server was updated" and a reload brings the same page back. Said once at boot, with the rebuild; nothing when
+ * either commit is unknown (no Git, an embedded build).
+ */
+const staleWebBuild = Effect.fn('serve web build stamp')(
+  function* (options: { readonly out: OutputShape; readonly version: string | undefined }) {
+    const commit = /\(source ([\da-f]+)\)/u.exec(options.version ?? '')?.[1]
+    if (commit === undefined) return
+    const assets = yield* Effect.promise(() => import('@notrecode/web-app/assets-source'))
+    const built = yield* assets.webBuildCommit
+    if (Option.isNone(built) || built.value.startsWith(commit) || commit.startsWith(built.value)) return
+    yield* options.out.status(
+      `the web UI this server serves was built from ${built.value.slice(0, 12)}, but the server runs ${commit}: open pages cannot send ("was not sent: the server was updated") and reloading brings the same page. Rebuild it with \`node apps/web/src/build.ts\` in this checkout, then reload the page`,
+    )
+  },
+  Effect.catchCause(() => Effect.void),
+)
+
+/**
  * A second `notre serve` on a home that already serves: its address, why this CLI is not the one serving it, and the way in
  * (`notre web login`'s one-use link, minted by the running server). No kernel boots: two runtimes on one home would run its
  * triggers and schedules twice, and the running server already holds the store the code belongs in.
@@ -501,6 +521,8 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
           yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
+          // `--hot` rebuilds the page on save, so its stamp is the last full build's and says nothing.
+          if (options.hot !== true) yield* staleWebBuild({ out, version: servedVersion })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
           titleProcess(serveTitle(running.url))
           // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that

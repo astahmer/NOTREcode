@@ -55,6 +55,9 @@ const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<st
   return map
 })
 
+/** The file `node apps/web/src/build.ts` writes beside a build: the Git commit it was built from. Never served. */
+const sourceStamp = '.source-commit'
+
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
 export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   directory: string,
@@ -68,6 +71,8 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
       const entries = yield* fs.readDirectory(path.join(directory, relative))
       for (const entry of entries) {
         const child = relative === '' ? entry : `${relative}/${entry}`
+        // The build's stamp says which source it came from (`webBuildCommit`); it is not a page file.
+        if (child === sourceStamp) continue
         const absolute = path.join(directory, child)
         const info = yield* fs.stat(absolute)
         if (info.type === 'Directory') yield* walk(child)
@@ -79,17 +84,34 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   return Option.some(map)
 })
 
-const read = Effect.gen(function* () {
-  if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
+/** The build directory read from disk: `NOTRECODE_WEB_DIST`, else this checkout's `apps/web/dist`. */
+const diskDirectory = Effect.gen(function* () {
   const path = yield* Path.Path
   // `NOTRECODE_WEB_DIST` serves a build made with `node apps/web/src/build.ts --out-dir <dir>`: a process that must not read
   // the shared `apps/web/dist`, which any other build in the checkout empties and rewrites while this one reads it.
   const override = yield* Config.option(Config.String('NOTRECODE_WEB_DIST')).pipe(Effect.orDie)
-  if (Option.isSome(override)) return yield* loadAssetsFrom(override.value)
+  if (Option.isSome(override)) return override.value
   // This module's own URL is always a file URL: a platform that says otherwise is a porting defect, not a broken build.
-  const directory = yield* path.fromFileUrl(new URL('../../../apps/web/dist', import.meta.url)).pipe(Effect.orDie)
-  return yield* loadAssetsFrom(directory)
+  return yield* path.fromFileUrl(new URL('../../../apps/web/dist', import.meta.url)).pipe(Effect.orDie)
 })
+
+const read = Effect.gen(function* () {
+  if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))
+  return yield* loadAssetsFrom(yield* diskDirectory)
+})
+
+/**
+ * The commit the build on disk was built from, as its `.source-commit` says: `None` for a binary's embedded map (built
+ * with the binary, so never stale), a build without the stamp, or no build at all. A server compares it with its own.
+ */
+export const webBuildCommit: Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
+  if (embeddedAssets !== null) return Option.none()
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const text = yield* fs.readFileString(path.join(yield* diskDirectory, sourceStamp))
+
+  return Option.some(text.trim()).pipe(Option.filter(commit => /^[0-9a-f]{7,64}$/u.test(commit)))
+}).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
 /**
  * The UI's assets, read once: the loader the server creates in its setup and the route resolves per request, so the first
