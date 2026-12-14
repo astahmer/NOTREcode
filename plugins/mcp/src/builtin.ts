@@ -9,11 +9,17 @@ import { McpConfig } from './settings.ts'
 /**
  * The harness catalog's mcp rows ride on this entry's setup, contributed here rather than from `plugin.ts`: every mcp unit
  * test loads that module, and pulling the contribution helpers into it would grow the fan-in past its cap (G15).
+ * `version` and `operations` stay getters: setup adds one operation per tool of each configured server, and a copy taken
+ * here would keep the static list, leaving those tools' contributions on unknown operations.
  */
 const withCatalog = <R>(plugin: Plugin<R>): Plugin<R> => ({
   id: plugin.id,
-  version: plugin.version,
-  operations: plugin.operations ?? [],
+  get version() {
+    return plugin.version
+  },
+  get operations() {
+    return plugin.operations ?? []
+  },
   setup: Effect.map(plugin.setup, contributions => [...contributions, whenLoaded(exposeTools({ name: 'mcp-catalog', defaults: true, entries: catalogRows }))]),
 })
 
