@@ -116,6 +116,10 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
     Effect.timeoutOption(within),
     Effect.map(Option.getOrUndefined),
   )
+  // A unit that ran this command supervises the server that serves rather than ending with this process
+  // (`../serve-unit.ts`): the successor once it serves (the old server hands it the same main pid after probation, so the
+  // order of the two never matters), else the server this command found, which keeps serving.
+  yield* serviceUnit.adoptServer({ pid: ready !== undefined && ready !== 'booting' && ready !== 'gone' ? ready.pid : started.previousPid, unit })
   // The running server takes its port back from a successor that died, so the person learns it at once, not in 2 minutes.
   // Its own error and hint, inline and recorded for the Update panel: "read the log" hid why (owner 2026-12-14).
   if (ready === 'gone') {

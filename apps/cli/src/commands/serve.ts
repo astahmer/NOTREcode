@@ -27,6 +27,7 @@ import { withCliRuntime, type CliRequirements } from '../runtime.ts'
 import { served, type LiveServer, type ServedAddress } from '../served.ts'
 import { serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
+import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
@@ -388,8 +389,11 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
   // One server per home: opening or replacing it boots no kernel here. Two runtimes on one home would run its triggers
   // and schedules twice, and the running server already holds the store the login code belongs in.
   if (Option.isSome(live) && options.successor !== true) {
-    if (servingDecision({ relation: current, restart: options.restart === true }) === 'open')
-      return yield* announceRunning({ ...options, live: live.value, open: options.open === true, opener })
+    if (servingDecision({ relation: current, restart: options.restart === true }) === 'open') {
+      yield* announceRunning({ ...options, live: live.value, open: options.open === true, opener })
+      // A unit that ran this command keeps supervising the server that answers, not this exiting process (`../serve-unit.ts`).
+      return yield* serviceUnit.adoptServer({ pid: live.value.pid, unit: live.value.unit })
+    }
     return yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).replaceServe({
       live: live.value,
       open: options.open === true,
@@ -403,6 +407,8 @@ export const runServe = Effect.fn('serve run')(function* (options: ServeOptions)
   const losses = Array.getSomes([pipeLoss, yield* testOwnerLoss])
   const ownerLoss = Array.isReadonlyArrayEmpty(losses) ? Option.none<Effect.Effect<void>>() : Option.some(Effect.raceAll(losses))
   const serving = Effect.gen(function* () {
+    // Before anything starts a process: no agent, tool or container this server starts can name the unit's main pid.
+    yield* serviceUnit.keepNotifySocket
     // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
     const prepared = yield* prepareServe(options)
     // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting. A

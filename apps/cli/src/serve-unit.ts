@@ -10,6 +10,14 @@ import { Config, Effect, Option } from 'effect'
  * the successor passed its probation the old server, still the unit's main process, hands it the main pid
  * (`MAINPID=` through `systemd-notify`, which `NotifyAccess=all` lets a member of the cgroup send). launchd has no such
  * handover: the agent is restarted (`launchctl kickstart -k`), so the old server drains and launchd starts the new one.
+ *
+ * Two ways the unit lost its server on 2026-12-14 (owner's machine, `inactive (dead)` while the server kept serving):
+ * 1. Every process the server starts runs in the unit's cgroup and inherited `NOTIFY_SOCKET`. An agent's `podman run`
+ *    there made conmon send its own `MAINPID=`, so the unit's main process became a container, and the container's exit
+ *    (status 1) failed the unit. The server keeps the socket under its own name (`keepNotifySocket`), so no child sees it.
+ * 2. The unit's restart then ran `notre serve` while the server still served: it said "already running" (or took it
+ *    over) and exited, and the unit counted that exit as its end. A `notre serve` inside the unit that leaves the serving
+ *    to another pid hands it the main pid first (`adoptServer`).
  */
 
 /** The variable the unit sets: its label (`notrecode-serve.service`, `com.notrecode.serve`). */
@@ -20,18 +28,57 @@ const optionalVariable = (name: string) => Config.option(Config.String(name)).pi
 /** The label of the unit that runs this process, `undefined` when none does. */
 const current = Effect.map(optionalVariable(variable), Option.getOrUndefined)
 
+/** Where a server keeps systemd's notification socket, a name nothing but `notre` reads (podman's conmon reads `NOTIFY_SOCKET`). */
+const keptSocket = 'NOTRECODE_NOTIFY_SOCKET'
+
+/** The unit's notification socket: the one this process kept, else the one systemd handed it. */
+const notifySocket = Effect.map(Effect.all([optionalVariable(keptSocket), optionalVariable('NOTIFY_SOCKET')]), ([kept, given]) =>
+  Option.getOrUndefined(Option.orElse(kept, () => given)),
+)
+
+/**
+ * A server's first step under a unit: move `NOTIFY_SOCKET` to `NOTRECODE_NOTIFY_SOCKET` in this process's environment, so
+ * the processes it starts (agents, their tools, containers) cannot name the unit's main process, while its successor and
+ * `handMainPid` still reach the socket. Nothing happens outside a unit that accepts notifications.
+ */
+const keepNotifySocket = Effect.sync(() => {
+  const env = globalThis.process?.env
+  const given = env?.['NOTIFY_SOCKET']
+  if (env === undefined || given === undefined) return
+  env[keptSocket] = given
+  delete env['NOTIFY_SOCKET']
+})
+
 /**
  * systemd only: make `pid` the unit's main process. Does nothing outside a unit that accepts notifications (no
  * `NOTIFY_SOCKET`), and a refused notification is a warning: the server keeps serving, unsupervised, as before.
  */
 const handMainPid = Effect.fn('serve unit main pid')(
   function* (pid: number) {
-    if (Option.isNone(yield* optionalVariable('NOTIFY_SOCKET'))) return
-    const run = yield* captureProcess({ command: 'systemd-notify', args: [`MAINPID=${String(pid)}`], timeout: '10 seconds', maxBytes: 4096 })
+    const socket = yield* notifySocket
+    if (socket === undefined) return
+    const run = yield* captureProcess({
+      command: 'systemd-notify',
+      args: [`MAINPID=${String(pid)}`],
+      env: { NOTIFY_SOCKET: socket },
+      timeout: '10 seconds',
+      maxBytes: 4096,
+    })
     if (run.exitCode !== 0) yield* Effect.logWarning(`serve unit: systemd-notify MAINPID=${String(pid)} answered ${String(run.exitCode)}: ${run.stderr.trim()}`)
   },
   Effect.catchCause(cause => Effect.logWarning('serve unit: could not hand the unit main pid to the successor', cause)),
 )
+
+/**
+ * A `notre serve` a unit runs that leaves the serving to `pid` (it found the home served, or started the successor that
+ * took it over) makes that pid the unit's main process before it exits: otherwise the unit ends with it and stops
+ * supervising the server. Only when this process runs under the very unit `served` names; anything else is left alone.
+ */
+const adoptServer = Effect.fn('serve unit adopt')(function* (options: { readonly pid: number; readonly unit: string | undefined }) {
+  const mine = yield* current
+  if (mine === undefined || mine !== options.unit) return
+  yield* handMainPid(options.pid)
+})
 
 /** launchd only: restart the agent, which drains this home's server and starts the one the agent names. */
 const kickstart = Effect.fn('serve unit kickstart')(function* (label: string) {
@@ -39,4 +86,4 @@ const kickstart = Effect.fn('serve unit kickstart')(function* (label: string) {
   return yield* captureProcess({ command: 'launchctl', args: ['kickstart', '-k', `gui/${uid}/${label}`], timeout: '60 seconds', maxBytes: 16 * 1024 })
 })
 
-export const serviceUnit = { variable, current, handMainPid, kickstart } as const
+export const serviceUnit = { variable, current, keepNotifySocket, handMainPid, adoptServer, kickstart } as const
