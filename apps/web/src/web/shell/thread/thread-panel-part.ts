@@ -574,6 +574,9 @@ const columnBase = {
   '@container (inline-size < 768px)': { paddingInline: 2 },
 } as const
 
+/** The folder chip's seat once folded into ⋯: laid out at the card's start, unseen, the picker's anchor. */
+const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden', pointerEvents: 'none' } as const
+
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
   panel: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, containerType: 'inline-size' }),
@@ -668,7 +671,16 @@ const styles = {
   dropIcon: css.class({ width: '24px', height: '24px', color: 'accent', '[data-refused] > &': { color: 'fg-subtle' } }),
   // Where the lazy handle sits: on the column's right edge, between the header and the composer.
   // The conversation's left edge (owner round 4): a 24 px strip just outside the column, its line in the middle.
-  columnHandle: css.class({ position: 'absolute', top: '12px', bottom: '160px', zIndex: 1, width: '24px', paneCompact: { display: 'none' } }),
+  // A phone's column is the screen: no width handle.
+  columnHandle: css.class({
+    position: 'absolute',
+    top: '12px',
+    bottom: '160px',
+    zIndex: 1,
+    width: '24px',
+    paneCompact: { display: 'none' },
+    phoneLayout: { display: 'none' },
+  }),
   rail: css.class({
     position: 'absolute',
     // Against the conversation, under the header (44 px), so it never runs over the context column. An open find row
@@ -689,6 +701,8 @@ const styles = {
       flex: 'none',
       '&[data-find-open]': { top: 'auto' },
     },
+    // A phone floats the rail's two arrows at the conversation's right, under the one top bar (`turn-rail-component.ts`).
+    phoneLayout: { position: 'absolute', top: '60px', right: '6px', bottom: 'auto', zIndex: 3, '&[data-find-open]': { top: '60px' } },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
@@ -712,6 +726,8 @@ const styles = {
     // the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many fit and the rest move
     // into the thread's ⋯; the 44 px row still clips a frame drawn before that measure. A module chip's words
     // (`data-header-chip-label`, as `headerChip.label` for an island) fold to its mark.
+    // The dock's phone switcher folds to this bar's end ([tab icon] [×] [More panels], `plugins/docklayout`): its room.
+    phoneLayout: { $raw: { paddingRight: '136px' } },
     phone: {
       minHeight: '52px',
       paddingInline: 1,
@@ -813,6 +829,8 @@ const styles = {
     // on a phone, measured at 390 × 844): the newest turn's text ends just above the tray, not behind it or far above it.
     'body:has([data-part="context-sheet"]) &': { $raw: { paddingBottom: 'max(0px, calc(50dvh - 240px))' } },
     'body:has([data-part="context-sheet"][data-tall]) &': { $raw: { paddingBottom: 'max(0px, calc(92dvh - 240px))' } },
+    // A phone never pans the conversation sideways: a long unbroken line wraps.
+    phoneLayout: { overflowX: 'hidden' },
   }),
   timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
   composerColumn: css.class(columnBase, {
@@ -834,7 +852,59 @@ const styles = {
    * DSH's meter line under the card: one row of the plugins' readings, its 28 px line and 4 px top padding held while their
    * islands load, so the composer above it never moves.
    */
-  meterLine: css.class({ display: 'flex', alignItems: 'center', gap: 2, minHeight: '32px', paddingTop: 0.5, paddingInline: 1, minWidth: 0 }),
+  meterLine: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 2,
+    minHeight: '32px',
+    paddingTop: 0.5,
+    paddingInline: 1,
+    minWidth: 0,
+    // A phone folds it behind the ⓘ beside the composer's controls (`meterToggle`), and shows it over the card once checked.
+    phoneLayout: { display: 'none' },
+    // Spelled whole: nested under `phoneLayout`, the panel's selector would land before `[data-phone]`, not inside it.
+    '[data-phone] [data-thread-panel]:has([data-meter-toggle] > input:checked) &': {
+      display: 'flex',
+      flexWrap: 'wrap',
+      position: 'absolute',
+      left: '12px',
+      right: '12px',
+      bottom: 'calc(100% + 6px)',
+      zIndex: 4,
+      paddingBlock: 0.75,
+      paddingInline: 1.25,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      borderRadius: 'lg',
+      backgroundColor: 'bg-raised',
+    },
+  }),
+  // The ⓘ under a phone's prompt: a checkbox (it needs no message) over a small round glyph, a 28 × 44 target.
+  meterToggle: css.class({
+    display: 'none',
+    phoneLayout: { position: 'relative', display: 'inline-grid', placeItems: 'center', width: '28px', height: '44px', flex: 'none', cursor: 'pointer' },
+  }),
+  meterToggleInput: css.class({ position: 'absolute', inset: 0, margin: 0, opacity: 0, cursor: 'pointer' }),
+  meterToggleGlyph: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    width: '15px',
+    height: '15px',
+    borderWidth: '1.2px',
+    borderStyle: 'solid',
+    borderColor: 'fg-muted',
+    borderRadius: 'round',
+    color: 'fg-muted',
+    fontSize: '3xs',
+    fontStyle: 'italic',
+    fontWeight: 'semibold',
+    lineHeight: 'none',
+    opacity: 0.75,
+    pointerEvents: 'none',
+    'input:checked + &': { color: 'accent', borderColor: 'accent' },
+    'input:focus-visible + &': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
   /** DSH's composer card: the field on top, one control row under it, one focus ring around both. */
   card: css.class({
     position: 'relative',
@@ -1005,6 +1075,8 @@ const styles = {
     scrollbarWidth: 'none',
     // In a pane as narrow as a phone the end group shrinks too (its model chip); this one still gives way first, all of it.
     '@container (inline-size < 30rem)': { flexShrink: 1000 },
+    // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
+    phoneLayout: { flexShrink: 0, overflowX: 'visible' },
   }),
   // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
   // chip draws its short name (`paneTight`), so Send stays in the card.
@@ -1023,10 +1095,8 @@ const styles = {
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
-  folderSeat: css.class({
-    display: 'contents',
-    paneTight: { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden', pointerEvents: 'none' },
-  }),
+  // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
+  folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, phoneLayout: foldedSeat }),
 }
 
 /** What the shell draws into a panel: its own chrome (sidebar toggle, model picker chip, budgets) and plugin slots. */
@@ -1374,14 +1444,18 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                             ),
                                           ),
                                           h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                                            // A phone folds the meter line under this small ⓘ beside the model chip (base.css; the start group scrolls sideways and hid it): a checkbox, so it needs no message.
+                                            // A phone folds the meter line under this small ⓘ beside the model chip (the start group scrolls sideways and hid it).
                                             model.threadView.threadId !== '' &&
                                               h.label
+                                                .class(styles.meterToggle)
                                                 .attr('data-meter-toggle', '')
                                                 .attr('aria-label', 'Usage of this thread')
                                                 .children(
-                                                  h.input.attr('type', 'checkbox').attr('aria-label', 'Show usage of this thread'),
-                                                  h.span.attr('aria-hidden', 'true').children('i'),
+                                                  h.input
+                                                    .class(styles.meterToggleInput)
+                                                    .attr('type', 'checkbox')
+                                                    .attr('aria-label', 'Show usage of this thread'),
+                                                  h.span.class(styles.meterToggleGlyph).attr('aria-hidden', 'true').children('i'),
                                                 ),
                                             inputs.region(
                                               ThreadRegions.composerEnd,
@@ -1532,7 +1606,6 @@ const folderChip = <M>(
   h.span
     .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
     .class(seat)
-    .attr('data-folder-seat', '')
     .children(
       ProjectPicker(h, {
         key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
@@ -1671,7 +1744,6 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   return h.div
     .key(`column-handle:${inputs.panel}`)
     .class(styles.columnHandle)
-    .attr('data-column-handle', '')
     .style({ left: `max(0px, calc(50% - min(${width}px, 100%) / 2 - 24px))` })
     .children(
       ColumnHandle(h, {

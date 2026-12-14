@@ -60,6 +60,10 @@ const dockSplitterBase = {
   '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
 } as const
 
+const phoneBase = { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0 } as const
+
+const switchListBase = { display: 'flex', flexWrap: 'wrap', flex: '1 1 auto', gap: 0.5, minWidth: 0, height: '44px', overflow: 'hidden' } as const
+
 const styles = {
   root: css.class({
     position: 'relative',
@@ -472,7 +476,9 @@ const styles = {
     color: 'warning-ink',
     fontSize: 'sm',
   }),
-  phone: css.class({ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0 }),
+  phone: css.class(phoneBase),
+  // The folded switcher sits over the shown panel's own top bar: this is the box it is placed against.
+  phoneFolded: css.class(phoneBase, { position: 'relative' }),
   switcher: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -484,8 +490,29 @@ const styles = {
     borderBottomColor: 'border',
     backgroundColor: 'bg-sidebar',
   }),
+  // A panel with its own top bar (a thread's header) has one bar: the switcher folds to that bar's end as
+  // [tab icon] [×] [More panels], over the room the bar keeps for it (`phoneFolds`).
+  switcherFolded: css.class({
+    position: 'absolute',
+    top: 0,
+    right: '4px',
+    zIndex: 3,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    height: '52px',
+    // Edit title draws its field in the tab's place: the switcher then spans the bar so the field has room.
+    '&:has(> nav input)': { left: '4px', backgroundColor: 'bg' },
+  }),
   // One 44 px row: a tab that does not fit wraps to a second row the strip clips, so no tab is ever cut in half.
-  switchList: css.class({ display: 'flex', flexWrap: 'wrap', flex: '1 1 auto', gap: 0.5, minWidth: 0, height: '44px', overflow: 'hidden' }),
+  switchList: css.class(switchListBase),
+  // Folded, only the shown tab stays, as its icon (the panel's bar names it): a long press on it opens the tab's menu
+  // (Edit title, Pin, Close others), × closes it, More panels switches.
+  switchListFolded: css.class(switchListBase, {
+    '& > :not([data-selected="true"])': { display: 'none' },
+    '& [data-wb-switch] > :not(:first-child)': { display: 'none' },
+    '& > [data-selected="true"]:not(:has(input))': { minWidth: 0, backgroundColor: 'transparent', boxShadow: 'none' },
+  }),
   switchItem: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1090,6 +1117,11 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly waiting?: (panel: Panel) => string | undefined
   /** On a phone, a control drawn before the panel switcher for the shown panel; `null` draws nothing. */
   readonly phoneLead?: (panel: Panel | undefined) => LayoutChild<M, RV> | null
+  /**
+   * On a phone, whether the shown panel draws its own top bar (a thread's header): the switcher then folds to that bar's
+   * end as the shown tab's icon, its × and More panels, instead of a row of its own over it. The panel keeps the room.
+   */
+  readonly phoneFolds?: (panel: Panel | undefined) => boolean
   /** Drawn in the main area when it holds no panel (the shell's "New thread"); default a short line. */
   readonly emptyMain?: () => LayoutChild<M, RV>
   /** Drawn at the foot of a dock's rail (the shell's Settings button and connection dot on the left). */
@@ -2688,6 +2720,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const panelIds = panels.map(panel => panel.id)
       const current = Layouts.activePanel(model.layout) ?? panels[0]
       const lead = inputs.phoneLead?.(current) ?? null
+      const folded = inputs.phoneFolds?.(current) === true
       const titleRow = current === undefined ? undefined : titleActionsOf(current, actionBudget.phone)
       const shownAt = Math.max(
         0,
@@ -2700,18 +2733,19 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-saved', String(model.saved >= model.revision))
         .attr('aria-label', 'Panels')
         .children(
-          h.div.class(styles.phone).children(
+          h.div.class(folded ? styles.phoneFolded : styles.phone).children(
             // One panel needs no switcher (the row would only push the panel's own header down), unless the shell has
             // a lead control for it: a panel without the shell's own chrome (Usage) still gets the way back.
             !(panels.length < 2 && lead === null) &&
               h.div
-                .class(styles.switcher)
+                .class(folded ? styles.switcherFolded : styles.switcher)
                 .attr('data-wb-switcher', '')
+                .attr('data-wb-folded', folded ? '' : undefined)
                 .children(
-                  lead !== null && h.div.class(styles.switchLead).attr('data-wb-phone-lead', '').children(lead),
+                  !folded && lead !== null && h.div.class(styles.switchLead).attr('data-wb-phone-lead', '').children(lead),
                   h.nav
                     .attr('role', 'tablist')
-                    .class(styles.switchList)
+                    .class(folded ? styles.switchListFolded : styles.switchList)
                     .attr('aria-label', 'Open panels')
                     .children(
                       // The strip holds whole tabs only: one that does not fit wraps out of view (More panels lists it),
@@ -2776,7 +2810,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                           )
                       }),
                     ),
-                  !(Layouts.docksOf(model.layout).left.group === null || inputs.newTab === false) &&
+                  !(folded || Layouts.docksOf(model.layout).left.group === null || inputs.newTab === false) &&
                     h.div.class(styles.switchMore).children(railAddButton('left')),
                   !(panels.length < 2) &&
                     h.div

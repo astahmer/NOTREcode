@@ -621,8 +621,12 @@ export const makeShellView = (options: ShellViewOptions) => {
    */
   // A tab pairing itself folded on load draws no "Pairing this tab…" row: it would push the layout down, then fold away.
   const webmcpPairingFolded = (model: ShellModel) => model.webmcpRequested && model.webmcpPairing === null && model.webmcpHidden && model.webmcpError === ''
-  const webmcpStrip = (h: H, model: ShellModel, folded: boolean) =>
+  /** Whether the WebMCP strip shows, in the page (`folded: false`) or as the status bar's chip (`folded: true`). */
+  const webmcpShown = (model: ShellModel, folded: boolean) =>
     (model.webmcpRequested || model.webmcpError !== '') && !webmcpPairingFolded(model) && webmcpFolded(model) === folded
+
+  const webmcpStrip = (h: H, model: ShellModel, folded: boolean) =>
+    webmcpShown(model, folded)
       ? WebMcpStripChild(h, {
           key: folded ? 'webmcp-status' : 'webmcp-strip',
           props: {
@@ -826,6 +830,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                     : null,
                 // Under the rail's +: the projects, Discord's servers (Martin Ledoux, 2026-12-07), so tools above keep growing.
                 railBelowAdd: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
+                // A thread's header is the phone's one bar: the switcher folds to its end (the thread's header keeps the room).
+                phoneFolds: panel => panel?.kind === shellKinds.thread,
                 // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
                 phoneLead: panel =>
                   panel?.kind === shellKinds.thread
@@ -857,6 +863,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                   // The bar's left end is where a status item's own popover opens from (the AI accounts' cards, as DSH's).
                   .attr('id', 'page-statusbar')
                   .attr('data-statusbar', '')
+                  // A phone shows the bar while it carries the WebMCP chip (`shellStyles.statusRow`).
+                  .attr('data-webmcp', webmcpShown(model, true) ? '' : undefined)
                   .children(
                     webmcpStrip(h, model, true),
                     followChip(h, model),

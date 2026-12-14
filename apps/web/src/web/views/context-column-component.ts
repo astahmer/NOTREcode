@@ -563,6 +563,9 @@ const styles = {
     fontSize: 'xs',
     textAlign: 'center',
   }),
+  // A phone hides the strip while it only says Where (machine, folder, Open in editor): the folder is in the composer's ⋯,
+  // and an editor would open on the server's screen. Another card (a plan, a question) still shows it.
+  stripRow: css.class({ phoneLayout: { '&:has(> [data-tip="Where"])': { display: 'none' } } }),
   strip: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1241,93 +1244,96 @@ const stripView = (h: H, model: ContextColumnModel, props: Props) => {
   const named = anchor === null ? text : `${text}, ${anchor}`
   const pinned = cards[0]
   const mark = needs ? 'waiting' : strip.settled ? 'done' : 'idle'
-  return h.div.attr('data-part', 'context-strip').children(
-    h.button
-      .attr('type', 'button')
-      .class(styles.strip)
-      .attr('aria-haspopup', 'dialog')
-      .attr('aria-expanded', model.sheet ? 'true' : 'false')
-      .attr('aria-label', `Thread context: ${named}`)
-      .attr('data-tip', named)
-      .attr('data-context-strip', props.panel)
-      .ref(StripButton)
-      .on('click', ContextColumnMessage.OpenedSheet({ open: true }))
-      .children(
-        // A card that declares its work done (`settled`, the Questions card once every one is answered) gives the strip the
-        // answered check, not the hollow pending ring.
-        h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true'),
-        // One line: the short anchor gives way first ("since S…"), then what follows it, the count last.
-        h.span
-          .class(styles.stripLine)
-          .children(
-            h.span.class(classes(styles.stripText, truncate)).attr('data-part', 'context-strip-text').children(strip.text),
-            strip.anchor !== null &&
-              h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
-            strip.rest !== '' && h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
-          ),
-        h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(180deg)' }).attr('aria-hidden', 'true'),
-      ),
-    model.sheet &&
-      h.div.children(
-        h.div
-          .class(styles.scrim)
-          .attr('aria-hidden', 'true')
-          .on('click', ContextColumnMessage.OpenedSheet({ open: false })),
-        h.div
-          .class(classes(styles.sheet, model.sheetTall && styles.sheetTall))
-          .attr('role', 'dialog')
-          .attr('aria-modal', 'true')
-          .attr('aria-label', 'Thread context')
-          .attr('data-part', 'context-sheet')
-          .attr('data-context-sheet', props.panel)
-          .attr('data-tall', model.sheetTall ? 'true' : undefined)
-          .on('keydown', ({ key }: { readonly key: string }) => (key === 'Escape' ? ContextColumnMessage.PressedKey({ key }) : undefined))
-          .children(
-            h.button
-              .attr('type', 'button')
-              .class(styles.grabber)
-              .attr('data-part', 'context-sheet-grabber')
-              .attr('aria-label', model.sheetTall ? 'Collapse the context sheet' : 'Expand the context sheet')
-              .on('click', ContextColumnMessage.ToggledSheet())
-              .children(h.span.class(styles.grabberBar).attr('aria-hidden', 'true')),
-            h.div.class(classes(styles.sheetHead, cards.length === 1 && styles.sheetHeadFloat)).children(
-              // One card: the sheet is that card and its own header names it, so the sheet adds no second title.
-              cards.length !== 1 && h.span.class(styles.headTitle).attr('data-part', 'context-sheet-title').children('Context'),
+  return h.div
+    .class(styles.stripRow)
+    .attr('data-part', 'context-strip')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.strip)
+        .attr('aria-haspopup', 'dialog')
+        .attr('aria-expanded', model.sheet ? 'true' : 'false')
+        .attr('aria-label', `Thread context: ${named}`)
+        .attr('data-tip', named)
+        .attr('data-context-strip', props.panel)
+        .ref(StripButton)
+        .on('click', ContextColumnMessage.OpenedSheet({ open: true }))
+        .children(
+          // A card that declares its work done (`settled`, the Questions card once every one is answered) gives the strip the
+          // answered check, not the hollow pending ring.
+          h.span.class(marks[mark]).attr('data-part', 'context-strip-mark').attr('data-mark', mark).attr('aria-hidden', 'true'),
+          // One line: the short anchor gives way first ("since S…"), then what follows it, the count last.
+          h.span
+            .class(styles.stripLine)
+            .children(
+              h.span.class(classes(styles.stripText, truncate)).attr('data-part', 'context-strip-text').children(strip.text),
+              strip.anchor !== null &&
+                h.span.class(classes(styles.stripAnchor, truncate)).attr('data-part', 'context-strip-anchor').children(`\u00a0${strip.anchor}`),
+              strip.rest !== '' && h.span.class(classes(styles.stripRest, truncate)).children(`\u00a0· ${strip.rest}`),
+            ),
+          h.span.class(classes(styles.icon, iconMasks.chevronDown)).style({ transform: 'rotate(180deg)' }).attr('aria-hidden', 'true'),
+        ),
+      model.sheet &&
+        h.div.children(
+          h.div
+            .class(styles.scrim)
+            .attr('aria-hidden', 'true')
+            .on('click', ContextColumnMessage.OpenedSheet({ open: false })),
+          h.div
+            .class(classes(styles.sheet, model.sheetTall && styles.sheetTall))
+            .attr('role', 'dialog')
+            .attr('aria-modal', 'true')
+            .attr('aria-label', 'Thread context')
+            .attr('data-part', 'context-sheet')
+            .attr('data-context-sheet', props.panel)
+            .attr('data-tall', model.sheetTall ? 'true' : undefined)
+            .on('keydown', ({ key }: { readonly key: string }) => (key === 'Escape' ? ContextColumnMessage.PressedKey({ key }) : undefined))
+            .children(
               h.button
                 .attr('type', 'button')
-                .class(classes(styles.iconButton, phoneTargets))
-                .attr('data-part', 'context-sheet-close')
-                .attr('aria-label', 'Close')
-                .ref(SheetCloseButton)
-                .on('click', ContextColumnMessage.OpenedSheet({ open: false }))
-                .children(h.span.class(classes(styles.icon, iconMasks.close)).attr('aria-hidden', 'true')),
-            ),
-            h.div
-              .class(styles.sheetColumn)
-              .attr('data-part', 'context-sheet-cards')
-              .children(
-                ...cardsView(h, model, {
-                  id: `context-sheet-${props.panel}`,
-                  folded: foldedOf(model, props),
-                  phone: props.phone,
-                  answering: props.answering,
-                  pinned: pinned?.id ?? '',
-                  single: cards.length === 1,
-                }),
+                .class(styles.grabber)
+                .attr('data-part', 'context-sheet-grabber')
+                .attr('aria-label', model.sheetTall ? 'Collapse the context sheet' : 'Expand the context sheet')
+                .on('click', ContextColumnMessage.ToggledSheet())
+                .children(h.span.class(styles.grabberBar).attr('aria-hidden', 'true')),
+              h.div.class(classes(styles.sheetHead, cards.length === 1 && styles.sheetHeadFloat)).children(
+                // One card: the sheet is that card and its own header names it, so the sheet adds no second title.
+                cards.length !== 1 && h.span.class(styles.headTitle).attr('data-part', 'context-sheet-title').children('Context'),
+                h.button
+                  .attr('type', 'button')
+                  .class(classes(styles.iconButton, phoneTargets))
+                  .attr('data-part', 'context-sheet-close')
+                  .attr('aria-label', 'Close')
+                  .ref(SheetCloseButton)
+                  .on('click', ContextColumnMessage.OpenedSheet({ open: false }))
+                  .children(h.span.class(classes(styles.icon, iconMasks.close)).attr('aria-hidden', 'true')),
               ),
-            // The first card's actions (what the strip named) sit in the sheet's footer: never cut by the first stop.
-            !(pinned === undefined || pinned.actions.length === 0) &&
               h.div
-                .class(styles.sheetFooter)
-                .attr('data-part', 'context-sheet-footer')
+                .class(styles.sheetColumn)
+                .attr('data-part', 'context-sheet-cards')
                 .children(
-                  ...pinned.actions.map(action =>
-                    actionView(h, pinned, action, { scope: `context-sheet-${props.panel}-footer`, placing: model.placing, phone: true }),
-                  ),
+                  ...cardsView(h, model, {
+                    id: `context-sheet-${props.panel}`,
+                    folded: foldedOf(model, props),
+                    phone: props.phone,
+                    answering: props.answering,
+                    pinned: pinned?.id ?? '',
+                    single: cards.length === 1,
+                  }),
                 ),
-          ),
-      ),
-  )
+              // The first card's actions (what the strip named) sit in the sheet's footer: never cut by the first stop.
+              !(pinned === undefined || pinned.actions.length === 0) &&
+                h.div
+                  .class(styles.sheetFooter)
+                  .attr('data-part', 'context-sheet-footer')
+                  .children(
+                    ...pinned.actions.map(action =>
+                      actionView(h, pinned, action, { scope: `context-sheet-${props.panel}-footer`, placing: model.placing, phone: true }),
+                    ),
+                  ),
+            ),
+        ),
+    )
 }
 
 const focusSheet = (open: boolean) => HtmlCommand.focus(open ? SheetCloseButton : StripButton, () => ContextColumnMessage.Focused())

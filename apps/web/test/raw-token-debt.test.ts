@@ -293,6 +293,16 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The iPhone home-screen app clears the status bar, which no token spells.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
+  // A phone's thread header keeps the room the dock's folded switcher sits in (three 44 px targets and a gap), no step of the scale.
+  { file: 'src/web/shell/thread/thread-panel-part.ts', recipe: 'styles.header.phoneLayout', property: 'paddingRight', value: '136px', count: 1 },
+  // The open drawer's foot (the phone's status bar) clears the home indicator, as the composer does.
+  {
+    file: 'src/web/shell/chrome.ts',
+    recipe: 'shellStyles.statusRow.phone.[data-sidebar="open"] &',
+    property: 'paddingBottom',
+    value: 'max(8px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },

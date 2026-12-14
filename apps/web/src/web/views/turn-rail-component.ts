@@ -136,6 +136,22 @@ const styles = {
     gap: 0.5,
     height: '100%',
     '@container (inline-size < 768px)': { flexDirection: 'row', justifyContent: 'end', paddingInline: 1 },
+    // A phone's turn navigation is two floating arrows at the conversation's right, not a row: no filter, no scope menu.
+    phoneLayout: {
+      flexDirection: 'column',
+      gap: 0.75,
+      padding: 0,
+      '& > :first-child': { display: 'none' },
+      '& > button': {
+        width: '40px',
+        height: '40px',
+        borderWidth: '1px',
+        borderStyle: 'solid',
+        borderColor: 'border',
+        borderRadius: 'round',
+        backgroundColor: 'bg-sidebar',
+      },
+    },
   }),
   filters: css.class({
     display: 'flex',

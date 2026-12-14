@@ -172,6 +172,11 @@ export const notrecodePreset = define.preset(
       /** Everything wider than a phone: the sidebar is a column and rows reveal their actions on hover. */
       wide: '@media (min-width: 768px)',
       /**
+       * Inside the dock's phone layout (`data-phone` on its root): one panel fills the screen. A pane's recipe keys its
+       * phone shape off the layout it is drawn in, never the viewport (`test/stylesheet-rules.test.ts`).
+       */
+      phoneLayout: '[data-phone] &',
+      /**
        * A pane is not the viewport: two dock panels of the same app sit side by side in a 1280 px window, and one of
        * them is 360 px wide on a desk. These ask the nearest inline-size container instead of the window (W1).
        */

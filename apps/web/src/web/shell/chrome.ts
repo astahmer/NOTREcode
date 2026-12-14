@@ -55,7 +55,15 @@ export const shellStyles = {
     height: '100dvh',
     // The insets sit inside the 100dvh, never on top of it: added to it they made the whole page scroll on an iPhone.
     boxSizing: 'border-box',
-    phone: { $raw: { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' } },
+    phone: {
+      $raw: { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' },
+      // Whatever iOS leaves under the shell is the theme's background, and a theme's picture shows on a wide screen only.
+      backgroundColor: 'bg',
+      // iOS 26's home-screen app (measured on an iPhone 17 Pro: window 812, screen 874, insets 62/34) only paints the
+      // 812-point window; the band under it, where the home indicator sits, belongs to iOS and no box reaches it (a shell
+      // pinned to 100lvh was cut at 812). `theme-boot.js` marks that window short: the shell then adds no bottom inset.
+      ':root[data-ios-short] &': { paddingBottom: 0 },
+    },
   }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   scrim: css.class({
@@ -173,6 +181,20 @@ export const shellStyles = {
       '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' },
       '& > [data-ui-region]': { display: 'flex', flexWrap: 'wrap', flex: '1 1 0', minWidth: 0, height: '44px', overflow: 'hidden' },
       '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, minHeight: '44px' },
+      // A phone leaves the bar out, unless it carries the WebMCP chip: a page an agent can drive says so on every screen.
+      '&:not([data-webmcp])': { '[data-sidebar="closed"] &': { display: 'none' } },
+      // Its items (AI accounts, Layout, the host) are the open drawer's foot.
+      '[data-sidebar="open"] &': {
+        flexWrap: 'wrap',
+        position: 'fixed',
+        left: 0,
+        bottom: 0,
+        zIndex: 21,
+        boxSizing: 'border-box',
+        width: 'min(300px, 85vw)',
+        paddingTop: 1,
+        $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
+      },
     },
   }),
   // The status bar's items menu (VS Code's status bar menu): a quiet 20 px icon at the bar's end.
