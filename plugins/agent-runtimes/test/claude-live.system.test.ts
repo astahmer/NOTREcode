@@ -719,6 +719,61 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
+  // Owner 2026-12-14: both threads read idle while their subagents worked on. A short-lived `notre` process of the same home
+  // recovered runs, re-armed the server's pending wakes and so took each keeper over; the server's watch, cut off, read that as
+  // "nothing reported", settled the background run and forgot the wake, and the process that took over then exited.
+  live('a wake another process re-armed and left is still followed by the server', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+      const wakesOf = fs.readDirectory(keepers).pipe(
+        Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      )
+      const posted = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake taken over' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          const [wake] = yield* wakesOf.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }),
+            Effect.timeout('10 seconds'),
+          )
+          const record = yield* KeeperClient.find({ home: dirs.home, runId: wake?.split('.')[0] ?? '' })
+          assert.isTrue(Option.isSome(record), 'the pending wake names a running keeper')
+          // The other process attaches (the keeper hands the session to the newest server) and leaves.
+          if (Option.isSome(record))
+            yield* KeeperClient.attach({
+              record: record.value,
+              authorize: Effect.void,
+              launch: { input: null, end: false },
+              after: null,
+              onAttached: () => Effect.void,
+              onLine: () => Effect.void,
+              until: () => Effect.succeed(true),
+              onConnected: () => Effect.fail('left'),
+            }).pipe(Effect.scoped, Effect.ignore)
+          yield* fs.writeFileString(files.tasks, '')
+
+          return yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => JSON.stringify(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('background done') }),
+            Effect.timeout('20 seconds'),
+          )
+        }),
+      )
+      assert.include(posted, 'background done')
+      assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+    }),
+  )
+
   // Recovery for incident 2026-12-12-warm-unposted: answers a session printed that no run read are listed from its spool
   // and posted by a wake run from its last acknowledged line.
   live('answers no run read are listed from the spool, and a confirmed wake posts them', () =>

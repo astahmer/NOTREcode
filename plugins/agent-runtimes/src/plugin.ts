@@ -12,7 +12,7 @@ import { messagesList, messagesSend, ThreadArchived, threadsGet } from '@notreco
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Semaphore } from 'effect'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -323,25 +323,44 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const settled = kernel
             .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
             .pipe(Effect.catchCause(cause => Effect.logDebug('the background-work run was not settled', { cause })))
-          const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
-          const reported = Option.isNone(record)
-            ? Option.none()
-            : yield* KeeperClient.attach({
-                record: record.value,
-                authorize: Effect.void,
-                launch: { input: null, end: false },
-                after: wake.after,
-                onAttached: () => Effect.void,
-                onLine: () => Effect.void,
-                until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
-              }).pipe(
-                Effect.scoped,
-                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
-                Effect.option,
-                Effect.map(Option.flatten),
-              )
+          const watchedSince = yield* Clock.currentTimeMillis
+          const follow = Effect.gen(function* () {
+            const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+            if (Option.isNone(record)) return false
+            yield* KeeperClient.attach({
+              record: record.value,
+              authorize: Effect.void,
+              launch: { input: null, end: false },
+              after: wake.after,
+              onAttached: () => Effect.void,
+              onLine: () => Effect.void,
+              until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
+            }).pipe(Effect.scoped)
+
+            return true
+          })
+          /**
+           * The keeper serves the newest attached server only, so any process of this home that attaches (one recovering
+           * runs, which re-arms this same wake) cuts this watch off. Owner 2026-12-14: one that then exited left both threads
+           * idle while their subagents worked on. Follow again while the keeper lives, unless a newer turn of the thread
+           * took the session over: that turn reads its lines and arms its own wake.
+           */
+          const followAgain = Effect.gen(function* () {
+            const alive = Option.isSome(yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId }))
+            const newer = yield* kernel.invoke(runsList, { kind, threadId: wake.turn.threadId, limit: 10 })
+
+            return alive && !newer.some(run => run.createdAt >= watchedSince)
+          }).pipe(Effect.orElseSucceed(() => false))
+          const reported = yield* follow.pipe(
+            Effect.retry({ schedule: Schedule.spaced('1 second'), while: () => followAgain }),
+            Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
+            Effect.map(Option.getOrElse(() => false)),
+            Effect.catchCause(cause =>
+              Effect.as(Effect.logInfo('a background watch stopped following its warm session', { keeperId: wake.keeperId, cause }), false),
+            ),
+          )
           yield* settled
-          if (Option.isSome(reported)) {
+          if (reported) {
             yield* kernel.invoke(runsStart, {
               kind,
               runId: WarmSpool.wakeRunIdOf(wake),
