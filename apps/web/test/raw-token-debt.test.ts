@@ -311,6 +311,16 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(8px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The phone drawer ends above that foot (its 44 px line, 8 px top padding and hairline, then the same inset), so its
+  // last row never scrolls under the bar; its head clears the status bar viewport-fit=cover draws it under.
+  {
+    file: 'src/web/shell/chrome.ts',
+    recipe: 'shellStyles.sidebar.phone',
+    property: 'paddingBottom',
+    value: 'calc(53px + max(8px, env(safe-area-inset-bottom)))',
+    count: 1,
+  },
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.sidebarHead.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareSm', property: 'fontSize', value: '0', count: 1 },

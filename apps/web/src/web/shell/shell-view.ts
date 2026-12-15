@@ -118,6 +118,9 @@ export interface ShellViewOptions {
   readonly layoutView: ReturnType<typeof makeLayoutView<ShellBodyRequirements>>
 }
 
+/** The rail foot's shell controls: the phone drawer keeps them in its fixed foot, Settings first. */
+const drawerFootIds: ReadonlyArray<string> = ['core:settings', 'core:theme', 'core:install', 'core:connection']
+
 export const makeShellView = (options: ShellViewOptions) => {
   const { registry, layoutView } = options
 
@@ -202,6 +205,25 @@ export const makeShellView = (options: ShellViewOptions) => {
               },
             }),
           )
+
+  /**
+   * The phone drawer's sections from the rail's regions: the projects as rows with their count, the rail foot's plugin
+   * launchers (Board, Notifications…) as its Panels section, and the shell's own foot controls (Settings, the theme, the
+   * connection dot) as the drawer's fixed foot, Settings first as DSH's menu ends.
+   */
+  const drawerParts = (h: H, model: ShellModel) => {
+    const projects = railProjects(h, model, { compact: false })
+    const projectCount = Regions.drawnIds(registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length
+    const launchers = registry.slotItems(ShellRegions.railFoot).filter(item => !drawerFootIds.includes(item.id))
+    return {
+      projects: projects === null ? null : { content: projects, count: projectCount },
+      panels:
+        Regions.drawnIds(launchers, model.regionLayout[ShellRegions.railFoot]).length === 0
+          ? null
+          : railFoot(h, model, { compact: false, pick: { except: drawerFootIds }, key: 'menu-panels' }),
+      foot: railFoot(h, model, { compact: false, pick: { only: drawerFootIds }, key: 'menu-foot' }),
+    }
+  }
 
   /**
    * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone open on the
@@ -694,10 +716,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             input: {},
             key: 'drawer',
             core: {
-              'core:drawer': () =>
-                model.panels.phone
-                  ? sidebarView(h, model, { foot: railFoot(h, model, { compact: false }), projects: railProjects(h, model, { compact: false }) })
-                  : null,
+              'core:drawer': () => (model.panels.phone ? sidebarView(h, model, drawerParts(h, model)) : null),
             },
           }),
           region(h, model, {

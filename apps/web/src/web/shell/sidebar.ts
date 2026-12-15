@@ -42,14 +42,31 @@ const drawerThreads = (h: Html.H<ShellMessage>, model: ShellModel) => {
 }
 
 /**
- * The phone's app menu: a drawer from the left, since a phone draws no rail. `foot` is the rail foot's slot drawn as
- * rows (`shell.rail-foot`): the same items the left rail's foot shows on a wide screen; `projects` the rail's projects
- * (`shell.rail-projects`) as rows, before the threads they narrow.
+ * One of the drawer's section headings (Linear's and Slack's phone menus): a quiet label, and the count its rows stand
+ * for when it has one.
+ */
+const sectionHeading = (h: Html.H<ShellMessage>, section: { readonly id: string; readonly label: string; readonly count?: number | undefined }) =>
+  h.div
+    .class(shellStyles.drawerSection)
+    .attr('data-drawer-section', section.id)
+    .attr('role', 'heading')
+    .attr('aria-level', '2')
+    .children(h.span.children(section.label), section.count !== undefined && h.span.class(shellStyles.drawerSectionCount).children(String(section.count)))
+
+/**
+ * The phone's app menu: a drawer from the left, since a phone draws no rail. Its head (the brand, New thread and the
+ * palette) and its foot (the shell's own controls: Settings and the theme) stay put while the sections between them
+ * scroll on their own: Threads, then Projects (`shell.rail-projects` as rows), then Panels (the plugins' launchers of
+ * the rail foot, `shell.rail-foot`, as rows). A section nothing fills draws no heading.
  */
 export const sidebarView = (
   h: Html.H<ShellMessage>,
   model: ShellModel,
-  parts: { readonly foot: View.Content<ShellMessage, KernelClient>; readonly projects: View.Content<ShellMessage, KernelClient> | null },
+  parts: {
+    readonly projects: { readonly content: View.Content<ShellMessage, KernelClient>; readonly count: number } | null
+    readonly panels: View.Content<ShellMessage, KernelClient> | null
+    readonly foot: View.Content<ShellMessage, KernelClient>
+  },
 ) =>
   h.aside
     .attr('id', 'sidebar')
@@ -87,8 +104,17 @@ export const sidebarView = (
           id: 'drawer-palette',
           className: shellStyles.settingsButton,
         }).attr('data-drawer-row', 'palette'),
-        parts.projects,
-        drawerThreads(h, model),
-        parts.foot,
       ),
+      h.div
+        .class(shellStyles.drawerBody)
+        .attr('data-drawer-body', '')
+        .children(
+          sectionHeading(h, { id: 'threads', label: 'Threads', count: model.threadTitles.length }),
+          drawerThreads(h, model),
+          parts.projects !== null && sectionHeading(h, { id: 'projects', label: 'Projects', count: parts.projects.count }),
+          parts.projects !== null && parts.projects.content,
+          parts.panels !== null && sectionHeading(h, { id: 'panels', label: 'Panels' }),
+          parts.panels !== null && h.div.class(shellStyles.drawerRows).children(parts.panels),
+        ),
+      h.div.class(shellStyles.drawerFoot).attr('data-drawer-foot', '').children(parts.foot),
     )

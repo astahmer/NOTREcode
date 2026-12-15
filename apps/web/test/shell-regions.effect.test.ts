@@ -232,14 +232,18 @@ describe('the shell’s regions as slots', () => {
       if (board instanceof HTMLElement) board.click()
       yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === boardPanel.id))
 
-      // A phone draws no rail: the same items are its menu's rows, in the same order.
+      // A phone draws no rail: the same items are its menu's rows, the plugins' launchers under its Panels heading in the
+      // same order, and the shell's own controls in its fixed foot, Settings first.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
       page.root.send(ShellMessage.ToggledSidebar())
       yield* appeared(page.element, '#sidebar #pair-webmcp')
-      const menu = [...page.element.querySelectorAll('#sidebar [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
-        item.getAttribute('data-ui-item'),
-      )
-      assert.deepStrictEqual(menu, foot)
+      const menuItems = (part: string) =>
+        [...page.element.querySelectorAll(`#sidebar ${part} [data-ui-region="shell.rail-foot"] > [data-ui-item]`)].map(item =>
+          item.getAttribute('data-ui-item'),
+        )
+      assert.isNotNull(page.element.querySelector('#sidebar [data-drawer-section="panels"]'), 'the launchers sit under a Panels heading')
+      assert.deepStrictEqual(menuItems('[data-drawer-body]'), ['open-board', 'pair-webmcp'])
+      assert.deepStrictEqual(menuItems('[data-drawer-foot]'), ['core:settings', 'core:theme', 'core:install', 'core:connection'])
       const row = page.element.querySelector('#sidebar #pair-webmcp')
       assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
       assert.isNull(row?.getAttribute('title'), 'nor a native title')

@@ -70,7 +70,9 @@ export const shellStyles = {
     display: 'none',
     phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'backdrop' } },
   }),
-  // The phone's app menu (New thread, threads, then the rail foot's items as rows), a drawer from the left; the sidebars are docks.
+  // The phone's app menu, a drawer from the left; the sidebars are docks. Its head and foot stay put and its sections
+  // scroll between them (`drawerBody`); the box is the visible viewport (fixed to both edges), never 100vh, which on iOS
+  // Safari reaches under the toolbar.
   sidebar: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -82,6 +84,11 @@ export const shellStyles = {
       inset: '0 auto 0 0',
       zIndex: 20,
       width: 'min(300px, 85vw)',
+      boxSizing: 'border-box',
+      overflow: 'hidden',
+      // The open drawer's status bar (`statusRow`) is fixed over its bottom: one 44 px line, its 8 px top padding and
+      // hairline, and the home indicator's inset under it. The drawer ends above it, so nothing scrolls under the bar.
+      $raw: { paddingBottom: 'calc(53px + max(8px, env(safe-area-inset-bottom)))' },
       visibility: 'hidden',
       transform: 'translateX(-100%)',
       // Enter on the drawer curve; visibility flips after the slide so the closed drawer leaves the tab order.
@@ -99,10 +106,55 @@ export const shellStyles = {
     paddingBlock: 0,
     paddingRight: 1,
     paddingLeft: 2,
+    flex: 'none',
+    // viewport-fit=cover draws the drawer under the phone's status bar: its head starts below it.
+    phone: { $raw: { paddingTop: 'env(safe-area-inset-top)' } },
   }),
   brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
-  menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
+  menuList: css.class({ display: 'flex', flex: 'none', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1, paddingBottom: 0 }),
+  // The drawer's sections (Threads, Projects, Panels): the one part that scrolls, with momentum and without dragging the
+  // page behind the drawer along when it reaches an end.
+  drawerBody: css.class({
+    display: 'flex',
+    flex: '1 1 auto',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    minHeight: 0,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    paddingInline: 1,
+    paddingBottom: 1,
+  }),
+  // A section's heading: a quiet label over its rows, its count at the end.
+  drawerSection: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    paddingTop: 2,
+    paddingInline: 1.5,
+    paddingBottom: 0.75,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    lineHeight: 'none',
+    letterSpacing: 'open',
+  }),
+  drawerSectionCount: css.class({ marginLeft: 'auto', fontFamily: 'mono', fontSize: '3xs' }),
+  drawerRows: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5 }),
+  // The shell's own controls (Settings, the theme), under a hairline at the drawer's foot.
+  drawerFoot: css.class({
+    display: 'flex',
+    flex: 'none',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.5,
+    padding: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
   railButton: css.class({ position: 'relative', justifyContent: 'center' }),
   // A launcher's count (DSH's Inbox pill): over the rail button's top right corner, or at the end of the menu's row.
   railButtonBadge: css.class({ position: 'absolute', top: '-2px', right: '-4px' }),
@@ -217,21 +269,8 @@ export const shellStyles = {
     '& > span': { width: '12px', height: '12px' },
   }),
   sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
-  // The drawer's threads: rows like its controls, scrolling on their own so the app's controls stay reachable.
-  drawerThreads: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.25,
-    minHeight: 0,
-    overflowY: 'auto',
-    paddingBlock: 1,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-  }),
+  // The drawer's threads: rows like its controls, under the Threads heading; the drawer's body scrolls them.
+  drawerThreads: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   drawerThread: css.class({
     display: 'flex',
     boxSizing: 'border-box',
