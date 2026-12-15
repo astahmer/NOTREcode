@@ -631,6 +631,22 @@ describe('docks', () => {
     expect(Layouts.docksOf(current().layout).left.width).toBe(280)
   })
 
+  it('lets a dock drag past 640 px up to half the room between the sidebars, and no further', async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.PressedDockSplitter({ side: 'left', x: 264, y: 100 }))
+    send(LayoutMessage.PointerMoved({ x: 864, y: 100, target: null, extent: 0, width: 2000, height: 800, dockReach: 900 }))
+    expect(Layouts.docksOf(current().layout).left.width, 'past the old 640 px cap').toBe(864)
+    send(LayoutMessage.PointerMoved({ x: 1500, y: 100, target: null, extent: 0, width: 2000, height: 800, dockReach: 900 }))
+    expect(Layouts.docksOf(current().layout).left.width, 'stopped at half the room').toBe(900)
+    send(LayoutMessage.PointerReleased())
+    // The window shrank under a wide list: a drag may narrow it, never widen it.
+    send(LayoutMessage.PressedDockSplitter({ side: 'left', x: 900, y: 100 }))
+    send(LayoutMessage.PointerMoved({ x: 950, y: 100, target: null, extent: 0, width: 1200, height: 800, dockReach: 500 }))
+    expect(Layouts.docksOf(current().layout).left.width).toBe(900)
+    send(LayoutMessage.PointerMoved({ x: 800, y: 100, target: null, extent: 0, width: 1200, height: 800, dockReach: 500 }))
+    expect(Layouts.docksOf(current().layout).left.width).toBe(800)
+  })
+
   it("drops a tab on the dock's lower half, drags the splitter between the two groups, and restores it on cancel", async () => {
     const { send, current } = await docked()
     send(LayoutMessage.PressedTab({ panel: 'p2', x: 300, y: 10, button: 0 }))

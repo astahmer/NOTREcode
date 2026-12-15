@@ -377,6 +377,7 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
     loadDom.pipe(
       Effect.map(dom => {
         const size = dom.LayoutDom.rootSize()
+        const dockReach = dependencies.value === 'resizing' ? dom.LayoutDom.dockReach(path) : undefined
         return LayoutMessage.PointerMoved({
           x: event.clientX,
           y: event.clientY,
@@ -385,6 +386,7 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
           width: size.width,
           height: size.height,
           copy: tracking && dom.LayoutDom.copyHeld(event),
+          ...(dockReach === undefined ? {} : { dockReach }),
         })
       }),
     )
@@ -864,7 +866,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     if (gesture.value === 'resizing' && side !== undefined) {
       const start = context.startSizes[0] ?? 0
       const along = message.x - context.startX
-      return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: side === 'left' ? start + along : start - along }) })
+      const wanted = side === 'left' ? start + along : start - along
+      // A drag stops at half the room between the two sidebars; a list already wider (the window shrank) may only narrow.
+      const reach = message.dockReach !== undefined && message.dockReach > 0 ? Math.max(message.dockReach, Math.min(start, wanted)) : wanted
+      return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: Math.min(wanted, reach) }) })
     }
     if (gesture.value === 'resizing' && isBottomPath(context.path))
       return step({ ...model, gesture, layout: Layouts.resizeBottom(model.layout, { height: (context.startSizes[0] ?? 0) - (message.y - context.startY) }) })

@@ -100,8 +100,12 @@ export type Edge = typeof Edge.Type
 export const DockSide = Schema.Literals(['left', 'right'])
 export type DockSide = typeof DockSide.Type
 
-/** The narrowest and widest a dock's list draws, in pixels (a dock keeps pixels: a sidebar is not a share of the window). */
-export const dockWidthBounds = { minimum: 180, maximum: 640 } as const
+/**
+ * The narrowest and widest a dock's list is stored at, in pixels (a dock keeps pixels: a sidebar is not a share of the
+ * window). The maximum only bounds a stored value; a drag stops earlier, at half the room between the two sidebars
+ * (`PointerMoved.dockReach`).
+ */
+export const dockWidthBounds = { minimum: 180, maximum: 4096 } as const
 
 /**
  * A folder of rail items (an iOS home-screen folder): its tile sits where its first member sits in the dock's tab order

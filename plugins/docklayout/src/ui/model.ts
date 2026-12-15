@@ -214,6 +214,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
     extent: Schema.Number,
     width: Schema.Number,
     height: Schema.Number,
+    /** While a dock's list is resized, the widest it may draw: half the room between the two sidebars, in pixels. */
+    dockReach: Schema.optionalKey(Schema.Number),
     /** The copy key (⌘ on Apple, Ctrl elsewhere) is held. */
     copy: Schema.optionalKey(Schema.Boolean),
   },

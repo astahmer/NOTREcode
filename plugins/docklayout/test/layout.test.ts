@@ -225,7 +225,7 @@ describe('docks', () => {
 
   it('clamps a dock width to its bounds', () => {
     expect(Layouts.docksOf(Layouts.resizeDock(shell(), { side: 'left', width: 20 })).left.width).toBe(180)
-    expect(Layouts.docksOf(Layouts.resizeDock(shell(), { side: 'left', width: 2000 })).left.width).toBe(640)
+    expect(Layouts.docksOf(Layouts.resizeDock(shell(), { side: 'left', width: 5000 })).left.width).toBe(4096)
     expect(Layouts.resizeDock(shell(), { side: 'left', width: Number.NaN })).toEqual(shell())
   })
 

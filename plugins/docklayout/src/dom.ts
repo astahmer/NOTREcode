@@ -154,6 +154,20 @@ const branchExtent = (path: ReadonlyArray<number>): number => {
   return branch.getAttribute('data-orientation') === 'column' ? rect.height : rect.width
 }
 
+/**
+ * The widest the dock list at `path` (`-1` left, `-2` right) may draw: half the room between the two sidebars, that is
+ * half of its own list's width plus the main area's, which a drag of that list trades between them. `undefined` for
+ * any other path or when the dock is not drawn.
+ */
+const dockReach = (path: ReadonlyArray<number>): number | undefined => {
+  const side = path[0] === -1 ? 'left' : path[0] === -2 ? 'right' : undefined
+  if (side === undefined) return undefined
+  const list = document.querySelector(`[data-wb-dock-stack="${side}"]`)
+  const center = document.querySelector('[data-wb-center]')
+  if (list === null || center === null) return undefined
+  return Math.floor((list.getBoundingClientRect().width + center.getBoundingClientRect().width) / 2)
+}
+
 /** The whole layout, sidebars included: floating rects are fractions of it. */
 const rootSize = () => {
   const rect = document.querySelector('[data-wb-root]')?.getBoundingClientRect()
@@ -218,4 +232,4 @@ const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAg
 const copyHeld = (event: MouseEvent | KeyboardEvent) => (apple ? event.metaKey : event.ctrlKey)
 
 /** Reading the drawn layout during a gesture. */
-export const LayoutDom = { dropTargetAt, branchExtent, rootSize, copyHeld, menuPlacement, placeMenu, edgeBandTarget }
+export const LayoutDom = { dropTargetAt, branchExtent, dockReach, rootSize, copyHeld, menuPlacement, placeMenu, edgeBandTarget }
