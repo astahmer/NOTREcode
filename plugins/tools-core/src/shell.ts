@@ -18,6 +18,7 @@ import {
 } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
 import { publishShellOsc } from './notification.ts'
+import { withoutContextVariables } from './context-env.ts'
 import type { Resolver } from './workspace.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -203,7 +204,7 @@ const secretName = /SECRET|TOKEN|PASSW|PASSPHRASE|API_?KEY|ACCESS_?KEY|PRIVATE_?
 const keptNames = new Set(['SSH_AUTH_SOCK'])
 
 const withoutSecrets = (environment: Record.ReadonlyRecord<string, string | undefined>) =>
-  Record.filter(environment, (value, name): value is string => value !== undefined && !(secretName.test(name) && !keptNames.has(name)))
+  Record.filter(withoutContextVariables(environment), (_value, name) => !(secretName.test(name) && !keptNames.has(name)))
 
 interface Outcome {
   readonly status: ShellStatus

@@ -80,7 +80,7 @@ export const workspaceKernel = (
     ])
   })
 
-/** What a server started without `--project` loads: threads and the VCS graph alone, no file tools or workspaces. */
+/** A fixture with threads and the VCS graph alone, without file tools or workspaces. */
 export const vcsGraphKernel = Effect.gen(function* () {
   const jj = yield* executable('jj')
   const git = yield* executable('git')

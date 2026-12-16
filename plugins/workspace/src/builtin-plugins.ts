@@ -22,19 +22,16 @@ export const workspaceEntryPlugin = (config: WorkspaceConfig) =>
       return yield* workspacePlugin({
         pullRequests: config.pullRequests,
         trailerDirectory: `${home}/shell-trailers`,
-        autoWorkspace:
-          project === null
-            ? undefined
-            : {
-                projectRoot: project,
-                when: scope =>
-                  scope.thread === undefined
-                    ? Effect.succeed(config.autoWorkspace ?? false)
-                    : Effect.map(
-                        resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
-                        Option.getOrElse(() => config.autoWorkspace ?? false),
-                      ),
-              },
+        autoWorkspace: {
+          projectRoot: project ?? undefined,
+          when: scope =>
+            scope.thread === undefined
+              ? Effect.succeed(config.autoWorkspace ?? false)
+              : Effect.map(
+                  resolveSetting({ key: 'workspace.autoWorkspace', threadId: scope.thread, schema: Schema.Boolean, threadOnly: true }),
+                  Option.getOrElse(() => config.autoWorkspace ?? false),
+                ),
+        },
       }).setup
     }),
   })

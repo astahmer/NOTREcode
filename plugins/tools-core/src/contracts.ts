@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 
 const mutates = 'Mutates the workspace: runs only when the user asked for this change.'
 
@@ -82,6 +82,18 @@ export class InvalidPattern extends Schema.TaggedError<InvalidPattern>()('Invali
   pattern: Schema.String,
   message: Schema.String,
   hint: Schema.String,
+}) {}
+
+/** A thread has no workspace and the runtime has no project to fall back on: no file or shell tool can resolve a root. */
+export class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {
+  message: Schema.String,
+  hint: Schema.String.pipe(
+    Schema.withConstructorDefault(
+      Effect.succeed(
+        'Create a workspace for this thread (`workspaces.create`), or set an absolute project folder on it (`notre threads set-project <thread> <folder>`).',
+      ),
+    ),
+  ),
 }) {}
 
 export class FsFailure extends Schema.TaggedError<FsFailure>()('FsFailure', {

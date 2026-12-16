@@ -2,13 +2,19 @@ import { Host, type HostShape } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
-import { Context, Effect, Option, Schema } from 'effect'
+import { Context, Effect, Option, Record, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
 
 /** The variables a turn's shell commands see, so a nested `notre` call targets the same thread, run and project by default. */
 export const contextVariables = ['NOTRE_THREAD_ID', 'NOTRE_RUN_ID', 'NOTRE_PROJECT', 'NOTRE_WORKSPACE', 'NOTRE_HOME', 'NOTRE_CLI'] as const
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+const reserved = new Set<string>(contextVariables)
+
+/** The environment without the context variables this plugin sets per command: a daemon's inherited values never leak. */
+export const withoutContextVariables = (environment: Record.ReadonlyRecord<string, string | undefined>): Record.ReadonlyRecord<string, string> =>
+  Record.filter(environment, (value, name): value is string => value !== undefined && !reserved.has(name))
 
 /** How a nested call reaches this CLI: the compiled binary itself, or `node <entry>` when running from a script (sources or the bundle). */
 const cliCommand = (host: HostShape): string => {
@@ -50,7 +56,7 @@ const installationHome: Effect.Effect<Option.Option<string>> = Effect.flatMap(Ke
  * the runs scope, the workspace root out of `workspace.root`, the home out of `runtime.info`. A kernel that carries none
  * of them (a one-shot `notre` command outside a turn, a plugin test) exports what it has and nothing else.
  */
-export const contextEnv = Effect.fn('context env')(function* (options: { readonly project: string }) {
+export const contextEnv = Effect.fn('context env')(function* (options: { readonly project?: string | undefined }) {
   const cli = cliCommand(yield* Host)
   const home = yield* Effect.cached(installationHome)
 
@@ -63,17 +69,19 @@ export const contextEnv = Effect.fn('context env')(function* (options: { readonl
         const invocation = yield* CurrentInvocation
         const run = yield* Effect.serviceOption(RunScope)
         const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
+        const project = invocation.scope.project ?? (invocation.scope.thread === undefined ? options.project : undefined)
         const values: ReadonlyArray<readonly [string, string | undefined]> = [
           ['NOTRE_THREAD_ID', invocation.scope.thread],
           ['NOTRE_RUN_ID', Option.getOrUndefined(Option.map(run, scope => scope.runId))],
-          ['NOTRE_PROJECT', invocation.scope.project ?? options.project],
+          ['NOTRE_PROJECT', project],
           ['NOTRE_WORKSPACE', Option.getOrUndefined(Option.map(root, found => found.root))],
           ['NOTRE_HOME', Option.getOrUndefined(yield* home)],
           ['NOTRE_CLI', cli],
         ]
         const exports = values.flatMap(([name, value]) => (value === undefined ? [] : [`export ${name}=${quote(value)};`]))
+        const prefix = [`unset ${contextVariables.join(' ')};`, ...exports].join(' ')
         return yield* next({
-          command: `${exports.join(' ')} ${input.command}`,
+          command: `${prefix} ${input.command}`,
           ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
           ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
           ...(input.background === undefined ? {} : { background: input.background }),

@@ -2,6 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import type { SharedServerEnvironmentShape } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, Option, Schema } from 'effect'
+import { withoutContextVariables } from './context-env.ts'
 import { shellEnvironment } from './contracts.ts'
 
 /**
@@ -35,9 +36,9 @@ export const sharedServerEnvironment = (sessions: SharedServerEnvironmentShape) 
       Effect.gen(function* () {
         const invocation = yield* CurrentInvocation
         const bound = sessions.envFor(invocation.scope.thread)
-        if (Option.isSome(bound)) return { env: bound.value }
+        if (Option.isSome(bound)) return { env: withoutContextVariables(bound.value) }
         const project = sessions.projectEnv(invocation.scope.project)
-        if (Option.isSome(project)) return { env: project.value }
+        if (Option.isSome(project)) return { env: withoutContextVariables(project.value) }
         if (Option.isSome(previous)) return yield* previous.value({})
         return yield* Effect.die(
           new MissingDefaultEnvironment({

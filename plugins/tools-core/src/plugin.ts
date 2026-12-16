@@ -16,9 +16,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
-import { Effect, Option, Record } from 'effect'
+import { Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { anyPathOperations, shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
+import { anyPathOperations, shellEnvironment, toolOperations, WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
@@ -27,7 +27,7 @@ import { makeReadReceiptStore } from './read-receipts-store.ts'
 import { revealFile } from './reveal-file.ts'
 import { type ResolvedSandbox, resolveSandbox, type SandboxOptions } from './sandbox-settings.ts'
 import { sandboxContributions } from './sandbox.ts'
-import { contextEnv } from './context-env.ts'
+import { contextEnv, withoutContextVariables } from './context-env.ts'
 import { sharedServerEnvironment } from './shared-server-environment.ts'
 import { type ShellOptions, shellContributions } from './shell.ts'
 import { folderAsk, toolBodies, toolViews } from './tool-views.ts'
@@ -44,7 +44,7 @@ export interface ToolsCoreOptions {
    * Export the calling turn's context (`NOTRE_THREAD_ID`, `NOTRE_RUN_ID`, …) into every `shell.run`, so a nested `notre` call
    * targets the same run and project. Off by default: a kernel that is not the CLI's exports nothing.
    */
-  readonly turnContext?: { readonly project: string } | undefined
+  readonly turnContext?: { readonly project?: string | undefined } | undefined
   /** The installation's own identity: the one caller `fs.reveal` opens a file manager for. Default `{ id: 'local', kind: 'human' }`. */
   readonly localParticipant?: Participant | undefined
   /**
@@ -71,7 +71,7 @@ export const processEnvironment = () =>
       Effect.gen(function* () {
         const env = yield* (yield* Host).env
 
-        return { env: Record.filter(env, (value): value is string => value !== undefined) }
+        return { env: withoutContextVariables(env) }
       }),
   })
 
@@ -96,15 +96,23 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const limits = { ...defaultLimits, ...options.limits }
       const resolve = yield* makeResolver
       // A thread started in a folder (`threads.create` with an absolute project, checked there) works in that folder;
-      // every other call works in the installation's own root. A folder deleted since makes the tools refuse with a
-      // recovery hint, never fall back to another directory.
+      // a thread-bound call never falls back to the daemon's boot root. A standalone call keeps the production root when
+      // the runtime has one. A thread with neither a workspace nor a project fails only its own tool calls.
       const root = contribute(workspaceRoot).impl({
         name: 'installation-root',
         strength: 'default',
         run: () =>
-          Effect.map(CurrentInvocation, invocation => {
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
             const project = invocation.scope.project
-            return { root: project !== undefined && project.startsWith('/') ? project : workspace.root }
+            if (project !== undefined && project.startsWith('/')) return { root: project }
+            if (invocation.scope.thread === undefined && workspace.root !== null) return { root: workspace.root }
+
+            return yield* Effect.die(
+              new WorkspaceRootMissing({
+                message: 'workspace.root: this thread has no workspace and no project folder to work in',
+              }),
+            )
           }),
       })
       const reads = contribute(workspaceReadRoots).impl({

@@ -32,25 +32,41 @@ describe('workspace records', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.live("workspace.root serves the calling thread's workspace, even a missing one, and falls back to the installation root without one", () =>
-    Effect.gen(function* () {
-      const kernel = yield* workspaceKernel()
-      const store = makeStore(yield* SqlClient.SqlClient)
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const directory = yield* fs.makeTempDirectoryScoped()
-      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] })
-      // A record whose folder is gone stays the root: falling back would let the thread's tools edit the project checkout.
-      const gone = path.join(directory, 'gone')
-      yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: gone, base: 'main', vcs: 'jj' as const, createdAt: 2, repos: [] })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: gone })
-      const refused = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'x.txt', content: 'x' }).pipe(withInvocation(asThread('t2'))))
-      assert.strictEqual(refused._tag, 'FsFailure')
-      if (refused._tag === 'FsFailure') assert.include(refused.hint, 'workspaces.remove')
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))), { root: installationRoot })
-      assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
-    }).pipe(Effect.provide(services)),
+  it.live(
+    "workspace.root serves the calling thread's workspace or project, fails a folderless thread, and keeps the installation root for standalone calls",
+    () =>
+      Effect.gen(function* () {
+        const kernel = yield* workspaceKernel()
+        const store = makeStore(yield* SqlClient.SqlClient)
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped()
+        yield* store.insert({
+          thread: 't1',
+          project: '/project',
+          name: 'thread-t1',
+          path: directory,
+          base: 'main',
+          vcs: 'jj' as const,
+          createdAt: 1,
+          repos: [],
+        })
+        // A record whose folder is gone stays the root: falling back would let the thread's tools edit the project checkout.
+        const gone = path.join(directory, 'gone')
+        yield* store.insert({ thread: 't2', project: '/project', name: 'thread-t2', path: gone, base: 'main', vcs: 'jj' as const, createdAt: 2, repos: [] })
+        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t1'))), { root: directory })
+        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t2'))), { root: gone })
+        const refused = yield* Effect.flip(kernel.invoke(fsWrite, { path: 'x.txt', content: 'x' }).pipe(withInvocation(asThread('t2'))))
+        assert.strictEqual(refused._tag, 'FsFailure')
+        if (refused._tag === 'FsFailure') assert.include(refused.hint, 'workspaces.remove')
+        const folderless = yield* Effect.exit(kernel.invoke(workspaceRoot, {}).pipe(withInvocation(asThread('t3'))))
+        assert.isTrue(Exit.isFailure(folderless))
+        if (Exit.isFailure(folderless)) {
+          const defect = Cause.squash(folderless.cause)
+          assert.strictEqual(typeof defect === 'object' && defect !== null && '_tag' in defect ? defect._tag : undefined, 'WorkspaceRootMissing')
+        }
+        assert.deepStrictEqual(yield* kernel.invoke(workspaceRoot, {}), { root: installationRoot })
+      }).pipe(Effect.provide(services)),
   )
 
   it.live("workspace.root answers the thread's project folder even when no installation default is registered", () =>
