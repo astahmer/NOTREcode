@@ -63,6 +63,22 @@ export const shellStyles = {
       // 812-point window; the band under it, where the home indicator sits, belongs to iOS and no box reaches it (a shell
       // pinned to 100lvh was cut at 812). `theme-boot.js` marks that window short: the shell then adds no bottom inset.
       ':root[data-ios-short] &': { paddingBottom: 0 },
+      // The status bar's band is one solid strip, fixed over everything but dialogs (a theme's snowfall, z 25, included).
+      // iOS 26 Safari tints that band from a fixed element touching the top edge and blurs whatever moves under it when
+      // that element is see-through: a theme's full-window overlay (the Christmas snow) read as a blur over the top.
+      '&::before': {
+        content: '""',
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 35,
+        backgroundColor: 'bg',
+        pointerEvents: 'none',
+        $raw: { height: 'env(safe-area-inset-top)' },
+      },
+      // The open drawer's head starts under the band: the band takes the drawer's colour.
+      '&[data-sidebar="open"]::before': { backgroundColor: 'bg-sidebar' },
     },
   }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
