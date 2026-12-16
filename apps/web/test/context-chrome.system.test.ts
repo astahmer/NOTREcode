@@ -70,8 +70,8 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
     if (viewport.width < 768) {
       const shown = page.locator(`[data-thread-panel="${thread}"] #thread-title`, { hasText: title })
       for (let attempt = 0; attempt < 3; attempt++) {
-        yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-        yield* Effect.promise(() => page.locator(`#drawer-thread-${thread}`).first().click())
+        yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
+        yield* Effect.promise(() => page.locator(`#threads li[data-thread="${thread}"] button`).first().click())
         const opened = yield* Effect.promise(() =>
           shown.waitFor({ timeout: 10_000 }).then(
             () => true,

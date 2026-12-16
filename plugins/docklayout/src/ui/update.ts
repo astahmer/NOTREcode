@@ -1201,9 +1201,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return step(mode, shown === undefined ? [] : [RevealSelector.make({ selector: tabSelector(shown.id, mode.phone) })])
       },
       // A plugin reload registers its bodies again: a drawn one stays drawn while its next body loads
-      // (make-before-break); an unregistered one is forgotten, so its placeholder asks for the code again.
+      // (make-before-break); an unregistered one is forgotten, so its placeholder asks for the code again. The
+      // layout's own chunks (`docklayout:…`, the rail popovers, the close prompt) are no plugin's and stay loaded: a
+      // placeholder that already fetched one is never asked again (the phone's More sheet stayed on its spinner).
       ChangedKinds: message => {
-        const loaded = model.loaded.filter(key => registry.loaded(key) !== undefined)
+        const loaded = model.loaded.filter(key => key.startsWith('docklayout:') || registry.loaded(key) !== undefined)
         return step(
           { ...model, kinds: message.version, loaded },
           loaded.filter(key => registry.stale(key)).map(key => LoadBody.make({ key })),

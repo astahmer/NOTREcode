@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { RowKind } from '@notrecode/runtime-contracts/ui'
 import { Effect, Fiber, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { longPress, menuLongPress, type MenuTarget } from '../src/web/shell/row-press.ts'
+import { longPress, menuLongPress, type MenuTarget, ownMenuLongPress } from '../src/web/shell/row-press.ts'
 
 /**
  * A quick tap on a row opened its actions sheet 500 ms later (dogfood 2026-12-05 d-phone #1): the lift came before the
@@ -105,6 +105,51 @@ describe('a menu long press on a switcher tab or a rail item', () => {
       assert.deepStrictEqual(yield* held('switch-title', () => undefined), [{ _tag: 'Switch', panel: 'p2' }])
       assert.deepStrictEqual(yield* held('rail-title', () => undefined), [{ _tag: 'RailTab', panel: 'p3' }])
       assert.deepStrictEqual(yield* held('folder-title', () => undefined), [{ _tag: 'RailFolder', folder: 'f1' }])
+    }),
+  )
+})
+
+/**
+ * A row that draws its own menu for a right click (the thread list's: Pin, Done, Snooze, More) gets that menu from a held
+ * finger, not the generic sheet of its operations: the phone's row has no ⋯ (visual council round 7).
+ */
+describe('a long press on a row with its own menu', () => {
+  it.effect('asks the row for its menu with a contextmenu and opens no sheet', () =>
+    Effect.gen(function* () {
+      document.body.innerHTML = '<ul><li data-thread="t1" data-press-menu><span id="own-title">Fix the tests</span></li></ul>'
+      const target = document.getElementById('own-title') ?? document.body
+      const asked = yield* Ref.make(0)
+      document.querySelector('li')?.addEventListener('contextmenu', () => Effect.runSync(Ref.update(asked, n => n + 1)))
+      const sheets = yield* Ref.make<ReadonlyArray<unknown>>([])
+      const lookup = {
+        kinds: () =>
+          [
+            {
+              _tag: 'RowKind',
+              plugin: 'threads',
+              id: 'threads.thread',
+              kind: 'thread',
+              title: 'Thread',
+              attribute: 'data-thread',
+              fields: ['threadId'],
+              rowActions: [],
+            },
+          ] as const,
+        editable: () => false,
+      }
+      const fibers = [
+        yield* longPress(lookup as never).pipe(
+          Stream.runForEach(press => Ref.update(sheets, all => [...all, press.row])),
+          Effect.forkChild,
+        ),
+        yield* ownMenuLongPress.pipe(Stream.runDrain, Effect.forkChild),
+      ]
+      yield* Effect.yieldNow
+      target.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true, isPrimary: true, clientX: 10, clientY: 10 }))
+      yield* TestClock.adjust('600 millis')
+      for (const fiber of fibers) yield* Fiber.interrupt(fiber)
+      assert.strictEqual(yield* Ref.get(asked), 1, 'the row heard one contextmenu')
+      assert.deepStrictEqual(yield* Ref.get(sheets), [], 'no sheet of operations')
     }),
   )
 })

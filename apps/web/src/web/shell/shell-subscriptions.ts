@@ -138,7 +138,10 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
       Effect.tap(chunk => Effect.sync(() => (rowPress = chunk))),
       Effect.map(chunk =>
         Stream.merge(
-          chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed }))),
+          Stream.merge(
+            chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed }))),
+            Stream.mergeAll([chunk.ownMenuLongPress, chunk.rowSwipe, chunk.sheetDrag, chunk.keyboardFlick, chunk.composerHold], { concurrency: 'unbounded' }),
+          ),
           chunk.menuLongPress.pipe(
             Stream.map(pressed =>
               ShellMessage.GotPanelsMessage({

@@ -87,11 +87,8 @@ describe('web: a new thread switches at once while its workspace is set up', () 
             yield* fs.remove(gate, { force: true }).pipe(Effect.ignore)
             const page = yield* session.open(pass.viewport)
             if (pass.viewport.touch === true) {
-              // A phone folds the folder chip into the composer's ⋯, which opens the same picker; its pick shows in the
-              // start bar's Where button instead of the chip.
-              yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
-              yield* seeVisible(page, '[data-more-entry="page:folder"]', 10_000)
-              yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
+              // A phone keeps the folder chip in the start bar, beside the Where button its pick fills.
+              yield* Effect.promise(() => page.locator(`${row} [data-project-chip]`).tap())
               yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
               yield* seeVisible(page, `${row} button[data-start-where]`, 15_000)
             } else {

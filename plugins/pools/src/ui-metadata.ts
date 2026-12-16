@@ -15,8 +15,9 @@ export const poolsPanel = {
   plugin: 'pools',
   id: 'pools',
   title: 'Pools',
+  category: 'system',
   description: 'Accounts shared between installations, their leases and ledger.',
-  icon: 'users',
+  icon: 'database',
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/pools/ui/pools' },
 } satisfies UiContribution

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { expect, type Page } from '@playwright/test'
-import { notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { notreCli, openMenu, openSession, platform, seeAttached, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * DSH's rail foot (owner round 4, r4-img3/4): 30 px icon controls, each named by a dark tip beside the rail on hover and
@@ -123,34 +123,27 @@ describe('web: the rail foot tips', () => {
           yield* seeVisible(page, '#backlog')
           yield* Effect.promise(() => page.close())
 
-          // A phone draws no rail: the same items are the menu drawer's rows, in words.
+          // A phone draws no rail: the same items are the More sheet's rows, in words. Notifications is the bottom bar's
+          // Inbox, so the sheet does not list it twice (`chrome.ts`, visual council round 3).
           const small = yield* open(phone)
           yield* openMenu(small, phone)
           yield* seeVisible(small, '#sidebar #open-board')
-          yield* seeVisible(small, '#sidebar #open-notifications')
+          yield* seeVisible(small, '#phone-nav-inbox')
+          assert.isFalse(yield* Effect.promise(() => small.locator('#sidebar #open-notifications').isVisible()), 'the bar holds the inbox')
           const rows = yield* Effect.promise(() =>
             small
-              .locator('#sidebar #open-board, #sidebar #open-notifications, #sidebar #open-settings')
+              .locator('#sidebar #open-board, #sidebar #open-settings')
               .evaluateAll(nodes => nodes.map(node => ({ id: node.id, words: node.textContent, height: node.getBoundingClientRect().height }))),
           )
           assert.deepStrictEqual(
             rows.map(row => [row.id, row.words]),
             [
               ['open-board', 'Board'],
-              ['open-notifications', 'Notifications'],
               ['open-settings', 'Settings'],
             ],
           )
           for (const row of rows) assert.isAtLeast(row.height, 44, `${row.id} is a 44 px row under a finger`)
           yield* paths.shoot(small, 'rail-foot/rail-foot-phone.png')
-          // Notifications opens the inbox as a sheet over the menu (owner round 11, `inbox-popover.system.test.ts`); what
-          // the sheet opens puts the menu away.
-          yield* Effect.promise(() => small.locator('#sidebar #open-notifications').click())
-          yield* seeVisible(small, '[data-inbox-popover][role="dialog"]')
-          yield* Effect.promise(() => small.locator('[data-inbox-popover] [data-inbox-open-tab]').click())
-          yield* seeAttached(small, '#notification-inbox')
-          yield* seeAttached(small, '[data-sidebar="closed"]')
-          yield* seeGone(small, '[data-sidebar="open"]')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, three CLI calls and three Chromium pages.

@@ -68,6 +68,7 @@ describe('Deliverables on Effect UI', () => {
         plugin: 'artifacts',
         id: 'deliverables',
         title: 'Deliverables',
+        category: 'work',
         description: 'Files agents stored or a message attached, with a preview of each.',
         icon: 'package',
         multiple: true,

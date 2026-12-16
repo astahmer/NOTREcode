@@ -146,19 +146,22 @@ const element = (host: Element, selector: string): HTMLElement => {
 }
 
 describe('the approval card on a phone', () => {
-  it.effect('stacks its three answers full width at 390, each a 44 px target, and keeps one row without the phone condition', () =>
-    Effect.gen(function* () {
-      const host = yield* mounted('rc-phone-targets', parked('notes.txt'))
-      const row = drawn(element(host, '#approval-actions'))
-      assert.include(row.phone, 'flex-direction:column', 'the row stacks under the phone condition')
-      assert.include(row.base, 'flex-direction:row', 'a wide screen keeps one row')
-      for (const id of ['#reject', '#approve-thread', '#approve']) {
-        const answer = drawn(element(host, id))
-        assert.include(answer.phone, 'width:100%', `${id} takes the width of the card under the phone condition`)
-        assert.include(answer.phone, 'min-height:44px', `${id} is a 44 px target under the phone condition`)
-        assert.notInclude(answer.base, 'width:100%', `${id} keeps its own width on a wide screen`)
-      }
-    }).pipe(Effect.scoped),
+  it.effect(
+    'puts Reject and Allow once side by side at 390 over Allow for this thread, each a 44 px target, and keeps one row without the phone condition',
+    () =>
+      Effect.gen(function* () {
+        const host = yield* mounted('rc-phone-targets', parked('notes.txt'))
+        const row = drawn(element(host, '#approval-actions'))
+        assert.include(row.phone, 'display:grid', 'two columns under the phone condition')
+        assert.include(row.phone, 'grid-template-columns:1fr 1fr', 'two halves')
+        assert.include(row.base, 'flex-direction:row', 'a wide screen keeps one row')
+        for (const id of ['#reject', '#approve-thread', '#approve']) {
+          const answer = drawn(element(host, id))
+          assert.include(answer.phone, 'width:100%', `${id} takes the width of the card under the phone condition`)
+          assert.include(answer.phone, 'min-height:44px', `${id} is a 44 px target under the phone condition`)
+          assert.notInclude(answer.base, 'width:100%', `${id} keeps its own width on a wide screen`)
+        }
+      }).pipe(Effect.scoped),
   )
 
   it.effect('a question wait keeps Answer then Skip on one row at 390, each a 44 px half of it', () =>

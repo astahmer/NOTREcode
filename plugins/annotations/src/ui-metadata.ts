@@ -39,6 +39,7 @@ export const annotationsPanel = {
   plugin: 'annotations',
   id: 'annotations',
   title: 'Annotations',
+  category: 'work',
   description: 'The passages you quoted in this thread, with your comments, waiting for your next message.',
   icon: 'chat',
   params: ['threadId'],

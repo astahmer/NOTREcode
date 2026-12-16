@@ -101,18 +101,15 @@ describe('web: start a thread in any folder', () => {
           yield* notreCli(session.home, ['projects', 'add', project])
           const page = yield* session.open(phone)
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
-          // A phone folds the folder chip into the composer's ⋯; the menu opens the same picker.
-          yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
-          yield* seeVisible(page, '[data-more-entry="page:folder"]', 10_000)
-          yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
+          // A phone keeps the folder chip in the start bar under the composer; it opens the picker as a sheet.
+          yield* Effect.promise(() => page.locator('[data-part="start-bar-row"] [data-project-chip]').tap())
           yield* seeVisible(page, `[data-folder-option="pick:${project}"]`, 10_000)
           const box = yield* Effect.promise(() => page.locator('[data-project-picker="choose"]').boundingBox())
           assert.isNotNull(box)
           assert.strictEqual(Math.round((box?.x ?? -1) + (box?.width ?? 0)), phone.width, 'the sheet spans the phone’s width')
           yield* session.paths.shoot(page, 'project-picker/folder-chip-phone.png')
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
-          yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
-          yield* seeText(page, '[data-more-entry="page:folder"]', 'acme-app')
+          yield* seeText(page, '[data-part="start-bar-row"] [data-project-chip]', 'acme-app')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium and one CLI write.

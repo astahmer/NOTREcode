@@ -10,6 +10,7 @@ export const boardsPanel = {
   plugin: 'whiteboard',
   id: 'whiteboard',
   title: 'Whiteboards',
+  category: 'work',
   description: 'Excalidraw boards you and your agents draw on.',
   icon: 'pencil',
   multiple: true,

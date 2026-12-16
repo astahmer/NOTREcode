@@ -36,7 +36,9 @@ const badgeOf = (options: {
   if (options.registered && options.kind?.badge === undefined) return undefined
   const badge = options.counts[options.id]
   if (badge === undefined || badge.count <= 0) return undefined
-  return { count: badge.count, tone: options.kind?.badge?.tone ?? badge.tone }
+  // A badge whose tone follows its answer (`dangerField`) keeps the tone its count was read with.
+  const declared = options.kind?.badge
+  return { count: badge.count, tone: declared?.dangerField === undefined ? (declared?.tone ?? badge.tone) : badge.tone }
 }
 
 export class PanelBadgeCounts {

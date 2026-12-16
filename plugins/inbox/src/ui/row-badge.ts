@@ -112,6 +112,8 @@ const styles = {
     fontWeight: 'medium',
     lineHeight: 'snug',
     whiteSpace: 'nowrap',
+    // A phone's count is filled, as Slack's and Mail's are: the eye finds it without reading (visual council round 2).
+    phone: { backgroundColor: 'accent', color: 'bg', fontWeight: 'semibold' },
   }),
 }
 

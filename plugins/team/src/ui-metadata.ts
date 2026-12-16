@@ -6,6 +6,7 @@ export const teamPanel = {
   plugin: 'team',
   id: 'team',
   title: 'Team',
+  category: 'people',
   icon: 'users',
   multiple: false,
   description: 'Who works in this installation and what each is doing.',

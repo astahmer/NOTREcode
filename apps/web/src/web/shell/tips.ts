@@ -111,6 +111,8 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         let shownFor: Element | null = null
         /** The tipped element under the pointer, kept across a press (which hides the bubble but not the hover). */
         let hovered: HTMLElement | null = null
+        /** The tipped element a touch last pressed: it is neither hovered nor focused, yet its Copy → Copied must show. */
+        let pressed: HTMLElement | null = null
         /** When the last shown tip hid: a tip asked for soon after shows at once. */
         let lastHiddenAt: number | null = null
         const hide = () => {
@@ -152,11 +154,16 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         }
         const onFocus = (event: Event) => {
           const target = targetOf(event)
-          // A keyboard's focus shows the tip at once; a click's focus does not (the pointer already saw it).
-          if (target === null || !target.matches(':focus-visible')) return
+          // A keyboard's focus shows the tip at once; a click's focus does not (the pointer already saw it). A touch
+          // screen shows none: a sheet that hands its first row the focus on open drew a bubble over the next row.
+          if (target === null || !target.matches(':focus-visible') || globalThis.matchMedia?.('(hover: none)').matches === true) return
           hide()
           // A popover that closes or opens hands the focus over inside its own show: the bubble shows once that is done.
           queueMicrotask(() => (document.activeElement === target ? show(target) : undefined))
+        }
+        const onPress = (event: PointerEvent) => {
+          pressed = tipHovers(event.pointerType) ? null : targetOf(event)
+          hide()
         }
         const onKey = (event: KeyboardEvent) => (event.key === 'Escape' ? hide() : undefined)
         // A control that answers a press by renaming itself (Copy → Copied) says so in its tip at once.
@@ -164,15 +171,17 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           for (const record of records) {
             const target = record.target
             if (!(target instanceof HTMLElement) || target.dataset['tip'] === record.oldValue) continue
-            if (target === hovered || target === document.activeElement) {
+            if (target === hovered || target === document.activeElement || target === pressed) {
               hide()
               show(target)
+              // A touch has no pointer leaving to hide it: the answer stays long enough to read.
+              if (target === pressed) timer = globalThis.setTimeout(hide, 1500)
             }
           }
         })
         renamed.observe(document.body, { subtree: true, attributes: true, attributeFilter: Array.of('data-tip'), attributeOldValue: true })
         document.addEventListener('pointerover', onOver, { passive: true })
-        document.addEventListener('pointerdown', hide, { passive: true, capture: true })
+        document.addEventListener('pointerdown', onPress, { passive: true, capture: true })
         document.addEventListener('focusin', onFocus)
         document.addEventListener('focusout', hide)
         document.addEventListener('scroll', hide, { passive: true, capture: true })
@@ -181,7 +190,7 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           hide()
           renamed.disconnect()
           document.removeEventListener('pointerover', onOver)
-          document.removeEventListener('pointerdown', hide, { capture: true })
+          document.removeEventListener('pointerdown', onPress, { capture: true })
           document.removeEventListener('focusin', onFocus)
           document.removeEventListener('focusout', hide)
           document.removeEventListener('scroll', hide, { capture: true })

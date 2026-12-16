@@ -9,6 +9,7 @@ export const tasksPanel = {
   plugin: 'task-collab',
   id: 'task-collab.tasks',
   title: 'Tasks',
+  category: 'work',
   description: 'Backlog items published for other installations.',
   icon: 'listChecks',
   multiple: false,

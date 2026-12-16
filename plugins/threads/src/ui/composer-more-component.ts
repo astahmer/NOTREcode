@@ -178,6 +178,8 @@ const MoreDef = Html.component({
   model: Schema.Struct({
     open: Schema.Boolean,
     entries: Schema.Array(Entry),
+    /** The plugins' entries were read once: a new thread's menu with none to offer draws no ⋯ at all. */
+    loaded: Schema.Boolean,
     error: Schema.String,
     folder: Schema.NullOr(FoldedFolder),
     /** `null` when the row draws the usage ⓘ; else whether its meter line is on, as this menu's entry toggles it. */
@@ -190,7 +192,8 @@ const MoreDef = Html.component({
 const sectionOrder = ['thread', 'commands', 'mcp']
 
 const ComposerMoreNoDeps = MoreDef.make({
-  init: $ => $.set({ open: false, entries: [], error: '', folder: null, meter: null }),
+  // The entries are read at once too, so a new thread's composer knows whether its ⋯ has anything to offer.
+  init: $ => $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null }).run(LoadEntries.make()),
   update: {
     Toggled: ($, { open }) =>
       open
@@ -198,7 +201,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(LoadEntries.make())
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
-    Loaded: ($, { entries }) => $.evolve({ entries }),
+    Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
     Folded: ($, { folder, meter }) => $.evolve({ folder, meter }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     Picked: ($, { value }) => {
@@ -231,6 +234,9 @@ const ComposerMoreNoDeps = MoreDef.make({
       ...pageEntries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled })),
     ]
     const iconOf = (name: string) => (isMask(name) ? iconMasks[name] : iconMasks.dots)
+    // A new thread whose menu holds nothing (no plugin entry, its folder chip in sight) draws no ⋯: an empty menu was a
+    // dead tap on a phone (owner, 2026-12-16).
+    if (h.props.threadId === '' && model.loaded && items.length === 0 && !model.open) return h.span.children()
     return Menu(h, {
       key: 'composer-more',
       props: { open: model.open, id: `${h.props.id}-menu`, items, side: 'top', align: 'end' },

@@ -109,7 +109,7 @@ const openView = (page: Page, tools: Effect.Success<ReturnType<typeof servedPair
 
 const openSettings = (page: Page, viewport: (typeof viewports)[number]) =>
   Effect.promise(async () => {
-    if (viewport.touch) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    if (viewport.touch) await page.locator('#open-sidebar').click()
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     // Settings opens as a tab by default since fa6801be4: its section list is the same island in a tab or the dialog.
     await page.locator('#settings-sections-island').waitFor()

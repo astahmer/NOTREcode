@@ -85,9 +85,9 @@ describe('web: Land from the end of the turn', () => {
           yield* paths.shoot(page, 'turn-land/desktop-02-revisions.png')
 
           const small = yield* open(phone)
-          // A phone shows one panel: the drawer's thread row opens the thread in it.
-          yield* Effect.promise(() => small.locator('#open-sidebar').first().click())
-          yield* Effect.promise(() => small.locator(`#drawer-thread-${thread}`).first().click())
+          // A phone shows one panel: the Threads list's row (bottom bar) opens the thread in it.
+          yield* Effect.promise(() => small.locator('#phone-nav-threads').click())
+          yield* Effect.promise(() => small.locator(`#threads li[data-thread="${thread}"] button`).first().click())
           yield* seeText(small, `${offer} [data-turn-land-summary]`, '2 revisions to land into main')
           const box = yield* Effect.promise(() => small.locator(`${offer} [data-turn-land-button]`).boundingBox())
           assert.isAtLeast(Math.round(box?.height ?? 0), 44, 'Land is a 44 px target on a phone')

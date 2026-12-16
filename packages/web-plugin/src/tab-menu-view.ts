@@ -2,7 +2,7 @@ import { type Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { Array, Effect, Schema } from 'effect'
-import { classes, truncate } from './design.ts'
+import { classes, popupHeight, truncate } from './design.ts'
 import { css } from '@notrecode/design/css'
 import { iconMasks, isMask } from './icons.ts'
 import { PaletteCommand, pageCommandId } from './palette-command.ts'
@@ -268,6 +268,7 @@ const styles = {
     '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
   }),
   popup: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
     gap: 'px',
@@ -376,7 +377,7 @@ export const TabMenuView = TabMenuDef.make({
               .children(...body(row), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
             inner
               .positioner(h.div.class(styles.positioner))
-              .children(inner.popup(h.div.class(styles.popup)).children(...entries.map(entry => item(inner, entry)))),
+              .children(inner.popup(h.div.class(classes(styles.popup, popupHeight))).children(...entries.map(entry => item(inner, entry)))),
           ),
       })
     const row = (menu: MenuParts, entry: Entry) => (entry.entries === undefined ? item(menu, entry) : submenu(menu, entry, entry.entries))
@@ -398,7 +399,7 @@ export const TabMenuView = TabMenuDef.make({
       view: (menu: MenuParts) =>
         menu.positioner(h.div.class(styles.positioner)).children(
           menu
-            .popup(h.div.class(styles.popup))
+            .popup(h.div.class(classes(styles.popup, popupHeight)))
             .attr('aria-label', 'Tab actions')
             .attr('data-tab-menu', props.facts.panel)
             .children(

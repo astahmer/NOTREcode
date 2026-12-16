@@ -9,6 +9,7 @@ export const messagesPanel = {
   plugin: 'agent-mail',
   id: 'agent-mail.messages',
   title: 'Agent messages',
+  category: 'agents',
   description: 'What agents sent each other, read or answered.',
   icon: 'mail',
   multiple: true,

@@ -17,6 +17,7 @@ export interface LeftoversPanelEntry {
   readonly title: string
   readonly description: string
   readonly keywords: string
+  readonly category?: 'agents' | 'work' | 'code' | 'system' | 'people'
   readonly icon: string
   /** Two panels keep their own grouping, filter and selection (writing plugins, rule 7). */
   readonly multiple: true
@@ -48,6 +49,7 @@ export const leftoversPanel = {
   plugin: 'leftovers',
   id: 'leftovers',
   title: 'Leftovers',
+  category: 'code',
   description: 'What the installation no longer needs: decide per copy — land its work, abandon it, or remove it.',
   keywords: 'cleanup leftovers stale worktrees workspaces abandoned disk land abandon remove',
   icon: 'trash',

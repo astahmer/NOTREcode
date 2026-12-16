@@ -54,7 +54,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   Approve: {},
   /** "Allow for this thread": approves and lets the same tool run unasked in this thread's later turns (D49). */
   ApproveForThread: {},
-  Reject: {},
+  /** `reason`: the person's words for the agent (`''`: none typed, the page's own line goes). */
+  Reject: { reason: Schema.String },
   /** Retry on the failed run's line, or `page.run.retry`: `runs.retry` runs the turn again from its journal. */
   Retry: {},
   Answered: { state: Schema.String, decided: Decided },
@@ -126,6 +127,8 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
     request: Schema.NullOr(Schema.String),
     /** "Allow for this thread" (D49). */
     remember: Schema.Boolean,
+    /** A rejection's words for the agent; `''` sends the page's own line. */
+    reason: Schema.String,
   },
   success: RunControlMessage,
 }) {
@@ -133,10 +136,15 @@ class AnswerApproval extends Command.Service<AnswerApproval>()('AnswerApproval',
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ runId, approval, approve, request, remember }) =>
+      return ({ runId, approval, approve, request, remember, reason }) =>
         (approve
           ? client.invoke(runsApprove, approveInput({ runId, approval, request, remember }))
-          : client.invoke(runsReject, { runId, approval, reason: 'rejected in the web UI', idempotencyKey: Intent.of('reject', runId, approval) })
+          : client.invoke(runsReject, {
+              runId,
+              approval,
+              reason: reason === '' ? 'rejected in the web UI' : reason,
+              idempotencyKey: Intent.of('reject', runId, approval),
+            })
         ).pipe(
           Effect.flatMap(result => {
             const decision = result.decision
@@ -330,7 +338,7 @@ const readQuestion = (model: RunControlModel): RunControlStep =>
         ],
       }
 
-const answer = (model: RunControlModel, approve: boolean, remember = false): RunControlStep =>
+const answer = (model: RunControlModel, approve: boolean, remember = false, reason = ''): RunControlStep =>
   model.pendingApproval === null || model.answering
     ? { model, commands: [] }
     : {
@@ -342,6 +350,7 @@ const answer = (model: RunControlModel, approve: boolean, remember = false): Run
             approve,
             request: approve ? (model.pendingApproval.request?.digest ?? null) : null,
             remember: approve && remember,
+            reason: approve ? '' : reason,
           }),
         ],
       }
@@ -394,7 +403,7 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         : { model, commands: [] },
     Approve: (): RunControlStep => answer(model, true),
     ApproveForThread: (): RunControlStep => answer(model, true, true),
-    Reject: (): RunControlStep => answer(model, false),
+    Reject: (message): RunControlStep => answer(model, false, false, message.reason),
     Retry: (): RunControlStep =>
       model.state !== 'failed' || model.answering || model.runId === ''
         ? { model, commands: [] }
@@ -518,7 +527,7 @@ const answerOf = (event: typeof RunControlEvents.Type, threadId: string): RunCon
     Declared: (event): RunControlMessage => RunControlMessage.RanDeclared({ command: event.command, input: event.input }),
     Approve: (): RunControlMessage => RunControlMessage.Approve(),
     ApproveForThread: (): RunControlMessage => RunControlMessage.ApproveForThread(),
-    Reject: (): RunControlMessage => RunControlMessage.Reject(),
+    Reject: (event): RunControlMessage => RunControlMessage.Reject({ reason: event.reason }),
     Retry: (): RunControlMessage => RunControlMessage.Retry(),
     RetryNow: (): RunControlMessage => RunControlMessage.RetryNow(),
     Stop: (): RunControlMessage => RunControlMessage.Stop(),

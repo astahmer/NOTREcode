@@ -15,6 +15,8 @@ export interface RunsPanelKind {
   readonly plugin: string
   readonly id: string
   readonly title: string
+  /** The job the view serves, as the contract's `PanelKind.category`. */
+  readonly category?: 'agents' | 'work' | 'code' | 'system' | 'people'
   /** One line the launcher and the palette draw under the title. */
   readonly description?: string
   readonly icon?: string
@@ -56,6 +58,7 @@ export const runsPanel = {
   plugin: 'runs',
   id: 'runs',
   title: 'Runs',
+  category: 'work',
   description: 'Every durable run: turns, jobs and workflows.',
   icon: 'clock',
   multiple: true,
@@ -76,6 +79,7 @@ export const elsewherePanel = {
   plugin: 'runs',
   id: 'elsewhere',
   title: 'Running elsewhere',
+  category: 'work',
   description: 'Work this installation runs on other machines.',
   icon: 'monitor',
   multiple: true,

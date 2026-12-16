@@ -12,6 +12,7 @@ export const goalsPanel = {
   plugin: 'goals',
   id: 'goals',
   title: 'Goals',
+  category: 'work',
   description: 'Long-running objectives agents keep working on.',
   icon: 'target',
   multiple: true,

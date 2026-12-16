@@ -620,6 +620,14 @@ describe('docks', () => {
     expect(current().loaded, 'the unregistered code is forgotten').not.toContain(key)
   })
 
+  it("keeps the layout's own chunks loaded when the plugins register again", async () => {
+    const { send, current } = await setup()
+    // The rail popovers' chunk is the layout's, no plugin's: a placeholder that fetched it is never asked again.
+    send(LayoutMessage.LoadedBody({ key: 'docklayout:rail-popovers' }))
+    send(LayoutMessage.ChangedKinds({ version: 1 }))
+    expect(current().loaded).toContain('docklayout:rail-popovers')
+  })
+
   it('resizes a dock by pointer from the press width, restores it on cancel, and nudges it by keyboard', async () => {
     const { send, current } = await docked()
     send(LayoutMessage.PressedDockSplitter({ side: 'left', x: 264, y: 100 }))

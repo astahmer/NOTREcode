@@ -44,6 +44,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ClickedApprove: {},
   ClickedApproveForThread: {},
   ClickedReject: {},
+  /** The reason field under Reject: what the agent reads when the call is turned down. */
+  TypedReason: { value: Schema.String },
   ClickedRetry: {},
   ClickedRetryNow: {},
   ClickedStop: {},
@@ -66,7 +68,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
 export const RunControlEvents = UiSchema.TaggedEnum({
   Approve: {},
   ApproveForThread: {},
-  Reject: {},
+  /** `reason`: the person's words for the agent, `''` when they typed none. */
+  Reject: { reason: Schema.String },
   Retry: {},
   RetryNow: {},
   Stop: {},
@@ -109,6 +112,8 @@ const RunControlModel = Schema.Struct({
   composerTyping: Schema.Boolean,
   /** The page registry version the approval reading used (`ToolView.approval`). */
   registry: Schema.Number,
+  /** Why the person turns the call down, typed under the answers: Reject sends it to the agent (Orca's deny with words). */
+  rejectReason: Schema.String,
 })
 
 /** Explained and counting down: the wait the card ticks once a second for (`RunWaits.line`). */
@@ -160,10 +165,15 @@ const answersRow = {
   justifyContent: 'flex-end',
   gap: 1,
   marginTop: 0.5,
-  // On a phone the two answers stand one over the other, each the width of the card: a thumb reaching across a row of
-  // two small buttons hits the wrong one, and the wrong one here approves a write. The order stays Reject then
-  // Approve, so what the keyboard walks is what the eye sees.
-  phone: { flexDirection: 'column' },
+  // On a phone Reject and Allow once share the first row, each half the card, as Orca's phone approval does (owner,
+  // 2026-12-16): two halves of a 356 px card are wide targets, not the two small buttons a thumb confused, and the
+  // decision sits under one thumb without a reach down the card. Allow for this thread, the rarer and wider grant, takes
+  // the row under them.
+  phone: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    '& > [id$="approve-thread"]': { gridColumn: '1 / -1', order: 1 },
+  },
 } as const
 /** The phone seat of one answer: the shared button recipe lifts every size to 44 px, and the finger needs it here too. */
 const answerSeat = { phone: { minHeight: '44px', minWidth: '44px', width: '100%' } } as const
@@ -265,6 +275,24 @@ const styles = {
   failureText: css.class({ flex: '1', minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.25, overflowWrap: 'anywhere' }),
   failureGlyph: css.class({ display: 'inline-block', width: '14px', height: '14px', marginRight: 0.75, verticalAlign: '-2px', color: 'danger-ink' }),
   actions: css.class(answersRow),
+  rejectReason: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    minWidth: 0,
+    height: '32px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { height: '44px', fontSize: 'field' },
+  }),
   answer: css.class(answerSeat),
   declaredActions: css.class(declaredRow),
   declaredAnswer: css.class(declaredSeat),
@@ -385,6 +413,7 @@ export const RunControl = RunControlDef.make({
       answerSent: answer.sent,
       composerTyping: answer.typing,
       registry: pageSlots.version(),
+      rejectReason: '',
     })
   },
   subscriptions: $ => [
@@ -413,6 +442,8 @@ export const RunControl = RunControlDef.make({
         answerSent: $.model.answerSent,
         composerTyping: $.model.composerTyping,
         registry: $.model.registry,
+        // Another approval starts with an empty reason; the same one keeps the words being typed.
+        rejectReason: facts.pendingApproval?.key === $.model.pendingApproval?.key ? $.model.rejectReason : '',
       }),
     RegistryChanged: ($, { version }) => $.set({ ...$.model, registry: version }),
     Ticked: ($, { now }) => $.set({ ...$.model, now }),
@@ -420,7 +451,8 @@ export const RunControl = RunControlDef.make({
     ClickedStop: $ => ($.model.pendingWait === null || $.model.answering ? $ : $.emit(RunControlEvents.Stop())),
     ClickedApprove: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Approve())),
     ClickedApproveForThread: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.ApproveForThread())),
-    ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject())),
+    ClickedReject: $ => ($.model.pendingApproval === null || $.model.answering ? $ : $.emit(RunControlEvents.Reject({ reason: $.model.rejectReason.trim() }))),
+    TypedReason: ($, { value }) => $.set({ ...$.model, rejectReason: value }),
     ClickedRetry: $ => ($.model.state !== 'failed' || $.model.answering ? $ : $.emit(RunControlEvents.Retry())),
     ClickedDeclared: ($, { index }) => {
       const pressed = $.model.declared?.[index]
@@ -848,7 +880,7 @@ export const RunControl = RunControlDef.make({
     const actionButtons =
       declared === null
         ? [
-            answer('Reject', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
+            answer(facts.rejectReason.trim() === '' ? 'Reject' : 'Reject with reason', buttonClasses.secondarySm, 'reject', RunControlMessage.ClickedReject()),
             answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread()),
             answer('Allow once', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), 'Allow once (⌘/Ctrl+Enter)'),
           ]
@@ -916,6 +948,24 @@ export const RunControl = RunControlDef.make({
                       .class(declared === null ? styles.actions : styles.declaredActions)
                       .attr('id', id('approval-actions'))
                       .children(...actionButtons),
+                    // Orca's deny with words: what the agent should do instead goes with Reject, so a no is not a dead end.
+                    declared === null &&
+                      h.input
+                        .class(styles.rejectReason)
+                        .attr('id', id('reject-reason'))
+                        .attr('type', 'text')
+                        .attr('enterkeyhint', 'send')
+                        .attr('aria-label', 'Why not? Reject sends this to the agent')
+                        .attr('placeholder', 'Why not? Reject sends this to the agent')
+                        .value(facts.rejectReason)
+                        .disabled(facts.answering)
+                        .on('input', ({ value }) => RunControlMessage.TypedReason({ value }))
+                        // Enter rejects with the words typed; an empty field leaves Enter alone.
+                        .on('keydown', event =>
+                          event.key === 'Enter' && !(event.meta || event.ctrl) && facts.rejectReason.trim() !== ''
+                            ? RunControlMessage.ClickedReject()
+                            : undefined,
+                        ),
                   ]),
           ),
         ...error,

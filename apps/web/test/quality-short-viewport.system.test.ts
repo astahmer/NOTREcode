@@ -117,19 +117,19 @@ describe('a short viewport', () => {
           const page = yield* open(phoneLight)
           yield* ready(page)
 
-          // 1. A first message, then an existing thread reopened from the drawer over a new one.
+          // 1. A first message, then an existing thread reopened from the Threads list over a new one.
           yield* fill(page, '#message-draft', title)
           yield* press(page, '#message-draft', 'Enter')
           yield* Effect.promise(() => page.getByText('Done.').first().waitFor({ timeout: 30_000 }))
           yield* paths.shoot(page, 'quality-short-viewport/phone-light.png')
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-          yield* drawer(page)
-          yield* Effect.promise(() => page.locator('#drawer-new-thread').click())
-          yield* drawerShut(page)
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-          yield* drawer(page)
-          yield* Effect.promise(() => page.locator('[data-drawer-row]', { hasText: title }).first().click())
-          yield* drawerShut(page)
+          // The bar steps aside while the composer has the caret: put the caret down first, as a tap elsewhere does.
+          yield* Effect.promise(() => page.locator('#message-draft').blur())
+          yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
+          yield* Effect.promise(() => page.locator('#phone-nav-new').click())
+          // The new thread's composer takes the caret, so the bar steps aside again until it is put down.
+          yield* Effect.promise(() => page.locator('#message-draft').blur())
+          yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
+          yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click({ timeout: 10_000 }))
           yield* Effect.promise(() => page.locator('#thread-title', { hasText: title }).first().waitFor({ timeout: 10_000 }))
 
           // 2. A draft the person is typing, then the window loses half its height: focus stays in the field and the

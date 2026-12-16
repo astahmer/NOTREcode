@@ -20,9 +20,12 @@ const countsOf = (
   source: BadgeSource,
 ): Stream.Stream<{ readonly kind: string; readonly count: number; readonly tone: 'accent' | 'danger' }, never, KernelClient> =>
   queryAnswers(source.badge).pipe(
-    Stream.map(answer => (answer === null ? 0 : PanelBadges.countOf(answer, source.badge.field))),
-    Stream.changes,
-    Stream.map(count => ({ kind: source.kind, count, tone: source.badge.tone ?? 'accent' })),
+    Stream.map(answer => {
+      const count = answer === null ? 0 : PanelBadges.countOf(answer, source.badge.field)
+      const urgent = answer !== null && source.badge.dangerField !== undefined && PanelBadges.countOf(answer, source.badge.dangerField) > 0
+      return { kind: source.kind, count, tone: urgent ? ('danger' as const) : (source.badge.tone ?? 'accent') }
+    }),
+    Stream.changesWith((a, b) => a.count === b.count && a.tone === b.tone),
   )
 
 /** Every badge's count, merged: one stream per kind, so a slow query holds back only its own pill. */

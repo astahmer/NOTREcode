@@ -38,7 +38,7 @@ const regions = {
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   // The threads plugin's project tiles are its only items (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.rail-projects': [],
-  'shell.phone-lead': ['core:drawer-button'],
+  'shell.phone-nav': ['core:phone-nav'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
   'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
@@ -232,18 +232,14 @@ describe('the shell’s regions as slots', () => {
       if (board instanceof HTMLElement) board.click()
       yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === boardPanel.id))
 
-      // A phone draws no rail: the same items are its menu's rows, the plugins' launchers under its Panels heading in the
-      // same order, and the shell's own controls in its fixed foot, Settings first.
+      // A phone draws no rail: the same items are its More sheet's rows, in the same order.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
       page.root.send(ShellMessage.ToggledSidebar())
       yield* appeared(page.element, '#sidebar #pair-webmcp')
-      const menuItems = (part: string) =>
-        [...page.element.querySelectorAll(`#sidebar ${part} [data-ui-region="shell.rail-foot"] > [data-ui-item]`)].map(item =>
-          item.getAttribute('data-ui-item'),
-        )
-      assert.isNotNull(page.element.querySelector('#sidebar [data-drawer-section="panels"]'), 'the launchers sit under a Panels heading')
-      assert.deepStrictEqual(menuItems('[data-drawer-body]'), ['open-board', 'pair-webmcp'])
-      assert.deepStrictEqual(menuItems('[data-drawer-foot]'), ['core:settings', 'core:theme', 'core:install', 'core:connection'])
+      const menu = [...page.element.querySelectorAll('#sidebar [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
+        item.getAttribute('data-ui-item'),
+      )
+      assert.deepStrictEqual(menu, foot)
       const row = page.element.querySelector('#sidebar #pair-webmcp')
       assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
       assert.isNull(row?.getAttribute('title'), 'nor a native title')
@@ -254,7 +250,7 @@ describe('the shell’s regions as slots', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('draws a phone’s drawer, scrim, lead control and landing list through their slots', () =>
+  it.effect('draws a phone’s More sheet, scrim, bottom bar and landing list through their slots', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
       yield* appeared(page.element, '#thread-title')
@@ -272,10 +268,9 @@ describe('the shell’s regions as slots', () => {
       assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), ['threads:landing'])
       conform(page.element)
 
-      // A panel with no header of its own gets the shell's way back to the drawer, through its slot.
-      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
-      yield* appeared(page.element, '[data-ui-region="shell.phone-lead"] [data-ui-item="core:drawer-button"] #open-sidebar')
-      assert.deepStrictEqual(items(page.element, 'shell.phone-lead'), regions['shell.phone-lead'])
+      // The phone's bottom bar, through its slot: More opens the sheet the drawer region draws.
+      yield* appeared(page.element, '[data-ui-region="shell.phone-nav"] [data-ui-item="core:phone-nav"] #open-sidebar')
+      assert.deepStrictEqual(items(page.element, 'shell.phone-nav'), regions['shell.phone-nav'])
       conform(page.element)
     }).pipe(Effect.scoped),
   )

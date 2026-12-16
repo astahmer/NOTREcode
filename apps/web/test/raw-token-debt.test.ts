@@ -296,6 +296,22 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // A phone's thread bar keeps the room the dock's folded switcher sits in (its tab's icon and ×, or More panels alone
   // on a bar that names the thread): the layout that draws the switcher counts it once, so the bar asks it for the room
   // rather than spelling a number the switcher owns.
+  // A phone's turn arrows sit over the composer (owner, 2026-12-16): the composer's top moves with the draft and the dock,
+  // and they live in another box, so CSS anchor positioning is the one way to follow it; the preset has no anchor tokens.
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.composerColumn.phoneLayout',
+    property: 'anchorName',
+    value: '--notre-composer',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-panel-part.ts',
+    recipe: 'styles.rail.phoneLayout',
+    property: 'bottom',
+    value: 'calc(anchor(--notre-composer top) + 60px)',
+    count: 1,
+  },
   {
     file: '../../plugins/threads/src/ui/thread-panel-part.ts',
     recipe: 'styles.header.phoneLayout',
@@ -303,23 +319,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'var(--wb-panel-bar-room, 8px)',
     count: 1,
   },
-  // The open drawer's foot (the phone's status bar) clears the home indicator, as the composer does.
-  {
-    file: 'src/web/shell/chrome.ts',
-    recipe: 'shellStyles.statusRow.phone.[data-sidebar="open"] &',
-    property: 'paddingBottom',
-    value: 'max(8px, env(safe-area-inset-bottom))',
-    count: 1,
-  },
-  // The phone drawer ends above that foot (its 44 px line, 8 px top padding and hairline, then the same inset), so its
-  // last row never scrolls under the bar; its head clears the status bar viewport-fit=cover draws it under.
-  {
-    file: 'src/web/shell/chrome.ts',
-    recipe: 'shellStyles.sidebar.phone',
-    property: 'paddingBottom',
-    value: 'calc(53px + max(8px, env(safe-area-inset-bottom)))',
-    count: 1,
-  },
+  // The More sheet's head clears the status bar viewport-fit=cover draws it under.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.sidebarHead.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareHeader', property: 'fontSize', value: '0', count: 1 },
   { file: '../../packages/web-plugin/src/button-classes.ts', recipe: 'squareMd', property: 'fontSize', value: '0', count: 1 },
@@ -365,6 +365,10 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   { file: 'src/web/shell/settings-dialog.ts', recipe: 'styles.sheet.phone', property: 'paddingTop', value: 'max(16px, env(safe-area-inset-top))', count: 1 },
+  // The phone's bottom bar and its More sheet sit on the home bar (research/mobile-nav-2026-12-15.md): no token
+  // reads the device's inset.
+  { file: 'src/web/shell/phone-nav.ts', recipe: 'styles.bar.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom, 0px)', count: 1 },
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.sidebar.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom, 0px)', count: 1 },
   // The picker's phone sheet sits on the home bar: its last row keeps clear of it (no token spells an env() inset).
   {
     file: '../../plugins/models/src/ui/picker.ts',

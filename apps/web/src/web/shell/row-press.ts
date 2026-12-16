@@ -53,12 +53,15 @@ const longPressSlop = 10
 
 /** The press a long press turned into is not also a tap: the click (and Android's menu) that follow it are dropped. */
 const swallowRelease = () => {
+  // The browser's own events only: the menu a row draws itself is asked for with a `contextmenu` of the page's own.
   const swallow = (event: Event) => {
+    if (!event.isTrusted) return
     event.preventDefault()
     event.stopPropagation()
+    document.removeEventListener(event.type, swallow, { capture: true })
   }
-  document.addEventListener('click', swallow, { capture: true, once: true })
-  document.addEventListener('contextmenu', swallow, { capture: true, once: true })
+  document.addEventListener('click', swallow, { capture: true })
+  document.addEventListener('contextmenu', swallow, { capture: true })
   globalThis.setTimeout(() => {
     document.removeEventListener('click', swallow, { capture: true })
     document.removeEventListener('contextmenu', swallow, { capture: true })
@@ -128,12 +131,297 @@ const heldOn = <A>(at: (target: EventTarget | null) => A | undefined): Stream.St
     )
   })
 
+/** A row that draws a menu of its own for a right click (`data-press-menu`): a long press opens that menu instead. */
+const ownMenuAt = (target: EventTarget | null): Element | undefined =>
+  target instanceof Element ? (target.closest('[data-press-menu]') ?? undefined) : undefined
+
+/**
+ * A finger resting on such a row asks it for its menu as a right click does: the thread list's row menu holds Pin, Done
+ * and Snooze, which the generic sheet of the row's operations does not (visual council round 7: no ⋯ on a phone's row).
+ */
+export const ownMenuLongPress: Stream.Stream<never> = heldOn(ownMenuAt).pipe(
+  Stream.mapEffect(pressed => Effect.sync(() => pressed.target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))),
+  Stream.drain,
+)
+
 /** A finger resting on a row a plugin's `RowKind` names opens its actions as a sheet (Mod+. has no key on a phone), as iOS opens a list row's menu. */
 export const longPress = (lookup: RowLookup): Stream.Stream<RowPressed> =>
-  heldOn(target => rowAt(lookup, target)).pipe(Stream.map(pressed => ({ row: pressed.target, from: pressed.from })))
+  heldOn(target => (ownMenuAt(target) === undefined ? rowAt(lookup, target) : undefined)).pipe(
+    Stream.map(pressed => ({ row: pressed.target, from: pressed.from })),
+  )
 
 /**
  * A finger resting on a phone switcher tab or a rail item opens the menu its right click opens (Rename, Pin, Close…), as
  * iOS's and Android's tab switchers do: iOS Safari never fires `contextmenu` on a long press.
  */
 export const menuLongPress: Stream.Stream<MenuTarget> = heldOn(menuTargetAt).pipe(Stream.map(pressed => pressed.target))
+
+/**
+ * How far a finger carries a row before its swipe action runs on release, as a share of the row's width (t3code's long
+ * swipe runs at 58%; a phone row runs at a third, since the action takes one step back), and the drift that picks the
+ * gesture: a vertical one is the list's scroll, a horizontal one the swipe.
+ */
+const swipeShare = 0.33
+const swipeLock = 10
+
+/**
+ * A finger dragging a row (`data-swipe-row`) toward the start uncovers its swipe action (`data-swipe-action`, the row's
+ * own button, which names it) and runs it past a third of the row: one gesture to settle a thread, as t3code's and Orca's
+ * phone lists do (owner, 2026-12-16). The row draws the drag from `--swipe-x` and the action's words from
+ * `data-swipe-label`; a long press and a tap stay the row's own.
+ */
+export const rowSwipe: Stream.Stream<never> = Stream.callback<never>(() =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let row: HTMLElement | null = null
+      let action: HTMLElement | null = null
+      let startX = 0
+      let startY = 0
+      let axis: 'x' | 'y' | null = null
+      let armed = false
+      const clear = (element: HTMLElement) => {
+        element.removeAttribute('data-swiping')
+        element.removeAttribute('data-swipe-armed')
+        element.removeAttribute('data-swipe-label')
+        element.style.removeProperty('--swipe-x')
+        element.style.removeProperty('--swipe-w')
+      }
+      const down = (event: PointerEvent) => {
+        if (event.pointerType !== 'touch' || !(event.target instanceof Element)) return
+        const at = event.target.closest<HTMLElement>('[data-swipe-row]')
+        const button = at?.querySelector<HTMLElement>('[data-swipe-action]') ?? null
+        if (at == null || button === null) return
+        row = at
+        action = button
+        startX = event.clientX
+        startY = event.clientY
+        axis = null
+        armed = false
+      }
+      const move = (event: PointerEvent) => {
+        if (row === null || action === null) return
+        const dx = event.clientX - startX
+        const dy = event.clientY - startY
+        if (axis === null) {
+          if (Math.hypot(dx, dy) < swipeLock) return
+          axis = Math.abs(dx) > Math.abs(dy) && dx < 0 ? 'x' : 'y'
+          if (axis === 'y') return
+          row.setAttribute('data-swiping', '')
+          row.setAttribute('data-swipe-label', action.getAttribute('data-swipe-action') ?? '')
+        }
+        if (axis !== 'x') return
+        const x = Math.min(0, dx)
+        row.style.setProperty('--swipe-x', `${x}px`)
+        row.style.setProperty('--swipe-w', `${-x}px`)
+        const past = -x >= row.getBoundingClientRect().width * swipeShare
+        if (past !== armed) {
+          armed = past
+          row.toggleAttribute('data-swipe-armed', past)
+          // Android's tick as the action arms or disarms; iOS has no vibration API on the web.
+          globalThis.navigator.vibrate?.(8)
+        }
+      }
+      const up = (event: PointerEvent) => {
+        if (row === null) return
+        const swiped = axis === 'x'
+        const run = swiped && armed && event.type === 'pointerup' ? action : null
+        clear(row)
+        row = null
+        action = null
+        // The lift that ended a swipe is not also a tap on the row: its click is dropped.
+        if (swiped) swallowRelease()
+        run?.click()
+      }
+      document.addEventListener('pointerdown', down, { passive: true })
+      document.addEventListener('pointermove', move, { passive: true })
+      document.addEventListener('pointerup', up, { passive: true })
+      document.addEventListener('pointercancel', up, { passive: true })
+      return { down, move, up }
+    }),
+    ({ down, move, up }) =>
+      Effect.sync(() => {
+        document.removeEventListener('pointerdown', down)
+        document.removeEventListener('pointermove', move)
+        document.removeEventListener('pointerup', up)
+        document.removeEventListener('pointercancel', up)
+      }),
+  ).pipe(Effect.andThen(Effect.never)),
+)
+
+/** How far a bottom sheet travels down before a lift closes it, and the speed (px/ms) that closes it from less. */
+const sheetCloseDistance = 80
+const sheetCloseSpeed = 0.5
+
+/** The nearest box between `target` and `root` that scrolls vertically and is not at its top: the drag is its scroll. */
+const scrolledAbove = (target: Element, root: Element): boolean => {
+  for (let at: Element | null = target; at !== null && at !== root.parentElement; at = at.parentElement)
+    if (at.scrollHeight > at.clientHeight && at.scrollTop > 0) return true
+  return false
+}
+
+/**
+ * A phone's menu or picker docked to the screen's bottom (a top-layer popover) follows a finger dragged down from its top
+ * or from a list already at its top, and a lift past 80 px, or a flick, closes it as Escape does: iOS's and Orca's sheets
+ * (owner, 2026-12-16). Touch events, not pointer ones: only a touch move can keep the browser from scrolling the page.
+ */
+export const sheetDrag: Stream.Stream<never> = Stream.callback<never>(() =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let sheet: HTMLElement | null = null
+      let startY = 0
+      let lastY = 0
+      let lastAt = 0
+      let speed = 0
+      let dragging = false
+      const reset = () => {
+        if (sheet !== null) {
+          sheet.style.removeProperty('transform')
+          sheet.style.removeProperty('transition')
+        }
+        sheet = null
+        dragging = false
+      }
+      const start = (event: TouchEvent) => {
+        const touch = event.touches[0]
+        if (event.touches.length !== 1 || touch === undefined || !(event.target instanceof Element)) return
+        const open = event.target.closest<HTMLElement>(':popover-open:not([role="tooltip"])')
+        if (open === null || scrolledAbove(event.target, open)) return
+        // The popover is the kit's positioner, sized to nothing: the sheet is its outermost box docked to the bottom.
+        let docked: HTMLElement | null = null
+        for (
+          let at: HTMLElement | null = event.target instanceof HTMLElement ? event.target : event.target.parentElement;
+          at !== null && at !== open;
+          at = at.parentElement
+        ) {
+          const box = at.getBoundingClientRect()
+          if (box.height > 0 && box.bottom >= globalThis.innerHeight - 2) docked = at
+        }
+        if (docked === null) return
+        sheet = docked
+        startY = lastY = touch.clientY
+        lastAt = event.timeStamp
+        speed = 0
+      }
+      const move = (event: TouchEvent) => {
+        const touch = event.touches[0]
+        if (sheet === null || touch === undefined) return
+        const dy = touch.clientY - startY
+        if (!dragging) {
+          // An upward first move is the sheet's own scroll: the drag lets it be.
+          if (dy < 0) return reset()
+          if (dy < swipeLock) return
+          dragging = true
+        }
+        event.preventDefault()
+        const elapsed = event.timeStamp - lastAt
+        if (elapsed > 0) speed = (touch.clientY - lastY) / elapsed
+        lastY = touch.clientY
+        lastAt = event.timeStamp
+        sheet.style.transition = 'none'
+        sheet.style.transform = `translateY(${Math.max(0, dy)}px)`
+      }
+      /** Short of closing, the sheet springs back instead of jumping. */
+      const springBack = (element: HTMLElement) => {
+        element.style.transition = 'transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)'
+        element.style.removeProperty('transform')
+        globalThis.setTimeout(() => element.style.removeProperty('transition'), 200)
+      }
+      const end = () => {
+        // A snapshot: `sheet` is cleared before the close is dispatched, so a sheet the close re-renders starts clean.
+        // oxlint-disable-next-line antislop/no-passthrough-variable
+        const dragged = sheet
+        if (dragged === null) return
+        const closes = dragging && (lastY - startY > sheetCloseDistance || speed > sheetCloseSpeed)
+        if (dragging && !closes) springBack(dragged)
+        else reset()
+        sheet = null
+        dragging = false
+        if (closes) dragged.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      }
+      document.addEventListener('touchstart', start, { passive: true })
+      document.addEventListener('touchmove', move, { passive: false })
+      document.addEventListener('touchend', end, { passive: true })
+      document.addEventListener('touchcancel', end, { passive: true })
+      return { start, move, end }
+    }),
+    ({ start, move, end }) =>
+      Effect.sync(() => {
+        document.removeEventListener('touchstart', start)
+        document.removeEventListener('touchmove', move)
+        document.removeEventListener('touchend', end)
+        document.removeEventListener('touchcancel', end)
+      }),
+  ).pipe(Effect.andThen(Effect.never)),
+)
+
+/** The fling toward older messages that puts the keyboard away: Paseo's 1.5 px/ms, read over at least 30 ms. */
+const flickSpeed = 1.5
+const flickWindow = 30
+
+/**
+ * A quick flick down the conversation while the composer holds the keyboard puts the keyboard away, as Paseo's and
+ * iMessage's do: the person is reading back, not typing (owner, 2026-12-16). A slow drag only scrolls.
+ */
+export const keyboardFlick: Stream.Stream<never> = Stream.callback<never>(() =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      let startY = 0
+      let startAt = 0
+      let tracking = false
+      const start = (event: TouchEvent) => {
+        const field = document.activeElement
+        const touch = event.touches[0]
+        tracking =
+          touch !== undefined &&
+          event.target instanceof Element &&
+          field instanceof HTMLElement &&
+          field.matches('textarea, [contenteditable]:not([contenteditable="false"])') &&
+          !field.contains(event.target) &&
+          event.target.closest('[id$="thread-scroll"]') !== null
+        if (!tracking || touch === undefined) return
+        startY = touch.clientY
+        startAt = event.timeStamp
+      }
+      const end = (event: TouchEvent) => {
+        const touch = event.changedTouches[0]
+        if (!tracking || touch === undefined) return
+        tracking = false
+        const elapsed = Math.max(flickWindow, event.timeStamp - startAt)
+        if ((touch.clientY - startY) / elapsed < flickSpeed) return
+        const field = document.activeElement
+        if (field instanceof HTMLElement) field.blur()
+      }
+      document.addEventListener('touchstart', start, { passive: true })
+      document.addEventListener('touchend', end, { passive: true })
+      return { start, end }
+    }),
+    ({ start, end }) =>
+      Effect.sync(() => {
+        document.removeEventListener('touchstart', start)
+        document.removeEventListener('touchend', end)
+      }),
+  ).pipe(Effect.andThen(Effect.never)),
+)
+
+/**
+ * A press on a control in the composer's bar (the context ring, the model chip, ⋯) leaves the caret in the draft on a
+ * phone: the bottom bar steps aside while the draft has it, so a blur on the press would bring the bar back, lift the
+ * composer and land the release on whatever moved under the finger.
+ */
+export const composerHold: Stream.Stream<never> = Stream.callback<never>(() =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const hold = (event: MouseEvent) => {
+        const field = document.activeElement
+        if (!(event.target instanceof Element) || !(field instanceof HTMLElement) || document.getElementById('phone-nav') === null) return
+        const card = field.closest('[id$="composer-card"]')
+        if (card === null || !field.matches('textarea, [contenteditable]:not([contenteditable="false"])')) return
+        const control = event.target.closest('button')
+        if (control !== null && card.contains(control)) event.preventDefault()
+      }
+      document.addEventListener('mousedown', hold, { capture: true })
+      return hold
+    }),
+    hold => Effect.sync(() => document.removeEventListener('mousedown', hold, { capture: true })),
+  ).pipe(Effect.andThen(Effect.never)),
+)

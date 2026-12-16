@@ -135,10 +135,8 @@ const openFromPalette = (page: Page, query: string) =>
   })
 
 /**
- * Opens the fixture's thread, as a person does on each density. A phone's switcher needs two panels open
- * (`panels.length < 2 && lead === null` draws none) and a shown thread panel carries no lead control, so a fresh phone
- * layout has no switcher at all: its menu drawer (`#open-sidebar`) lists the threads and runs the same
- * `page.thread.open` a list row does, and the pointer reaches it, where the list sits under the drawer's own controls.
+ * Opens the fixture's thread, as a person does on each density: a phone reaches the list from its bottom bar's
+ * Threads (`#phone-nav-threads`).
  */
 const openThread = (page: Page, viewport: Viewport, threadTitle: string) =>
   Effect.gen(function* () {
@@ -147,9 +145,8 @@ const openThread = (page: Page, viewport: Viewport, threadTitle: string) =>
       yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: threadTitle }).first().waitFor({ timeout: 0 }))
       yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click())
     } else {
-      yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
-      yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
-      yield* Effect.promise(() => page.locator('#drawer-threads [data-drawer-row]', { hasText: threadTitle }).first().click())
+      yield* Effect.promise(() => page.locator('#phone-nav-threads').click({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click({ timeout: 15_000 }))
     }
     yield* seeText(page, '#thread-title', threadTitle)
   })

@@ -6,6 +6,7 @@ export const sideChatPanel = {
   plugin: 'side-chat',
   id: 'side-chat',
   title: 'Side chat',
+  category: 'agents',
   icon: 'chat',
   multiple: true,
   params: ['threadId'],

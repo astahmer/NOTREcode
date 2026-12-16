@@ -17,7 +17,7 @@ import {
   threadsWatch,
 } from '../contracts.ts'
 import { Array, Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
 import { shellChannel, ShellSnapshot, threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
@@ -310,6 +310,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
   ToggledProject: { project: Schema.String },
+  /** A phone's summary card pressed: its section unfolds and scrolls to the top of the list. */
+  JumpedToSection: { section: Schema.Literals(['needs-you', 'active', 'done']) },
   /**
    * An item another plugin put in the list (`sidebar.sections`, `threads.list-head`, `threads.list-foot`) asked the page
    * to run a command or open a panel (a DSH session's row opens it, a layout plugin's head + starts a thread): passed on.
@@ -905,6 +907,13 @@ const listBase = {
   paddingTop: 0,
   paddingInline: 1,
   paddingBottom: 1,
+  // A phone: iOS's 16 px margins, room under the last row for the round New button, and one mark for a waiting row
+  // (its dot), not the dot and the inbox's count (visual council round 5).
+  phone: {
+    paddingInline: 2,
+    '&::after': { content: '""', flex: 'none', height: '72px' },
+    '& #section-rows-needs-you [data-part="unread"]': { display: 'none' },
+  },
 } as const
 
 const styles = {
@@ -953,8 +962,6 @@ const styles = {
     phone: { height: '44px' },
   }),
   empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
-  phoneOnly: css.class({ display: 'none', phone: { display: 'block' } }),
-  newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0 }),
   groupHeader: css.class({
@@ -974,12 +981,47 @@ const styles = {
     fontWeight: 'medium',
     textAlign: 'left',
     cursor: 'pointer',
-    phone: { minHeight: '44px' },
+    // A phone's section heads read as headings over 16 px titles (visual council round 2).
+    phone: { minHeight: '44px', color: 'fg', fontSize: 'lg', fontWeight: 'semibold' },
   }),
   groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
   groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
   // A section's count in a pill, as DSH draws it.
+  /** A phone's summary cards: none on a wide page, whose sections sit in a sidebar already in view. */
+  summary: css.class({
+    display: 'none',
+    phone: {
+      display: 'grid',
+      gridAutoFlow: 'column',
+      gridAutoColumns: 'minmax(0, 1fr)',
+      gap: 1,
+      marginBottom: 1,
+      // A card already counts its section: the section's heading does not count it again (visual council round 9).
+      '& ~ * :is(#section-needs-you, #section-active, #section-done) > [data-part="section-count"]': { display: 'none' },
+    },
+  }),
+  summaryCard: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.25,
+    minHeight: '64px',
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    border: 0,
+    borderRadius: 'lg',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    textAlign: 'left',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _active: { backgroundColor: 'bg-hover' },
+    // What waits on the person reads first: its count in the accent while there is one.
+    '&[data-summary="needs-you"]': { color: 'accent-ink' },
+  }),
+  summaryCount: css.class({ fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'none', fontVariantNumeric: 'tabular-nums' }),
+  summaryLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
   groupCount: css.class({
     flex: 'none',
     minWidth: '18px',
@@ -989,6 +1031,8 @@ const styles = {
     color: 'fg-muted',
     textAlign: 'center',
     fontVariantNumeric: 'tabular-nums',
+    // A phone's Needs you count is filled in the accent, the colour of every "look here" mark on the row.
+    phone: { '#section-needs-you > &': { backgroundColor: 'accent', color: 'bg', fontWeight: 'semibold' } },
   }),
   threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
@@ -1000,6 +1044,31 @@ const styles = {
     '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
     // The open thread is filled, not outlined (Linear, Zed): an outlined row read as one more card in the sidebar.
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
+    // A phone's swipe toward the start (`rowSwipe`, the shell's `row-press.ts`): the list keeps the vertical scroll, the
+    // row follows the finger, and the uncovered end names the action, filled once a lift would run it.
+    phone: {
+      '&[data-swipe-row]': { touchAction: 'pan-y' },
+      '&[data-swiping]': { overflow: 'hidden' },
+      '&[data-swiping] > *': { transform: 'translateX(var(--swipe-x))' },
+      '&[data-swiping]::after': {
+        content: 'attr(data-swipe-label)',
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        right: 0,
+        width: 'var(--swipe-w)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        paddingRight: 1,
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+        backgroundColor: 'success-subtle',
+        color: 'fg-muted',
+        fontWeight: 'semibold',
+      },
+      '&[data-swiping][data-swipe-armed]::after': { backgroundColor: 'accent', color: 'accent-fg' },
+    },
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
   // DSH's compact density: two lines in 40 px.
@@ -1033,11 +1102,12 @@ const styles = {
   }),
   glyph: ThreadGlyph.style,
   /** The row's two lines: what the thread is, then where and what it does. */
-  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug' }),
+  // A phone reads the rows at arm's length: 14 px titles over 13 px meta, a 56 px row (visual council round 1).
+  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug', phone: { gap: 0.25, fontSize: 'field' } }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
-  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs', phone: { fontSize: 'sm' } }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
-  metaIndent: css.class({ flex: 'none', width: '14px' }),
+  metaIndent: css.class({ flex: 'none', width: '14px', phone: { width: '18px' } }),
   metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
   avatar: css.class({
     flex: 'none',
@@ -1105,7 +1175,25 @@ const styles = {
   projectList: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
   toolbar: css.class({ display: 'flex', gap: 1, marginBottom: 1, '& > *': { minWidth: 0 } }),
   filtersBox: css.class({ flex: 'none', maxWidth: '50%' }),
-  filtersPopup: css.class({ minWidth: '260px' }),
+  filtersPopup: css.class({
+    minWidth: '260px',
+    // A phone has no room beside the list: its filters are a bottom sheet the whole width, as the folder picker's are, so
+    // the menu never opens past the screen's edge (owner, 2026-12-16: it opened 20 px off the left at 390).
+    phone: {
+      position: 'fixed',
+      right: 0,
+      left: 0,
+      bottom: 0,
+      minWidth: 0,
+      maxHeight: '80dvh',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      borderBottomWidth: 0,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      paddingBottom: 1.5,
+    },
+  }),
   menuHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1131,6 +1219,7 @@ const styles = {
     '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
   }),
   menuPopup: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
     gap: 'px',
@@ -1196,6 +1285,9 @@ const styles = {
     color: 'fg-subtle',
     cursor: 'pointer',
     _hover: { color: 'fg' },
+    // A phone row keeps one action, its ⋯ (Done is the menu's first row): a second icon cost the title its width, and
+    // a thumb aiming at the ⋯ hit Done (round 2, research/mobile-nav-2026-12-15.md).
+    phone: { display: 'none' },
   }),
   // A failed row's way out of Failed, always shown: the hover Done in words, since a red row asks for it.
   dismiss: css.class({
@@ -1232,7 +1324,33 @@ const styles = {
     _groupHover: { opacity: 1 },
     _groupFocusWithin: { opacity: 1 },
     touch: { opacity: 1 },
-    phone: { opacity: 1 },
+    // A phone opens a row's actions with a long press (the shell's `row-press.ts` sheet; visual council rounds 4–7: a ⋯
+    // on every row is noise). The button stays, unseen, at the row's bottom right: a screen reader and a keyboard keep it.
+    phone: {
+      position: 'absolute',
+      right: '16px',
+      bottom: 0,
+      width: '1px',
+      minWidth: 0,
+      height: '1px',
+      minHeight: 0,
+      padding: 0,
+      overflow: 'hidden',
+      opacity: 0,
+      pointerEvents: 'none',
+      // The touch rule (opacity) and the phone's 44 px target floor match too: the mark itself is what goes.
+      '& > span': { visibility: 'hidden' },
+      _focusVisible: {
+        position: 'static',
+        width: 'auto',
+        minWidth: '28px',
+        height: 'auto',
+        minHeight: '28px',
+        overflow: 'visible',
+        opacity: 1,
+        '& > span': { visibility: 'visible' },
+      },
+    },
   }),
   /** The row while it is renamed: the same box, glyph and padding as the row, so nothing moves (Finder, VS Code). */
   renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0.25, paddingRight: 0.5, cursor: 'text' }),
@@ -1352,6 +1470,7 @@ const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threa
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
 
 /** The row's own button: the list's one Tab stop, which J/K and the arrows move from row to row. */
+const sectionHeaderRef = (section: string) => Html.ref(`thread-section-${section}`, 'button')
 const rowSelectRef = (threadId: string) => Html.ref(`thread-row-select-${threadId}`, 'button')
 
 /**
@@ -1997,6 +2116,21 @@ const makeThreadList = (compact: boolean) =>
       ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
       DismissedToast: $ => $.evolve({ toast: null }),
       SectionAsked: ($, { event }) => $.emit(event),
+      JumpedToSection: ($, { section }) => {
+        const key = `section:${section}`
+        // Unfolded: Done starts folded, so its key in `collapsed` means open; the others' key means folded.
+        const open = foldedSections.includes(section) === $.model.collapsed.includes(key)
+        const collapsed = open
+          ? $.model.collapsed
+          : foldedSections.includes(section)
+            ? [...$.model.collapsed, key]
+            : $.model.collapsed.filter(each => each !== key)
+        const scroll = HtmlCommand.ScrollIntoView.make({ ref: sectionHeaderRef(section), options: { block: 'start', behavior: 'smooth' } }).pipe(Command.asNoop)
+        // A section it unfolds stays unfolded next time, as a tap on its heading does.
+        return open
+          ? $.evolve({ collapsed }).run(scroll)
+          : $.evolve({ collapsed }).run(RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents } }), scroll)
+      },
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
         // A folded group's rows are not drawn, so they leave the batch with the screen.
@@ -2073,7 +2207,13 @@ const makeThreadList = (compact: boolean) =>
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
         const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
-        const what = state === 'failed' ? project : (facts?.activity ?? '') !== '' ? (facts?.activity ?? '') : project
+        // A waiting row says what it waits for (a question, a tool to approve), not again that it waits: its section and
+        // its dot already say so (visual council round 4).
+        const waits = state === 'waiting' ? (facts?.waitingOn ?? '') : ''
+        const asked = waits === '' ? '' : pageApprovalViews.asksQuestion(waits) ? 'Answer its question' : `Approve ${waits}`
+        const activity = facts?.activity ?? ''
+        const said = asked !== '' ? asked : activity
+        const what = state === 'failed' || said === '' ? project : said
         const lives = ThreadRow.hostOf(thread.id)
         // Grouped by machine, the group's header already names where a paired server's row lives and whether it answers.
         const machine = lives === '' ? (facts?.host ?? '') : model.group === 'host' ? '' : lives
@@ -2488,7 +2628,7 @@ const makeThreadList = (compact: boolean) =>
                   .children(...entryBody(item), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
                 sub
                   .positioner(h.div.class(styles.menuPositioner))
-                  .children(sub.popup(h.div.class(styles.menuPopup)).children(...entries.map(each => entry(sub, each)))),
+                  .children(sub.popup(h.div.class(classes(styles.menuPopup, popupHeight))).children(...entries.map(each => entry(sub, each)))),
               ),
           })
         return Menu(h, {
@@ -2512,7 +2652,7 @@ const makeThreadList = (compact: boolean) =>
           view: (menu: RowMenuParts) =>
             menu.positioner(h.div.class(styles.menuPositioner)).children(
               menu
-                .popup(h.div.class(styles.menuPopup))
+                .popup(h.div.class(classes(styles.menuPopup, popupHeight)))
                 .attr('aria-label', thread === undefined ? 'Thread actions' : `Actions for ${thread.title}`)
                 .children(
                   ...(plan === null
@@ -2669,6 +2809,10 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
           .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
+          // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
+          .attr('data-press-menu', '')
+          // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
+          .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== thread.id && !model.selecting ? '' : undefined)
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
           .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
@@ -2710,6 +2854,7 @@ const makeThreadList = (compact: boolean) =>
                               .attr('data-row-dismiss', thread.id)
                               .attr('aria-label', `Dismiss: ${thread.title}`)
                               .attr('data-tip', 'Mark done')
+                              .attr('data-swipe-action', 'Done')
                               .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
                               .children('Dismiss'),
                           ]
@@ -2725,6 +2870,7 @@ const makeThreadList = (compact: boolean) =>
                                 ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
                               )
                               .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                              .attr('data-swipe-action', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
                               .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
                           ]),
                     // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
@@ -2896,13 +3042,14 @@ const makeThreadList = (compact: boolean) =>
             h.button
               .attr('type', 'button')
               .attr('id', `section-${section}`)
+              .ref(sectionHeaderRef(section))
               .class(classes(styles.groupHeader, styles.sectionHeader))
               .attr('aria-expanded', collapsed ? 'false' : 'true')
               .attr('aria-controls', `section-rows-${section}`)
               .on('click', ThreadListMessage.ToggledProject({ project: key }))
               .children(
                 h.span.class(classes(styles.groupLabel, truncate)).children(sectionTitles[section]),
-                h.span.class(styles.groupCount).children(String(count)),
+                h.span.class(styles.groupCount).attr('data-part', 'section-count').children(String(count)),
                 h.span.class(classes(iconMasks.chevron, collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
               ),
             ...(collapsed
@@ -3155,6 +3302,37 @@ const makeThreadList = (compact: boolean) =>
           )
       }
 
+      /**
+       * A phone's three cards over the list (visual council round 7): what waits on the person, what works, what is
+       * done, each a count that takes the list to its section. Slack's Home leads with such cards; the sections stay the
+       * list, so a 200-thread list keeps its density under them.
+       */
+      const summaryView = () => {
+        if (model.compact || model.group !== 'state' || searchActive || !model.factsRead) return null
+        const countIn = (section: Section) => listed.sections.find(entry => entry.section === section)?.count ?? 0
+        // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
+        const card = (section: 'needs-you' | 'active' | 'done', label: string) => {
+          const count = countIn(section)
+          if (count === 0) return null
+          return h.button
+            .key(`summary-${section}`)
+            .attr('type', 'button')
+            .class(styles.summaryCard)
+            .attr('data-summary', section)
+            .attr('data-count', String(count))
+            .attr('aria-label', `${label}: ${count}`)
+            .on('click', ThreadListMessage.JumpedToSection({ section }))
+            .children(h.span.class(styles.summaryCount).children(String(count)), h.span.class(styles.summaryLabel).children(label))
+        }
+        const cards = [card('needs-you', 'Needs you'), card('active', 'Working'), card('done', 'Done')]
+        // One card only repeats the section heading under it: the cards earn their row when they compare two places.
+        if (cards.filter(each => each !== null).length < 2) return null
+        return h.nav
+          .attr('aria-label', 'Threads at a glance')
+          .class(styles.summary)
+          .children(...cards)
+      }
+
       /** The bar the mode adds: how many rows the batch holds, and the one button that runs it. */
       const selectionBar = () =>
         model.selecting
@@ -3295,19 +3473,12 @@ const makeThreadList = (compact: boolean) =>
           // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
           !model.compact && h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
-          // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
-          !!model.startsThreads &&
-            h.div.class(styles.phoneOnly).children(
-              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-                .attr('id', 'new-thread')
-                .class(classes(buttonClasses.ghost, styles.newThread))
-                .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
-            ),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
           ...selectionBar(),
           ...batchView(),
+          summaryView(),
           listView(),
           ...listSlot('threads.list-foot'),
           rowMenu(),

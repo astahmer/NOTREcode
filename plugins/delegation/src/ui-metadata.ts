@@ -16,7 +16,8 @@ export const subagentsPanel = {
   plugin: 'delegation',
   id: 'subagents',
   title: 'Subagents',
-  icon: 'users',
+  category: 'agents',
+  icon: 'layers',
   multiple: true,
   // One coordinator thread's children: the palette opens it on the focused thread, the launcher leaves it to threads.
   params: ['threadId'],

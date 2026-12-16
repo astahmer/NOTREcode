@@ -15,6 +15,8 @@ export interface IslandEntry {
   readonly icon: string
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
   readonly place: 'settings' | 'panel'
+  /** A panel's job, as a plugin's `PanelKind.category`: a phone's More sheet groups the views by it. */
+  readonly category?: 'agents' | 'work' | 'code' | 'system' | 'people'
   readonly load: () => Promise<IslandModule<IslandEvents, KernelClient | IslandParams>>
 }
 

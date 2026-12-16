@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openSession, openThreads, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { openRowMenu, openSession, openThreads, platform, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A thread row at 390 px (visual council r3, plans/17 FT1): a seat read the row's ✓ and ⋯ as about 24 px, under a thumb's
@@ -40,7 +40,7 @@ const boxOf = (page: Page, selector: string) =>
 describe('a thread row on a phone', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'gives ✓ and ⋯ a 44 px target without growing the row, and starts the second line at the title',
+      'draws no ✓ or ⋯ on the row, opens its menu on a long press, and starts the second line at the title',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -57,13 +57,15 @@ describe('a thread row on a phone', () => {
           const row = `#threads [data-thread="${id}"]`
           yield* seeVisible(page, `${row} [data-part="row-activity"]`, 30_000)
 
-          for (const target of [`[data-row-done="${id}"]`, `[data-row-actions="${id}"]`]) {
-            const box = yield* boxOf(page, target)
-            assert.isAtLeast(Math.round(box.width), 44, `${target} is 44 px wide on a phone`)
-            assert.isAtLeast(Math.round(box.height), 44, `${target} is 44 px tall on a phone`)
-          }
+          // No ✓ and no ⋯ drawn on a phone's row (visual council rounds 2 and 7): a long press opens the row's menu, which
+          // holds Done first. The ⋯ stays in the row, unseen, for a screen reader.
+          assert.isFalse(yield* Effect.promise(() => page.locator(`[data-row-done="${id}"]`).isVisible()), 'no ✓ on a phone row')
+          assert.isFalse(yield* Effect.promise(() => page.locator(`[data-row-actions="${id}"] > span`).isVisible()), 'no ⋯ on a phone row')
+          yield* openRowMenu(page, page.locator(row))
+          yield* seeVisible(page, '#thread-row-menu [data-row-menu-item="done"]')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
           const rowBox = yield* boxOf(page, row)
-          assert.isBelow(Math.round(rowBox.height), 64, 'the row keeps its height: the targets give back what they grew')
+          assert.isBelow(Math.round(rowBox.height), 64, 'the row keeps its height')
 
           const title = yield* boxOf(page, `${row} [data-part="row-title"]`)
           const second = yield* boxOf(page, `${row} [data-part="row-activity"]`)

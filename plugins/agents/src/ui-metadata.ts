@@ -9,9 +9,10 @@ export const agentsPanel = {
   plugin: 'agents',
   id: 'agents',
   title: 'Agents',
+  category: 'agents',
   description: 'Saved @handles with a brief, a model and tools: edit one, or start a thread that runs it.',
   // A name from the page's outline set (`@notrecode/web-plugin/icons`).
-  icon: 'users',
+  icon: 'bot',
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/agents/ui/agents' },
 } satisfies UiContribution

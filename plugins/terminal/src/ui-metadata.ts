@@ -11,6 +11,7 @@ export const terminalPanel = {
   plugin: 'terminal',
   id: 'terminal',
   title: 'Terminal',
+  category: 'code',
   description: 'A shell in the thread’s workspace that survives reloads and restarts.',
   icon: 'terminal',
   multiple: true,

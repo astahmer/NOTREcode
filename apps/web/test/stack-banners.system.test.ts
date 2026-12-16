@@ -109,7 +109,7 @@ const makeFixture = (page: Page, cwd: string) =>
   })
 
 /**
- * Opens the fixture's thread: on a phone from the drawer's row, as a person does; on a desktop through the page's own
+ * Opens the fixture's thread: on a phone from the Threads list's row, as a person does; on a desktop through the page's own
  * `page.thread.open` command (the desktop list groups a thread with no project apart).
  */
 const openThread = (page: Page, viewport: Viewport, thread: string) =>
@@ -123,10 +123,10 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
       yield* Effect.promise(() => shown.waitFor({ timeout: 20_000 }))
       return
     }
-    // The drawer's row arrives with the list's first page; a press before it lands is pressed again.
+    // The list's row arrives with its first page; a press before it lands is pressed again.
     for (let attempt = 0; attempt < 3; attempt++) {
-      yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-      yield* Effect.promise(() => page.locator(`#drawer-thread-${thread}`).first().click())
+      yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
+      yield* Effect.promise(() => page.locator(`#threads li[data-thread="${thread}"] button`).first().click())
       const opened = yield* Effect.promise(() =>
         shown.waitFor({ timeout: 10_000 }).then(
           () => true,

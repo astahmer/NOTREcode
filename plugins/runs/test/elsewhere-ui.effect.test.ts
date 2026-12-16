@@ -99,6 +99,7 @@ describe('Running elsewhere on Effect UI', () => {
         plugin: 'runs',
         id: 'elsewhere',
         title: 'Running elsewhere',
+        category: 'work',
         description: 'Work this installation runs on other machines.',
         icon: 'monitor',
         multiple: true,

@@ -88,6 +88,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     id: shellKinds.settings,
     title: 'Settings',
     icon: iconMasks.settings,
+    category: 'system',
     // One Settings tab: an open focuses it. `copies` still lets a person ask for a second one on purpose (a rail item's
     // ⌘/Ctrl-click, a sidebar's Open in a new tab), each panel keeping its own section list width.
     multiple: false,
@@ -109,14 +110,15 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   })
   for (const entry of islands) {
     if (entry.place !== 'panel') continue
-    registry.registerKind({
+    const kind = {
       id: entry.id,
       title: entry.label,
       icon: entry.icon,
       multiple: false,
       // Each island draws per panel (`shell-view.ts` keys it by the panel), so a ⌘-drag may open a second one.
       copies: true,
-    })
+    }
+    registry.registerKind(entry.category === undefined ? kind : { ...kind, category: entry.category })
   }
 }
 

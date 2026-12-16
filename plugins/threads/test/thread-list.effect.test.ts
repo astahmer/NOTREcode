@@ -5,6 +5,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Component, Subscription } from '@effect/ui'
+import { HtmlCommand } from '@effect/ui/html'
 import { Effect, Option } from 'effect'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -134,10 +135,9 @@ describe('a guest’s thread list', () => {
   it.effect('offers no way to start a thread or add a project to an invitation’s guest', () =>
     Effect.gen(function* () {
       const owner = yield* loadedScene([thread('a', 2)])
-      owner.expect(Locator.attr('id', 'new-thread')).toHaveCount(1)
+      owner.expect(Locator.attr('data-add-project')).toExist()
       viewer.participant = Option.some('guest:inv_a:1')
       const guest = yield* loadedScene([thread('a', 2)])
-      guest.expect(Locator.attr('id', 'new-thread')).toBeAbsent()
       guest.expect(Locator.attr('data-project-new')).toBeAbsent()
       guest.expect(Locator.attr('data-add-project')).toBeAbsent()
     }).pipe(Effect.ensuring(Effect.sync(() => void (viewer.participant = Option.none())))),
@@ -309,6 +309,24 @@ describe('the thread list pages and searches', () => {
 })
 
 describe('the thread list tells the shell what was picked', () => {
+  it.effect("a phone's summary card unfolds its section and scrolls the list to it", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2)])
+      // Done starts folded: its key in `collapsed` opens it.
+      s.send(ThreadListMessage.JumpedToSection({ section: 'done' }))
+      s.resolve(RememberListFolds, Component.noop).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.include(s.model.collapsed, 'section:done')
+      // Working starts open, and a second press leaves it open.
+      s.send(ThreadListMessage.ToggledProject({ project: 'section:active' })).resolve(RememberListFolds, Component.noop)
+      s.send(ThreadListMessage.JumpedToSection({ section: 'active' }))
+      s.resolve(RememberListFolds, Component.noop).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.notInclude(s.model.collapsed, 'section:active')
+      s.send(ThreadListMessage.JumpedToSection({ section: 'active' }))
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.notInclude(s.model.collapsed, 'section:active')
+    }),
+  )
+
   it.effect('a picked row selects its thread, in its panel or beside it', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])

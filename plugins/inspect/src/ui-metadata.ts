@@ -23,6 +23,7 @@ const panel = {
   plugin: 'inspect',
   id: 'inspect',
   title: 'Inspect',
+  category: 'code',
   icon: 'search',
   multiple: false,
   retargets: true,

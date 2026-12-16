@@ -248,10 +248,8 @@ describe('web: where a new thread works', () => {
           // The phone's sheet: the same groups, 44 px rows and scope buttons a thumb can hit.
           const phonePage = yield* session.open(phone)
           yield* Effect.promise(() => phonePage.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
-          // The phone folds the folder chip into the composer's ⋯, which opens the same picker.
-          yield* Effect.promise(() => phonePage.locator('[id$="composer-more"]').first().click())
-          yield* seeVisible(phonePage, '[data-more-entry="page:folder"]', 10_000)
-          yield* Effect.promise(() => phonePage.locator('[data-more-entry="page:folder"]').click())
+          // The phone keeps the folder chip in the start bar under the composer.
+          yield* Effect.promise(() => phonePage.locator(`${row} [data-project-chip]`).tap())
           yield* Effect.promise(() => phonePage.locator(`[data-folder-option="pick:${project}"]`).tap())
           yield* Effect.promise(() => phonePage.locator(`${row} button[data-start-where]`).tap())
           yield* seeVisible(phonePage, `[data-where-option="workspace:${tree}"]`, 10_000)
@@ -281,11 +279,10 @@ describe('web: where a new thread works', () => {
           const page = yield* session.open(phone)
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
           const row = '[data-part="start-bar-row"]'
-          // The folder chip is folded into the composer's ⋯ on a phone; its entry opens the same picker.
-          yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
-          yield* seeVisible(page, '[data-more-entry="page:folder"]', 10_000)
+          // The folder chip sits in the start bar under the composer on a phone, beside In the folder and This machine.
+          yield* seeVisible(page, `${row} [data-project-chip]`, 10_000)
           yield* session.paths.shoot(page, 'new-thread-r13/phone-01-empty-page.png')
-          yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
+          yield* Effect.promise(() => page.locator(`${row} [data-project-chip]`).tap())
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
           // The remembered pick: this folder's new threads start in a new worktree.
           yield* seeText(page, `${row} button[data-start-where]`, 'New worktree · main')

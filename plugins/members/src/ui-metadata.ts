@@ -24,6 +24,7 @@ export const threadApprovalsPanel = {
   plugin: 'members',
   id: 'thread-approvals',
   title: 'Who needs approval',
+  category: 'people',
   icon: 'check',
   multiple: true,
   params: ['threadId'],

@@ -191,7 +191,7 @@ const captureOf = async (element: Element): Promise<PagePicked> => {
   return picked
 }
 
-/** The overlay: one 2 px accent outline (4 px radius) on the hovered element, and a bottom bar with Cancel (44 px). */
+/** The overlay: one 2 px accent outline (4 px radius) on the hovered element, and a bar with Cancel (44 px) at the bottom (a phone's top). */
 const drawOverlay = (document: Document, onCancel: () => void) => {
   const overlay = document.createElement('div')
   overlay.setAttribute(overlayAttribute, '')
@@ -201,8 +201,11 @@ const drawOverlay = (document: Document, onCancel: () => void) => {
   box.style.cssText =
     'position:fixed;display:none;outline:2px solid var(--notre-color-accent, #2563eb);outline-offset:1px;border-radius:var(--notre-radius-sm, 3px);background:color-mix(in srgb, var(--notre-color-accent, #2563eb) 10%, transparent)'
   const bar = document.createElement('div')
+  // A phone keeps its own bar along the bottom (Threads, Search, More): the hint sits at the top, so it hides nothing
+  // a person may want to point at there.
+  const edge = document.defaultView?.matchMedia('(max-width: 767px)').matches === true ? 'top' : 'bottom'
   bar.style.cssText =
-    'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;width:max-content;align-items:center;gap:12px;padding:4px 4px 4px 12px;' +
+    `position:fixed;left:50%;${edge}:16px;transform:translateX(-50%);display:flex;width:max-content;align-items:center;gap:12px;padding:4px 4px 4px 12px;` +
     'background:var(--notre-color-bg, #fff);color:var(--notre-color-fg, #111);border:1px solid var(--notre-color-border-strong, #ccc);border-radius:var(--notre-radius-md, 4px);' +
     'font:13px/1.4 system-ui, sans-serif;pointer-events:auto;box-shadow:0 4px 16px rgb(0 0 0 / 0.12);max-width:calc(100vw - 32px)'
   const label = document.createElement('span')

@@ -6,6 +6,7 @@ export const activityPanel = {
   plugin: 'activity',
   id: 'activity',
   title: 'Activity',
+  category: 'system',
   icon: 'activity',
   multiple: false,
   description: 'Runs, decisions, traces and failures across this installation, newest first.',

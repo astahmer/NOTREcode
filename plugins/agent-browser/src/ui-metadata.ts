@@ -16,6 +16,7 @@ export const browserPanel = {
   plugin: 'agent-browser',
   id: 'agent-browser',
   title: 'Thread browser',
+  category: 'agents',
   // A screen, the thing this panel is: the mask the shell draws before the entry.
   icon: 'monitor',
   multiple: true,

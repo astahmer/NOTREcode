@@ -6,6 +6,7 @@ export const portalsPanel = {
   plugin: 'portals',
   id: 'portals',
   title: 'Portals',
+  category: 'people',
   icon: 'expand',
   multiple: true,
   params: ['threadId'],

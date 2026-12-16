@@ -1,6 +1,6 @@
 ---
 readme: plugins/docklayout/README.md
-screenshots: apps/web/artifacts/shell-desktop-02-thread-in-sidebar.png, apps/web/artifacts/shell-desktop-04-right-sidebar.png, apps/web/artifacts/phone-tabs-01-usage.png
+screenshots: apps/web/artifacts/shell-desktop-02-thread-in-sidebar.png, apps/web/artifacts/shell-desktop-04-right-sidebar.png, apps/web/artifacts/web-keyboard/sheet-phone.png
 recordings: apps/cli/artifacts/docklayout-presets.txt
 ---
 

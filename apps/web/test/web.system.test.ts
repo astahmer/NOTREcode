@@ -32,7 +32,7 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const openSidebar = (page: Page, viewport: Viewport) =>
   phone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click()) : Effect.void
 /** On a phone the app's controls (Settings, theme) are a menu drawer; a wide screen has them at the rail's foot. */
-const openMenu = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
+const openMenu = (page: Page, viewport: Viewport) => (phone(viewport) ? Effect.promise(() => page.locator('#open-sidebar').click()) : Effect.void)
 
 describe('NOTREcode web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {

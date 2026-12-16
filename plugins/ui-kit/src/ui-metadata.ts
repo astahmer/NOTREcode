@@ -9,6 +9,7 @@ export const kitPanel = {
   plugin: 'ui-kit',
   id: 'ui-kit',
   title: 'UI kit',
+  category: 'code',
   description: 'Every shared component in its variants and states, and every design token.',
   // A kit of parts, not the generic panel square the rail and the + menu fall back to (`@notrecode/web-plugin/icons`).
   icon: 'package',

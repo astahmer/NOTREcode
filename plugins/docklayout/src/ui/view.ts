@@ -1067,8 +1067,19 @@ const actionBudget = { title: 3, dock: 2, phone: 2 } as const
 
 /** What the shell gives the layout view (`ViewInputs` on Foldkit), typed for Effect UI; `wrap` lifts the layout's messages. */
 export interface LayoutViewInputs<M, RV = never> {
-  /** `status`: draw the layout's status bar items (the layout chip) instead of the layout, for the host's status bar. */
-  readonly part?: 'status'
+  /**
+   * `status`: draw the layout's status bar items (the layout chip) instead of the layout, for the host's status bar.
+   * `phone-more`: draw a phone's search, open panels and the rail's views inline, and `phone-more-views` the views to add
+   * and Organize rail… (the rail's + sheet's rows, split), for the host's More sheet, when it draws its own bottom bar
+   * instead of the switcher (`phoneSwitcher: false`); the host puts its own rows between the two.
+   */
+  readonly part?: 'status' | 'phone-more' | 'phone-more-views'
+  /**
+   * Whether a phone draws the strip of open panels above the shown one (default true). A host with its own phone
+   * navigation (a bottom bar and a More sheet drawing `part: 'phone-more'`) turns it off, as Slack's and Linear's phone
+   * apps show one screen under a header and list the rest elsewhere.
+   */
+  readonly phoneSwitcher?: boolean
   /** The shown panel's own actions, from its kind; none draws nothing. */
   readonly panelActions?: (panel: Panel) => ReadonlyArray<PanelHeaderAction<M>>
   readonly wrap: (message: LayoutMessage) => M
@@ -2287,6 +2298,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         chevron: glyphs.tabs,
         folderStack: styles.folderStack,
         folderMini: styles.folderMini,
+        iconButton: styles.iconButton,
+        close: glyphs.close,
       },
     }
 
@@ -2733,7 +2746,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const folded = inputs.phoneFolds?.(current) === true
       // A folded switcher on a bar that names its panel keeps More panels alone: no strip, and the title takes its room.
       const strip = inputs.phoneStrip?.(current) ?? true
-      const switcher = !(panels.length < 2 && lead === null)
+      // A host with its own phone navigation (the shell's bottom bar) draws no switcher.
+      const switcher = inputs.phoneSwitcher !== false && !(panels.length < 2 && lead === null)
       // The room a folded switcher takes from the bar it sits on: its tab and x (84), its 4 px gap and More panels (44),
       // its 4 px inset, and the row's 4 px gap; 52 px when only More panels stays. A bar no switcher folds onto keeps none.
       const barRoom = !switcher || !folded ? '8px' : strip ? '136px' : '52px'
@@ -2874,6 +2888,23 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       )
     }
 
+    /**
+     * A phone's More sheet body (`part: 'phone-more'`): the panels open in the main area, each with its close, then the
+     * rail's + sheet inline (search, the rail's views, hidden ones, views to add, Organize rail…). Slack's You tab and
+     * GitHub's Home list every destination on one scrolling page; the rail's own rows keep one list of views (rule 15).
+     */
+    const phoneMoreView = (only: 'head' | 'tail') => {
+      // Its rows live in the rail popovers' chunk, fetched when the sheet first opens, so a page's boot carries none.
+      const popovers = loadedPopovers(model)
+      // Keyed: the host's sheet redraws around it as the plugins register, and a replaced placeholder drops its fetch.
+      if (popovers === undefined)
+        return h.span
+          .key(`phone-more-${only}-loading`)
+          .attr('aria-busy', 'true')
+          .onMount(ShowRailPopovers().pipe(Mount.map(wrap)))
+      return popovers.phoneMore(popoverInputs, { only, newTab: inputs.newTab !== false })
+    }
+
     /** Zen mode: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
     const zenView = (panel: Panel) =>
       h.section
@@ -2940,6 +2971,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)
     if (inputs.part === 'status') return statusView()
+    if (inputs.part === 'phone-more') return phoneMoreView('head')
+    if (inputs.part === 'phone-more-views') return phoneMoreView('tail')
     // Until the saved layout answers, the default arrangement would draw and then be swapped for the restored one: a
     // refresh paints the layout once, from the restored document, onto an empty root.
     if (!model.restored) return h.section

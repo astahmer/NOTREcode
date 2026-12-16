@@ -100,7 +100,6 @@ const coreItem = (slot: ThreadRegionName, id: string, rank: number): ThreadSlotI
  * is two regions of its own (attach and plan mode at the start, the model, the context ring and Send at the end).
  */
 export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
-  coreItem(ThreadRegions.header, 'core:lead', 100),
   // DSH's top bar starts with what the thread is doing (plan progress, ports): the `thread.header.lead` slot.
   coreItem(ThreadRegions.header, 'core:lead-actions', 200),
   coreItem(ThreadRegions.header, 'core:title', 300),

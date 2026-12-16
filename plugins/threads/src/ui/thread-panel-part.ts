@@ -748,8 +748,18 @@ const styles = {
       flex: 'none',
       '&[data-find-open]': { top: 'auto' },
     },
-    // A phone floats the rail's two arrows at the conversation's right, under the one top bar (`turn-rail-component.ts`).
-    phoneLayout: { position: 'absolute', top: '60px', right: '6px', bottom: 'auto', zIndex: 6, '&[data-find-open]': { top: '60px' } },
+    // A phone floats the rail's two arrows at the conversation's right (`turn-rail-component.ts`), over the composer and
+    // the back-to-newest pill, under the thumb: under the top bar they covered the first message's words (owner,
+    // 2026-12-16). The composer's column is their anchor, since its top moves with the draft.
+    phoneLayout: {
+      position: 'absolute',
+      top: 'auto',
+      right: '6px',
+      zIndex: 6,
+      '&[data-find-open]': { top: 'auto' },
+      '&[data-following]': { display: 'none' },
+      $raw: { bottom: 'calc(anchor(--notre-composer top) + 60px)' },
+    },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
@@ -767,7 +777,7 @@ const styles = {
     flexWrap: 'wrap',
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
-    // A phone draws the drawer, the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
+    // A phone draws the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
     // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
     // The pinned chips share what the title leaves (`title`'s 160 px floor on a thread) and drop whole from the end when it
     // runs out, the priority+ bar of GitHub's and Linear's phone headers: `header-measures.ts` (threads) measures how many
@@ -779,7 +789,9 @@ const styles = {
     phoneLayout: { $raw: { paddingRight: 'var(--wb-panel-bar-room, 8px)' } },
     phone: {
       minHeight: '52px',
-      paddingInline: 1,
+      // The title starts the row (the bottom bar is the way around), on the page's 16 px edge; the ⋯ keeps 8 px.
+      paddingLeft: 2,
+      paddingRight: 1,
       flexWrap: 'nowrap',
       gap: 0.5,
       '& [data-wb-slot="thread.header.actions"]': {
@@ -918,7 +930,8 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     $raw: { paddingBottom: 'max(16px, env(safe-area-inset-bottom))' },
-    phone: { paddingBottom: 1.5 },
+    // The anchor the phone's turn arrows sit on (`rail`): the composer's top moves with the draft and the dock.
+    phoneLayout: { paddingBottom: 1.5, $raw: { anchorName: '--notre-composer' } },
     '[data-thread-empty="true"] &': { marginBottom: 'auto', $raw: { paddingBottom: '12dvh' } },
   }),
   /** A header child's host passes the box on: the child's root is the header row's item, not the host. */
@@ -1095,7 +1108,15 @@ const styles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     // A narrow pane pads its column 16 px, and the button grows to a 44 px target there.
     paneNarrow: { right: '16px', top: '-56px' },
+    // A phone names what waits below while the run is live, as t3code's floating status pill does (owner, 2026-12-16):
+    // the arrow grows into a pill, warm while the run waits on the person.
+    phoneLayout: {
+      '&[data-status]': { width: 'auto', gap: 0.5, paddingInline: 1.5, color: 'fg' },
+      '&[data-status="waitingApproval"]': { borderColor: 'warning', color: 'warning-ink' },
+    },
   }),
+  /** The run's state in the phone's pill (`bottomStatus`); a wider screen keeps the bare arrow. */
+  toBottomStatus: css.class({ display: 'none', phoneLayout: { display: 'inline', fontSize: 'sm', fontWeight: 'medium', whiteSpace: 'nowrap' } }),
   // The Working row and its line's items (`thread.composer.working`) as one card: the row's own card gives its frame to it.
   live: css.class({
     display: 'flex',
@@ -1180,11 +1201,14 @@ const styles = {
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
   folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, phoneLayout: foldedSeat }),
+  // The new-thread page's seat is the start bar under the card, beside In the folder and This machine: that row wraps
+  // instead of folding it, so the chip is always in sight (owner, 2026-12-16: the folded ⋯ entry was the worse way to a
+  // folder, and a new thread's ⋯ with nothing else in it is not drawn).
+  startFolderSeat: css.class({ display: 'contents' }),
 }
 
 /** What the shell draws into a panel: its own chrome (sidebar toggle, model picker chip, budgets) and plugin slots. */
 interface ThreadPanelInputs<M, RS = never> {
-  readonly lead: () => View.Content<M, RS>
   /** The header's last control: the shell's right-panel toggle (DSH's top bar). */
   readonly trail: () => View.Content<M, RS>
   /** This thread's panel icons before the trail (`thread-launchers.ts`): each view a plugin declares `threadLauncher`. */
@@ -1322,7 +1346,6 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     .onMount(FitHeader({}).pipe(Mount.map(pinned => inputs.wrap(ThreadPanelMessage.HeaderFitted({ pinned })))))
     .children(
       inputs.region(ThreadRegions.header, {
-        'core:lead': () => inputs.lead(),
         // The start group, then everything after it at the bar's end as DSH's does.
         'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
         'core:launchers': () => inputs.launchers(),
@@ -1511,20 +1534,25 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                             ),
                           // A host that is always there: the button coming and going with every scroll must not shift the composer and
                           // the meter line after it, which remounted them and blanked the line under the card (owner round 13).
-                          h.span
-                            .class(styles.host)
-                            .children(
-                              !isFollowing(model.reading) &&
-                                h.button
-                                  .attr('type', 'button')
-                                  .attr('id', scopedId('to-bottom'))
-                                  .class(classes(styles.toBottom, phoneTargets))
-                                  .attr('aria-label', 'Back to the newest message')
-                                  .attr('data-tip', 'Back to the newest message')
-                                  .attr('data-tip-side', 'left')
-                                  .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
-                                  .children(h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true')),
-                            ),
+                          h.span.class(styles.host).children(
+                            !isFollowing(model.reading) &&
+                              h.button
+                                .attr('type', 'button')
+                                .attr('id', scopedId('to-bottom'))
+                                .class(classes(styles.toBottom, phoneTargets))
+                                .attr(
+                                  'aria-label',
+                                  bottomStatus(model) === '' ? 'Back to the newest message' : `${bottomStatus(model)}: back to the newest message`,
+                                )
+                                .attr('data-tip', 'Back to the newest message')
+                                .attr('data-tip-side', 'left')
+                                .attr('data-status', bottomStatus(model) === '' ? undefined : model.runControl.state)
+                                .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
+                                .children(
+                                  h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true'),
+                                  bottomStatus(model) !== '' && h.span.class(styles.toBottomStatus).children(bottomStatus(model)),
+                                ),
+                          ),
                           inputs.region(ThreadRegions.composer, {
                             'core:notices': () =>
                               ThreadViewPart.view(h, model.threadView, {
@@ -1630,8 +1658,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               .attr('data-part', 'start-bar-row')
                               .children(
                                 inputs.region(ThreadRegions.start, {
-                                  // A tight pane folds it into the composer's ⋯, as it folds an open thread's chip.
-                                  'core:project': () => folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                  // Always in sight here: an open thread's chip is the one a tight pane or a phone folds into the composer's ⋯.
+                                  'core:project': () => folderChip(h, model, { panel: inputs.panel, seat: styles.startFolderSeat, toThreadView }),
                                   'core:where': () => startBar(h, model, inputs.panel, toThreadView),
                                 }),
                               ),
@@ -1905,6 +1933,13 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     )
 }
 
+/**
+ * What the phone's back-to-newest pill says while the run is live: what waits under the scroll. Empty when the run
+ * rests, and the pill is the bare arrow.
+ */
+const bottomStatus = (model: ThreadPanelModel): string =>
+  model.runControl.state === 'waitingApproval' ? 'Needs your approval' : working(model.threadView) ? 'Working' : ''
+
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
 
@@ -1982,6 +2017,9 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
       .class(styles.rail)
       // An open find row takes the top of the conversation: the rail starts below it, never over the bar.
       .attr('data-find-open', model.threadView.find.open ? '' : undefined)
+      // At the newest message a phone hides the arrows: they would sit on the last card's answers. A scope in force stays
+      // in sight, since it hides turns.
+      .attr('data-following', isFollowing(model.reading) && model.turnScope === 'all' ? '' : undefined)
       .children(
         TurnRail(h, {
           key: `rail:${inputs.panel}`,

@@ -46,13 +46,13 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'shell.scrim', params: [], what: 'The dimmed layer behind the open drawer.' },
   { name: 'shell.notices', params: [], what: 'Banners across the top of the page (connection, WebMCP, undo).' },
   { name: 'shell.empty-main', params: [], what: 'What the main area shows with no panel open.' },
-  { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone menu's rows. Takes Command items." },
+  { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone's More sheet rows. Takes Command items." },
   {
     name: 'shell.rail-projects',
     params: ['compact'],
-    what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone menu's rows.",
+    what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
   },
-  { name: 'shell.phone-lead', params: [], what: "The phone top bar's start." },
+  { name: 'shell.phone-nav', params: [], what: "The phone's bottom bar: Threads, Inbox, New, Search, More." },
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
   { name: 'shell.overlays', params: [], what: 'Settings, the palette, the shortcuts sheet, menus and the page dialog.' },
@@ -235,7 +235,9 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
  * the `watch` subscription (called with `{}`), or every 30 s while the page is visible when the kind names none. Zero
- * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures.
+ * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures. `dangerField`: a second path
+ * into the same answer; while the count there is above 0 the pill is `danger` whatever `tone` says (the inbox's asks
+ * that wait on the person, as its bell draws them).
  */
 export const PanelBadge = Schema.Struct({
   operation: Schema.NonEmptyString,
@@ -243,6 +245,7 @@ export const PanelBadge = Schema.Struct({
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
   tone: Schema.optionalKey(Schema.Literals(['accent', 'danger'])),
+  dangerField: Schema.optionalKey(FieldPath),
 })
 export type PanelBadge = typeof PanelBadge.Type
 
@@ -849,6 +852,12 @@ export const UiContribution = Schema.Union([
     keywords: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
     newTab: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The job the view serves, which groups it where every view is listed (a phone's More sheet): `agents` (the agents,
+     * their mail, tools and prompts), `work` (tasks, plans, runs), `code` (version control, reviews, files, terminals), `system` (the machine, usage, storage, updates) or
+     * `people` (accounts, access, sharing). Without one it is listed under Other.
+     */
+    category: Schema.optionalKey(Schema.Literals(['agents', 'work', 'code', 'system', 'people'])),
     /** How many things wait in this view, drawn as a pill on its rail item, its tab and its launcher row. */
     badge: Schema.optionalKey(PanelBadge),
     /** What the view offers as a whole, drawn by the frame on its title row, or its sidebar's bar in a sidebar; at most eight. */

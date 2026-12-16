@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport, openRowMenu } from '@notrecode/web-testing'
 
 /**
  * Purging from the Archived view on the real app (VISION §16.33's web half): an archived row's own menu offers Purge,
@@ -39,7 +39,7 @@ const filterTo = (page: Page, value: 'all' | 'unread' | 'archived') => listOptio
 const gone = (page: Page, title: string) => Effect.promise(() => rowOf(page, title).waitFor({ state: 'detached', timeout: 5_000 }))
 
 /** Opens one row's `⋯` menu at whatever the current filter draws. */
-const openMenuOf = (page: Page, title: string) => Effect.promise(() => rowOf(page, title).locator('[data-row-actions]').click())
+const openMenuOf = (page: Page, title: string) => openRowMenu(page, rowOf(page, title))
 
 const runItem = (page: Page, title: string, name: string) =>
   Effect.gen(function* () {
