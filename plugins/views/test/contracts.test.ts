@@ -66,6 +66,7 @@ describe('views contracts', () => {
       viewsOperations.map(operation => operation.id),
       [
         'views.list',
+        'views.watch',
         'views.create',
         'views.update',
         'views.switch',

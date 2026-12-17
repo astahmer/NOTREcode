@@ -36,8 +36,11 @@ export const View = Schema.Struct({
   color: ViewColor,
   /** The projects whose bubbles the view shows, in the bubble column's order. */
   projects: Schema.Array(ProjectPath),
-  /** The view's dock layout: its open tabs are the panels in it. */
-  layout: LayoutDocument,
+  /**
+   * The view's dock layout: its open tabs are the panels in it. `null` until one is arranged: the shell shows its default
+   * arrangement, as `docklayout.get` answers `document: null` for a device that saved none.
+   */
+  layout: Schema.NullOr(LayoutDocument),
   /** Whether the view's layout shows the project scope columns (VP4). */
   projectScope: Schema.Boolean,
 })
@@ -106,18 +109,18 @@ const Confirm = Schema.optionalKey(Schema.Literal(true)).annotate({
   description: 'Pass `true` to carry it out; without it the call only previews what it would remove.',
 })
 
-class ViewsStorageFailure extends Schema.TaggedError<ViewsStorageFailure>()('ViewsStorageFailure', {
+export class ViewsStorageFailure extends Schema.TaggedError<ViewsStorageFailure>()('ViewsStorageFailure', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
-class ViewMissing extends Schema.TaggedError<ViewMissing>()('ViewMissing', {
+export class ViewMissing extends Schema.TaggedError<ViewMissing>()('ViewMissing', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
 /** A call the workspace cannot take as asked (removing its last view), with what to do instead. */
-class ViewRefused extends Schema.TaggedError<ViewRefused>()('ViewRefused', {
+export class ViewRefused extends Schema.TaggedError<ViewRefused>()('ViewRefused', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -127,7 +130,7 @@ class WorkspacePresetMissing extends Schema.TaggedError<WorkspacePresetMissing>(
   hint: Schema.String,
 }) {}
 
-const viewsList = defineOperation({
+export const viewsList = defineOperation({
   id: 'views.list',
   kind: 'query',
   exposure: ['ui'],
@@ -138,7 +141,7 @@ const viewsList = defineOperation({
   error: ViewsStorageFailure,
 })
 
-const viewsCreate = defineOperation({
+export const viewsCreate = defineOperation({
   id: 'views.create',
   kind: 'mutation',
   exposure: ['ui'],
@@ -155,7 +158,7 @@ const viewsCreate = defineOperation({
   error: Schema.Union([ViewsStorageFailure, ViewRefused]),
 })
 
-const viewsUpdate = defineOperation({
+export const viewsUpdate = defineOperation({
   id: 'views.update',
   kind: 'mutation',
   exposure: ['ui'],
@@ -173,7 +176,7 @@ const viewsUpdate = defineOperation({
   error: Schema.Union([ViewsStorageFailure, ViewMissing]),
 })
 
-const viewsSwitch = defineOperation({
+export const viewsSwitch = defineOperation({
   id: 'views.switch',
   kind: 'mutation',
   exposure: ['ui'],
@@ -195,7 +198,7 @@ export const viewsRemove = defineOperation({
   error: Schema.Union([ViewsStorageFailure, ViewMissing, ViewRefused]),
 })
 
-const viewsEnable = defineOperation({
+export const viewsEnable = defineOperation({
   id: 'views.enable',
   kind: 'mutation',
   exposure: ['ui'],
@@ -206,13 +209,28 @@ const viewsEnable = defineOperation({
   error: ViewsStorageFailure,
 })
 
-const viewsDisable = defineOperation({
+export const viewsDisable = defineOperation({
   id: 'views.disable',
   kind: 'mutation',
   exposure: ['ui'],
   idempotent: true,
   description:
     'Turn views off: the active view’s layout becomes the single layout and the other views are parked, not deleted; `views.enable` brings them back. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Workspace,
+  error: ViewsStorageFailure,
+})
+
+/**
+ * Every change to the workspace, as it stands after it: the current one first, then one per change (a view switched,
+ * created, renamed, removed, views turned on or off), whichever channel made it. The view bar follows it, so a switch
+ * made from the CLI or the palette moves the page's layout too. Read-only.
+ */
+export const viewsWatch = defineOperation({
+  id: 'views.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description: 'The workspace now (which views exist, which one shows, whether views are on), then again after every change made from any channel. Read-only.',
   input: Schema.Struct({}),
   output: Workspace,
   error: ViewsStorageFailure,
@@ -300,8 +318,12 @@ const viewsPresetsImport = defineOperation({
   error: ViewsStorageFailure,
 })
 
+/** The operations the views plugin serves today; workspace presets (`views.presets.*`) are declared below, not served yet. */
+export const viewsServed = [viewsList, viewsWatch, viewsCreate, viewsUpdate, viewsSwitch, viewsRemove, viewsEnable, viewsDisable] as const
+
 export const viewsOperations = [
   viewsList,
+  viewsWatch,
   viewsCreate,
   viewsUpdate,
   viewsSwitch,

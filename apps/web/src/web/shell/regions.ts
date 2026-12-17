@@ -67,6 +67,11 @@ export const ShellRegions = {
   phoneLead: 'shell.phone-lead',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',
+  /**
+   * Across the top of the work area, over the rail and the docks: the views plugin's bar (VP8). The shell has no item of
+   * its own here and draws no region while nothing fills it, so the page with views off is today's.
+   */
+  viewBar: 'shell.view-bar',
   /** DSH's status bar: plugins' status items across the window's bottom (accounts, keep-awake, portals…). */
   statusbar: 'shell.statusbar',
 } as const

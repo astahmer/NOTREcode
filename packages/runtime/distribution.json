@@ -124,6 +124,7 @@
     "@notrecode/tunnel",
     "@notrecode/tweet-context",
     "@notrecode/ui-kit",
+    "@notrecode/views",
     "@notrecode/vision",
     "@notrecode/watchtower",
     "@notrecode/web-app",
@@ -508,6 +509,10 @@
           },
           "keep-awake": {
             "source": "notrecode:standard"
+          },
+          "views": {
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "starters": {
             "source": "notrecode:standard"

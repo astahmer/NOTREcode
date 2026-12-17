@@ -2378,6 +2378,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.DeletedPreset() })],
   }),
   action({
+    name: 'layout.reload',
+    affects: ['layout.panels'],
+    paletteless: 'the page runs it after a view switch (the view bar, or a switch another channel made); a person switches the view itself',
+    webmcpLocal: true,
+    title: 'Show the layout the server holds',
+    description:
+      "Replaces the arrangement on screen with the one this device's `docklayout.get` answers now. With `operation`, the arrangement shown is saved first, then that operation runs with `input` (one that changes which layout this device reads, as `views.switch` does), then the new layout shows; a failure leaves the arrangement as it was. Runs only when the user asked.",
+    input: Schema.Struct({ operation: Schema.optionalKey(Schema.NonEmptyString), input: Schema.optionalKey(JsonObject) }),
+    run: call => [call.m.ReloadedLayout({ operation: call.input.operation ?? null, input: call.input.input ?? {} })],
+  }),
+  action({
     name: 'layout.reset',
     affects: ['layout.panels'],
     webmcpLocal: true,

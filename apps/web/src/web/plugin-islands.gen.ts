@@ -158,6 +158,7 @@ export const pluginIslands = {
   '@notrecode/triggers/ui/thread-reminders': () => import('@notrecode/triggers/ui/thread-reminders'),
   '@notrecode/triggers/ui/triggers': () => import('@notrecode/triggers/ui/triggers'),
   '@notrecode/ui-kit/ui/kit': () => import('@notrecode/ui-kit/ui/kit'),
+  '@notrecode/views/ui/view-bar': () => import('@notrecode/views/ui/view-bar'),
   '@notrecode/watchtower/ui/watchtower': () => import('@notrecode/watchtower/ui/watchtower'),
   '@notrecode/web-app/ui/copy-url': () => import('@notrecode/web-app/ui/copy-url'),
   '@notrecode/web-auth/ui/access-requests': () => import('@notrecode/web-auth/ui/access-requests'),

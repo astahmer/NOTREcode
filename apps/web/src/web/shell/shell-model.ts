@@ -423,6 +423,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotShortcutsMessage: { message: ShortcutsMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotPanelsMessage: { message: LayoutMessage },
+  /**
+   * `page.layout.reload`: show the layout this device reads now; with an operation, save the arrangement shown, run it
+   * (a view switch), then show the layout it leads to. The shell knows no view: it only reloads around the call.
+   */
+  ReloadedLayout: { operation: Schema.NullOr(Schema.String), input: Schema.Record(Schema.String, Schema.Json) },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */
   RanTabMenu: { panel: Schema.String, command: PaletteCommand },
   ToggledTabSubmenu: { submenu: Schema.String },

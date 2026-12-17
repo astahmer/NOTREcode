@@ -1,0 +1,319 @@
+import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { MenuTrigger } from '@effect/ui-kit'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes } from '@notrecode/web-plugin/design'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu } from '@notrecode/web-plugin/menu'
+import { Effect, Schema, Stream } from 'effect'
+import { type View, viewsWatch, Workspace } from '../contracts.ts'
+import { Workspaces } from '../workspace.ts'
+
+/**
+ * The view bar (VP8, the owner's B4 mockup): the views as tabs across the top of the page, the active one filled with
+ * its colour and joined to a stripe of that colour under the bar (Chrome's tab groups, VS Code Peacock), the others a
+ * colour dot and a name, then a `+`. A press switches; a right click opens Rename, the colours and Delete.
+ *
+ * It reads one thing, `views.watch`, and changes nothing itself: every action is a page command (`page.views.*`, or
+ * `page.layout.reload` naming the operation to run), so the palette, WebMCP and a replay reach the same actions. A
+ * switch made anywhere (the CLI, the palette, another page) arrives through the watch, and the bar asks the page to show
+ * the layout the server now answers. Views off, a server without the plugin, or a phone: the bar draws nothing (the phone
+ * keeps its views in the drawer, V6).
+ */
+
+export const ViewBarMessage = UiSchema.TaggedEnum({
+  /** The workspace as `views.watch` answered it: the current one, then one per change. */
+  Watched: { workspace: Workspace },
+  /** The watch could not be followed (the plugin off, the operation not served to this page): the bar draws nothing. */
+  Unavailable: {},
+  Pressed: { id: Schema.String },
+  Added: {},
+  OpenedMenu: { id: Schema.String },
+  ToggledMenu: { open: Schema.Boolean },
+  Picked: { value: Schema.String },
+  TypedRename: { value: Schema.String },
+  CommittedRename: {},
+  CancelledRename: {},
+})
+export type ViewBarMessage = typeof ViewBarMessage.Type
+
+const ViewBarModel = Schema.Struct({
+  workspace: Schema.NullOr(Workspace),
+  /** The view this page shows: a watched workspace naming another one asks the page to reload its layout. */
+  shown: Schema.String,
+  menuFor: Schema.String,
+  menuOpen: Schema.Boolean,
+  renaming: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
+})
+type ViewBarModel = typeof ViewBarModel.Type
+
+/** Shows the layout the server answers for this device, after `operation` ran (the arrangement shown saved first). */
+const reload = (operation?: { readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }) =>
+  IslandEvents.RunCommand({ command: 'layout.reload', input: operation === undefined ? {} : { ...operation } })
+
+const run = (command: string, input: Readonly<Record<string, Schema.Json>>) => IslandEvents.RunCommand({ command, input })
+
+/** Black or white ink, whichever reads on the view's own colour (WCAG relative luminance). */
+const inkOn = (color: string) => {
+  const channel = (at: number) => {
+    const value = Number.parseInt(color.slice(at, at + 2), 16) / 255
+    return value <= 0.039_28 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+  return luminance > 0.4 ? '#111111' : '#ffffff'
+}
+
+const tabId = (id: string) => `view-tab-${id}`
+const renameValue = 'views:rename'
+const removeValue = 'views:remove'
+const colorPrefix = 'views:color:'
+
+/** A rename field opens with the whole name selected, so typing replaces it (Finder, VS Code, Linear). */
+export const SelectName = Mount.make('ViewRenameSelectAll', { args: {} }, (element: Element) =>
+  Effect.sync(() => {
+    if (element instanceof HTMLInputElement) {
+      element.focus()
+      element.select()
+    }
+  }),
+)
+const selectName = SelectName({}).pipe(Mount.map(() => Component.noop))
+
+const styles = {
+  // One 28 px bar over the whole page, the chrome's own tone; a phone draws none (V6 puts the views in its drawer).
+  bar: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '0 0 auto',
+    backgroundColor: 'bg-sidebar',
+    phone: { display: 'none' },
+  }),
+  tabs: css.class({ display: 'flex', alignItems: 'flex-end', gap: 0.25, paddingInline: 1, paddingTop: 0.5, minWidth: 0, overflowX: 'auto' }),
+  // 3 px corners on top only: the active tab runs into the stripe below it.
+  tab: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    boxSizing: 'border-box',
+    height: '24px',
+    paddingInline: 1.25,
+    borderWidth: 0,
+    borderTopLeftRadius: 'sm',
+    borderTopRightRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: 'xs',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+  }),
+  active: css.class({ fontWeight: 'medium', _hover: { backgroundColor: 'transparent' } }),
+  dot: css.class({ flex: 'none', width: '8px', height: '8px', borderRadius: 'round' }),
+  add: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    width: '24px',
+    height: '24px',
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+  }),
+  stripe: css.class({ height: '3px', flex: 'none' }),
+  rename: css.class({
+    boxSizing: 'border-box',
+    width: '120px',
+    height: '20px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'xs',
+  }),
+  swatch: css.class({ display: 'inline-block', width: '10px', height: '10px', marginRight: 1, borderRadius: 'round', verticalAlign: 'middle' }),
+}
+
+const ViewBarDef = Html.component({ name: 'ViewBar', model: ViewBarModel, message: ViewBarMessage, events: IslandEvents })
+
+const closed = { menuOpen: false, menuFor: '' }
+
+export const ViewBarNoDeps = ViewBarDef.make({
+  init: $ => $.set({ workspace: null, shown: '', menuFor: '', menuOpen: false, renaming: null }),
+  update: {
+    Watched: ($, { workspace }) => {
+      const next = $.evolve({ workspace, shown: workspace.active })
+      // Another channel switched the view (or removed the one shown): the page shows the layout the server now answers.
+      return $.model.shown !== '' && $.model.shown !== workspace.active ? next.emit(reload()) : next
+    },
+    Unavailable: $ => $.evolve({ workspace: null, ...closed, renaming: null }),
+    Pressed: ($, { id }) =>
+      id === $.model.shown ? $.evolve({}) : $.evolve({ shown: id, ...closed }).emit(reload({ operation: 'views.switch', input: { id } })),
+    Added: $ => {
+      const count = $.model.workspace?.list.length ?? 0
+      return $.evolve(closed).emit(reload({ operation: 'views.create', input: { name: `View ${count + 1}`, activate: true } }))
+    },
+    OpenedMenu: ($, { id }) => $.evolve({ menuFor: id, menuOpen: true, renaming: null }),
+    ToggledMenu: ($, { open }) => $.evolve(open ? { menuOpen: $.model.menuFor !== '' } : closed),
+    Picked: ($, { value }) => {
+      const view = $.model.workspace === null ? undefined : Workspaces.find($.model.workspace, $.model.menuFor)
+      if (view === undefined) return $.evolve(closed)
+      if (value === renameValue) return $.evolve({ ...closed, renaming: { id: view.id, name: view.name } })
+      if (value === removeValue) return $.evolve(closed).emit(run('views.remove', { id: view.id }))
+      if (value.startsWith(colorPrefix)) return $.evolve(closed).emit(run('views.color', { id: view.id, color: value.slice(colorPrefix.length) }))
+      return $.evolve(closed)
+    },
+    TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, name: value } })),
+    CommittedRename: $ => {
+      const renaming = $.model.renaming
+      const name = renaming?.name.trim() ?? ''
+      const before = renaming === null || $.model.workspace === null ? undefined : Workspaces.find($.model.workspace, renaming.id)?.name
+      if (renaming === null || name === '' || name === before) return $.evolve({ renaming: null })
+      return $.evolve({ renaming: null }).emit(run('views.rename', { id: renaming.id, name }))
+    },
+    CancelledRename: $ => $.evolve({ renaming: null }),
+  },
+  subscriptions: () => [
+    Subscription.make(
+      'views',
+      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(viewsWatch, {})))).pipe(
+        Stream.map(workspace => ViewBarMessage.Watched({ workspace })),
+        // A page that may not follow the views (or a server without the plugin) shows no bar, as views off does.
+        Stream.catchCause(() => Stream.make(ViewBarMessage.Unavailable())),
+      ),
+    ),
+  ],
+  view: (h, model) => {
+    const workspace = model.workspace
+    if (workspace === null || !workspace.enabled) return h.span([])
+    const shown = workspace.list.find(view => view.id === model.shown) ?? Workspaces.active(workspace)
+    const target = Workspaces.find(workspace, model.menuFor)
+    const tab = (view: View) => {
+      const active = view.id === shown.id
+      if (model.renaming?.id === view.id)
+        return h.span
+          .key(view.id)
+          .class(styles.tab)
+          .children(
+            h.span.class(styles.dot).style({ backgroundColor: view.color }).attr('aria-hidden', 'true'),
+            h.input
+              .attr('type', 'text')
+              .attr('data-view-rename', view.id)
+              .attr('aria-label', `Rename ${view.name}`)
+              .class(styles.rename)
+              .value(model.renaming.name)
+              .onMount(selectName)
+              .on('input', ({ value }) => ViewBarMessage.TypedRename({ value }))
+              .on('blur', ViewBarMessage.CommittedRename())
+              .on('keydown', ({ key }) =>
+                key === 'Enter' ? ViewBarMessage.CommittedRename() : key === 'Escape' ? ViewBarMessage.CancelledRename() : undefined,
+              ),
+          )
+      const button = h.button
+        .key(view.id)
+        .attr('type', 'button')
+        .attr('id', tabId(view.id))
+        .attr('role', 'tab')
+        .attr('aria-selected', String(active))
+        .attr('data-view-tab', view.id)
+        .attr('data-active', active ? '' : undefined)
+        .class(active ? classes(styles.tab, styles.active) : styles.tab)
+        .on('contextmenu', ViewBarMessage.OpenedMenu({ id: view.id }), { preventDefault: true })
+      const filled = active ? button.style({ backgroundColor: view.color, color: inkOn(view.color) }) : button
+      return MenuTrigger(h, {
+        element: filled,
+        props: { open: model.menuOpen && model.menuFor === view.id, popupId: 'view-menu' },
+        onPress: ViewBarMessage.Pressed({ id: view.id }),
+      }).children(...(active ? [] : [h.span.class(styles.dot).style({ backgroundColor: view.color }).attr('aria-hidden', 'true')]), view.name)
+    }
+    const entries = [
+      { value: renameValue, label: 'Rename…' },
+      ...Workspaces.palette.map(color => ({ value: `${colorPrefix}${color.hex}`, label: color.name })),
+      { value: removeValue, label: 'Delete view', disabled: workspace.list.length <= 1 },
+    ]
+    return Menu(h, {
+      key: 'view-menu',
+      props: {
+        open: model.menuOpen && target !== undefined,
+        id: 'view-menu',
+        triggerId: target === undefined ? null : tabId(target.id),
+        side: 'bottom',
+        align: 'start',
+        sideOffset: 4,
+        collisionPadding: 8,
+        items: entries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled === true })),
+      },
+      onEmit: {
+        Picked: ({ value }) => ViewBarMessage.Picked({ value }),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => ViewBarMessage.ToggledMenu({ open: true }),
+        RequestedClose: () => ViewBarMessage.ToggledMenu({ open: false }),
+      },
+      view: menu =>
+        h.nav
+          .attr('data-view-bar', '')
+          .attr('aria-label', 'Views')
+          .class(styles.bar)
+          .children(
+            h.div
+              .attr('role', 'tablist')
+              .class(styles.tabs)
+              .children(
+                ...workspace.list.map(tab),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-view-add', '')
+                  .attr('aria-label', 'New view')
+                  .attr('data-tip', 'New view')
+                  .class(styles.add)
+                  .on('click', ViewBarMessage.Added())
+                  .children('+'),
+              ),
+            h.div.attr('data-view-stripe', shown.id).attr('aria-hidden', 'true').class(styles.stripe).style({ backgroundColor: shown.color }),
+            menu.positioner(h.div.class(headerChip.positioner)).children(
+              menu
+                .popup(h.div.class(headerChip.popup))
+                .attr('aria-label', target === undefined ? 'View' : `View ${target.name}`)
+                .children(
+                  ...entries.map(entry =>
+                    menu
+                      .item({ element: h.div, value: entry.value })
+                      .key(entry.value)
+                      .attr('data-view-action', entry.value)
+                      .class(headerChip.entry)
+                      .children(
+                        ...(entry.value.startsWith(colorPrefix)
+                          ? [
+                              h.span
+                                .class(styles.swatch)
+                                .style({ backgroundColor: entry.value.slice(colorPrefix.length) })
+                                .attr('aria-hidden', 'true'),
+                            ]
+                          : []),
+                        entry.label,
+                      ),
+                  ),
+                ),
+            ),
+          ),
+    })
+  },
+})
+
+/** What the bar tells the page: the island's one upward event (page commands it runs). */
+export const ViewBarEvents = IslandEvents
+
+export default { component: ViewBarNoDeps, events: ViewBarEvents } satisfies IslandModule

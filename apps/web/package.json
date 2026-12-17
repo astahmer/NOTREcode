@@ -109,6 +109,7 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/ui-control": "workspace:*",
     "@notrecode/ui-kit": "workspace:*",
+    "@notrecode/views": "workspace:*",
     "@notrecode/watchtower": "workspace:*",
     "@notrecode/web-app": "workspace:*",
     "@notrecode/web-auth": "workspace:*",

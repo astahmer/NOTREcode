@@ -207,6 +207,15 @@ export const makeShellView = (options: ShellViewOptions) => {
           )
 
   /**
+   * The bar over the work area (`shell.view-bar`): the views plugin's tabs. A slot nothing fills draws no region at all, so
+   * the work area's children are today's with the plugin off; the item hides itself on a phone.
+   */
+  const viewBar = (h: H, model: ShellModel) =>
+    Regions.drawnIds(registry.slotItems(ShellRegions.viewBar), model.regionLayout[ShellRegions.viewBar]).length === 0
+      ? null
+      : region(h, model, { name: ShellRegions.viewBar, input: {}, key: 'view-bar', core: {} })
+
+  /**
    * The phone drawer's sections from the rail's regions: the projects as rows with their count, the rail foot's plugin
    * launchers (Board, Notifications…) as its Panels section, and the shell's own foot controls (Settings, the theme, the
    * connection dot) as the drawer's fixed foot, Settings first as DSH's menu ends.
@@ -751,6 +760,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             .class(classes(shellStyles.main, styles.mainRegions))
             .attr('data-empty', empty ? 'true' : 'false')
             .children(
+              viewBar(h, model),
               // A floating card while the page is not connected or runs an older build: the state, and the way back (WW6).
               region(h, model, {
                 name: ShellRegions.notices,

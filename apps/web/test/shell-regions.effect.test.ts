@@ -43,6 +43,8 @@ const regions = {
   'shell.phone-landing': [],
   'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
   'shell.statusbar': ['core:status-row'],
+  // The views plugin's bar is its only item; the shell has none of its own there and draws no region while it is empty.
+  'shell.view-bar': [],
 } as const
 
 const names = Object.keys(regions)
@@ -161,6 +163,23 @@ describe('the shell’s regions as slots', () => {
       assert.deepStrictEqual(items(page.element, 'shell.empty-main'), ['core:new-thread'])
       if (button instanceof HTMLElement) button.click()
       yield* appeared(page.element, '[data-thread-panel]')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('draws no view bar while no plugin fills it, and the views bar first in the work area once one does', () =>
+    Effect.gen(function* () {
+      const plain = yield* bootShell()
+      yield* appeared(plain.element, '#thread-title')
+      assert.notInclude(drawn(plain.element), 'shell.view-bar', 'with the views plugin off the work area is today’s')
+      conform(plain.element)
+
+      const registry = shellRegistry()
+      registry.registerSlotItem({ slot: 'shell.view-bar', id: 'views.bar', body: () => Promise.resolve(demoBody('Views')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '[data-ui-region="shell.view-bar"] [data-ui-item="views.bar"] [data-demo]', 'Views')
+      const main = page.element.querySelector('main#thread-view')
+      assert.strictEqual(main?.firstElementChild?.getAttribute('data-ui-region'), 'shell.view-bar', 'the bar sits over the rail and the docks')
+      conform(page.element)
     }).pipe(Effect.scoped),
   )
 
