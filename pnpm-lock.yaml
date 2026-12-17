@@ -1022,6 +1022,9 @@ importers:
       '@notrecode/project-checks':
         specifier: workspace:*
         version: link:../../plugins/project-checks
+      '@notrecode/project-scope':
+        specifier: workspace:*
+        version: link:../../plugins/project-scope
       '@notrecode/project-scripts':
         specifier: workspace:*
         version: link:../../plugins/project-scripts
@@ -7176,6 +7179,54 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../workspace
+
+  plugins/project-scope:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/project-scope/test:
+    devDependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/project-scope':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/project-scripts:
     dependencies:

@@ -1,0 +1,16 @@
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { Effect } from 'effect'
+import { projectBubbles } from './ui-metadata.ts'
+
+/**
+ * Project scope (views-and-projects V2, V3): the rail's project bubbles choose the project of the views that follow one
+ * (Threads, VCS history), for layouts that turn it on (`page.layout.projectscope`). It adds no operation and no table:
+ * the bubbles read `projects.list` and `threads.get`, and the layout keeps whether scope is on.
+ */
+export const projectScopePlugin = () =>
+  definePlugin({
+    id: 'project-scope',
+    version: '0.1.0',
+    setup: Effect.succeed([contributeUi({ plugin: 'project-scope', entries: [projectBubbles] })]),
+  })

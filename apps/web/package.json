@@ -80,6 +80,7 @@
     "@notrecode/presence": "workspace:*",
     "@notrecode/processes": "workspace:*",
     "@notrecode/project-checks": "workspace:*",
+    "@notrecode/project-scope": "workspace:*",
     "@notrecode/project-scripts": "workspace:*",
     "@notrecode/prompt-stash": "workspace:*",
     "@notrecode/relay": "workspace:*",

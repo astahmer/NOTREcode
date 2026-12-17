@@ -6,6 +6,7 @@ import { boardLauncher, boardPanel } from '@notrecode/backlog/ui-metadata'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
+import { projectBubbles } from '@notrecode/project-scope/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
@@ -36,7 +37,7 @@ const regions = {
   'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
-  // The threads plugin's project tiles are its only items (its `ui-metadata.ts`); the shell has none of its own there.
+  // The project-scope plugin's bubbles are its only item (its `ui-metadata.ts`, off by default); the shell has none there.
   'shell.rail-projects': [],
   'shell.phone-lead': ['core:drawer-button'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
@@ -174,6 +175,45 @@ describe('the shell’s regions as slots', () => {
       yield* appeared(page.element, '[data-ui-region="shell.notices"] [data-ui-item="demo-notice"] [data-demo]', 'First')
       assert.deepStrictEqual(items(page.element, 'shell.notices'), ['demo-notice', ...regions['shell.notices']])
       conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+
+  // Views-and-projects V2: with the project-scope plugin off (its default) the rail draws no projects region and the page
+  // scopes no project, so every view keeps its own picker; on, its bubbles fill the region and scope the page's project
+  // only while the layout turns project scope on (VP4).
+  it.effect('draws no projects region with the project-scope plugin off, and its bubbles once it is on and the layout scopes', () =>
+    Effect.gen(function* () {
+      const root = document.documentElement
+      const off = yield* bootShell()
+      yield* appeared(off.element, '#thread-title')
+      off.root.send(ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['threads'] }))
+      yield* until(off.element, () => off.element.querySelector('[data-rail-foot]') !== null)
+      assert.isNull(off.element.querySelector('[data-ui-region="shell.rail-projects"]'), 'with the plugin off the rail has no projects region')
+      assert.isFalse(root.hasAttribute('data-scoped-project'), 'and the page scopes no project')
+
+      const registry = shellRegistry()
+      registry.registerSlotItem({
+        slot: 'shell.rail-projects',
+        id: projectBubbles.id,
+        plugin: projectBubbles.plugin,
+        body: () => import('@notrecode/project-scope/ui/bubbles').then(module => module.default),
+      })
+      const on = yield* bootShell({ registry })
+      yield* appeared(on.element, '#thread-title')
+      on.root.send(ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['threads', 'project-scope'] }))
+      yield* until(on.element, () => on.element.querySelector('[data-ui-region="shell.rail-projects"]') !== null)
+      assert.deepStrictEqual(items(on.element, 'shell.rail-projects'), ['project-scope.bubbles'])
+      assert.isFalse(root.hasAttribute('data-scoped-project'), 'a layout that keeps scope off scopes no project')
+
+      for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
+      yield* appeared(on.element, '[data-ui-item="project-scope.bubbles"] [data-project-bubble=""]', 'All')
+      assert.isTrue(on.model().panels.layout.projectScope, 'the layout carries project scope')
+      yield* until(root, () => root.getAttribute('data-scoped-project') === '')
+      conform(on.element)
+
+      for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
+      yield* until(root, () => !root.hasAttribute('data-scoped-project'))
+      assert.notProperty(on.model().panels.layout, 'projectScope', 'off is absent, as a layout that never had it')
     }).pipe(Effect.scoped),
   )
 
