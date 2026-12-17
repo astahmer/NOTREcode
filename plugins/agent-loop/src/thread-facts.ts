@@ -132,17 +132,20 @@ const factsWithRuns = (input: { readonly base: ReadonlyArray<ThreadFacts>; reado
       // No run says anything: the row keeps what it was given, a mirrored subagent's state and activity included.
       if (last === undefined && live === null && !asksPerson) return Effect.succeed({ ...base, empty: placed.empty })
       const withActivity = (activity: string): ThreadFacts =>
-        last === undefined || asksPerson
+        last === undefined
           ? { ...base, ...placed, activity }
-          : {
-              ...base,
-              ...placed,
-              activity,
-              host: last.host ?? '',
-              startedAt: last.createdAt,
-              endedAt: turnGoes ? null : last.updatedAt,
-              model: last.agent?.model ?? '',
-            }
+          : asksPerson
+            ? // A row waiting on the person still names the model that asked, as the sidebar's logo shows it.
+              { ...base, ...placed, activity, model: last.agent?.model ?? '' }
+            : {
+                ...base,
+                ...placed,
+                activity,
+                host: last.host ?? '',
+                startedAt: last.createdAt,
+                endedAt: turnGoes ? null : last.updatedAt,
+                model: last.agent?.model ?? '',
+              }
       if (placed.waitingOn !== '') return Effect.succeed(withActivity('Waiting for you'))
       if (placed.state === 'working') return Effect.map(activityOf(base.thread), withActivity)
       if (placed.state !== 'waiting') return Effect.succeed(withActivity(base.activity))
