@@ -6,7 +6,7 @@ import { boardLauncher, boardPanel } from '@notrecode/backlog/ui-metadata'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
-import { projectBubbles } from '@notrecode/project-scope/ui-metadata'
+import { projectApps, projectBubbles, projectChip } from '@notrecode/project-scope/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
@@ -39,6 +39,8 @@ const regions = {
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   // The project-scope plugin's bubbles are its only item (its `ui-metadata.ts`, off by default); the shell has none there.
   'shell.rail-projects': [],
+  // The project-scope plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
+  'shell.rail-project-apps': [],
   'shell.phone-lead': ['core:drawer-button'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
@@ -233,6 +235,109 @@ describe('the shell’s regions as slots', () => {
       for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
       yield* until(root, () => !root.hasAttribute('data-scoped-project'))
       assert.notProperty(on.model().panels.layout, 'projectScope', 'off is absent, as a layout that never had it')
+    }).pipe(Effect.scoped),
+  )
+
+  // VP8: the project's apps are a second 60 px column beside the rail (`shell.rail-project-apps`), drawn by the
+  // project-scope plugin only while the layout turns project scope on; with the plugin off the rail is today's.
+  it.effect('draws the project’s apps as a second column beside the rail, only while project scope is on (VP8)', () =>
+    Effect.gen(function* () {
+      // The page with the plugin off is gone before the next one boots: each shell writes the page's scope attributes.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const off = yield* bootShell()
+          yield* appeared(off.element, '#thread-title')
+          off.root.send(ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['threads'] }))
+          yield* until(off.element, () => off.element.querySelector('[data-rail-foot]') !== null)
+          assert.isNull(off.element.querySelector('[data-ui-region="shell.rail-project-apps"]'), 'with the plugin off nothing sits beside the rail')
+        }),
+      )
+
+      const registry = shellRegistry()
+      registry.registerSlotItem({
+        slot: 'shell.rail-projects',
+        id: projectBubbles.id,
+        plugin: projectBubbles.plugin,
+        body: () => import('@notrecode/project-scope/ui/bubbles').then(module => module.default),
+      })
+      registry.registerSlotItem({
+        slot: 'shell.rail-project-apps',
+        id: projectApps.id,
+        plugin: projectApps.plugin,
+        body: () => import('@notrecode/project-scope/ui/apps').then(module => module.default),
+      })
+      const on = yield* bootShell({ registry })
+      yield* appeared(on.element, '#thread-title')
+      on.root.send(ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['threads', 'project-scope'] }))
+      yield* until(on.element, () => on.element.querySelector('[data-ui-region="shell.rail-project-apps"]') !== null)
+      const region = on.element.querySelector('[data-ui-region="shell.rail-project-apps"]')
+      const rail = on.element.querySelector('[data-wb-rail="left"]')
+      assert.strictEqual(rail?.nextElementSibling, region, 'the column sits right after the rail, before the list')
+      assert.isNull(on.element.querySelector('[data-project-apps]'), 'a layout that keeps scope off draws no second column')
+
+      for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
+      yield* appeared(on.element, '[data-ui-item="project-scope.apps"] [data-project-apps=""] [data-part="apps-name"]', 'All')
+      assert.strictEqual(on.element.querySelector('[data-project-apps]')?.getAttribute('data-placement'), 'rail')
+      assert.isNull(on.element.querySelector('[data-rail-projects] [data-project-apps]'), 'the apps are no longer stacked under the bubbles')
+      conform(on.element)
+
+      for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
+      yield* until(on.element, () => on.element.querySelector('[data-project-apps]') === null)
+    }).pipe(Effect.scoped),
+  )
+
+  // VP11: the phone's drawer holds, top to bottom, the views, the bubbles' row, the project's apps, the list and the
+  // global rows; each part is its plugin's, so with either plugin off the drawer is today's minus that part.
+  it.effect('draws the phone drawer’s parts from the plugins filling them, for every combination of the two (VP1, VP11)', () =>
+    Effect.gen(function* () {
+      const combinations = [
+        { views: false, scope: false },
+        { views: true, scope: false },
+        { views: false, scope: true },
+        { views: true, scope: true },
+      ]
+      for (const combination of combinations) {
+        const registry = shellRegistry()
+        if (combination.views) registry.registerSlotItem({ slot: 'shell.view-bar', id: 'views.bar', body: () => Promise.resolve(demoBody('Views')) })
+        if (combination.scope) {
+          registry.registerSlotItem({ slot: 'shell.rail-projects', id: projectBubbles.id, body: () => Promise.resolve(demoBody('Bubbles')) })
+          registry.registerSlotItem({ slot: 'shell.rail-project-apps', id: projectApps.id, body: () => Promise.resolve(demoBody('Apps')) })
+        }
+        const page = yield* bootShell({ registry })
+        yield* appeared(page.element, '#thread-title')
+        page.root.send(ShellMessage.LoadedPluginUi({ entries: 3, enabled: ['threads'] }))
+        page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+        yield* appeared(page.element, '#sidebar [data-drawer-foot]')
+        if (combination.views) yield* appeared(page.element, '#sidebar [data-drawer-part="views"] [data-demo]', 'Views')
+        if (combination.scope) yield* appeared(page.element, '#sidebar [data-drawer-part="apps"] [data-demo]', 'Apps')
+        const parts = [...page.element.querySelectorAll('#sidebar [data-drawer-part]')].map(part => part.getAttribute('data-drawer-part'))
+        const expected = [...(combination.views ? ['views'] : []), ...(combination.scope ? ['projects', 'apps'] : []), 'actions', 'list', 'foot']
+        assert.deepStrictEqual(parts, expected, `views ${String(combination.views)}, project scope ${String(combination.scope)}`)
+        if (combination.scope) assert.include(page.element.querySelector('#sidebar [data-drawer-part="projects"]')?.textContent, 'Bubbles')
+        // The drawer's bubbles are a row now, not a headed Projects section.
+        assert.isNull(page.element.querySelector('#sidebar [data-drawer-section="projects"]'))
+        conform(page.element)
+      }
+    }).pipe(Effect.scoped),
+  )
+
+  // VP11: on a phone the thread's header leads with the drawer button, then what plugins put in the phone's lead (the
+  // project chip); a wide page's thread header keeps the drawer button alone.
+  it.effect('draws the plugins’ phone lead items beside a thread’s drawer button on a phone only', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      registry.registerSlotItem({ slot: 'shell.phone-lead', id: projectChip.id, rank: projectChip.rank, body: () => Promise.resolve(demoBody('Chip')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      assert.isNull(page.element.querySelector('[data-ui-item="project-scope.chip"]'), 'a wide page draws no phone lead item')
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+      yield* appeared(page.element, '[data-ui-region="shell.phone-lead"] [data-ui-item="project-scope.chip"] [data-demo]', 'Chip')
+      const lead = page.element.querySelector('[data-ui-region="shell.phone-lead"]')
+      assert.deepStrictEqual(
+        [...(lead?.children ?? [])].map(item => item.getAttribute('data-ui-item')),
+        ['core:drawer-button', 'project-scope.chip'],
+      )
+      conform(page.element)
     }).pipe(Effect.scoped),
   )
 

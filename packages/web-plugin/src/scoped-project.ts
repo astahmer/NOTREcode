@@ -1,5 +1,11 @@
 import { Context, Effect, Layer, Queue, Stream } from 'effect'
-import { focusedDraftProjectAttribute, focusedThreadAttribute, layoutProjectScopeAttribute, scopedProjectAttribute } from './page-focus.ts'
+import {
+  focusedDraftProjectAttribute,
+  focusedThreadAttribute,
+  layoutProjectScopeAttribute,
+  scopedProjectAttribute,
+  scopedTabProjectAttribute,
+} from './page-focus.ts'
 
 const page = () => (typeof globalThis.document === 'undefined' ? undefined : globalThis.document.documentElement)
 
@@ -70,6 +76,16 @@ export interface FocusedTab {
   readonly draft: string
 }
 
+const tab = (): string | undefined => page()?.getAttribute(scopedTabProjectAttribute) ?? undefined
+
+/** Writes the active tab's project beside the scoped one: `undefined` removes it. Only the bubbles write it. */
+const setTab = (project: string | undefined): void => {
+  const root = page()
+  if (root === undefined) return
+  if (project === undefined) root.removeAttribute(scopedTabProjectAttribute)
+  else root.setAttribute(scopedTabProjectAttribute, project)
+}
+
 const layoutOn = (): boolean => page()?.hasAttribute(layoutProjectScopeAttribute) ?? false
 
 const focusedTab = (): FocusedTab => ({
@@ -86,4 +102,9 @@ export const pageScope = {
   layoutChanges: watched([layoutProjectScopeAttribute], layoutOn, String).pipe(Stream.drop(1)),
   focusedTab,
   focusChanges: watched([focusedThreadAttribute, focusedDraftProjectAttribute], focusedTab, tab => `${tab.thread}\n${tab.draft}`).pipe(Stream.drop(1)),
+  /** The active tab's project the bubbles last wrote (`undefined`: none). */
+  tab,
+  setTab,
+  /** That project now first, then each change of it: a reader mounted between two writes misses none. */
+  tabs: watched([scopedTabProjectAttribute], tab, project => project ?? '\u0000'),
 }

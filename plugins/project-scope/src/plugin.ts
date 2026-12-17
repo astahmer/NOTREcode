@@ -1,7 +1,7 @@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
-import { projectBubbles } from './ui-metadata.ts'
+import { projectApps, projectBubbles, projectChip } from './ui-metadata.ts'
 
 /**
  * Project scope (views-and-projects V2, V3): the rail's project bubbles choose the project of the views that follow one
@@ -12,5 +12,5 @@ export const projectScopePlugin = () =>
   definePlugin({
     id: 'project-scope',
     version: '0.1.0',
-    setup: Effect.succeed([contributeUi({ plugin: 'project-scope', entries: [projectBubbles] })]),
+    setup: Effect.succeed([contributeUi({ plugin: 'project-scope', entries: [projectBubbles, projectApps, projectChip] })]),
   })

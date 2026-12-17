@@ -180,12 +180,23 @@ export const makeShellView = (options: ShellViewOptions) => {
       command: item => ShellChrome.commandButton(h, item, { ...options, badge: badgeOf(model, openedKind(item)) }),
     })
 
+  /** A pick in a project region opens what it names through the page command, so the phone's menu makes way for it (`PressedCommand`). */
+  const openThroughCommand = (_item: string, event: Schema.Json) => {
+    const open = openRequest(event)
+    return open === undefined
+      ? undefined
+      : ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: open.kind, params: open.params } } })
+  }
+
+  /** Whether a plugin fills a region now (an item not hidden by `web.regions`): a region nothing fills is not drawn. */
+  const fills = (model: ShellModel, name: ShellRegions[keyof ShellRegions]) => Regions.drawnIds(registry.slotItems(name), model.regionLayout[name]).length > 0
+
   /**
    * The projects under the rail's + (`shell.rail-projects`, Discord's server column): a hairline, then the slot's items.
-   * A phone draws them as its menu's rows (`compact: false`). A slot nothing fills (or every item hidden) draws no line.
+   * A phone draws them in its menu (`compact: false`). A slot nothing fills (or every item hidden) draws no line.
    */
   const railProjects = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
-    Regions.drawnIds(registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length === 0
+    !fills(model, ShellRegions.railProjects)
       ? null
       : h.div
           .class(options.compact ? shellStyles.railProjects : shellStyles.menuProjects)
@@ -196,36 +207,47 @@ export const makeShellView = (options: ShellViewOptions) => {
               input: { compact: String(options.compact) },
               key: options.compact ? 'rail-projects' : 'menu-projects',
               core: {},
-              // A pick opens what it names through the page command, so the phone's menu makes way for it (`PressedCommand`).
-              onItemEvent: (_item, event) => {
-                const open = openRequest(event)
-                return open === undefined
-                  ? undefined
-                  : ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: open.kind, params: open.params } } })
-              },
+              onItemEvent: openThroughCommand,
             }),
           )
+
+  /**
+   * The project's apps (`shell.rail-project-apps`, VP8): beside the rail, the second column a plugin draws; in the phone's
+   * menu, under the projects (`compact: false`). The region adds no box of its own, so an item that draws nothing (project
+   * scope off) takes no room beside the rail.
+   */
+  const railProjectApps = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
+    !fills(model, ShellRegions.railProjectApps)
+      ? null
+      : region(h, model, {
+          name: ShellRegions.railProjectApps,
+          input: { compact: String(options.compact) },
+          key: options.compact ? 'rail-project-apps' : 'menu-project-apps',
+          core: {},
+          onItemEvent: openThroughCommand,
+        })
 
   /**
    * The bar over the work area (`shell.view-bar`): the views plugin's tabs. A slot nothing fills draws no region at all, so
    * the work area's children are today's with the plugin off; the item hides itself on a phone.
    */
-  const viewBar = (h: H, model: ShellModel) =>
-    Regions.drawnIds(registry.slotItems(ShellRegions.viewBar), model.regionLayout[ShellRegions.viewBar]).length === 0
+  const viewBar = (h: H, model: ShellModel, placement: 'bar' | 'drawer' = 'bar') =>
+    !fills(model, ShellRegions.viewBar)
       ? null
-      : region(h, model, { name: ShellRegions.viewBar, input: {}, key: 'view-bar', core: {} })
+      : region(h, model, { name: ShellRegions.viewBar, input: { placement }, key: placement === 'bar' ? 'view-bar' : 'drawer-views', core: {} })
 
   /**
-   * The phone drawer's sections from the rail's regions: the projects as rows with their count, the rail foot's plugin
+   * The phone drawer's parts from the page's regions (VP11): the views (`shell.view-bar` drawn with `placement: 'drawer'`),
+   * the projects and the project's apps (the rail's two project regions, `compact: false`), the rail foot's plugin
    * launchers (Board, Notifications…) as its Panels section, and the shell's own foot controls (Settings, the theme, the
-   * connection dot) as the drawer's fixed foot, Settings first as DSH's menu ends.
+   * connection dot) as the drawer's fixed foot, Settings first as DSH's menu ends. A region nothing fills is no part.
    */
   const drawerParts = (h: H, model: ShellModel) => {
-    const projects = railProjects(h, model, { compact: false })
-    const projectCount = Regions.drawnIds(registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length
     const launchers = registry.slotItems(ShellRegions.railFoot).filter(item => !drawerFootIds.includes(item.id))
     return {
-      projects: projects === null ? null : { content: projects, count: projectCount },
+      views: viewBar(h, model, 'drawer'),
+      projects: railProjects(h, model, { compact: false }),
+      apps: railProjectApps(h, model, { compact: false }),
       panels:
         Regions.drawnIds(launchers, model.regionLayout[ShellRegions.railFoot]).length === 0
           ? null
@@ -369,7 +391,16 @@ export const makeShellView = (options: ShellViewOptions) => {
                 ),
               )
       },
-      lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
+      // The phone's bar leads with the drawer button, then the plugins' phone lead items (the project chip, VP11); a wide
+      // page's header keeps the button alone (hidden there), so no plugin item mounts once per thread tab.
+      lead: (): Content =>
+        region(h, model, {
+          name: ShellRegions.phoneLead,
+          input: {},
+          key: `phone-lead:${panel}`,
+          pick: model.panels.phone ? undefined : { only: ['core:drawer-button'] },
+          core: { 'core:drawer-button': () => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }) },
+        }),
       // DSH's `conversation.input.overlay`: the one plugin item `page.composer.popover` named, on the focused tab's card.
       // The item places itself against the card (`anchor`, the kit's Popover in the top layer), so its host takes no room.
       popover: (): Content | null =>
@@ -883,6 +914,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                     : null,
                 // Under the rail's +: the projects, Discord's servers (Martin Ledoux, 2026-12-07), so tools above keep growing.
                 railBelowAdd: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
+                // Beside the rail: the project's apps, VP8's second column, drawn by the project-scope plugin while scope is on.
+                railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model, { compact: true }) : null),
                 // A thread's header is the phone's one bar: the switcher folds to its end (the thread's header keeps the room).
                 phoneFolds: panel => panel?.kind === shellKinds.thread,
                 // That bar names the thread itself, so the folded switcher keeps More panels alone there (the tab's rows are

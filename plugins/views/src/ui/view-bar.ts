@@ -2,9 +2,9 @@ import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { MenuTrigger } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes } from '@notrecode/web-plugin/design'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { Effect, Schema, Stream } from 'effect'
@@ -19,11 +19,18 @@ import { Workspaces } from '../workspace.ts'
  * It reads one thing, `views.watch`, and changes nothing itself: every action is a page command (`page.views.*`, or
  * `page.layout.reload` naming the operation to run), so the palette, WebMCP and a replay reach the same actions. A
  * switch made anywhere (the CLI, the palette, another page) arrives through the watch, and the bar asks the page to show
- * the layout the server now answers. Views off, a server without the plugin, or a phone: the bar draws nothing (the phone
- * keeps its views in the drawer, V6).
+ * the layout the server now answers. Views off, or a server without the plugin: the bar draws nothing.
+ *
+ * On a phone (VP11, the M1 mockup) the bar keeps only its stripe, 6 px of the active view's colour over the thread, and
+ * the views are buttons at the top of the app menu: the shell draws this same item in its drawer with
+ * `placement: 'drawer'`. That copy switches as the bar does and leaves following a switch made elsewhere to the bar.
  */
 
+/** Where the item sits: the bar over the work area, or the phone drawer's views (its region's `placement` input). */
+const Placement = Schema.Literals(['bar', 'drawer'])
+
 export const ViewBarMessage = UiSchema.TaggedEnum({
+  Configured: { placement: Placement },
   /** The workspace as `views.watch` answered it: the current one, then one per change. */
   Watched: { workspace: Workspace },
   /** The watch could not be followed (the plugin off, the operation not served to this page): the bar draws nothing. */
@@ -40,6 +47,8 @@ export const ViewBarMessage = UiSchema.TaggedEnum({
 export type ViewBarMessage = typeof ViewBarMessage.Type
 
 const ViewBarModel = Schema.Struct({
+  /** `null` until the region's input is read: nothing is drawn, so the drawer never shows a second bar. */
+  placement: Schema.NullOr(Placement),
   workspace: Schema.NullOr(Workspace),
   /** The view this page shows: a watched workspace naming another one asks the page to reload its layout. */
   shown: Schema.String,
@@ -82,15 +91,23 @@ export const SelectName = Mount.make('ViewRenameSelectAll', { args: {} }, (eleme
 const selectName = SelectName({}).pipe(Mount.map(() => Component.noop))
 
 const styles = {
-  // One 28 px bar over the whole page, the chrome's own tone; a phone draws none (V6 puts the views in its drawer).
+  // One 28 px bar over the whole page, the chrome's own tone; a phone keeps only the stripe (VP11).
   bar: css.class({
     display: 'flex',
     flexDirection: 'column',
     flex: '0 0 auto',
     backgroundColor: 'bg-sidebar',
+  }),
+  tabs: css.class({
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 0.25,
+    paddingInline: 1,
+    paddingTop: 0.5,
+    minWidth: 0,
+    overflowX: 'auto',
     phone: { display: 'none' },
   }),
-  tabs: css.class({ display: 'flex', alignItems: 'flex-end', gap: 0.25, paddingInline: 1, paddingTop: 0.5, minWidth: 0, overflowX: 'auto' }),
   // 3 px corners on top only: the active tab runs into the stripe below it.
   tab: css.class({
     display: 'inline-flex',
@@ -127,7 +144,27 @@ const styles = {
     cursor: 'pointer',
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
   }),
-  stripe: css.class({ height: '3px', flex: 'none' }),
+  stripe: css.class({ height: '3px', flex: 'none', phone: { height: '6px' } }),
+  // The phone drawer's views (M1): one button per view in a row that wraps, the active one filled with its colour.
+  choices: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.75, paddingInline: 1.5, paddingBottom: 1 }),
+  choice: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    boxSizing: 'border-box',
+    minHeight: '44px',
+    paddingInline: 1.25,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
   rename: css.class({
     boxSizing: 'border-box',
     width: '120px',
@@ -150,12 +187,14 @@ const ViewBarDef = Html.component({ name: 'ViewBar', model: ViewBarModel, messag
 const closed = { menuOpen: false, menuFor: '' }
 
 export const ViewBarNoDeps = ViewBarDef.make({
-  init: $ => $.set({ workspace: null, shown: '', menuFor: '', menuOpen: false, renaming: null }),
+  init: $ => $.set({ placement: null, workspace: null, shown: '', menuFor: '', menuOpen: false, renaming: null }),
   update: {
+    Configured: ($, { placement }) => $.evolve({ placement }),
     Watched: ($, { workspace }) => {
       const next = $.evolve({ workspace, shown: workspace.active })
       // Another channel switched the view (or removed the one shown): the page shows the layout the server now answers.
-      return $.model.shown !== '' && $.model.shown !== workspace.active ? next.emit(reload()) : next
+      // The bar asks for it; the drawer's copy of the views leaves it to the bar, so the page reloads once.
+      return $.model.placement === 'bar' && $.model.shown !== '' && $.model.shown !== workspace.active ? next.emit(reload()) : next
     },
     Unavailable: $ => $.evolve({ workspace: null, ...closed, renaming: null }),
     Pressed: ($, { id }) =>
@@ -185,6 +224,12 @@ export const ViewBarNoDeps = ViewBarDef.make({
     CancelledRename: $ => $.evolve({ renaming: null }),
   },
   subscriptions: () => [
+    // Read per instance from its region's input (never through a shared Command layer: the bar and the drawer's copy are
+    // two instances of one item, each with its own input).
+    Subscription.make(
+      'placement',
+      Stream.fromEffect(IslandParams.use(params => Effect.succeed(ViewBarMessage.Configured({ placement: params.placement === 'drawer' ? 'drawer' : 'bar' })))),
+    ),
     Subscription.make(
       'views',
       Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(viewsWatch, {})))).pipe(
@@ -196,8 +241,29 @@ export const ViewBarNoDeps = ViewBarDef.make({
   ],
   view: (h, model) => {
     const workspace = model.workspace
-    if (workspace === null || !workspace.enabled) return h.span([])
+    if (workspace === null || !workspace.enabled || model.placement === null) return h.span([])
     const shown = workspace.list.find(view => view.id === model.shown) ?? Workspaces.active(workspace)
+    if (model.placement === 'drawer')
+      return h.nav
+        .attr('data-view-drawer', '')
+        .attr('aria-label', 'Views')
+        .class(classes(styles.choices, phoneTargets))
+        .children(
+          ...workspace.list.map(view => {
+            const active = view.id === shown.id
+            const button = h.button
+              .key(view.id)
+              .attr('type', 'button')
+              .attr('data-view-choice', view.id)
+              .attr('aria-pressed', String(active))
+              .class(styles.choice)
+              .on('click', ViewBarMessage.Pressed({ id: view.id }))
+            return (active ? button.style({ backgroundColor: view.color, color: inkOn(view.color) }) : button).children(
+              ...(active ? [] : [h.span.class(styles.dot).style({ backgroundColor: view.color }).attr('aria-hidden', 'true')]),
+              view.name,
+            )
+          }),
+        )
     const target = Workspaces.find(workspace, model.menuFor)
     const tab = (view: View) => {
       const active = view.id === shown.id

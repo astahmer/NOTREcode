@@ -1,49 +1,40 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
-import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { pagePanels } from '@notrecode/web-plugin/page-panels'
-import { slotSource } from '@notrecode/web-plugin/page-sources'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
+import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
  * The project bubbles (views-and-projects V2, V3), drawn in the rail under its `+` (`shell.rail-projects`, Discord's
- * server column): All, then one bubble per known project (`projects.list`), the lit one with Discord's pill. Under them,
- * on the lit project's tint, its name and the views that follow the project (`PanelKind.project: 'follows'`: Threads,
- * VCS): a press opens or shows that view through the page's own `panel.open`.
+ * server column): All, then one bubble per known project (`projects.list`), the lit one with Discord's pill. In the
+ * phone's drawer (`compact: 'false'`) the same bubbles are one row that scrolls sideways (VP11). The project's apps are
+ * their own island beside the rail (`apps.ts`, VP8's second column).
  *
  * The island is the one writer of the page's scoped project (`<html data-scoped-project>`, V1 decision 3), and writes it
  * only while the layout shown turns project scope on (VP4, `data-layout-project-scope`); off, it removes it, so every
  * view that follows the project shows its own picker again. The shell clears it too whenever the layout keeps scope off
  * or no project column is drawn (this plugin off, its item hidden), so no view keeps following a column that is gone.
+ * Beside it, it writes the active tab's project (`data-scoped-tab-project`), which the apps and the chip read.
  *
  * Juggling (VP9, VP10): focusing a tab moves the bubble to that tab's project (a thread tab's through `threads.get`, kept
  * per thread; a new-thread tab's folder), and a tab with no project leaves it. A bubble press only changes the project
- * the side views show, never a tab; the active tab's project then keeps a ring in its colour, and the apps column says
- * "Active tab: <project> · Back", which realigns. The next tab change realigns everything.
+ * the side views show, never a tab; the active tab's project then keeps a ring in its colour, and the apps say "Active
+ * tab: <project> · Back". Back writes the scoped project itself; the bubbles follow it. The next tab change realigns.
  */
 
-const KnownProject = Schema.Struct({ path: Schema.String, name: Schema.String, position: Schema.NullOr(Schema.Int) })
-type KnownProject = typeof KnownProject.Type
-const decodeProjects = Schema.decodeUnknownEffect(Schema.Struct({ projects: Schema.Array(KnownProject) }))
 const decodeThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, project: Schema.NullOr(Schema.String) }))
 
-/** A view that follows the project: what its button opens and shows. */
-const FollowingView = Schema.Struct({ kind: Schema.String, title: Schema.String, icon: Schema.optionalKey(Schema.String) })
-type FollowingView = typeof FollowingView.Type
-
 export const ProjectBubblesMessage = UiSchema.TaggedEnum({
+  /** Where the island sits: the rail (`compact`) or the phone's drawer. */
+  Configured: { compact: Schema.Boolean },
   LoadedProjects: { projects: Schema.Array(KnownProject) },
   /** `projects.list` failed: the column keeps All, and its tip says why. */
   ProjectsFailed: { message: Schema.String },
-  LoadedViews: { views: Schema.Array(FollowingView) },
-  /** The page registry changed (a plugin's kinds registered): the following views are read again. */
-  RegistryChanged: {},
   /** The layout shown turned project scope on or off. */
   LayoutScope: { on: Schema.Boolean },
   /** Another tab took the focus: its thread (`''` none) and, for a new-thread tab, its folder. */
@@ -54,48 +45,23 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   ResolveFailed: { threadId: Schema.String },
   /** A bubble press: `''` is All. Only the side views follow it; no tab changes. */
   ClickedBubble: { project: Schema.String },
-  /** "Back": the side views follow the active tab's project again. */
-  ClickedBack: {},
-  ClickedView: { kind: Schema.String },
+  /** The page's scoped project changed (the apps' Back wrote it, `null`: the shell cleared it). */
+  ScopeChanged: { project: Schema.NullOr(Schema.String) },
 })
 
-/** `projects.list` in the rail's order (Discord's: placed ones by position, then by name). */
+/** `projects.list` in the rail's order. */
 export class LoadProjects extends Command.Service<LoadProjects>()('project-scope/LoadProjects', { args: {}, success: ProjectBubblesMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
       return () =>
-        client.invokeById('projects.list', {}).pipe(
-          Effect.flatMap(decodeProjects),
-          Effect.map(({ projects }) =>
-            ProjectBubblesMessage.LoadedProjects({
-              projects: projects.toSorted(
-                (left, right) =>
-                  (left.position ?? Number.MAX_SAFE_INTEGER) - (right.position ?? Number.MAX_SAFE_INTEGER) || left.name.localeCompare(right.name),
-              ),
-            }),
-          ),
-          Effect.catch(error => Effect.succeed(ProjectBubblesMessage.ProjectsFailed({ message: error instanceof Error ? error.message : String(error) }))),
+        ScopeParts.readProjects.pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.map(projects => ProjectBubblesMessage.LoadedProjects({ projects })),
+          Effect.catch(error => Effect.succeed(ProjectBubblesMessage.ProjectsFailed({ message: ScopeParts.failureText(error) }))),
         )
     }),
-  )
-}
-
-/** The page's views that declare they follow the project, in the registry's order. */
-export class LoadViews extends Command.Service<LoadViews>()('project-scope/LoadViews', { args: {}, success: ProjectBubblesMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.succeed(() =>
-      Effect.promise(() => pagePanels.views()).pipe(
-        Effect.map(views =>
-          ProjectBubblesMessage.LoadedViews({
-            views: views.flatMap(view =>
-              view.project === 'follows' ? [{ kind: view.kind, title: view.title, ...(view.icon === undefined ? {} : { icon: view.icon }) }] : [],
-            ),
-          }),
-        ),
-      ),
-    ),
   )
 }
 
@@ -120,23 +86,25 @@ export class ResolveThread extends Command.Service<ResolveThread>()('project-sco
   )
 }
 
-/** Writes the page's scoped project: `null` removes it (scope off), `''` is All. */
-export const WriteScope = Command.make('project-scope/WriteScope', { args: { project: Schema.NullOr(Schema.String) }, mode: 'switch' }, ({ project }) =>
-  Effect.sync(() => scopedProject.set(project ?? undefined)).pipe(Effect.as(Component.noop)),
-)
-
-/** Every registration change of the page's registry: a plugin's views arrive after the first frame. */
-const registryChanges = Stream.callback<void>(queue =>
-  Effect.acquireRelease(
-    Effect.sync(() => slotSource().subscribe(() => Queue.offerUnsafe(queue, undefined))),
-    unsubscribe => Effect.sync(unsubscribe),
-  ),
+/**
+ * Writes the page's scoped project (`null` removes it: scope off; `''` is All) and, beside it, the active tab's project
+ * (`null` removes it), which the apps' "Active tab" and Back read.
+ */
+export const WriteScope = Command.make(
+  'project-scope/WriteScope',
+  { args: { project: Schema.NullOr(Schema.String), tab: Schema.NullOr(Schema.String) }, mode: 'switch' },
+  ({ project, tab }) =>
+    Effect.sync(() => {
+      pageScope.setTab(project === null ? undefined : (tab ?? undefined))
+      scopedProject.set(project ?? undefined)
+    }).pipe(Effect.as(Component.noop)),
 )
 
 const ProjectBubblesModel = Schema.Struct({
+  /** Where it sits: `null` until its region's input is read, and nothing is drawn. */
+  compact: Schema.NullOr(Schema.Boolean),
   projects: Schema.Array(KnownProject),
   problem: Schema.String,
-  views: Schema.Array(FollowingView),
   /** The layout shown turns project scope on: only then does the island write the scoped project and draw. */
   layoutOn: Schema.Boolean,
   /** The project the side views follow: `''` is All. */
@@ -150,31 +118,33 @@ const ProjectBubblesModel = Schema.Struct({
 })
 type ProjectBubblesModel = typeof ProjectBubblesModel.Type
 
-/** What the page's scoped project should be for this model: `null` while the layout keeps scope off. */
-const written = (model: Pick<ProjectBubblesModel, 'layoutOn' | 'scoped'>) => WriteScope.make({ project: model.layoutOn ? model.scoped : null })
+/** What the page's scoped project and the active tab's should be for this model: `null` while the layout keeps scope off. */
+const written = (model: Pick<ProjectBubblesModel, 'layoutOn' | 'scoped' | 'tab'>) =>
+  WriteScope.make({ project: model.layoutOn ? model.scoped : null, tab: model.layoutOn ? model.tab : null })
 
 /** The active tab's project's bubble keeps a ring while a bubble press made the side views show another one (VP10). */
 const ringed = (model: ProjectBubblesModel): string | null => (model.tab !== null && model.tab !== model.scoped ? model.tab : null)
 
-/** A project's name: the one `projects.list` gives, else the folder's last segment. */
-const nameOf = (model: ProjectBubblesModel, path: string) => model.projects.find(project => project.path === path)?.name ?? path.split('/').at(-1) ?? path
-
-/** The two letters a bubble draws: a name's first two letters, or the first letter of its first two words. */
-const initialsOf = (name: string) => {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(word => word !== '')
-  const letters = words.length > 1 ? `${words[0]?.[0] ?? ''}${words[1]?.[0] ?? ''}` : (words[0] ?? name).slice(0, 2)
-  return letters.toUpperCase()
-}
-
 const styles = {
   column: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, width: '100%' }),
-  bubbles: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75 }),
+  // The phone drawer's row (M1): the bubbles side by side, scrolling sideways past the drawer's width.
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    overflowX: 'auto',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+    paddingInline: 1,
+    paddingBlock: 0.75,
+  }),
   // Discord's server icon: a 30 px plate, the rail's square, whose corners round more while it rests.
   bubble: css.class({
     position: 'relative',
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
+    flex: 'none',
     boxSizing: 'border-box',
     width: '30px',
     height: '30px',
@@ -188,6 +158,8 @@ const styles = {
     cursor: 'pointer',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   }),
+  // A thumb's bubble in the drawer: 44 px, the touch target itself.
+  rowBubble: css.class({ width: '44px', height: '44px' }),
   all: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted', _hover: { color: 'fg' } }),
   allLit: css.class({ backgroundColor: 'fg', color: 'bg' }),
   // Discord's pill: a 3 px bar on the rail's edge beside the lit bubble.
@@ -201,46 +173,8 @@ const styles = {
     backgroundColor: 'fg',
     pointerEvents: 'none',
   }),
-  // The project's apps (VP8): the lit project's tint, its name on top, then the views that follow it.
-  apps: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 0.5,
-    width: '100%',
-    boxSizing: 'border-box',
-    paddingBlock: 0.75,
-    borderRadius: 'sm',
-  }),
-  appsAll: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted' }),
-  appsName: css.class({ maxWidth: '100%', paddingInline: 0.25, fontSize: 'xs', lineHeight: 'tight', textAlign: 'center' }),
-  app: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '30px',
-    height: '30px',
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'inherit',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-  }),
-  appGlyph: css.class({ width: '16px', height: '16px' }),
-  // "Active tab: <project> · Back" (VP10): small, under the apps, the way back a link.
-  activeTab: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25, fontSize: 'xs', lineHeight: 'tight', textAlign: 'center' }),
-  back: css.class({
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'inherit',
-    fontSize: 'xs',
-    textDecorationLine: 'underline',
-    cursor: 'pointer',
-  }),
+  // In the row the pill lies under the lit bubble (M1).
+  rowPill: css.class({ left: '13px', top: 'auto', bottom: '-6px', width: '18px', height: '3px' }),
 }
 
 const ProjectBubblesDef = Html.component({ name: 'ProjectBubbles', model: ProjectBubblesModel, message: ProjectBubblesMessage, events: IslandEvents })
@@ -260,25 +194,24 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     const focus = pageScope.focusedTab()
     const tab = focus.thread === '' && focus.draft !== '' ? focus.draft : null
     const model: ProjectBubblesModel = {
+      compact: null,
       projects: [],
       problem: '',
-      views: [],
       layoutOn,
       // The focused new-thread tab's folder names it; else a remount (a hot reload, the phone's menu) keeps the project
       // the page already scoped, and a thread tab's is read below.
       scoped: tab ?? scopedProject.current() ?? '',
-      tab,
+      tab: tab ?? pageScope.tab() ?? null,
       pending: focus.thread,
       known: {},
     }
-    const started = $.set(model).run(LoadProjects.make(), LoadViews.make(), written(model))
+    const started = $.set(model).run(LoadProjects.make(), written(model))
     return focus.thread === '' ? started : started.run(ResolveThread.make({ threadId: focus.thread }))
   },
   update: {
+    Configured: ($, { compact }) => $.evolve({ compact }),
     LoadedProjects: ($, { projects }) => $.evolve({ projects, problem: '' }),
     ProjectsFailed: ($, { message }) => $.evolve({ problem: message }),
-    LoadedViews: ($, { views }) => $.evolve({ views }),
-    RegistryChanged: $ => $.run(LoadViews.make()),
     LayoutScope: ($, { on }) => {
       const next = $.evolve({ layoutOn: on })
       return next.run(written(next.model))
@@ -300,24 +233,35 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       const next = $.evolve({ scoped: project })
       return next.run(written(next.model))
     },
-    ClickedBack: $ => {
-      if ($.model.tab === null || $.model.tab === $.model.scoped) return $.evolve({})
-      const next = $.evolve({ scoped: $.model.tab })
-      return next.run(written(next.model))
-    },
-    ClickedView: ($, { kind }) => $.emit(IslandEvents.OpenPanel({ kind, params: {} })),
+    // Another part wrote the scope (the apps' Back): follow it without writing it again. The shell clearing it (`null`)
+    // is the layout turning scope off, which `LayoutScope` handles.
+    ScopeChanged: ($, { project }) => (project === null || !$.model.layoutOn || project === $.model.scoped ? $.evolve({}) : $.evolve({ scoped: project })),
   },
   subscriptions: () => [
+    // Where it sits, read per instance from its region's input (a Command's layer is shared by every instance).
+    Subscription.make(
+      'placement',
+      Stream.fromEffect(IslandParams.use(params => Effect.succeed(ProjectBubblesMessage.Configured({ compact: ScopeParts.compactOf(params) })))),
+    ),
     Subscription.make('layout-scope', pageScope.layoutChanges.pipe(Stream.map(on => ProjectBubblesMessage.LayoutScope({ on })))),
     Subscription.make('focus', pageScope.focusChanges.pipe(Stream.map(tab => ProjectBubblesMessage.Focused(tab)))),
-    Subscription.make('registry', registryChanges.pipe(Stream.map(() => ProjectBubblesMessage.RegistryChanged()))),
+    Subscription.make(
+      'scope',
+      scopedProject.switches(project => ProjectBubblesMessage.ScopeChanged({ project: project ?? null })),
+    ),
   ],
   view: (h, model) => {
     // The layout keeps scope off: no column (VP4); each view that follows the project shows its own picker.
-    if (!model.layoutOn) return h.span([])
+    if (!model.layoutOn || model.compact === null) return h.span([])
+    const compact = model.compact
     const ring = ringed(model)
     const allLit = model.scoped === ''
-    const pill = () => h.span.class(styles.pill).attr('data-part', 'pill').attr('aria-hidden', 'true')
+    const size = compact ? styles.bubble : classes(styles.bubble, styles.rowBubble)
+    const pill = () =>
+      h.span
+        .class(compact ? styles.pill : classes(styles.pill, styles.rowPill))
+        .attr('data-part', 'pill')
+        .attr('aria-hidden', 'true')
     const all = h.button
       .attr('type', 'button')
       .attr('data-project-bubble', '')
@@ -325,8 +269,8 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       .attr('aria-pressed', String(allLit))
       .attr('aria-label', 'All projects')
       .attr('data-tip', model.problem === '' ? 'All projects' : `All projects · the projects could not be read: ${model.problem}`)
-      .attr('data-tip-side', 'right')
-      .class(classes(styles.bubble, allLit ? styles.allLit : styles.all))
+      .attr('data-tip-side', compact ? 'right' : 'bottom')
+      .class(classes(size, allLit ? styles.allLit : styles.all))
       .on('click', ProjectBubblesMessage.ClickedBubble({ project: '' }))
       .children(...(allLit ? [pill()] : []), 'All')
     const bubbles = model.projects.map(project => {
@@ -341,72 +285,21 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         .attr('aria-pressed', String(lit))
         .attr('aria-label', ring === project.path ? `${project.name}, the active tab's project` : project.name)
         .attr('data-tip', `${project.name} · ${project.path}`)
-        .attr('data-tip-side', 'right')
-        .class(classes(styles.bubble, lit ? tone.solid : tone.tint, ring === project.path && tone.ring))
+        .attr('data-tip-side', compact ? 'right' : 'bottom')
+        .class(classes(size, lit ? tone.solid : tone.tint, ring === project.path && tone.ring))
         .on('click', ProjectBubblesMessage.ClickedBubble({ project: project.path }))
-        .children(...(lit ? [pill()] : []), initialsOf(project.name))
+        .children(...(lit ? [pill()] : []), ScopeParts.initialsOf(project.name))
     })
-    const name = model.scoped === '' ? 'All' : nameOf(model, model.scoped)
-    const apps = h.div
-      .class(classes(styles.apps, model.scoped === '' ? styles.appsAll : viewToneOf(model.scoped).tint))
-      .attr('data-project-apps', model.scoped)
-      .children(
-        h.span
-          .class(classes(styles.appsName, truncate))
-          .attr('data-part', 'apps-name')
-          .attr('data-tip', model.scoped === '' ? 'All projects' : model.scoped)
-          .children(name),
-        ...model.views.map(view =>
-          h.button
-            .key(view.kind)
-            .attr('type', 'button')
-            .attr('data-project-app', view.kind)
-            .attr('aria-label', view.title)
-            .attr('data-tip', view.title)
-            .attr('data-tip-side', 'right')
-            .class(styles.app)
-            .on('click', ProjectBubblesMessage.ClickedView({ kind: view.kind }))
-            .children(
-              h.span
-                .class(classes(styles.appGlyph, iconMasks[view.icon !== undefined && isMask(view.icon) ? view.icon : 'command']))
-                .attr('aria-hidden', 'true'),
-            ),
-        ),
-        ...(ring === null
-          ? []
-          : [
-              h.span
-                .class(styles.activeTab)
-                .attr('data-part', 'active-tab')
-                .children(
-                  h.span
-                    .class(truncate)
-                    .attr('data-tip', ring)
-                    .children(`Active tab: ${nameOf(model, ring)}`),
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-project-back', '')
-                    .class(styles.back)
-                    .on('click', ProjectBubblesMessage.ClickedBack())
-                    .children('Back'),
-                ),
-            ]),
-      )
     return h.div
-      .class(classes(styles.column, phoneTargets))
-      .attr('data-project-scope', 'rail')
-      .children(
-        h.div
-          .class(styles.bubbles)
-          .attr('role', 'group')
-          .attr('aria-label', 'Projects')
-          .children(all, ...bubbles),
-        apps,
-      )
+      .class(classes(compact ? styles.column : styles.row, phoneTargets))
+      .attr('data-project-scope', compact ? 'rail' : 'row')
+      .attr('role', 'group')
+      .attr('aria-label', 'Projects')
+      .children(all, ...bubbles)
   },
 })
 
 /** The bubbles on Effect UI: their reads go through the page's connection. */
-export const ProjectBubbles = ProjectBubblesNoDeps.pipe(Component.provide([LoadProjects.layer, LoadViews.layer, ResolveThread.layer]))
+export const ProjectBubbles = ProjectBubblesNoDeps.pipe(Component.provide([LoadProjects.layer, ResolveThread.layer]))
 
 export default { component: ProjectBubbles, events: IslandEvents } satisfies IslandModule

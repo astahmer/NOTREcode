@@ -1,4 +1,5 @@
 import type { View } from '@effect/ui'
+import { css } from '@notrecode/design/css'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, settingsNote, truncate } from '@notrecode/web-plugin/design'
@@ -53,19 +54,32 @@ const sectionHeading = (h: Html.H<ShellMessage>, section: { readonly id: string;
     .attr('aria-level', '2')
     .children(h.span.children(section.label), section.count !== undefined && h.span.class(shellStyles.drawerSectionCount).children(String(section.count)))
 
+type Part = View.Content<ShellMessage, KernelClient>
+
+const styles = {
+  // A plugin's part at the drawer's top (the views, the projects, the project's apps): it keeps its height while the
+  // sections under it scroll; a part whose item draws nothing (views off, project scope off) takes no room.
+  part: css.class({ flex: 'none', minWidth: 0, '&:not(:has(:is(button, a, input, [role])))': { display: 'none' } }),
+}
+
 /**
- * The phone's app menu: a drawer from the left, since a phone draws no rail. Its head (the brand, New thread and the
- * palette) and its foot (the shell's own controls: Settings and the theme) stay put while the sections between them
- * scroll on their own: Threads, then Projects (`shell.rail-projects` as rows), then Panels (the plugins' launchers of
- * the rail foot, `shell.rail-foot`, as rows). A section nothing fills draws no heading.
+ * The phone's app menu: a drawer from the left, since a phone draws no rail. Top to bottom (VP11, the M1 mockup, Slack's
+ * workspace switcher in its phone menu): its head (the brand), the views (`shell.view-bar`'s items as buttons), the
+ * projects (`shell.rail-projects`, the bubbles' row), the project's apps (`shell.rail-project-apps`), New thread and the
+ * palette, then the sections that scroll on their own (Threads, then Panels: the plugins' launchers of the rail foot,
+ * `shell.rail-foot`, as rows), and its foot (the shell's own controls: Settings and the theme). Each part above New
+ * thread is a plugin's: with that plugin off the part is absent and the drawer is today's. A section nothing fills draws
+ * no heading.
  */
 export const sidebarView = (
   h: Html.H<ShellMessage>,
   model: ShellModel,
   parts: {
-    readonly projects: { readonly content: View.Content<ShellMessage, KernelClient>; readonly count: number } | null
-    readonly panels: View.Content<ShellMessage, KernelClient> | null
-    readonly foot: View.Content<ShellMessage, KernelClient>
+    readonly views: Part | null
+    readonly projects: Part | null
+    readonly apps: Part | null
+    readonly panels: Part | null
+    readonly foot: Part
   },
 ) =>
   h.aside
@@ -84,37 +98,42 @@ export const sidebarView = (
           className: shellStyles.drawerOnly,
         }),
       ),
-      h.div.class(shellStyles.menuList).children(
-        // A phone user looks for threads and a new thread in the menu, not behind the top strip's Threads tab.
-        !viewer.guest() &&
+      parts.views !== null && h.div.class(styles.part).attr('data-drawer-part', 'views').children(parts.views),
+      parts.projects !== null && h.div.class(styles.part).attr('data-drawer-part', 'projects').children(parts.projects),
+      parts.apps !== null && h.div.class(styles.part).attr('data-drawer-part', 'apps').children(parts.apps),
+      h.div
+        .class(shellStyles.menuList)
+        .attr('data-drawer-part', 'actions')
+        .children(
+          // A phone user looks for threads and a new thread in the menu, not behind the top strip's Threads tab.
+          !viewer.guest() &&
+            ShellChrome.button(h, {
+              label: 'New thread',
+              icon: 'plus',
+              variant: 'ghost',
+              onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+              id: 'drawer-new-thread',
+              className: shellStyles.settingsButton,
+            }).attr('data-drawer-row', 'new-thread'),
+          // A phone has no ⌘K and no sidebar head: the palette's way in is a menu row, as Linear's phone app keeps search in its menu.
           ShellChrome.button(h, {
-            label: 'New thread',
-            icon: 'plus',
+            label: 'Command palette',
+            icon: 'command',
             variant: 'ghost',
-            onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
-            id: 'drawer-new-thread',
+            onClick: ShellMessage.OpenedPalette({ from: '' }),
+            id: 'drawer-palette',
             className: shellStyles.settingsButton,
-          }).attr('data-drawer-row', 'new-thread'),
-        // A phone has no ⌘K and no sidebar head: the palette's way in is a menu row, as Linear's phone app keeps search in its menu.
-        ShellChrome.button(h, {
-          label: 'Command palette',
-          icon: 'command',
-          variant: 'ghost',
-          onClick: ShellMessage.OpenedPalette({ from: '' }),
-          id: 'drawer-palette',
-          className: shellStyles.settingsButton,
-        }).attr('data-drawer-row', 'palette'),
-      ),
+          }).attr('data-drawer-row', 'palette'),
+        ),
       h.div
         .class(shellStyles.drawerBody)
         .attr('data-drawer-body', '')
+        .attr('data-drawer-part', 'list')
         .children(
           sectionHeading(h, { id: 'threads', label: 'Threads', count: model.threadTitles.length }),
           drawerThreads(h, model),
-          parts.projects !== null && sectionHeading(h, { id: 'projects', label: 'Projects', count: parts.projects.count }),
-          parts.projects !== null && parts.projects.content,
           parts.panels !== null && sectionHeading(h, { id: 'panels', label: 'Panels' }),
           parts.panels !== null && h.div.class(shellStyles.drawerRows).children(parts.panels),
         ),
-      h.div.class(shellStyles.drawerFoot).attr('data-drawer-foot', '').children(parts.foot),
+      h.div.class(shellStyles.drawerFoot).attr('data-drawer-foot', '').attr('data-drawer-part', 'foot').children(parts.foot),
     )
