@@ -26,6 +26,17 @@ describe('the thread breadcrumb model reads', () => {
   })
 })
 
+describe('the thread breadcrumb state reads', () => {
+  // Owner 2026-12-17: a root with 199 sub-threads listed none, only "Show all · 199 more": the states of all but the first
+  // twenty were never read, so the ones running read as idle and the running filter dropped them.
+  it('reads the state of every thread the list holds, at most a hundred per read', () => {
+    const ids = ['root', ...Array.from({ length: 199 }, (_, index) => `child-${String(index)}`)]
+    const batches = Lineage.factReads({ ids: [...ids, 'root'] })
+    assert.deepStrictEqual(batches.flat(), ids)
+    assert.isTrue(batches.every(batch => batch.length <= 100))
+  })
+})
+
 describe('the thread breadcrumb lineage', () => {
   it('names a sub-thread’s parent, its siblings and its own sub-threads', () => {
     const lineage = Lineage.of(family, 'a')

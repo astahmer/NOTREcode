@@ -67,8 +67,10 @@ const nodesOf = (tree: ThreadTree): ReadonlyArray<Node> =>
     endedAt: null,
   }))
 
-/** At most this many threads are read per open: the bar's family, never a whole tree. */
+/** At most this many models are read per open: the bar's family, never a whole tree. */
 const familyReads = 20
+/** `threads.facts` reads at most this many threads at once. */
+const factsPerRead = 100
 
 /** What the bar shows for the thread: the crumbs before it and the threads its ⌄ lists. */
 export const Lineage = {
@@ -101,6 +103,11 @@ export const Lineage = {
     return { shown, hidden: input.nodes.length - shown.length }
   },
   running: (node: Node) => node.state === 'working' || node.state === 'waiting',
+  /** The `threads.facts` reads one open of the list makes: the thread, then the family it draws. */
+  factReads: (input: { readonly ids: ReadonlyArray<string> }): ReadonlyArray<ReadonlyArray<string>> => {
+    const ids = [...new Set(input.ids)]
+    return Array.from({ length: Math.ceil(ids.length / factsPerRead) }, (_, index) => ids.slice(index * factsPerRead, (index + 1) * factsPerRead))
+  },
   /**
    * The models a read asks for: the current thread's (a person may switch it), and each other one not yet known. A
    * sub-thread's model is set when it starts, so the list's every open no longer asks again for twenty of them.
@@ -138,13 +145,13 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
                 const drawn = lineage === null ? [] : [lineage.current, ...lineage.ancestors]
                 const listed = lineage === null || !reads.opened ? drawn : [...drawn, ...lineage.siblings, ...lineage.children]
                 reads.opened = true
-                const ids = [...new Set([threadId, ...listed.map(node => node.id)])].slice(0, familyReads)
-                const facts = client.invoke(threadsFacts, { threads: ids }).pipe(
-                  Effect.map(read => new Map(read.facts.map(each => [each.thread, each]))),
+                const batches = Lineage.factReads({ ids: [threadId, ...listed.map(node => node.id)] })
+                const facts = Effect.forEach(batches, threads => client.invoke(threadsFacts, { threads }), { concurrency: 'unbounded' }).pipe(
+                  Effect.map(reads => new Map(reads.flatMap(read => read.facts).map(each => [each.thread, each]))),
                   Effect.orElseSucceed(() => new Map<string, Pick<Node, 'state' | 'host' | 'startedAt' | 'endedAt'>>()),
                 )
                 const models = Effect.forEach(
-                  Lineage.modelReads({ ids, current: threadId, known: new Set(known.keys()) }),
+                  Lineage.modelReads({ ids: batches.flat().slice(0, familyReads), current: threadId, known: new Set(known.keys()) }),
                   id =>
                     client.invoke(threadsModel, { thread: id }).pipe(
                       Effect.map(read => [id, read.current === null ? null : { model: read.current.model, provider: read.current.provider }] as const),
