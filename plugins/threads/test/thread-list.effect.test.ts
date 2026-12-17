@@ -15,6 +15,7 @@ import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
   ArchiveSelected,
+  ArchiveThread,
   ExpireToast,
   LoadChildren,
   LoadThreadsPage,
@@ -1751,6 +1752,27 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children-finished', 'sub'))
       s.expect(Locator.attr('data-child-of', 'sub')).toHaveAttribute('data-thread', 'grandchild')
     }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-17: a subagent archived while its parent was open stayed under it until the page was reloaded.
+  it.effect('scene: an archived subagent leaves its opened parent, from the watch feed and from its own row menu', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 100)], { facts: 'pending' })
+      s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
+      s.subscription(
+        Subscription.keyOf('children:lead', 'lead'),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), { ...thread('sub-b', 10), title: 'Second helper' }], next: null }),
+      )
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(2)
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'sub-a' } }))
+      s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      pick(s, 'sub-b', 'archive')
+      s.resolve(ArchiveThread, ThreadListMessage.Archived({ threadId: 'sub-b' }))
+      s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
+      // The toast names the subagent by its title, not its id.
+      s.expect(Locator.text('Archived “Second helper”')).toExist()
+      s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
+    }),
   )
 })
 

@@ -480,6 +480,12 @@ const opened = (input: {
             },
       })
 
+/** The opened rows' subagent pages without the threads that left the list (archived here or anywhere else). */
+const withoutChildren = (childPages: Readonly<Record<string, typeof ChildPage.Type>>, gone: ReadonlySet<string>) =>
+  Record.map(childPages, page =>
+    page.threads.some(thread => gone.has(thread.id)) ? { ...page, threads: page.threads.filter(thread => !gone.has(thread.id)) } : page,
+  )
+
 /** The activity list with one thread's state set, or dropped when the turn ended. */
 const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string, state: ThreadRunState | null): ReadonlyArray<ThreadActivity> => {
   const rest = activity.filter(entry => entry.threadId !== threadId)
@@ -840,7 +846,7 @@ export class CopyLink extends Command.Service<CopyLink>()('thread-list-island/Co
   )
 }
 
-class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island/ArchiveThread', {
+export class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island/ArchiveThread', {
   args: { threadId: Schema.String },
   success: ThreadListMessage,
 }) {
@@ -2447,11 +2453,13 @@ const makeThreadList = (compact: boolean) =>
           : $.evolve({ error }),
       ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
       Archived: ($, { threadId }) => {
-        const title = $.model.threads.find(thread => thread.id === threadId)?.title ?? threadId
+        const title =
+          [...$.model.threads, ...Object.values($.model.childPages).flatMap(page => page.threads)].find(thread => thread.id === threadId)?.title ?? threadId
         const toasted = startToast($.model.toastSeq, { message: ThreadRow.archiveToast(title), unarchive: threadId })
         return $.evolve({
           ...toasted,
           threads: $.model.threads.filter(thread => thread.id !== threadId),
+          childPages: withoutChildren($.model.childPages, new Set([threadId])),
           hits: $.model.hits.filter(hit => hit.thread.id !== threadId),
           // The row left the list, and with it the chip and the place its run gave it.
           activity: withRunState($.model.activity, threadId, null),
@@ -2513,6 +2521,7 @@ const makeThreadList = (compact: boolean) =>
         const next = $.evolve({
           // A row leaves only on its own confirmation: the refused one is still there, and still picked.
           threads: $.model.threads.filter(thread => !done.has(thread.id)),
+          childPages: withoutChildren($.model.childPages, done),
           hits: $.model.hits.filter(hit => !done.has(hit.thread.id)),
           activity: $.model.activity.filter(entry => !done.has(entry.threadId)),
           selected: remaining,
@@ -2759,6 +2768,7 @@ const makeThreadList = (compact: boolean) =>
           return $.evolve({
             listVersion: $.model.listVersion + 1,
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
+            childPages: withoutChildren($.model.childPages, new Set([event.thread])),
             hits: $.model.hits.filter(hit => hit.thread.id !== event.thread),
             activity: withRunState($.model.activity, event.thread, null),
           })
@@ -3337,7 +3347,13 @@ const makeThreadList = (compact: boolean) =>
        * its rows down, and focus goes back to that row's `⋯` when it closes.
        */
       const rowMenu = () => {
-        const thread = model.threads.find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
+        // A subagent an opened row paged in is drawn from that row's page, not the list's own.
+        const thread =
+          model.threads.find(each => each.id === model.menu) ??
+          model.hits.find(hit => hit.thread.id === model.menu)?.thread ??
+          Object.values(model.childPages)
+            .flatMap(page => page.threads)
+            .find(each => each.id === model.menu)
         const plan = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
         const shortcuts =
           plan === null
