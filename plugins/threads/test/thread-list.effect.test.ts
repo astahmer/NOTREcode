@@ -924,16 +924,16 @@ describe('the thread list empty drafts', () => {
         ]),
         ThreadListMessage.LoadedFacts({
           facts: [
-            ...recent.map(each => fact(each.id, false)),
+            ...recent.map(each => (each.id === 'recent-0' ? { ...fact(each.id, false), state: 'working' as const } : fact(each.id, false))),
             { ...fact('old-settled', false), settled: true },
-            { ...fact('old-sub', false), parent: 'recent-0' },
+            { ...fact('old-sub', false), state: 'working' as const, parent: 'recent-0' },
           ],
         }),
       )
       // Only its facts say the row is settled: its glyph reads done.
       s.expect(Locator.inside(Locator.attr('data-thread', 'old-settled'), Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'done')
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'recent-99'))).toExist()
-      // Only its facts name its parent: it is drawn under it, one step in, never as a root row.
+      // Only its facts name its parent: it is drawn under its running parent, one step in, never as a root row.
       s.expect(Locator.attr('data-thread', 'old-sub')).toHaveAttribute('data-child-of', 'recent-0')
     }),
   )
@@ -1647,13 +1647,22 @@ describe("a thread's sub-threads in the list", () => {
           ],
         }),
       )
-      // The count holds the running ones too: opening the row draws them first, on delegation's own line.
+      // The count holds the running ones too: the running row opens by itself and draws them, on delegation's own line.
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-label', 'Hide 3 subagent threads of lead')
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveText('3')
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
-      s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      // Only running subagents (on by default) leaves the settled one out until asked for.
+      s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toHaveText('Show 1 finished')
+      s.click(Locator.attr('data-row-children-more', 'lead'))
+      s.expectExact(RememberListFolds.make({ folds: { collapsed: [], expandedParents: ['lead'], foldedParents: [] } })).resolve(
+        RememberListFolds,
+        Component.noop,
+      )
+      s.expect(Locator.attr('data-thread', 'sub-b')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.attr('data-thread', 'sub-c')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'false')
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
@@ -1663,6 +1672,42 @@ describe("a thread's sub-threads in the list", () => {
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
     }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-17: every old parent drew its finished subagents. Expand subagents opens a running or waiting parent
+  // alone, and Only running subagents (a View option, on by default) draws just its running ones.
+  it.effect('scene: a settled parent stays folded, a running one draws its running subagents, and the option draws them all', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene(
+        [thread('lead', 6), thread('busy-sub', 5), thread('broke-sub', 4), thread('done-sub', 3), thread('old', 2), thread('old-sub', 1)],
+        { facts: 'pending' },
+      )
+      s.subscription(
+        Subscription.keyOf('facts', ['broke-sub,busy-sub,done-sub,lead,old,old-sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+            { ...fact('busy-sub', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('done-sub', false), parent: 'lead' },
+            { ...fact('broke-sub', false), state: 'failed', parent: 'lead' },
+            fact('old', false),
+            { ...fact('old-sub', false), parent: 'old' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-row-children', 'old')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-thread', 'old-sub')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-thread', 'busy-sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'done-sub')).toBeAbsent()
+      // A failed subagent still asks for the person: it stays drawn, and only the finished one is behind Show.
+      s.expect(Locator.attr('data-thread', 'broke-sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toHaveText('Show 1 finished')
+      listOption(s, 'display:runningSubagentsOnly')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-thread', 'done-sub')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(Locator.attr('data-thread', 'old-sub')).toBeAbsent()
+    }),
   )
 
   // Owner 2026-12-17 (asked before): opening "92 subagents" drew all 92. An opened row draws `web.subagentsShown` (8),
@@ -1759,6 +1804,8 @@ describe("a thread's sub-threads in the list", () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('lead', 100)], { facts: 'pending' })
       s.subscription(Subscription.keyOf('facts', ['lead', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('lead', false), subagents: 2 }] }))
+      // A settled parent stays folded: its chevron opens it.
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.subscription(
         Subscription.keyOf('children:lead', 'lead'),
         ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [thread('sub-a', 20), { ...thread('sub-b', 10), title: 'Second helper' }], next: null }),
@@ -1789,13 +1836,13 @@ describe('the thread list remembers what was folded on this device', () => {
       const first = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])
       first.subscription(Subscription.keyOf('facts', ['lead,quiet,sub', 0]), ThreadListMessage.LoadedFacts({ facts }))
       first.click(Locator.attr('id', 'section-earlier'))
-      const folded = RememberListFolds.make({ folds: { collapsed: ['section:earlier'], expandedParents: [] } })
+      const folded = RememberListFolds.make({ folds: { collapsed: ['section:earlier'], expandedParents: [], foldedParents: [] } })
       first.expectExact(folded).resolve(RememberListFolds, Component.noop)
       yield* folded.effect
-      // Subagents are drawn by default: the press folds this row's, and the row is kept as flipped against the default.
-      first.expect(Locator.attr('data-thread', 'sub')).toExist()
+      // A running row opens by itself: the press folds it, and the row is kept as folded.
+      first.expect(Locator.attr('data-row-children', 'lead')).toHaveAttribute('aria-expanded', 'true')
       first.click(Locator.attr('data-row-children', 'lead'))
-      const flipped = RememberListFolds.make({ folds: { collapsed: ['section:earlier'], expandedParents: ['lead'] } })
+      const flipped = RememberListFolds.make({ folds: { collapsed: ['section:earlier'], expandedParents: [], foldedParents: ['lead'] } })
       first.expectExact(flipped).resolve(RememberListFolds, Component.noop)
       yield* flipped.effect
 
@@ -1813,7 +1860,7 @@ describe('the thread list remembers what was folded on this device', () => {
   it.effect('scene: flipping one more row’s subagents past 200 forgets the oldest', () =>
     Effect.gen(function* () {
       const older = Array.from({ length: 200 }, (_, index) => `old-${index}`)
-      globalThis.localStorage.setItem('notrecode.thread-list.folds', JSON.stringify({ collapsed: [], expandedParents: older }))
+      globalThis.localStorage.setItem('notrecode.thread-list.folds', JSON.stringify({ collapsed: [], expandedParents: [], foldedParents: older }))
       const s = yield* loadedScene([thread('lead', 2), thread('sub', 1)])
       s.subscription(
         Subscription.keyOf('facts', ['lead,sub', 0]),
@@ -1825,7 +1872,7 @@ describe('the thread list remembers what was folded on this device', () => {
         }),
       )
       s.click(Locator.attr('data-row-children', 'lead'))
-      s.expectExact(RememberListFolds.make({ folds: { collapsed: [], expandedParents: [...older.slice(1), 'lead'] } })).resolve(
+      s.expectExact(RememberListFolds.make({ folds: { collapsed: [], expandedParents: [], foldedParents: [...older.slice(1), 'lead'] } })).resolve(
         RememberListFolds,
         Component.noop,
       )

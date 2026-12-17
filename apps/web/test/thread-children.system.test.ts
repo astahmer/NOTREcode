@@ -5,7 +5,7 @@ import { Effect, FileSystem, Schema } from 'effect'
 import { listOption, notreCli, openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The thread list keeps a subagent's thread under its parent (the parent's chevron and count, drawn open by default),
+ * The thread list keeps a subagent's thread under its parent (the parent's chevron and count; a settled parent starts folded),
  * groups the ones whose parent is not on the list (\"Parent thread …\") and the threads nothing was sent in (\"Empty
  * drafts\"), each with Archive all; the View menu's Project submenu offers No project.
  */
@@ -57,14 +57,12 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           // The subagent is not a row of its own: it is drawn under its parent, which wears a chevron and its count.
           const toggle = page.locator(`[data-row-children="${parent.id}"]`)
           yield* seeAttached(page, `[data-row-children="${parent.id}"]`)
-          // A finished subagent waits behind its parent's "Show 1 finished".
-          yield* seeText(page, `[data-row-children-finished="${parent.id}"]`, 'Show 1 finished')
-          yield* Effect.promise(() => page.locator(`[data-row-children-finished="${parent.id}"]`).click())
+          assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'false', 'a settled parent starts folded')
+          assert.strictEqual((yield* Effect.promise(() => toggle.innerText())).trim(), '1', 'the chevron counts its subagents')
+          // The chevron draws them, then folds them away again.
+          yield* Effect.promise(() => toggle.click())
           yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
           assert.notInclude((yield* rows(page, '#threads [data-section] [data-thread]:not([data-child-of])')).join(' | '), 'Subagent thread')
-          assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'true', 'subagents start expanded')
-          assert.strictEqual((yield* Effect.promise(() => toggle.innerText())).trim(), '1', 'the chevron counts its subagents')
-          // The chevron folds them away and draws them again.
           yield* Effect.promise(() => toggle.click())
           yield* Effect.promise(() => page.locator(`[data-child-of="${parent.id}"]`).waitFor({ state: 'detached', timeout: 10_000 }))
           assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'false')

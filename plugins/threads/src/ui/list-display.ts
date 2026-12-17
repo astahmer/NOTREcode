@@ -14,18 +14,26 @@ const ListDisplay = Schema.Struct({
   modelLogos: Schema.optionalKey(Schema.Boolean),
   modelNames: Schema.Boolean,
   expandSubagents: Schema.Boolean,
+  /** Under a parent opened because it runs, only its running subagents; absent (kept before the option existed) means on. */
+  runningSubagentsOnly: Schema.optionalKey(Schema.Boolean),
 })
 export type ListDisplay = typeof ListDisplay.Type
 
 /** One option the View menu flips. */
-export const DisplayOption = Schema.Literals(['dense', 'modelLogos', 'modelNames', 'expandSubagents'])
+export const DisplayOption = Schema.Literals(['dense', 'modelLogos', 'modelNames', 'expandSubagents', 'runningSubagentsOnly'])
 export type DisplayOption = typeof DisplayOption.Type
 
-const store = deviceStore('notrecode.thread-list.display', ListDisplay, { dense: true, modelLogos: true, modelNames: false, expandSubagents: true })
+const store = deviceStore('notrecode.thread-list.display', ListDisplay, {
+  dense: true,
+  modelLogos: true,
+  modelNames: false,
+  expandSubagents: true,
+  runningSubagentsOnly: true,
+})
 
 export const readListDisplay = (): Required<ListDisplay> => {
   const display = store.read()
-  return { ...display, modelLogos: display.modelLogos ?? true }
+  return { ...display, modelLogos: display.modelLogos ?? true, runningSubagentsOnly: display.runningSubagentsOnly ?? true }
 }
 
 export const RememberListDisplay = Command.make('RememberThreadListDisplay', { args: { display: ListDisplay } }, ({ display }) =>

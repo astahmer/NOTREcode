@@ -615,25 +615,37 @@ const subagentWindow = Stream.suspend(() => pageSettings.of().follow(['web.subag
   ),
 )
 
-/**
- * Whether a row draws its subagents under it: the View menu's Expand subagents, flipped for the rows `expandedParents`
- * holds (the ones folded away while it is on, opened while it is off).
- */
-const opensChildren = (model: { readonly expandSubagents: boolean; readonly expandedParents: ReadonlyArray<string> }, threadId: string) =>
-  model.expandSubagents !== model.expandedParents.includes(threadId)
-
-/** The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. */
-const openedParents = (model: {
+type ChildFolds = {
   readonly expandSubagents: boolean
   readonly expandedParents: ReadonlyArray<string>
-  readonly threads: ReadonlyArray<Thread>
-  readonly facts: Readonly<Record<string, { readonly subagents: number; readonly parent: string | null } | undefined>>
-}): ReadonlyArray<string> => {
-  if (!model.expandSubagents) return model.expandedParents.filter(parent => model.threads.some(thread => thread.id === parent))
+  readonly foldedParents: ReadonlyArray<string>
+  readonly activity: ReadonlyArray<ThreadActivity>
+  readonly facts: Readonly<Record<string, Facts>>
+}
+
+/** Whether a row runs or waits on the person: Expand subagents opens such a row's subagents by itself. */
+const runsNow = (model: ChildFolds, threadId: string) => {
+  const state = stateOfModel(model, threadId)
+  return state === 'working' || state === 'waiting'
+}
+
+/**
+ * Whether a row draws its subagents under it: one the person opened (`expandedParents`), or, while Expand subagents is
+ * on, one that runs or waits and was not folded (`foldedParents`). A settled row folds by itself (owner 2026-12-17:
+ * every old parent drew its finished subagents).
+ */
+const opensChildren = (model: ChildFolds, threadId: string) =>
+  model.expandedParents.includes(threadId) || (model.expandSubagents && !model.foldedParents.includes(threadId) && runsNow(model, threadId))
+
+/** Whether a row is open only because it runs: the one Only running subagents narrows to its running subagents. */
+const opensByItself = (model: ChildFolds, threadId: string) => !model.expandedParents.includes(threadId) && opensChildren(model, threadId)
+
+/** The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. */
+const openedParents = (model: ChildFolds & { readonly threads: ReadonlyArray<Thread> }): ReadonlyArray<string> => {
   const withChildren = new Set(model.threads.flatMap(thread => [model.facts[thread.id]?.parent ?? null].filter(parent => parent !== null)))
   return model.threads
     .map(thread => thread.id)
-    .filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id)) && opensChildren(model, id))
+    .filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id) || model.expandedParents.includes(id)) && opensChildren(model, id))
 }
 
 /**
@@ -1171,6 +1183,7 @@ type DrawnInput = SettleInput & {
   readonly openThreadIds: ReadonlyArray<string>
   readonly expandedParents: ReadonlyArray<string>
   readonly expandSubagents: boolean
+  readonly foldedParents: ReadonlyArray<string>
   readonly factsRead: boolean
   readonly query: string
   readonly hits: ReadonlyArray<ThreadSearchHit>
@@ -2174,8 +2187,10 @@ const ThreadListDef = Html.component({
     modelLogos: Schema.Boolean,
     /** The model's name beside its maker's logo. */
     modelNames: Schema.Boolean,
-    /** Every parent draws its subagents under it; `expandedParents` then holds the ones folded away. */
+    /** A running or waiting parent draws its subagents under it until folded (`foldedParents`). */
     expandSubagents: Schema.Boolean,
+    /** A parent open only because it runs draws its running subagents alone; one the person opened draws them all. */
+    runningSubagentsOnly: Schema.Boolean,
     /** Each project's own icon by path (`projects.icons`): absent while unread, `null` when it has none. */
     icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
@@ -2195,8 +2210,10 @@ const ThreadListDef = Html.component({
     /** Each row's usage, read once its card opened; absent while reading, `null` unknown. */
     rowUsage: Schema.Record(Schema.String, Schema.NullOr(RowUsage)),
     filtersOpen: Schema.Boolean,
-    /** The rows whose subagents are drawn the other way from `expandSubagents`: opened, or folded when all are open. */
+    /** The rows the person opened with their chevron: drawn with every subagent, running or not. */
     expandedParents: Schema.Array(Schema.String),
+    /** The running rows the person folded while Expand subagents opens them. */
+    foldedParents: Schema.Array(Schema.String),
     /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
     childPages: Schema.Record(Schema.String, ChildPage),
     /** The opened rows that draw their finished subagents too; folding the row hides them again. */
@@ -2292,6 +2309,7 @@ const makeThreadList = (compact: boolean) =>
         modelLogos: readListDisplay().modelLogos,
         modelNames: readListDisplay().modelNames,
         expandSubagents: readListDisplay().expandSubagents,
+        runningSubagentsOnly: readListDisplay().runningSubagentsOnly,
         icons: {},
         projects: ListUrl.read().project === '' ? [] : [ListUrl.read().project],
         known: [],
@@ -2303,6 +2321,7 @@ const makeThreadList = (compact: boolean) =>
         rowUsage: {},
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
+        foldedParents: readListFolds().foldedParents,
         childPages: {},
         finishedShown: [],
         subagentsShown: defaultSubagentsShown,
@@ -2589,12 +2608,21 @@ const makeThreadList = (compact: boolean) =>
       SlowMore: ($, { cursor }) => ($.model.loadingMore && $.model.next === cursor ? $.evolve({ slowMore: true }) : $.evolve({})),
       OpenedViewSubmenu: ($, { submenu }) => $.evolve({ viewSubmenu: submenu }),
       ToggledDisplay: ($, { option }) => {
-        const display = { dense: $.model.dense, modelLogos: $.model.modelLogos, modelNames: $.model.modelNames, expandSubagents: $.model.expandSubagents, [option]: !$.model[option] }
+        const display = {
+          dense: $.model.dense,
+          modelLogos: $.model.modelLogos,
+          modelNames: $.model.modelNames,
+          expandSubagents: $.model.expandSubagents,
+          runningSubagentsOnly: $.model.runningSubagentsOnly,
+          [option]: !$.model[option],
+        }
         // A new default for every parent: the rows opened or folded against the old one follow it again.
-        const expandedParents = option === 'expandSubagents' ? [] : $.model.expandedParents
-        return $.evolve({ ...display, expandedParents }).run(
+        const resets = option === 'expandSubagents'
+        const expandedParents = resets ? [] : $.model.expandedParents
+        const foldedParents = resets ? [] : $.model.foldedParents
+        return $.evolve({ ...display, expandedParents, foldedParents }).run(
           RememberListDisplay.make({ display }),
-          ...(option === 'expandSubagents' ? [RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } })] : []),
+          ...(resets ? [RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })] : []),
         )
       },
       LoadedIcons: ($, { icons }) => $.evolve({ icons }),
@@ -2634,14 +2662,16 @@ const makeThreadList = (compact: boolean) =>
       },
       ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open, viewSubmenu: open ? $.model.viewSubmenu : '' }),
       ToggledChildren: ($, { threadId }) => {
-        const expandedParents = $.model.expandedParents.includes(threadId)
-          ? $.model.expandedParents.filter(id => id !== threadId)
-          : [...$.model.expandedParents, threadId].slice(-maxOpenedParents)
+        // A fold keeps a running row folded and an opening shows every subagent, also the settled ones.
+        const open = opensChildren($.model, threadId)
+        const others = (ids: ReadonlyArray<string>) => ids.filter(id => id !== threadId)
+        const expandedParents = open ? others($.model.expandedParents) : [...others($.model.expandedParents), threadId].slice(-maxOpenedParents)
+        const foldedParents = open ? [...others($.model.foldedParents), threadId].slice(-maxOpenedParents) : others($.model.foldedParents)
         // A fold drops the row's page and an opening reads a fresh one: what changed while it was folded shows.
         const childPages = Record.remove($.model.childPages, threadId)
         const finishedShown = $.model.finishedShown.filter(id => id !== threadId)
-        return $.evolve({ expandedParents, childPages, finishedShown }).run(
-          RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }),
+        return $.evolve({ expandedParents, foldedParents, childPages, finishedShown }).run(
+          RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } }),
         )
       },
       ToggledFinishedChildren: ($, { threadId }) =>
@@ -2649,6 +2679,14 @@ const makeThreadList = (compact: boolean) =>
           finishedShown: $.model.finishedShown.includes(threadId) ? $.model.finishedShown.filter(id => id !== threadId) : [...$.model.finishedShown, threadId],
         }),
       ShowMoreChildren: ($, { threadId }) => {
+        // Under Only running subagents, a row open because it runs shows its settled subagents too: the person opened it.
+        if ($.model.runningSubagentsOnly && opensByItself($.model, threadId)) {
+          const expandedParents = [...$.model.expandedParents.filter(id => id !== threadId), threadId].slice(-maxOpenedParents)
+          const foldedParents = $.model.foldedParents.filter(id => id !== threadId)
+          return $.evolve({ expandedParents, foldedParents }).run(
+            RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } }),
+          )
+        }
         const page = $.model.childPages[threadId]
         if (page === undefined || page.loading) return $.evolve({})
         const shown = page.shown + $.model.subagentsMore
@@ -2880,7 +2918,7 @@ const makeThreadList = (compact: boolean) =>
         // A folded group's rows are not drawn, so they leave the batch with the screen.
         const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, facts: $.model.facts, collapsed }).map(thread => thread.id))
         return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) }).run(
-          RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents } }),
+          RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents, foldedParents: $.model.foldedParents } }),
         )
       },
     },
@@ -2954,16 +2992,22 @@ const makeThreadList = (compact: boolean) =>
        * A sub-thread waiting on a question still runs for that list (owner 2026-12-18: it read twice too).
        */
       const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
+      /** Only running subagents: a row open because it runs nests its running ones, not the ones that settled. */
+      const narrows = (threadId: string) => model.runningSubagentsOnly && opensByItself(model, threadId)
+      /** A subagent Only running subagents still draws: one that runs or waits, or failed and was not marked done. */
+      const stillDrawn = (threadId: string) => busy(threadId) || (stateOf(threadId) === 'failed' && model.facts[threadId]?.done !== true)
       const nestedOf = (threadId: string) =>
         childrenOf(threadId)
           .filter(child => !(inlineChildren && busy(child.id)))
+          .filter(child => !narrows(threadId) || stillDrawn(child.id))
           .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
       /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
       const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)
-      const finishedCount = (threadId: string) => Math.max(0, childCount(threadId) - childrenOf(threadId).filter(child => busy(child.id)).length)
+      const finishedCount = (threadId: string) => Math.max(0, childCount(threadId) - childrenOf(threadId).filter(child => stillDrawn(child.id)).length)
       /** An opened row nests its running subagents; its finished ones only once "Show N finished" opened them (owner 2026-12-19). */
+      // A row that opened by itself under Only running subagents keeps its finished ones behind "Show N finished".
       const visibleNestedOf = (threadId: string) =>
-        model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => busy(child.id))
+        !narrows(threadId) || model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => stillDrawn(child.id))
 
       /** What the row asks or does, in a few words: a question, the tool a run waits to run, a failure, the running step. */
       const detailOf = (thread: Thread): string => {
@@ -3136,6 +3180,7 @@ const makeThreadList = (compact: boolean) =>
           { value: 'modelLogos', label: 'Model logos', on: model.modelLogos },
           { value: 'modelNames', label: 'Model names', on: model.modelNames },
           { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
+          { value: 'runningSubagentsOnly', label: 'Only running subagents', on: model.runningSubagentsOnly },
         ] as const
         const selectable = model.filter !== 'archived' && model.threads.length > 0
         const items = [
@@ -3663,7 +3708,7 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      /** Whether a parent draws its subagents under it: the View menu's default, flipped for the rows `expandedParents` holds. */
+      /** Whether a parent draws its subagents under it: opened by the person, or running while Expand subagents is on. */
       const isExpanded = (threadId: string) => opensChildren(model, threadId)
 
       /** A parent's chevron and count (the design's `⌄ 5`): down while its subagents are drawn under it, right while folded. */
@@ -3885,7 +3930,7 @@ const makeThreadList = (compact: boolean) =>
         isExpanded(thread.id) &&
         (visibleNestedOf(thread.id).length > shownChildren(thread.id) ||
           (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
-      const holdsFinished = (thread: Thread) => isExpanded(thread.id) && finishedCount(thread.id) > 0
+      const holdsFinished = (thread: Thread) => isExpanded(thread.id) && narrows(thread.id) && finishedCount(thread.id) > 0
 
       /** Opens or folds an opened row's finished subagents, after its running ones. */
       const finishedChildren = (thread: Thread, depth: number) => {
