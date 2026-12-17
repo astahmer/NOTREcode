@@ -4,9 +4,11 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
-import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles, threadsTree } from '@notrecode/threads/contracts'
 import { Cause, Effect, Stream } from 'effect'
+import { agentNamedTitles } from './agent-named.ts'
 import type { ThreadTitlesConfig } from './config.ts'
+import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
 import {
   operations,
   type RetitleSkip,
@@ -19,34 +21,6 @@ import {
 import { readTitle, titlePrompt, titleSystem } from './prompt.ts'
 
 const defaultMaxOutputTokens = 200
-
-/** How far into a thread the first answer may come: a first turn longer than this is not titled. */
-const firstExchangeMessages = 50
-
-const textOf = (message: Message): string =>
-  message.parts
-    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-    .join('\n')
-    .trim()
-
-/**
- * The first message a person wrote and the first answer after it, read from the start of the thread. A thread with no
- * message from a person (a subagent's own) is read from its first message with text and the first agent text from it.
- */
-const firstExchangeOf = (messages: ReadonlyArray<Message>) => {
-  const spoke = (message: Message) => textOf(message) !== ''
-  const person = messages.find(message => message.author.kind === 'human' && spoke(message))
-  if (person !== undefined) {
-    const answer = messages.find(message => message.seq > person.seq && message.author.kind === 'agent' && spoke(message))
-    return { prompt: person, answer }
-  }
-  const first = messages.find(spoke)
-  if (first === undefined) return undefined
-  const answer =
-    messages.find(message => message.seq > first.seq && message.author.kind === 'agent' && spoke(message)) ??
-    (first.author.kind === 'agent' ? first : undefined)
-  return { prompt: first, answer }
-}
 
 const suggestionOf = (config: ThreadTitlesConfig) => {
   /** The caller's model, the configured one, else the cheapest this installation can call. */
@@ -174,6 +148,8 @@ export const threadTitlesPlugin = (config: ThreadTitlesConfig = {}) =>
       ),
       contribute(threadsSuggestTitle).impl({ name: 'model', strength: 'default', run: suggestionOf(config) }),
       contribute(threadsRetitle).impl({ name: 'first-answer', strength: 'default', run: retitle }),
+      // No title model on this installation: the answering agent names the thread instead, as it names a subagent.
+      ...agentNamedTitles(config),
       contribute(messagesSend).observe({
         name: 'title-after-first-answer',
         tap: event => {

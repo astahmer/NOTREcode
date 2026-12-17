@@ -18,6 +18,15 @@ A built-in, **off by default**: every new thread would spend a model call on its
 3. Only while the title is still `ThreadTitles.fromParts(first message)` or the generic `Subagent` for a subagent thread: a thread created with its own title (`notre chat --title`, a backlog item, a named delegation) or renamed by a person keeps it. The title is read again just before the rename, so a rename made while the model answered wins too.
 4. A failure (no model, a refused answer, a provider error) logs one warning and keeps the first-message title.
 
+## Without a title model
+
+An installation with no model `threads.suggestTitle` can call (only CLI subscriptions such as Claude Code or Codex, no API account, no `thread-titles.model`) has the answering agent name the thread instead, the way a coordinator names a subagent (`agent.delegate { title }`, the `Agent` call's description). Under the same rules as above (a thread a person started, still under its first-message title), its first turn carries a brief asking for one `threads.rename` with a title of about six words:
+
+1. A CLI turn (`runs.start` of an `agent.external.*` kind): the brief is appended to the turn's `instructions`, after the agent profile's own, so the CLI adds it to its system prompt.
+2. A native loop step: the brief is a `notification` entry of `agent.context.inject`, until the thread is renamed or answered.
+
+It spends no model call of its own, only a few words of the turn the thread already runs.
+
 ## Replacing the title source
 
 ```ts
