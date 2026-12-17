@@ -81,8 +81,12 @@ describe('web: the thread list sections', () => {
             yield* seeText(page, '[data-section="needs-you"]', 'Write a note')
             yield* sectionIs(page, 'needs-you', 'Needs you 1')
             yield* sectionIs(page, 'pinned', 'Pinned 1')
-            // Earlier gathers the finished thread and the one marked done.
-            yield* sectionIs(page, 'earlier', 'Earlier 2')
+            // Earlier gathers the finished thread and the one marked done; as the rest, it draws no count.
+            yield* sectionIs(page, 'earlier', 'Earlier')
+            yield* Effect.promise(() =>
+              page.locator('[data-section="earlier"] [data-thread]:not([data-child-of])').nth(1).waitFor({ state: 'attached', timeout: 10_000 }),
+            )
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-section="earlier"] [data-thread]:not([data-child-of])').count()), 2)
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-section="earlier"] > button').getAttribute('aria-expanded')),
               'true',

@@ -76,8 +76,8 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* seeText(page, '[data-extra-group="drafts"]', 'Empty drafts1')
           yield* Effect.promise(() => page.locator('[data-extra-group="drafts"] button[aria-expanded]').click())
           yield* seeText(page, '[data-extra-group="drafts"]', 'Never sent')
-          // Earlier counts the rows it draws: the subagent, the orphan and the draft are drawn elsewhere.
-          yield* seeText(page, '[data-section="earlier"] > button', 'Earlier2')
+          // Earlier draws two rows: the subagent, the orphan and the draft are drawn elsewhere.
+          assert.strictEqual((yield* rows(page, '[data-section="earlier"] [data-thread]:not([data-child-of])')).length, 2)
           yield* paths.shoot(page, 'thread-list/children-desktop.png')
 
           // Archive all clears the drafts, with the batch notice's Undo.

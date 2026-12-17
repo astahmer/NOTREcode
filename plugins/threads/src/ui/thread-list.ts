@@ -1329,6 +1329,9 @@ const listBase = {
   },
 } as const
 
+/** The palette's shortcut as this keyboard writes it (`Mod+K` in the shell's grammar). */
+const paletteKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘K' : 'Ctrl K'
+
 const styles = {
   /** The panel's body: the list fills it, the other plugins' sections sit under it. */
   host: css.class({ display: 'flex', flex: 1, flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0 }),
@@ -1351,14 +1354,37 @@ const styles = {
   listShrinks: css.class(listBase, { flex: '0 1 auto' }),
   list: css.class(listBase, { flex: 1 }),
   searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
+  searchKey: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: '6px',
+    marginBlock: 'auto',
+    height: '18px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    lineHeight: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    pointerEvents: 'none',
+    touch: { display: 'none' },
+    phone: { display: 'none' },
+  }),
   searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
   search: css.class({
     boxSizing: 'border-box',
     width: '100%',
     height: '30px',
     paddingBlock: 0,
-    paddingRight: 1.25,
     paddingLeft: 4,
+    // Room for the palette key drawn at the right edge.
+    $raw: { paddingRight: '52px' },
     borderWidth: '1px',
     borderStyle: 'solid',
     // DSH's search: a bordered field on the sidebar, not a filled one.
@@ -1457,8 +1483,8 @@ const styles = {
     borderRadius: 'md',
     _hover: { '&:not([data-active="true"]):not([data-open="true"])': { backgroundColor: 'bg-hover' } },
     '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
-    // The open thread is filled, not outlined (Linear, Zed): an outlined row read as one more card in the sidebar.
-    '&[data-active="true"]': { backgroundColor: 'bg-active' },
+    // The open thread is a filled card with a hairline edge, as the Doop sidebar draws it (owner 2026-12-17).
+    '&[data-active="true"]': { backgroundColor: 'bg-active', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border', outlineOffset: '-1px' },
     // A phone's swipe toward the start (`rowSwipe`, the shell's `row-press.ts`): the list keeps the vertical scroll, the
     // row follows the finger, and the uncovered end names the action, filled once a lift would run it.
     phone: {
@@ -3985,7 +4011,8 @@ const makeThreadList = (compact: boolean) =>
               .on('click', ThreadListMessage.ToggledProject({ project: `section:${key}` }))
               .children(
                 h.span.class(classes(styles.sectionTitle, truncate)).children(title),
-                h.span.class(styles.groupCount).attr('data-part', 'section-count').children(String(count)),
+                // Earlier is the rest: only the groups that ask for attention count their rows (the design's).
+                ...(key === 'earlier' ? [] : [h.span.class(styles.groupCount).attr('data-part', 'section-count').children(String(count))]),
                 h.span.class(classes(iconMasks.chevron, styles.foldChevron, collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
               ),
             ...(collapsed
@@ -4472,6 +4499,8 @@ const makeThreadList = (compact: boolean) =>
                       : undefined,
                 { preventDefault: true },
               ),
+            // The palette's key, which finds threads too: hidden while a query is typed and on a touch screen.
+            model.query === '' && h.kbd.class(styles.searchKey).attr('aria-hidden', 'true').children(paletteKey),
           ),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')

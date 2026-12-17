@@ -1022,7 +1022,9 @@ describe('the thread list empty drafts', () => {
         )
         s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
         s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('3'))).toExist()
-        s.expect(Locator.inside(Locator.attr('id', 'section-earlier'), Locator.text('18'))).toExist()
+        // Earlier is the rest: the design counts only the groups that ask for attention.
+        s.expect(Locator.inside(Locator.attr('id', 'section-earlier'), Locator.text('18'))).toBeAbsent()
+        s.expect(Locator.attr('id', 'section-earlier')).toHaveText('Earlier')
       }),
   )
 
