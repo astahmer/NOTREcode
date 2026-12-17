@@ -2,12 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { notreCli, openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { listOption, notreCli, openSession, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * DSH's thread list keeps a subagent's thread under its parent (\"N subagents ⌄\"), groups the ones whose parent is not
- * on the list (\"Parent thread …\") and the threads nothing was sent in (\"Empty drafts\"), each with Archive all; the
- * project picker offers No project.
+ * The thread list keeps a subagent's thread under its parent (the parent's chevron and count, drawn open by default),
+ * groups the ones whose parent is not on the list (\"Parent thread …\") and the threads nothing was sent in (\"Empty
+ * drafts\"), each with Archive all; the View menu's Project submenu offers No project.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -20,7 +20,7 @@ const rows = (page: Page, selector: string) =>
 describe('web: subagent threads, orphans and drafts in the thread list', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'nests a subagent under its parent, groups orphans and empty drafts with Archive all, and narrows to No project',
+      'nests a subagent under its parent behind its chevron, groups orphans and empty drafts with Archive all, and narrows to No project',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -54,13 +54,21 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           const elsewhere = yield* thread('In a project', projectDir)
           yield* say(elsewhere.id, 'project work')
 
-          // The subagent is not a row of its own: it opens under its parent.
+          // The subagent is not a row of its own: it is drawn under its parent, which wears a chevron and its count.
+          const toggle = page.locator(`[data-row-children="${parent.id}"]`)
           yield* seeAttached(page, `[data-row-children="${parent.id}"]`)
-          assert.notInclude((yield* rows(page, '#threads [data-section] [data-thread]')).join(' | '), 'Subagent thread')
-          yield* Effect.promise(() => page.locator(`[data-row-children="${parent.id}"]`).click())
           // A finished subagent waits behind its parent's "Show 1 finished".
           yield* seeText(page, `[data-row-children-finished="${parent.id}"]`, 'Show 1 finished')
           yield* Effect.promise(() => page.locator(`[data-row-children-finished="${parent.id}"]`).click())
+          yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
+          assert.notInclude((yield* rows(page, '#threads [data-section] [data-thread]:not([data-child-of])')).join(' | '), 'Subagent thread')
+          assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'true', 'subagents start expanded')
+          assert.strictEqual((yield* Effect.promise(() => toggle.innerText())).trim(), '1', 'the chevron counts its subagents')
+          // The chevron folds them away and draws them again.
+          yield* Effect.promise(() => toggle.click())
+          yield* Effect.promise(() => page.locator(`[data-child-of="${parent.id}"]`).waitFor({ state: 'detached', timeout: 10_000 }))
+          assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'false')
+          yield* Effect.promise(() => toggle.click())
           yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
 
           // The orphan and the draft each have a folded group with its count.
@@ -68,8 +76,8 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* seeText(page, '[data-extra-group="drafts"]', 'Empty drafts1')
           yield* Effect.promise(() => page.locator('[data-extra-group="drafts"] button[aria-expanded]').click())
           yield* seeText(page, '[data-extra-group="drafts"]', 'Never sent')
-          // Idle counts the rows it draws: the subagent, the orphan and the draft are drawn elsewhere.
-          yield* seeText(page, '[data-section="idle"] > button', 'Idle2')
+          // Earlier counts the rows it draws: the subagent, the orphan and the draft are drawn elsewhere.
+          yield* seeText(page, '[data-section="earlier"] > button', 'Earlier2')
           yield* paths.shoot(page, 'thread-list/children-desktop.png')
 
           // Archive all clears the drafts, with the batch notice's Undo.
@@ -78,15 +86,14 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* seeAttached(page, '#batch-notice')
 
           // No project: the project's thread leaves, the others stay.
-          yield* Effect.promise(() => page.locator('#thread-project').click())
-          yield* Effect.promise(() => page.locator('[data-project-option="none"]').click())
+          yield* listOption(page, 'project:none')
           yield* Effect.promise(() => page.locator('#threads [data-thread]', { hasText: 'In a project' }).waitFor({ state: 'detached', timeout: 10_000 }))
           yield* seeText(page, '#threads', 'Lead thread')
           assert.include(page.url(), 'project=none')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.
-      60_000,
+      90_000,
     )
   })
 })

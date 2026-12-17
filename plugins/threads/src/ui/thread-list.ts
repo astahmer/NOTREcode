@@ -5,7 +5,7 @@ import { ListKeys } from '@notrecode/web-plugin/list-keys'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Combobox, MenuTrigger, PreviewCard } from '@effect/ui-kit'
+import { Button, MenuTrigger, PreviewCard } from '@effect/ui-kit'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import {
   Thread,
@@ -46,6 +46,8 @@ import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
+import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
+import { ProjectMark } from './project-mark.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
@@ -243,6 +245,21 @@ const readKnownProjects = (_version: number) =>
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
 
+/**
+ * Each project's own icon (`projects.icons`), read again when the projects the list names change (`paths`, sorted). A
+ * server that cannot answer (an older one, a portable runtime) leaves every project on its badge.
+ */
+const readProjectIcons = (paths: string) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      if (paths === '') return ThreadListMessage.LoadedIcons({ icons: {} })
+      const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
+      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsIcons, { paths: paths.split('\n').slice(0, 60) }))
+
+      return ThreadListMessage.LoadedIcons({ icons: Object.fromEntries(result.icons.map(each => [each.path, each.icon])) })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedIcons({ icons: {} })))),
+  )
+
 /** The most rows one `threads.facts` call takes (its input's max length). */
 const factsBatch = 100
 
@@ -352,8 +369,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** `usage.thread` answered for the row's card (`null` unknown). */
   LoadedRowUsage: { thread: Schema.String, usage: Schema.NullOr(RowUsage) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
-  ToggledProjectMenu: { open: Schema.Boolean },
-  TypedProjectQuery: { value: Schema.String },
+  /** The View menu's Project, Sort or Group submenu opened (`''` closes it). */
+  OpenedViewSubmenu: { submenu: Schema.Literals(['', 'project', 'sort', 'group']) },
+  ToggledDisplay: { option: DisplayOption },
+  LoadedIcons: { icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) },
   ChoseProject: { project: Schema.String },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
@@ -419,7 +438,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   DismissedToast: {},
   ToggledProject: { project: Schema.String },
   /** A phone's summary card pressed: its section unfolds and scrolls to the top of the list. */
-  JumpedToSection: { section: Schema.Literals(['needs-you', 'active', 'done']) },
+  JumpedToSection: { section: Schema.Literals(['needs-you', 'running', 'earlier']) },
   /**
    * An item another plugin put in the list (`sidebar.sections`, `threads.list-head`, `threads.list-foot`) asked the page
    * to run a command or open a panel (a DSH session's row opens it, a layout plugin's head + starts a thread): passed on.
@@ -589,6 +608,27 @@ const subagentWindow = Stream.suspend(() => pageSettings.of().follow(['web.subag
     }),
   ),
 )
+
+/**
+ * Whether a row draws its subagents under it: the View menu's Expand subagents, flipped for the rows `expandedParents`
+ * holds (the ones folded away while it is on, opened while it is off).
+ */
+const opensChildren = (model: { readonly expandSubagents: boolean; readonly expandedParents: ReadonlyArray<string> }, threadId: string) =>
+  model.expandSubagents !== model.expandedParents.includes(threadId)
+
+/** The rows whose subagents are drawn and read: a row with a counted or loaded subagent that `opensChildren`. */
+const openedParents = (model: {
+  readonly expandSubagents: boolean
+  readonly expandedParents: ReadonlyArray<string>
+  readonly threads: ReadonlyArray<Thread>
+  readonly facts: Readonly<Record<string, { readonly subagents: number; readonly parent: string | null } | undefined>>
+}): ReadonlyArray<string> => {
+  if (!model.expandSubagents) return model.expandedParents.filter(parent => model.threads.some(thread => thread.id === parent))
+  const withChildren = new Set(model.threads.flatMap(thread => [model.facts[thread.id]?.parent ?? null].filter(parent => parent !== null)))
+  return model.threads
+    .map(thread => thread.id)
+    .filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id)) && opensChildren(model, id))
+}
 
 /**
  * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
@@ -1124,16 +1164,16 @@ type DrawnInput = SettleInput & {
   readonly activeThreadId: string
   readonly openThreadIds: ReadonlyArray<string>
   readonly expandedParents: ReadonlyArray<string>
+  readonly expandSubagents: boolean
   readonly factsRead: boolean
   readonly query: string
   readonly hits: ReadonlyArray<ThreadSearchHit>
 }
 
-/** Whether a state section is folded: Done and Archived start folded, a press flips either way. */
-const sectionFolded = (model: Pick<DrawnInput, 'filter' | 'collapsed'>, section: Section) => {
-  // The Archived view holds archived rows only: its section starts open there.
-  const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
-  return folded !== model.collapsed.includes(`section:${section}`)
+/** Whether a state section is folded: its state group's header folds it, and every group starts open. */
+const sectionFolded = (model: Pick<DrawnInput, 'collapsed'>, section: Section) => {
+  const group = stateGroups.find(each => each.sections.includes(section))
+  return group !== undefined && model.collapsed.includes(`section:${group.key}`)
 }
 
 /**
@@ -1190,7 +1230,7 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
   const childrenOf = (parent: string) => [...model.threads.filter(thread => facts[thread.id]?.parent === parent), ...(model.childPages[parent]?.threads ?? [])]
   const withOpened = (level: ReadonlyArray<string>, drawn: ReadonlySet<string>): ReadonlySet<string> => {
     const children = level
-      .filter(id => model.expandedParents.includes(id))
+      .filter(id => opensChildren(model, id))
       .flatMap(id => childrenOf(id).map(child => child.id))
       .filter(id => !drawn.has(id))
     return children.length === 0 ? drawn : withOpened(children, new Set([...drawn, ...children]))
@@ -1269,13 +1309,7 @@ const selectBase = {
 /** The open row's wash puts `fg-subtle` under 4.5:1 (4.21 light, 4.22 dark): its quiet text steps up to `fg-muted`. */
 const onActiveRow = { '[data-active="true"] &': { color: 'fg-muted' } } as const
 
-const ageBase = {
-  color: 'fg-subtle',
-  fontSize: 'xs',
-  ...onActiveRow,
-  fontVariantNumeric: 'tabular-nums',
-  wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
-} as const
+const ageBase = { minWidth: '24px', color: 'fg-subtle', fontSize: 'xs', textAlign: 'right', ...onActiveRow, fontVariantNumeric: 'tabular-nums' } as const
 
 const listBase = {
   position: 'relative',
@@ -1363,10 +1397,7 @@ const styles = {
     // A phone's section heads read as headings over 16 px titles (visual council round 2).
     phone: { minHeight: '44px', color: 'fg', fontSize: 'lg', fontWeight: 'semibold' },
   }),
-  groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
-  groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
-  // A section's count in a pill, as DSH draws it.
   /** A phone's summary cards: none on a wide page, whose sections sit in a sidebar already in view. */
   summary: css.class({
     display: 'none',
@@ -1377,7 +1408,7 @@ const styles = {
       gap: 1,
       marginBottom: 1,
       // A card already counts its section: the section's heading does not count it again (visual council round 9).
-      '& ~ * :is(#section-needs-you, #section-active, #section-done) > [data-part="section-count"]': { display: 'none' },
+      '& ~ * :is(#section-needs-you, #section-running, #section-earlier) > [data-part="section-count"]': { display: 'none' },
     },
   }),
   summaryCard: css.class({
@@ -1401,18 +1432,23 @@ const styles = {
   }),
   summaryCount: css.class({ fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'none', fontVariantNumeric: 'tabular-nums' }),
   summaryLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
-  groupCount: css.class({
+  // A group's count beside its title: a quiet number, never a pill.
+  groupCount: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  /** A state group's title in small capitals (the design's NEEDS YOU, RUNNING, EARLIER). */
+  sectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', textTransform: 'uppercase', letterSpacing: 'open', fontWeight: 'semibold' }),
+  /** A group's fold mark: shown while the pointer is on the header, and always once the group is folded. */
+  foldChevron: css.class({
     flex: 'none',
-    minWidth: '18px',
-    paddingInline: 0.75,
-    borderRadius: 'full',
-    backgroundColor: 'bg-hover',
-    color: 'fg-muted',
-    textAlign: 'center',
-    fontVariantNumeric: 'tabular-nums',
-    // A phone's Needs you count is filled in the accent, the colour of every "look here" mark on the row.
-    phone: { '#section-needs-you > &': { backgroundColor: 'accent', color: 'bg', fontWeight: 'semibold' } },
+    marginLeft: 'auto',
+    opacity: 0,
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'out',
+    _groupHover: { opacity: 1 },
+    '[aria-expanded="false"] > &': { opacity: 1 },
+    touch: { opacity: 1 },
   }),
+  groupIcon: css.class({ flex: 'none', color: 'fg-subtle' }),
   threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
     position: 'relative',
@@ -1449,7 +1485,85 @@ const styles = {
       '&[data-swiping][data-swipe-armed]::after': { backgroundColor: 'accent', color: 'accent-fg' },
     },
   }),
-  rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
+  rowMain: css.class({ display: 'flex', alignItems: 'flex-start', minWidth: 0 }),
+  rowRegular: css.class({ paddingBlock: 0.25 }),
+  /** The logo and the age, on the title's line: the quick actions take their place while the row is pointed at. */
+  trail: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flex: 'none',
+    height: '32px',
+    paddingRight: 1.25,
+    pointerEvents: 'none',
+    wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
+    phone: { height: '44px' },
+  }),
+  rowTools: css.class({
+    position: 'absolute',
+    top: 0,
+    right: '4px',
+    zIndex: 2,
+    display: 'flex',
+    alignItems: 'center',
+    height: '32px',
+    opacity: 0,
+    pointerEvents: 'none',
+    _groupHover: { opacity: 1, pointerEvents: 'auto' },
+    _groupFocusWithin: { opacity: 1, pointerEvents: 'auto' },
+    // A finger has no hover: the actions stay in the row's flow, after its age.
+    touch: { position: 'static', opacity: 1, pointerEvents: 'auto' },
+    // A phone opens a row's actions with a long press and runs Done with a swipe (the shell's `row-press.ts`; visual
+    // council rounds 4–7: a ⋯ on every row is noise). The buttons stay, unseen: a screen reader and a keyboard keep them.
+    phone: {
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+      opacity: 0,
+      pointerEvents: 'none',
+      // Done goes; the ⋯ keeps its button (focus comes back to it from the menu) and loses only its mark.
+      '& > :not([data-row-actions]), & > [data-row-actions] > span': { visibility: 'hidden' },
+      _focusWithin: {
+        position: 'static',
+        width: 'auto',
+        height: '44px',
+        overflow: 'visible',
+        opacity: 1,
+        '& > :not([data-row-actions]), & > [data-row-actions] > span': { visibility: 'visible' },
+      },
+    },
+  }),
+  /** A parent's `⌄ 5`: above the title's press area, so it folds the subagents instead of opening the row. */
+  childToggle: css.class({
+    position: 'relative',
+    zIndex: 1,
+    display: 'inline-flex',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 0.25,
+    flex: 'none',
+    height: '32px',
+    paddingInline: 0.5,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    phone: { height: '44px', minWidth: '44px', justifyContent: 'center' },
+  }),
+  /** The maker's logo keeps its column whether or not the row has a model, so the ages line up. */
+  modelSlot: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, flex: 'none', width: '16px', minWidth: 0 }),
+  modelNamed: css.class({ width: 'auto', maxWidth: '120px' }),
+  modelName: css.class({ color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
+  /** Regular density's second line, under the title: what the run does, or what it asks in the attention colour. */
+  detail: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, paddingBottom: 0.75, $raw: { marginTop: '-4px' } }),
+  detailText: css.class({ flex: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'sm', ...onActiveRow }),
+  glyphSpacer: css.class({ visibility: 'hidden' }),
+  detailAsks: css.class({ color: 'warning-ink' }),
   /** The row hover card: hidden on a touch or phone surface, and it fades in as the context column's peek does. */
   rowCard: css.class({
     width: 'max-content',
@@ -1459,8 +1573,14 @@ const styles = {
     touch: { display: 'none' },
     phone: { display: 'none' },
   }),
-  // DSH's compact density: two lines in 40 px.
-  select: css.class(selectBase, { paddingBlock: 0.25, paddingRight: 0.5 }),
+  // The title's button covers the whole row (its `::after`): a press on the logo or the age opens the row too, while the
+  // chevron and the quick actions sit above it.
+  select: css.class(selectBase, {
+    alignItems: 'flex-start',
+    paddingBlock: 0,
+    paddingRight: 0.5,
+    '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: 'md' },
+  }),
   hitSelect: css.class(selectBase, {
     flexDirection: 'column',
     alignItems: 'flex-start',
@@ -1471,82 +1591,40 @@ const styles = {
   title: css.class({ flex: 1, minWidth: 0 }),
   // A done thread's title steps back, as DSH's does; its check says why.
   titleDone: css.class({ color: 'fg-muted' }),
-  // A working thread's title steps forward, as DSH's does: the eye finds what moves without reading the glyphs.
-  titleWorking: css.class({ fontWeight: 'semibold' }),
+  // A row that asks for the person steps forward: the eye finds it without reading the glyphs.
+  titleAttention: css.class({ fontWeight: 'semibold' }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   age: css.class(ageBase),
   creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
-  /** Beside the title of a thread another installation shared: a word, not a colour, so the row reads without colour. */
-  remote: css.class({
-    flex: 'none',
-    paddingInline: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    color: 'fg-subtle',
-    fontSize: 'xs',
-    lineHeight: 'tight',
-  }),
+  /** Beside the title of a thread another installation shared: a quiet word, not a colour or a pill. */
+  remote: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
   glyph: ThreadGlyph.style,
-  /** The row's two lines: what the thread is, then where and what it does. */
-  // A phone reads the rows at arm's length: 14 px titles over 13 px meta, a 56 px row (visual council round 1).
-  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug', phone: { gap: 0.25, fontSize: 'field' } }),
-  line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
-  meta: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    minWidth: 0,
-    color: 'fg-subtle',
-    fontSize: 'xs',
-    phone: { fontSize: 'sm' },
-    ...onActiveRow,
-  }),
-  metaText: css.class({ flex: 1, minWidth: 0 }),
-  metaIndent: css.class({ flex: 'none', width: '14px', phone: { width: '18px' } }),
-  metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
-  avatar: css.class({
-    flex: 'none',
-    display: 'grid',
-    placeItems: 'center',
-    width: '18px',
-    height: '16px',
-    borderRadius: 'sm',
-    fontSize: '2xs',
-    fontWeight: 'semibold',
-  }),
-  avatarAccent: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
-  avatarSuccess: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
-  avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
-  /** A thread whose last turn failed: tinted, with Dismiss among its actions. */
-  rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
+  /** The row's lines: the title's, then (regular density) what the run does or asks. */
+  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug', phone: { fontSize: 'field' } }),
+  line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '32px', phone: { minHeight: '44px' } }),
   // A row whose machine did not answer: its last-known state, quieter, and the chip says offline in words.
   rowOffline: css.class({ color: 'fg-muted', '& [data-part="row-title"]': { color: 'fg-muted' } }),
-  hostOffline: css.class({ flex: 'none', color: 'fg-muted' }),
-  // The machine header's count: DSH's 4 px badge, not the sections' full pill (owner: 4–6 px radii).
-  hostCount: css.class({
-    flex: 'none',
-    minWidth: '18px',
-    paddingInline: 0.75,
-    borderRadius: 'sm',
-    backgroundColor: 'bg-hover',
-    color: 'fg-muted',
-    textAlign: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  }),
+  hostOffline: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs' }),
   hostDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full' }),
   hostDotUp: css.class({ backgroundColor: 'success' }),
   hostDotDown: css.class({ backgroundColor: 'fg-subtle' }),
-  // A subagent's row under its parent: one step in, with a rule the eye follows back up.
-  nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
-  // A subagent's own subagent: a step further in, so its rule stands apart from its parent's.
-  nestedDeeper: css.class({ marginLeft: 5 }),
-  metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
-  metaModel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '50%' }),
-  // The word must survive a narrow dock: the machine's name gives way first.
-  metaHostOffline: css.class({ maxWidth: '80%' }),
-  chevronUp: css.class({ transform: 'rotate(180deg)' }),
+  // A subagent's row under its parent: one step in, on a tree line from the parent's glyph with an elbow into its own.
+  nested: css.class({
+    $raw: { paddingLeft: '18px' },
+    '&::before': { content: '""', position: 'absolute', left: '12px', top: 0, bottom: 0, width: '1px', backgroundColor: 'border-strong' },
+    '&::after': { content: '""', position: 'absolute', left: '12px', top: '16px', width: '8px', height: '1px', backgroundColor: 'border-strong' },
+    '&[data-last="true"]::before': { bottom: 'auto', height: '16px' },
+    phone: { '&::after': { top: '22px' }, '&[data-last="true"]::before': { height: '22px' } },
+  }),
+  // A subagent's own subagent: one step further in, its tree line from its parent's glyph.
+  nestedDeeper: css.class({
+    $raw: { paddingLeft: '36px' },
+    '&::before': { content: '""', position: 'absolute', left: '30px', top: 0, bottom: 0, width: '1px', backgroundColor: 'border-strong' },
+    '&::after': { content: '""', position: 'absolute', left: '30px', top: '16px', width: '8px', height: '1px', backgroundColor: 'border-strong' },
+    '&[data-last="true"]::before': { bottom: 'auto', height: '16px' },
+    phone: { '&::after': { top: '22px' }, '&[data-last="true"]::before': { height: '22px' } },
+  }),
+  chevronDown: css.class({ transform: 'rotate(90deg)' }),
   // `row-subagents`' pager, under the last subagent an opened row draws.
   childrenMore: css.class({
     marginLeft: 1,
@@ -1565,32 +1643,33 @@ const styles = {
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
-  pickerBox: css.class({ position: 'relative', flex: 1 }),
-  picker: css.class({
-    display: 'flex',
+  /** The head: View, Project and New, each sized to its words; View gives way first on a narrow dock. */
+  toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginBottom: 1 }),
+  headControl: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0, '&:first-child': { flexShrink: 2 } }),
+  headButton: css.class({
+    display: 'inline-flex',
     alignItems: 'center',
     gap: 1,
-    width: '100%',
-    height: '32px',
+    maxWidth: '100%',
+    height: '28px',
     paddingInline: 1.25,
-    border: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
     borderRadius: 'md',
-    backgroundColor: 'bg-hover',
+    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
     fontSize: 'sm',
-    textAlign: 'left',
+    whiteSpace: 'nowrap',
     cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
     phone: { height: '44px' },
   }),
-  // DSH's project list is as wide as its button, and scrolls under its search past the room below it.
-  projectPopup: css.class({ width: 'var(--anchor-width)', minWidth: '200px', maxHeight: 'min(420px, var(--available-height))' }),
-  pickerSearchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle' }),
-  projectList: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
-  toolbar: css.class({ display: 'flex', gap: 1, marginBottom: 1, '& > *': { minWidth: 0 } }),
-  filtersBox: css.class({ flex: 'none', maxWidth: '50%' }),
   filtersPopup: css.class({
-    minWidth: '260px',
+    minWidth: '240px',
     // A phone has no room beside the list: its filters are a bottom sheet the whole width, as the folder picker's are, so
     // the menu never opens past the screen's edge (owner, 2026-12-16: it opened 20 px off the left at 390).
     phone: {
@@ -1608,14 +1687,49 @@ const styles = {
       paddingBottom: 1.5,
     },
   }),
+  subPopup: css.class({ minWidth: '200px', maxHeight: 'min(420px, var(--available-height))', overflowY: 'auto' }),
+  menuValue: css.class({ flex: 'none', maxWidth: '45%', color: 'fg-subtle', fontSize: 'sm' }),
+  menuChevron: css.class({ flex: 'none', color: 'fg-subtle' }),
+  menuReset: css.class({
+    border: 0,
+    padding: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'sm',
+    fontWeight: 'normal',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+  }),
+  /** The foot: Archived and its count, one press into the Archived view. */
+  footer: css.class({ flex: 'none', paddingInline: 1, paddingBlock: 0.75, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  footerButton: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: '28px',
+    paddingInline: 1.25,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    '&[aria-pressed="true"]': { color: 'fg' },
+    phone: { minHeight: '44px' },
+  }),
   menuHead: css.class({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingInline: 1.25,
-    paddingBlock: 0.5,
-    fontWeight: 'semibold',
-    fontSize: 'sm',
+    paddingTop: 0.75,
+    paddingBottom: 0.25,
+    color: 'fg-subtle',
+    fontSize: 'xs',
   }),
   menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
@@ -1681,27 +1795,14 @@ const styles = {
   rowIcon: css.class({
     display: 'grid',
     placeItems: 'center',
-    minWidth: '28px',
-    minHeight: '28px',
+    minWidth: '26px',
+    minHeight: '26px',
     border: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     cursor: 'pointer',
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
-  quickDone: css.class({
-    minWidth: '28px',
-    minHeight: '28px',
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    // A phone row keeps one action, its ⋯ (Done is the menu's first row): a second icon cost the title its width, and
-    // a thumb aiming at the ⋯ hit Done (round 2, research/mobile-nav-2026-12-15.md).
-    phone: { display: 'none' },
   }),
   // A failed row's way out of Failed, always shown: the hover Done in words, since a red row asks for it.
   dismiss: css.class({
@@ -1718,10 +1819,16 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
   }),
-  sectionHeader: css.class({ marginTop: 1 }),
+  sectionHeader: css.class({ marginTop: 1.5, '&:first-child': { marginTop: 0.5 } }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   // A project header: the toggle takes the row, its actions sit at the end (the toggle never holds a button).
-  projectHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, '& > button:first-child': { flex: 1, minWidth: 0 } }),
+  projectHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    marginTop: 1,
+    '& > button:first-child': { flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'sm', fontWeight: 'semibold' },
+  }),
   projectActions: css.class({
     display: 'flex',
     flex: 'none',
@@ -1732,42 +1839,8 @@ const styles = {
     touch: { opacity: 1 },
     phone: { opacity: 1 },
   }),
-  rowActions: css.class({
-    flex: 'none',
-    opacity: 0,
-    _groupHover: { opacity: 1 },
-    _groupFocusWithin: { opacity: 1 },
-    touch: { opacity: 1 },
-    // A phone opens a row's actions with a long press (the shell's `row-press.ts` sheet; visual council rounds 4–7: a ⋯
-    // on every row is noise). The button stays, unseen, at the row's bottom right: a screen reader and a keyboard keep it.
-    phone: {
-      position: 'absolute',
-      right: '16px',
-      bottom: 0,
-      width: '1px',
-      minWidth: 0,
-      height: '1px',
-      minHeight: 0,
-      padding: 0,
-      overflow: 'hidden',
-      opacity: 0,
-      pointerEvents: 'none',
-      // The touch rule (opacity) and the phone's 44 px target floor match too: the mark itself is what goes.
-      '& > span': { visibility: 'hidden' },
-      _focusVisible: {
-        position: 'static',
-        width: 'auto',
-        minWidth: '28px',
-        height: 'auto',
-        minHeight: '28px',
-        overflow: 'visible',
-        opacity: 1,
-        '& > span': { visibility: 'visible' },
-      },
-    },
-  }),
   /** The row while it is renamed: the same box, glyph and padding as the row, so nothing moves (Finder, VS Code). */
-  renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0.25, paddingRight: 0.5, cursor: 'text' }),
+  renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0, paddingRight: 0.5, cursor: 'text' }),
   renameSlot: css.class({ position: 'relative', flex: 1, minWidth: 0 }),
   renameGhost: css.class({ display: 'block', visibility: 'hidden', overflow: 'hidden', whiteSpace: 'nowrap' }),
   /** Only the title becomes a field: its text stays where the title was, inside a thin accent outline. */
@@ -1847,7 +1920,10 @@ const styles = {
     cursor: 'pointer',
     phone: { width: '44px', minHeight: '44px' },
   }),
+  // Above the title's stretched press area (`select::after`), so a tap ticks the box instead of opening the row.
   pick: css.class({
+    position: 'relative',
+    zIndex: 1,
     flex: 'none',
     width: '18px',
     height: '18px',
@@ -1915,7 +1991,6 @@ interface RowMenuEntry {
 }
 
 type RowMenuParts = MenuParts
-type ProjectPickerParts = Component.Headless.Parts<typeof Combobox>
 
 /**
  * DSH's row menu for one thread: Pin, Done and Snooze › with their keys (P, E, H), Rename, Show in thread panel, Copy
@@ -2000,22 +2075,23 @@ const rowKey = (thread: Thread, facts: Facts | undefined, key: string): ThreadLi
 
 /** The list's sections (`thread-sections.ts`); Done and Archived start folded. */
 type Section = ThreadSection
-const foldedSections: ReadonlyArray<Section> = ['done', 'archived']
-const sectionTitles = {
-  'needs-you': 'Needs you',
-  pinned: 'Pinned',
-  active: 'Active',
-  failed: 'Failed',
-  idle: 'Idle',
-  done: 'Done',
-  archived: 'Archived',
-} satisfies Record<Section, string>
+
+/**
+ * The list's state groups (the design's NEEDS YOU, RUNNING, EARLIER): each gathers the sections `threads.counts` counts
+ * (`thread-sections.ts`). A failed last turn asks for the person like a question does; finished and done rows are
+ * Earlier. Pinned keeps its own group, and Archived is the Archived view's only one.
+ */
+type StateGroup = 'needs-you' | 'pinned' | 'running' | 'earlier' | 'archived'
+const stateGroups: ReadonlyArray<{ readonly key: StateGroup; readonly title: string; readonly sections: ReadonlyArray<Section> }> = [
+  { key: 'needs-you', title: 'Needs you', sections: ['needs-you', 'failed'] },
+  { key: 'pinned', title: 'Pinned', sections: ['pinned'] },
+  { key: 'running', title: 'Running', sections: ['active'] },
+  { key: 'earlier', title: 'Earlier', sections: ['idle', 'done'] },
+  { key: 'archived', title: 'Archived', sections: ['archived'] },
+]
 
 /** Each row state's mark and the words a screen reader says for it. */
 const glyphs = ThreadGlyph.marks
-
-/** A project's avatar colour, the same for a project on every row: a hash of its label over three quiet tones. */
-const avatarTone = (label: string) => [styles.avatarAccent, styles.avatarSuccess, styles.avatarWarning][ThreadRow.toneOf(label)] ?? styles.avatarAccent
 
 const ThreadListDef = Html.component({
   name: 'ThreadList',
@@ -2042,8 +2118,16 @@ const ThreadListDef = Html.component({
     filter: ThreadFilter,
     group: ThreadGroup,
     project: Schema.String,
-    projectMenu: Schema.Boolean,
-    projectQuery: Schema.String,
+    /** The View menu's open submenu: Project, Sort or Group; `''` when none. */
+    viewSubmenu: Schema.Literals(['', 'project', 'sort', 'group']),
+    /** One line per row (the default) or a second line with what the run does or asks (`list-display.ts`). */
+    dense: Schema.Boolean,
+    /** The model's name beside its maker's logo. */
+    modelNames: Schema.Boolean,
+    /** Every parent draws its subagents under it; `expandedParents` then holds the ones folded away. */
+    expandSubagents: Schema.Boolean,
+    /** Each project's own icon by path (`projects.icons`): absent while unread, `null` when it has none. */
+    icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
     projects: Schema.Array(Schema.String),
     /** The folders threads run in (`projects.list`): grouped by project, one with no thread yet still has its header. */
@@ -2061,7 +2145,7 @@ const ThreadListDef = Html.component({
     /** Each row's usage, read once its card opened; absent while reading, `null` unknown. */
     rowUsage: Schema.Record(Schema.String, Schema.NullOr(RowUsage)),
     filtersOpen: Schema.Boolean,
-    /** The rows whose subagents are drawn under them. */
+    /** The rows whose subagents are drawn the other way from `expandSubagents`: opened, or folded when all are open. */
     expandedParents: Schema.Array(Schema.String),
     /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
     childPages: Schema.Record(Schema.String, ChildPage),
@@ -2153,8 +2237,11 @@ const makeThreadList = (compact: boolean) =>
         filter: ListUrl.read().filter,
         group: ListUrl.read().group,
         project: ListUrl.read().project,
-        projectMenu: false,
-        projectQuery: '',
+        viewSubmenu: '',
+        dense: readListDisplay().dense,
+        modelNames: readListDisplay().modelNames,
+        expandSubagents: readListDisplay().expandSubagents,
+        icons: {},
         projects: ListUrl.read().project === '' ? [] : [ListUrl.read().project],
         known: [],
         knownVersion: 0,
@@ -2204,11 +2291,12 @@ const makeThreadList = (compact: boolean) =>
       Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
       Subscription.make('subagent-window', subagentWindow),
-      // An opened row reads its first subagent page once it is drawn: also a row the last visit left opened, unless it
-      // sits under a folded section or group.
-      ...$.model.expandedParents
+      // An opened row reads its first subagent page once it is drawn: also a row the last visit left opened, and, while
+      // Expand subagents is on, every row with a subagent it has not folded; never one under a folded section or group.
+      ...openedParents($.model)
         .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
         .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
+      Subscription.make('project-icons', [...new Set([...$.model.known, ...$.model.projects])].sort().join('\n'), readProjectIcons),
       Subscription.make('counts', [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}`] as const, readCounts),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
       Subscription.make('facts', [wantedFacts($.model), $.model.factsVersion] as const, readFacts),
@@ -2445,11 +2533,20 @@ const makeThreadList = (compact: boolean) =>
           : landed.run(ReadClock.make())
       },
       SlowMore: ($, { cursor }) => ($.model.loadingMore && $.model.next === cursor ? $.evolve({ slowMore: true }) : $.evolve({})),
-      ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
-      TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
+      OpenedViewSubmenu: ($, { submenu }) => $.evolve({ viewSubmenu: submenu }),
+      ToggledDisplay: ($, { option }) => {
+        const display = { dense: $.model.dense, modelNames: $.model.modelNames, expandSubagents: $.model.expandSubagents, [option]: !$.model[option] }
+        // A new default for every parent: the rows opened or folded against the old one follow it again.
+        const expandedParents = option === 'expandSubagents' ? [] : $.model.expandedParents
+        return $.evolve({ ...display, expandedParents }).run(
+          RememberListDisplay.make({ display }),
+          ...(option === 'expandSubagents' ? [RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } })] : []),
+        )
+      },
+      LoadedIcons: ($, { icons }) => $.evolve({ icons }),
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
-        const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
+        const next = $.evolve({ project, filtersOpen: false, viewSubmenu: '', selected: [] })
         return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
       },
       TypedQuery: ($, { value }) => {
@@ -2481,7 +2578,7 @@ const makeThreadList = (compact: boolean) =>
           crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
-      ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open }),
+      ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open, viewSubmenu: open ? $.model.viewSubmenu : '' }),
       ToggledChildren: ($, { threadId }) => {
         const expandedParents = $.model.expandedParents.includes(threadId)
           ? $.model.expandedParents.filter(id => id !== threadId)
@@ -2506,7 +2603,7 @@ const makeThreadList = (compact: boolean) =>
         return reads && page.next !== null ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next })) : opened
       },
       ReceivedChildren: ($, { parent, threads, next }) => {
-        if (!$.model.expandedParents.includes(parent)) return $.evolve({})
+        if (!opensChildren($.model, parent)) return $.evolve({})
         const page = $.model.childPages[parent]
         return $.evolve({
           childPages: {
@@ -2516,7 +2613,7 @@ const makeThreadList = (compact: boolean) =>
         })
       },
       ChildrenFailed: ($, { parent, message }) => {
-        if (!$.model.expandedParents.includes(parent)) return $.evolve({})
+        if (!opensChildren($.model, parent)) return $.evolve({})
         const page = $.model.childPages[parent]
         return $.evolve({
           error: message,
@@ -2540,9 +2637,9 @@ const makeThreadList = (compact: boolean) =>
       ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
-        ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
-        const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
-        return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
+        ListUrl.write({ filter: 'all', sort: 'recent', group: 'state', project: '' }, 'push')
+        const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
+        return crossesArchive($.model.filter, 'all') || $.model.project !== '' ? next.run(LoadThreadsPage.make(pageRequest('all', ''))) : next
       },
       ChoseGroup: ($, { group }) => {
         // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
@@ -2714,13 +2811,9 @@ const makeThreadList = (compact: boolean) =>
       SectionAsked: ($, { event }) => $.emit(event),
       JumpedToSection: ($, { section }) => {
         const key = `section:${section}`
-        // Unfolded: Done starts folded, so its key in `collapsed` means open; the others' key means folded.
-        const open = foldedSections.includes(section) === $.model.collapsed.includes(key)
-        const collapsed = open
-          ? $.model.collapsed
-          : foldedSections.includes(section)
-            ? [...$.model.collapsed, key]
-            : $.model.collapsed.filter(each => each !== key)
+        // Every state group starts open: its key in `collapsed` means folded.
+        const open = !$.model.collapsed.includes(key)
+        const collapsed = open ? $.model.collapsed : $.model.collapsed.filter(each => each !== key)
         const scroll = HtmlCommand.ScrollIntoView.make({ ref: sectionHeaderRef(section), options: { block: 'start', behavior: 'smooth' } }).pipe(Command.asNoop)
         // A section it unfolds stays unfolded next time, as a tap on its heading does.
         return open
@@ -2756,12 +2849,16 @@ const makeThreadList = (compact: boolean) =>
         return model.facts[threadId]?.state ?? 'idle'
       }
 
-      /** The title's weight: forward while a turn works or waits, back once done or settled. */
+      /**
+       * The title's weight: bold while the row asks for the person (a run waits on them, the last turn failed), plain while a
+       * turn works or someone posted unread, quiet once the work finished.
+       */
       const titleTone = (threadId: string) => {
         const state = stateOf(threadId)
-        if (state === 'working' || state === 'waiting') return styles.titleWorking
         const facts = model.facts[threadId]
-        return facts?.done === true || facts?.settled === true ? styles.titleDone : false
+        if (state === 'waiting' || (state === 'failed' && facts?.done !== true)) return styles.titleAttention
+        if (state === 'working') return false
+        return facts?.unread === true ? false : styles.titleDone
       }
 
       /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
@@ -2785,7 +2882,6 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      /** The row's second line: the project's avatar, then what the turn does or the project, its jobs and subagents. */
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
       const openIds = openThreads(model)
@@ -2814,79 +2910,61 @@ const makeThreadList = (compact: boolean) =>
       const visibleNestedOf = (threadId: string) =>
         model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => busy(child.id))
 
-      /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
-      const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
-
-      const metaLine = (thread: Thread) => {
+      /** What the row asks or does, in a few words: a question, the tool a run waits to run, a failure, the running step. */
+      const detailOf = (thread: Thread): string => {
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
-        const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
-        // A waiting row says what it waits for (a question, a tool to approve), not again that it waits: its section and
-        // its dot already say so (visual council round 4).
-        const waits = state === 'waiting' ? (facts?.waitingOn ?? '') : ''
-        const asked = waits === '' ? '' : pageApprovalViews.asksQuestion(waits) ? 'Answer its question' : `Approve ${waits}`
-        const activity = facts?.activity ?? ''
-        const said = asked !== '' ? asked : activity
-        const what = state === 'failed' || said === '' ? project : said
-        const lives = ThreadRow.hostOf(thread.id)
-        // Grouped by machine, the group's header already names where a paired server's row lives and whether it answers.
-        const machine = lives === '' ? (facts?.host ?? '') : model.group === 'host' ? '' : lives
-        return h.span
-          .class(styles.meta)
-          .attr('data-part', 'row-meta')
-          .children(
-            // The glyph's width: the second line starts where the title does, whatever it carries.
-            h.span.class(styles.metaIndent).attr('aria-hidden', 'true'),
-            ...(project === '' || !spansProjects
-              ? []
-              : [
-                  h.span
-                    .class(classes(styles.avatar, avatarTone(project)))
-                    .attr('data-part', 'row-avatar')
-                    .attr('aria-hidden', 'true')
-                    .children(project.slice(0, 2).toUpperCase()),
-                ]),
-            ...(what === '' ? [] : [h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what)]),
-            ...((facts?.model ?? '') === ''
-              ? []
-              : [
-                  h.span
-                    .class(classes(styles.metaCount, styles.metaModel))
-                    .attr('data-part', 'row-model')
-                    .attr('data-tip', [facts?.model ?? '', facts?.account ?? ''].filter(s => s !== '').join(' · '))
-                    .children(
-                      ...routeIcons(h, { model: facts?.model ?? '' }),
-                      h.span.class(truncate).children((facts?.model ?? '').slice((facts?.model ?? '').indexOf('/') + 1)),
-                      ...((facts?.account ?? '') === '' || model.compact
-                        ? []
-                        : [
-                            h.span.class(styles.metaCount).attr('aria-hidden', 'true').children('·'),
-                            h.span
-                              .class(truncate)
-                              .attr('data-part', 'row-account')
-                              .children(facts?.account ?? ''),
-                          ]),
-                    ),
-                ]),
-            // The machine it lives on (a paired server's row, known from its id before any fact) or the fleet worker its last
-            // turn ran on (DSH's machine on the row); nothing when it ran here.
-            ...(machine === ''
-              ? []
-              : [
-                  h.span
-                    .class(classes(styles.metaCount, styles.metaHost, offline(thread.id) ? styles.metaHostOffline : false))
-                    .attr('data-part', 'row-host')
-                    .children(
-                      h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
-                      h.span.class(truncate).children(machine),
-                      ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
-                    ),
-                ]),
-            ...((facts?.jobs ?? 0) === 0 ? [] : [h.span.class(styles.metaCount).children(TextKit.plural({ count: facts?.jobs ?? 0, one: 'job' }))]),
-            ...((facts?.subagents ?? 0) === 0
-              ? []
-              : [h.span.class(styles.metaCount).children(TextKit.plural({ count: facts?.subagents ?? 0, one: 'subagent' }))]),
-          )
+        if (state === 'waiting') {
+          const tool = facts?.waitingOn ?? ''
+          if (pageApprovalViews.asksQuestion(tool)) return 'Asked a question'
+          return tool === '' ? 'Waiting for you' : `Wants to run ${tool}`
+        }
+        if (state === 'failed' && facts?.done !== true) return 'The last turn failed'
+        return state === 'working' ? (facts?.activity ?? '') : ''
+      }
+
+      /** Regular density's second line (`dense` off): what `detailOf` says, in the attention colour when it asks. */
+      const detailLine = (thread: Thread) => {
+        const text = model.dense ? '' : detailOf(thread)
+        if (text === '') return []
+        const asks = stateOf(thread.id) === 'waiting' || stateOf(thread.id) === 'failed'
+        // A hidden glyph holds the first column, so the text starts at the title's edge at every width and density.
+        return [
+          h.span.class(styles.detail).children(
+            h.span.class(classes(styles.glyph, styles.glyphSpacer)).attr('aria-hidden', 'true'),
+            h.span
+              .class(classes(styles.detailText, asks ? styles.detailAsks : false, truncate))
+              .attr('data-part', 'row-detail')
+              .children(text),
+          ),
+        ]
+      }
+
+      /** The maker's logo of the model the last turn ran, and its name when the View menu asks for names. */
+      const modelMark = (thread: Thread) => {
+        const model_ = model.facts[thread.id]?.model ?? ''
+        // A mirrored CLI session has no turn of ours: its maker is the agent that made it (`agent:claude-code`).
+        const agent = thread.createdBy.kind === 'agent' ? thread.createdBy.id.replace(/^agent:/, '') : ''
+        if (model_ === '' && agent === '') return [h.span.class(styles.modelSlot).attr('aria-hidden', 'true')]
+        if (model_ === '')
+          return [
+            h.span
+              .class(styles.modelSlot)
+              .attr('data-part', 'row-model')
+              .attr('data-tip', agent)
+              .children(providerIcon(h, { agent, provider: '', model: '' })),
+          ]
+        const account = model.facts[thread.id]?.account ?? ''
+        return [
+          h.span
+            .class(classes(styles.modelSlot, model.modelNames ? styles.modelNamed : false))
+            .attr('data-part', 'row-model')
+            .attr('data-tip', [model_, account].filter(each => each !== '').join(' · '))
+            .children(
+              ...routeIcons(h, { model: model_ }),
+              ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(model_.slice(model_.indexOf('/') + 1))] : []),
+            ),
+        ]
       }
 
       const stateChip = (threadId: string) => {
@@ -2900,7 +2978,7 @@ const makeThreadList = (compact: boolean) =>
                 .attr('aria-label', state === 'running' ? 'A turn is running' : 'Waiting for you')
                 .attr('data-tip', state === 'running' ? 'A turn is running' : 'Waiting for you')
                 .class(styles.glyph)
-                .attr('data-mark', state === 'running' ? '◌' : '◔')
+                .attr('data-mark', '')
                 .children(state),
             ]
       }
@@ -2914,7 +2992,7 @@ const makeThreadList = (compact: boolean) =>
         key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu({ focusBack: true }) : undefined
 
       /**
-       * What plugins put beside a row's title (`thread.row.badges`, the inbox's unread pill): each item gets the row's
+       * What plugins put beside a row's title (`thread.row.badges`, the inbox's unread count): each item gets the row's
        * thread, whether a panel shows it and whether the person picked it here, so it can stay quiet on a thread being read.
        */
       const rowBadges = (threadId: string) =>
@@ -2949,14 +3027,30 @@ const makeThreadList = (compact: boolean) =>
         })
       }
 
+      /** What the list shows, in the View button's words: the preset (or the picked project) and the grouping. */
+      const presetWords = {
+        all: 'All',
+        'needs-you': 'Needs you',
+        working: 'Working',
+        unread: 'Unread',
+        done: 'Done',
+        archived: 'Archived',
+      } satisfies Record<ThreadFilter, string>
+      const sortWords = { recent: 'Newest', oldest: 'Oldest', title: 'Title' } satisfies Record<ThreadSort, string>
+      const groupWords = { state: 'State', project: 'Project', host: 'Machine', none: 'None' } satisfies Record<ThreadGroup, string>
+      const projectWords = (project: string) => (project === '' ? 'All' : project === noProject ? 'No project' : ThreadRow.projectLabel(project))
+      const viewLabel = `${model.filter === 'all' && model.project !== '' ? projectWords(model.project) : presetWords[model.filter]} · ${groupWords[model.group]}`
+
       /**
-       * DSH's filters popover (\"All threads ▾\"): the presets with every thread's count, the list's order and grouping,
-       * and Select threads. A radio item keeps the popover open, as DSH's does; a preset closes it.
+       * The View menu (Linear's display options, DSH's filters popover): Show with each preset's count and Reset, then
+       * Project, Sort and Group as submenus, the Display switches, and Select threads. A preset or a project closes it; an
+       * order, a grouping or a switch keeps it open, so the list behind it changes while it is read.
        */
-      const filtersMenu = () => {
+      const viewMenu = () => {
         const counts = model.counts
         const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
           { value: 'all', label: 'All threads', count: counts?.all ?? null },
+          { value: 'needs-you', label: 'Needs you', count: counts === null ? null : counts.sections['needs-you'] + counts.sections.failed },
           { value: 'working', label: 'Working', count: counts?.working ?? null },
           { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
           { value: 'done', label: 'Done', count: counts?.done ?? null },
@@ -2967,60 +3061,131 @@ const makeThreadList = (compact: boolean) =>
           { value: 'oldest', label: 'Oldest first' },
           { value: 'title', label: 'By title' },
         ] as const
-        const groups = [
-          { value: 'state', label: 'Group by state' },
-          { value: 'project', label: 'Group by project' },
-          { value: 'host', label: 'Group by machine' },
-          { value: 'none', label: 'No grouping' },
+        const groups = (['state', 'project', 'host', 'none'] as const).map(value => ({ value, label: groupWords[value] }))
+        // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
+        const names = projectNames(model.projects)
+        const projects = [
+          { value: allProjects, label: 'All projects', path: '', suffix: '' },
+          ...model.projects.map(path => ({
+            value: path,
+            label: names.get(path)?.name ?? ThreadRow.projectLabel(path),
+            path,
+            suffix: names.get(path)?.suffix ?? '',
+          })),
+          { value: noProject, label: 'No project', path: '', suffix: '' },
+        ]
+        const displays = [
+          { value: 'dense', label: 'Compact rows', on: model.dense },
+          { value: 'modelNames', label: 'Model names', on: model.modelNames },
+          { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
         ] as const
         const selectable = model.filter !== 'archived' && model.threads.length > 0
         const items = [
           ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
-          ...sorts.map(sort => ({ value: `sort:${sort.value}`, label: sort.label })),
-          ...groups.map(group => ({ value: `group:${group.value}`, label: group.label })),
+          { value: 'view:project', label: 'Project' },
+          { value: 'view:sort', label: 'Sort' },
+          { value: 'view:group', label: 'Group' },
+          ...displays.map(display => ({ value: `display:${display.value}`, label: display.label })),
           ...(selectable ? [{ value: 'select', label: model.selecting ? 'Done selecting' : 'Select threads' }] : []),
         ]
         const picked = (value: string): ThreadListMessage | undefined => {
-          const [kind, option] = value.split(':')
+          const at = value.indexOf(':')
+          const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ChoseFilter({ filter: option })
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
+          if (kind === 'project') return ThreadListMessage.ChoseProject({ project: option === allProjects ? '' : option })
+          if (kind === 'display' && Schema.is(DisplayOption)(option)) return ThreadListMessage.ToggledDisplay({ option })
           return value === 'select' ? ThreadListMessage.ToggledSelecting() : undefined
         }
-        const current = presets.find(preset => preset.value === model.filter)?.label ?? 'All threads'
-        const radio = (menu: RowMenuParts, value: string, label: string, count: number | null, closeOnClick: boolean) =>
+        const events = {
+          Picked: ({ value }: { readonly value: string }) => picked(value),
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+        }
+        const check = (menu: RowMenuParts, value: string, kind: 'radio' | 'checkbox') =>
+          h.span
+            .class(styles.menuCheck)
+            .children(
+              (kind === 'radio'
+                ? menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value })
+                : menu.checkboxItemIndicator({ element: h.span.class(iconMasks.check), value })) ?? [],
+            )
+        /** One radio row; `project` is the path whose mark leads it (the Project submenu's rows), `''` for none. */
+        const radio = (menu: RowMenuParts, value: string, label: string, count: number | null, closeOnClick: boolean, project = '', suffix = '') =>
           menu
             .radioItem({ element: h.div, value, closeOnClick })
             .class(styles.menuEntry)
             .attr('data-list-option', value)
+            .attr('data-project-option', value.startsWith('project:') ? value.slice('project:'.length) : undefined)
+            .attr('data-tip', project === '' ? undefined : project)
             .children(
-              h.span.class(classes(styles.menuLabel, truncate)).children(label),
+              ...(project === '' ? [] : [ProjectMark.draw(h, { name: label, icon: model.icons[project] })]),
+              h.span
+                .class(classes(styles.menuLabel, truncate))
+                .children(label, ...(suffix === '' ? [] : [h.span.class(styles.menuSuffix).children(` · ${suffix}`)])),
               ...(count === null ? [] : [h.span.class(styles.menuCount).children(String(count))]),
-              h.span.class(styles.menuCheck).children(menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value }) ?? []),
+              check(menu, value, 'radio'),
             )
+        const submenu = (
+          menu: RowMenuParts,
+          name: 'project' | 'sort' | 'group',
+          label: string,
+          current: string,
+          entries: ReadonlyArray<{ readonly value: string; readonly label: string; readonly path?: string; readonly suffix?: string }>,
+          selected: string,
+          closeOnClick: boolean,
+        ) =>
+          Menu(h, {
+            key: `view-menu-${name}`,
+            props: { open: model.viewSubmenu === name, items: entries, parentItem: `view:${name}` },
+            onEmit: {
+              ...events,
+              RequestedOpen: () => ThreadListMessage.OpenedViewSubmenu({ submenu: name }),
+              RequestedClose: () => ThreadListMessage.OpenedViewSubmenu({ submenu: '' }),
+            },
+            view: (sub: RowMenuParts) =>
+              h.div.children(
+                menu
+                  .item({ element: sub.submenuTrigger(h.div), value: `view:${name}` })
+                  .class(styles.menuEntry)
+                  // No id of our own: the kit focuses the highlighted row by its own id, and the arrow key opens the submenu there.
+                  .attr('data-list-option', `view:${name}`)
+                  .children(
+                    h.span.class(classes(styles.menuLabel, truncate)).children(label),
+                    h.span.class(classes(styles.menuValue, truncate)).children(current),
+                    h.span.class(classes(iconMasks.chevron, styles.menuChevron)).attr('aria-hidden', 'true'),
+                  ),
+                sub.positioner(h.div.class(styles.menuPositioner)).children(
+                  sub
+                    .popup(h.div.class(classes(styles.menuPopup, styles.subPopup)))
+                    .attr('id', name === 'project' ? 'thread-project-menu' : `thread-${name}-menu`)
+                    .children(
+                      sub
+                        .radioGroup({ element: h.div, value: selected })
+                        .children(...entries.map(each => radio(sub, each.value, each.label, null, closeOnClick, each.path ?? '', each.suffix ?? ''))),
+                    ),
+                ),
+              ),
+          })
         return Menu(h, {
           key: 'list-filters',
-          // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters; a phone
-          // has no room beside it and falls back below (`fallbackAxisSide`).
           props: {
             open: model.filtersOpen,
             id: 'thread-filters-menu',
             items,
-            side: 'inline-end',
+            side: 'bottom',
             align: 'start',
-            sideOffset: 16,
-            collisionAvoidance: { fallbackAxisSide: 'end' },
+            sideOffset: 4,
           },
           onEmit: {
-            Picked: ({ value }) => picked(value),
-            Highlighted: () => undefined,
-            RequestedQuery: () => undefined,
-            Settled: () => undefined,
+            ...events,
             RequestedOpen: () => ThreadListMessage.ToggledFilters({ open: true }),
             RequestedClose: () => ThreadListMessage.ToggledFilters({ open: false }),
           },
           view: (menu: RowMenuParts) =>
-            h.div.class(styles.filtersBox).children(
+            h.div.class(styles.headControl).children(
               menu
                 .trigger({ element: h.button })
                 .attr('type', 'button')
@@ -3028,32 +3193,64 @@ const makeThreadList = (compact: boolean) =>
                 .attr('data-filter', model.filter)
                 .attr('data-sort', model.sort)
                 .attr('data-group', model.group)
-                .class(styles.picker)
-                .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(truncate).children(current)),
+                .attr('aria-label', `View: ${viewLabel}`)
+                .class(styles.headButton)
+                .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(truncate).children(viewLabel)),
               menu.positioner(h.div.class(styles.menuPositioner)).children(
                 menu
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
-                  .attr('aria-label', 'Filters')
+                  .attr('aria-label', 'View')
                   .children(
                     h.div.class(styles.menuHead).children(
-                      h.span.children('Filters'),
+                      h.span.children('Show'),
                       Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ResetList() })
                         .attr('id', 'thread-filters-reset')
-                        .class(buttonClasses.ghostSm)
+                        .class(styles.menuReset)
                         .children('Reset'),
                     ),
-                    h.div.class(styles.menuHeading).children('Presets'),
                     menu
                       .radioGroup({ element: h.div, value: `filter:${model.filter}` })
                       .children(...presets.map(preset => radio(menu, `filter:${preset.value}`, preset.label, preset.count, true))),
                     menu.separator(h.div.class(styles.menuSeparator)),
-                    h.div.class(styles.menuHeading).children('Thread list'),
-                    menu
-                      .radioGroup({ element: h.div, value: `sort:${model.sort}` })
-                      .children(...sorts.map(sort => radio(menu, `sort:${sort.value}`, sort.label, null, false))),
-                    menu
-                      .radioGroup({ element: h.div, value: `group:${model.group}` })
-                      .children(...groups.map(group => radio(menu, `group:${group.value}`, group.label, null, false))),
+                    submenu(
+                      menu,
+                      'project',
+                      'Project',
+                      projectWords(model.project),
+                      projects.map(each => ({ value: `project:${each.value}`, label: each.label, path: each.path, suffix: each.suffix })),
+                      `project:${model.project === '' ? allProjects : model.project}`,
+                      true,
+                    ),
+                    submenu(
+                      menu,
+                      'sort',
+                      'Sort',
+                      sortWords[model.sort],
+                      sorts.map(each => ({ value: `sort:${each.value}`, label: each.label })),
+                      `sort:${model.sort}`,
+                      false,
+                    ),
+                    submenu(
+                      menu,
+                      'group',
+                      'Group',
+                      groupWords[model.group],
+                      groups.map(each => ({ value: `group:${each.value}`, label: each.label })),
+                      `group:${model.group}`,
+                      false,
+                    ),
+                    menu.separator(h.div.class(styles.menuSeparator)),
+                    h.div.class(styles.menuHeading).children('Display'),
+                    ...displays.map(display =>
+                      menu
+                        .checkboxItem({ element: h.div, value: `display:${display.value}`, checked: display.on, closeOnClick: false })
+                        .class(styles.menuEntry)
+                        .attr('data-list-option', `display:${display.value}`)
+                        .children(
+                          h.span.class(classes(styles.menuLabel, truncate)).children(display.label),
+                          check(menu, `display:${display.value}`, 'checkbox'),
+                        ),
+                    ),
                     ...(selectable
                       ? [
                           menu.separator(h.div.class(styles.menuSeparator)),
@@ -3061,10 +3258,7 @@ const makeThreadList = (compact: boolean) =>
                             .item({ element: h.div, value: 'select' })
                             .class(styles.menuEntry)
                             .attr('data-list-option', 'select')
-                            .children(
-                              h.span.class(iconMasks.check).attr('aria-hidden', 'true'),
-                              h.span.class(styles.menuLabel).children(model.selecting ? 'Done selecting' : 'Select threads'),
-                            ),
+                            .children(h.span.class(styles.menuLabel).children(model.selecting ? 'Done selecting' : 'Select threads')),
                         ]
                       : []),
                   ),
@@ -3073,119 +3267,18 @@ const makeThreadList = (compact: boolean) =>
         })
       }
 
-      /**
-       * DSH's project picker, a combobox whose search sits in its popup (ui-kit `Combobox`, `inputInPopup`): opening it
-       * focuses the search, the arrows move through the projects, Enter picks, Escape closes and gives focus back to the
-       * button. The popup is in the top layer, so the rows never draw over it.
-       */
-      const projectPicker = () => {
-        const label = model.project === '' ? 'All projects' : model.project === noProject ? 'No project' : ThreadRow.projectLabel(model.project)
-        const query = model.projectQuery.trim().toLowerCase()
-        // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
-        const names = projectNames(model.projects)
-        const projects = model.projects.map(project => ({ value: project, label: names.get(project)?.name ?? ThreadRow.projectLabel(project) }))
-        const suffixOf = (project: string) => names.get(project)?.suffix ?? ''
-        const fixed = [
-          { value: allProjects, label: 'All projects' },
-          { value: noProject, label: 'No project' },
-        ]
-        // A project matches on its whole path, not only the name the row shows; the two fixed choices only while unsearched.
-        const offered = query === '' ? [...fixed, ...projects] : projects.filter(project => project.value.toLowerCase().includes(query))
-        const avatar = (value: string) =>
-          value === allProjects || value === noProject
-            ? []
-            : [
-                h.span
-                  .class(classes(styles.avatar, avatarTone(ThreadRow.projectLabel(value))))
-                  .attr('aria-hidden', 'true')
-                  .children(ThreadRow.projectLabel(value).slice(0, 2).toUpperCase()),
-              ]
-        return Combobox(h, {
-          key: 'project-picker',
-          props: {
-            open: model.projectMenu,
-            inputValue: model.projectQuery,
-            items: [...fixed, ...projects],
-            filteredItems: offered,
-            value: model.project === '' ? allProjects : model.project,
-            inputInPopup: true,
-            autoHighlight: true,
-            id: 'thread-project',
-            side: 'bottom',
-            align: 'start',
-            sideOffset: 4,
-          },
-          onEmit: {
-            RequestedOpen: () => ThreadListMessage.ToggledProjectMenu({ open: true }),
-            RequestedClose: () => ThreadListMessage.ToggledProjectMenu({ open: false }),
-            Picked: ({ value }) => (typeof value === 'string' ? ThreadListMessage.ChoseProject({ project: value === allProjects ? '' : value }) : undefined),
-            RequestedInputValue: ({ inputValue }) => ThreadListMessage.TypedProjectQuery({ value: inputValue }),
-            Highlighted: () => undefined,
-            Settled: () => undefined,
-          },
-          view: (combobox: ProjectPickerParts) =>
-            h.div.class(styles.pickerBox).children(
-              combobox
-                .trigger(h.button)
-                .attr('type', 'button')
-                .class(styles.picker)
-                .attr('data-tip', model.project === '' ? undefined : model.project)
-                .children(
-                  combobox.value(h.span.class(classes(styles.groupLabel, truncate))).children(label),
-                  combobox.icon(h.span.class(iconMasks.chevronDown)).attr('aria-hidden', 'true'),
-                ),
-              combobox.positioner(h.div.class(styles.menuPositioner)).children(
-                combobox
-                  .popup(h.div.class(classes(styles.menuPopup, styles.projectPopup)))
-                  .attr('id', 'thread-project-menu')
-                  .children(
-                    h.div
-                      .class(styles.pickerSearchBox)
-                      .children(
-                        h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
-                        combobox
-                          .input(h.input)
-                          .attr('id', 'thread-project-search')
-                          .attr('aria-label', 'Search projects')
-                          .attr('placeholder', 'Search projects…')
-                          .class(styles.search),
-                      ),
-                    combobox.empty(h.div.class(styles.empty)).children('No project matches.'),
-                    combobox.list(h.div.class(styles.projectList)).children(
-                      ...combobox.items.map(item =>
-                        combobox
-                          .item({ element: h.div, value: item.value })
-                          .class(styles.menuEntry)
-                          .attr('data-project-option', item.value)
-                          .attr('data-tip', item.value === allProjects || item.value === noProject ? undefined : item.value)
-                          .children(
-                            ...avatar(item.value),
-                            h.span
-                              .class(classes(styles.menuLabel, truncate))
-                              .children(item.label, suffixOf(item.value) !== '' && h.span.class(styles.menuSuffix).children(` · ${suffixOf(item.value)}`)),
-                            h.span
-                              .class(styles.menuCheck)
-                              .children(combobox.itemIndicator({ element: h.span.class(iconMasks.check), value: item.value }) ?? []),
-                          ),
-                      ),
-                    ),
-                  ),
-              ),
-            ),
-        })
-      }
-
-      /** t3code's Add project: the folder picker, beside the project picker it adds to. */
+      /** t3code's Add project, one press from the head: the path field over the recent projects and Browse folders…. */
       const addProject = () =>
         !model.startsThreads
           ? null
           : h.span
               .key('add-project')
+              .class(styles.headControl)
               .attr('data-add-project', '')
               .children(
                 ProjectPicker(h, {
                   key: 'add-project',
-                  props: { id: 'add-project', mode: 'add', project: '', threadId: '' },
+                  props: { id: 'add-project', mode: 'add', project: '', threadId: '', labelled: styles.headButton },
                   onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
                 }),
               )
@@ -3403,7 +3496,7 @@ const makeThreadList = (compact: boolean) =>
                       ),
                   ),
                 ),
-                metaLine(thread),
+                ...detailLine(thread),
               ),
             ),
             h.span.class(srOnly).children('Enter to save, Escape to cancel'),
@@ -3414,7 +3507,8 @@ const makeThreadList = (compact: boolean) =>
           ]
         // A paired server's thread was started by the owner there, under that machine's own participant id: naming it
         // would only crowd the title, and the machine chip already says where it lives.
-        const creator = ThreadRow.hostOf(thread.id) === '' ? ThreadRow.creator(thread, viewer.participant) : Option.none()
+        // An agent that started the row wears its maker's logo in the trail: its id beside the title would say it twice.
+        const creator = ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent' ? ThreadRow.creator(thread, viewer.participant) : Option.none()
         return [
           h.button
             .attr('id', `select-${thread.id}`)
@@ -3494,36 +3588,103 @@ const makeThreadList = (compact: boolean) =>
                           .attr('aria-label', 'On another installation')
                           .attr('data-tip', 'On another installation')
                           .class(styles.remote)
-                          .children('Remote'),
+                          .children('remote'),
                       ]
                     : []),
                   ...rowBadges(thread.id),
-                  h.span
-                    .class(styles.age)
-                    .attr('data-tip', TextKit.timestamp({ at: thread.updatedAt }))
-                    .children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
                 ),
-                metaLine(thread),
+                ...detailLine(thread),
               ),
             ),
         ]
       }
 
-      /** `parent`: the opened row this one is drawn under, `depth` steps in. */
-      const row = (thread: Thread, parent?: string, depth = 1) =>
+      /** Whether a parent draws its subagents under it: the View menu's default, flipped for the rows `expandedParents` holds. */
+      const isExpanded = (threadId: string) => opensChildren(model, threadId)
+
+      /** A parent's chevron and count (the design's `⌄ 5`): down while its subagents are drawn under it, right while folded. */
+      const childToggle = (thread: Thread) => {
+        const count = childCount(thread.id)
+        if (count === 0) return []
+        const open = isExpanded(thread.id)
+        return [
+          h.button
+            .attr('type', 'button')
+            .attr('tabindex', thread.id === rover ? undefined : '-1')
+            .class(styles.childToggle)
+            .attr('data-row-children', thread.id)
+            .attr('aria-expanded', open ? 'true' : 'false')
+            .attr('aria-label', `${open ? 'Hide' : 'Show'} ${count} subagent threads of ${thread.title}`)
+            .attr('data-tip', open ? 'Hide subagents' : 'Show subagents')
+            .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
+            .children(h.span.class(classes(iconMasks.chevron, open ? styles.chevronDown : false)).attr('aria-hidden', 'true'), h.span.children(String(count))),
+        ]
+      }
+
+      /** The row's quick actions, over its logo and age while the pointer or the focus is on it: Done (Dismiss on a failure), ⋯. */
+      const rowTools = (thread: Thread) =>
+        h.div.class(styles.rowTools).children(
+          ...(thread.archivedAt !== null
+            ? []
+            : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
+              ? [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('tabindex', thread.id === rover ? undefined : '-1')
+                    .class(styles.dismiss)
+                    .attr('data-row-dismiss', thread.id)
+                    .attr('aria-label', `Dismiss: ${thread.title}`)
+                    .attr('data-tip', 'Mark done')
+                    .attr('data-swipe-action', 'Done')
+                    .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
+                    .children('Dismiss'),
+                ]
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('tabindex', thread.id === rover ? undefined : '-1')
+                    .class(styles.rowIcon)
+                    .attr('data-row-done', thread.id)
+                    .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
+                    .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }))
+                    .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                    .attr('data-swipe-action', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                    .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                ]),
+          MenuTrigger(h, {
+            element: h.button
+              .attr('type', 'button')
+              .attr('id', `row-actions-${thread.id}`)
+              .attr('tabindex', thread.id === rover ? undefined : '-1')
+              .class(styles.rowIcon)
+              .attr('aria-label', `Thread actions for ${thread.title}`)
+              .attr('data-tip', 'More actions')
+              .attr('data-row-actions', thread.id)
+              .ref(rowActionsRef(thread.id)),
+            props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
+            onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
+          }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+        )
+
+      /**
+       * One row: the state glyph and the title (bold when it asks for the person, quiet once finished), a parent's chevron
+       * and count, the model's logo and the age. The title's button covers the whole row, so a press anywhere opens it; the
+       * chevron and the quick actions sit above it. `parent`: the opened row this one is drawn under, `depth` steps in; `last` closes a subagent's tree line under its parent.
+       */
+      const row = (thread: Thread, parent?: string, depth = 1, last = false) =>
         h.li
           .key(thread.id)
           .class(
             classes(
               rowClass,
               styles.row,
-              stateOf(thread.id) === 'failed' ? styles.rowFailed : false,
-              parent === undefined ? false : styles.nested,
-              parent !== undefined && depth > 1 && styles.nestedDeeper,
+              parent === undefined ? false : depth > 1 ? styles.nestedDeeper : styles.nested,
               offline(thread.id) ? styles.rowOffline : false,
+              model.dense ? false : styles.rowRegular,
             ),
           )
           .attr('data-child-of', parent)
+          .attr('data-last', parent !== undefined && last ? 'true' : undefined)
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
@@ -3533,8 +3694,7 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-press-menu', '')
           // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
           .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== thread.id && !model.selecting ? '' : undefined)
-          // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
-          // the browser's own menu: the row has nothing more to offer there.
+          // A right click opens the same menu, against the row's `⋯` (DSH's context menu).
           .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
             preventDefault: true,
           })
@@ -3569,77 +3729,23 @@ const makeThreadList = (compact: boolean) =>
                 ...(model.renaming?.threadId === thread.id
                   ? []
                   : [
-                      // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
-                      ...(thread.archivedAt !== null
-                        ? []
-                        : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
-                          ? [
-                              h.button
-                                .attr('type', 'button')
-                                .attr('tabindex', thread.id === rover ? undefined : '-1')
-                                .class(styles.dismiss)
-                                .attr('data-row-dismiss', thread.id)
-                                .attr('aria-label', `Dismiss: ${thread.title}`)
-                                .attr('data-tip', 'Mark done')
-                                .attr('data-swipe-action', 'Done')
-                                .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
-                                .children('Dismiss'),
-                            ]
-                          : [
-                              h.button
-                                .attr('type', 'button')
-                                .attr('tabindex', thread.id === rover ? undefined : '-1')
-                                .class(classes(styles.rowActions, styles.quickDone))
-                                .attr('data-row-done', thread.id)
-                                .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
-                                .on(
-                                  'click',
-                                  ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
-                                )
-                                .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
-                                .attr('data-swipe-action', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
-                                .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
-                            ]),
-                      // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
-                      ...(childCount(thread.id) === 0
-                        ? []
-                        : [
-                            h.button
-                              .attr('type', 'button')
-                              .attr('tabindex', thread.id === rover ? undefined : '-1')
-                              .class(styles.rowIcon)
-                              .attr('data-row-children', thread.id)
-                              .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
-                              .attr(
-                                'aria-label',
-                                `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childCount(thread.id)} subagent threads of ${thread.title}`,
-                              )
-                              .attr('data-tip', 'Subagents')
-                              .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
-                              .children(
-                                h.span
-                                  .class(classes(iconMasks.chevronDown, model.expandedParents.includes(thread.id) ? styles.chevronUp : false))
-                                  .attr('aria-hidden', 'true'),
-                              ),
-                          ]),
-                      MenuTrigger(h, {
-                        element: h.button
-                          .attr('type', 'button')
-                          .attr('id', `row-actions-${thread.id}`)
-                          .attr('tabindex', thread.id === rover ? undefined : '-1')
-                          .class(classes(styles.rowActions, styles.rowIcon))
-                          .attr('aria-label', `Thread actions for ${thread.title}`)
-                          .attr('data-tip', 'More actions')
-                          .attr('data-row-actions', thread.id)
-                          .ref(rowActionsRef(thread.id)),
-                        props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
-                        onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
-                      }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+                      // Outside the trail, which ignores the pointer and hides under the hover actions: the chevron stays pressable.
+                      ...childToggle(thread),
+                      h.div.class(styles.trail).children(
+                        // A paired machine that did not answer: the row says so in words, not only in its muted colour.
+                        ...(offline(thread.id) ? [h.span.class(styles.hostOffline).attr('data-part', 'row-offline').children('offline')] : []),
+                        ...modelMark(thread),
+                        h.span
+                          .class(styles.age)
+                          .attr('data-tip', TextKit.timestamp({ at: thread.updatedAt }))
+                          .children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
+                      ),
+                      rowTools(thread),
                     ]),
               ),
             // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
             // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
-            ...(model.expandedParents.includes(thread.id) ? rowChildren(thread.id) : []),
+            ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id) : []),
           )
 
       const hitRow = (hit: ThreadSearchHit) =>
@@ -3708,15 +3814,14 @@ const makeThreadList = (compact: boolean) =>
           facts: model.facts[thread.id] ?? unreadPlacement(model, thread),
         })
 
-      /** The subagents drawn under a row while it is opened: running first, then the latest, `web.subagentsShown` of them. */
+      /** The subagents drawn under a row while it is opened (`isExpanded`): running first, then the latest, `web.subagentsShown` of them. */
       const shownChildren = (threadId: string) => model.childPages[threadId]?.shown ?? model.subagentsShown
-      const expandedChildren = (thread: Thread) =>
-        model.expandedParents.includes(thread.id) ? visibleNestedOf(thread.id).slice(0, shownChildren(thread.id)) : []
+      const expandedChildren = (thread: Thread) => (isExpanded(thread.id) ? visibleNestedOf(thread.id).slice(0, shownChildren(thread.id)) : [])
       const hidesChildren = (thread: Thread) =>
-        model.expandedParents.includes(thread.id) &&
+        isExpanded(thread.id) &&
         (visibleNestedOf(thread.id).length > shownChildren(thread.id) ||
           (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
-      const holdsFinished = (thread: Thread) => model.expandedParents.includes(thread.id) && finishedCount(thread.id) > 0
+      const holdsFinished = (thread: Thread) => isExpanded(thread.id) && finishedCount(thread.id) > 0
 
       /** Opens or folds an opened row's finished subagents, after its running ones. */
       const finishedChildren = (thread: Thread, depth: number) => {
@@ -3739,7 +3844,7 @@ const makeThreadList = (compact: boolean) =>
       const moreChildren = (thread: Thread, depth: number) =>
         h.li
           .key(`more-${thread.id}`)
-          .class(classes(styles.nested, depth > 0 && styles.nestedDeeper))
+          .class(depth > 0 ? styles.nestedDeeper : styles.nested)
           .children(
             h.button
               .attr('type', 'button')
@@ -3750,29 +3855,24 @@ const makeThreadList = (compact: boolean) =>
               .children('Show more'),
           )
 
+      type TreeEntry = { readonly thread: Thread; readonly parent: string | undefined; readonly depth: number; readonly last: boolean; readonly line: 'row' | 'finished' | 'more' }
       /**
        * A row, then (opened) the subagents it delegated to, each with its own opened ones, one step further in per level,
-       * and Show more after a level that holds some back.
+       * and Show more after a level that holds some back. `last` closes a subagent's tree line under its parent.
        */
-      const openedTree = (
-        thread: Thread,
-        parent?: string,
-        depth = 0,
-      ): ReadonlyArray<{
-        readonly thread: Thread
-        readonly parent: string | undefined
-        readonly depth: number
-        readonly line: 'row' | 'finished' | 'more'
-      }> => {
+      const openedTree = (thread: Thread, parent?: string, depth = 0, last = false): ReadonlyArray<TreeEntry> => {
         const children = expandedChildren(thread)
+        // Running subagents first, then the finished ones behind their "Show N finished" line.
         const running = children.filter(child => busy(child.id))
         const finished = children.filter(child => !busy(child.id))
+        const holds = holdsFinished(thread)
+        const more = hidesChildren(thread)
         return [
-          { thread, parent, depth, line: 'row' },
-          ...running.flatMap(child => openedTree(child, thread.id, depth + 1)),
-          ...(holdsFinished(thread) ? [{ thread, parent, depth, line: 'finished' as const }] : []),
-          ...finished.flatMap(child => openedTree(child, thread.id, depth + 1)),
-          ...(hidesChildren(thread) ? [{ thread, parent, depth, line: 'more' as const }] : []),
+          { thread, parent, depth, last, line: 'row' },
+          ...running.flatMap((child, index) => openedTree(child, thread.id, depth + 1, !holds && !more && finished.length === 0 && index === running.length - 1)),
+          ...(holds ? [{ thread, parent, depth, last: !more && finished.length === 0, line: 'finished' as const }] : []),
+          ...finished.flatMap((child, index) => openedTree(child, thread.id, depth + 1, !more && index === finished.length - 1)),
+          ...(more ? [{ thread, parent, depth, last: true, line: 'more' as const }] : []),
         ]
       }
 
@@ -3782,7 +3882,7 @@ const makeThreadList = (compact: boolean) =>
             ? moreChildren(entry.thread, entry.depth)
             : entry.line === 'finished'
               ? finishedChildren(entry.thread, entry.depth)
-              : row(entry.thread, entry.parent, entry.depth),
+              : row(entry.thread, entry.parent, entry.depth, entry.last),
         )
 
       /**
@@ -3828,7 +3928,7 @@ const makeThreadList = (compact: boolean) =>
                 .children(
                   h.span.class(classes(styles.groupLabel, truncate)).children(title),
                   h.span.class(styles.groupCount).children(String(threads.length)),
-                  h.span.class(classes(iconMasks.chevron, open ? styles.groupChevronOpen : false)).attr('aria-hidden', 'true'),
+                  h.span.class(classes(iconMasks.chevron, open ? styles.chevronDown : false)).attr('aria-hidden', 'true'),
                 ),
               ...(archivable.length === 0
                 ? []
@@ -3861,37 +3961,40 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      /** Whether a section is folded: Done and Archived start folded, a press flips either way. */
-      const sectionCollapsed = (section: Section) => sectionFolded(model, section)
+      /** Whether a state group is folded: every group starts open, a press on its header flips it. */
+      const groupCollapsed = (key: StateGroup) => model.collapsed.includes(`section:${key}`)
 
-      const stateSection = (section: Section, threads: ReadonlyArray<Thread>, count: number) => {
-        const key = `section:${section}`
-        const collapsed = sectionCollapsed(section)
+      /** The rows a state group draws, in its own order: Running in the stable order its runs started in. */
+      const groupRows = (key: StateGroup, threads: ReadonlyArray<Thread>) => inOrder(threads, key === 'running' ? 'active' : undefined)
+
+      /** A state group: its title in small capitals and its count, then its rows; the header folds it. */
+      const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, count: number) => {
+        const collapsed = groupCollapsed(key)
         return h.li
-          .key(key)
+          .key(`section:${key}`)
           .class(styles.group)
-          .attr('data-section', section)
+          .attr('data-section', key)
           .children(
             h.button
               .attr('type', 'button')
-              .attr('id', `section-${section}`)
-              .ref(sectionHeaderRef(section))
-              .class(classes(styles.groupHeader, styles.sectionHeader))
+              .attr('id', `section-${key}`)
+              .ref(sectionHeaderRef(key))
+              .class(classes(rowClass, styles.groupHeader, styles.sectionHeader))
               .attr('aria-expanded', collapsed ? 'false' : 'true')
-              .attr('aria-controls', `section-rows-${section}`)
-              .on('click', ThreadListMessage.ToggledProject({ project: key }))
+              .attr('aria-controls', `section-rows-${key}`)
+              .on('click', ThreadListMessage.ToggledProject({ project: `section:${key}` }))
               .children(
-                h.span.class(classes(styles.groupLabel, truncate)).children(sectionTitles[section]),
+                h.span.class(classes(styles.sectionTitle, truncate)).children(title),
                 h.span.class(styles.groupCount).attr('data-part', 'section-count').children(String(count)),
-                h.span.class(classes(iconMasks.chevron, collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+                h.span.class(classes(iconMasks.chevron, styles.foldChevron, collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
               ),
             ...(collapsed
               ? []
               : [
                   h.ul
-                    .attr('id', `section-rows-${section}`)
+                    .attr('id', `section-rows-${key}`)
                     .class(styles.threads)
-                    .children(...inOrder(threads, section).flatMap(withChildren)),
+                    .children(...groupRows(key, threads).flatMap(withChildren)),
                 ]),
           )
       }
@@ -3938,12 +4041,14 @@ const makeThreadList = (compact: boolean) =>
                 .attr('aria-controls', `project-rows-${key}`)
                 .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
                 .children(
-                  h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+                  group.key === ''
+                    ? h.span.class(classes(iconMasks.folder, styles.groupIcon)).attr('aria-hidden', 'true')
+                    : ProjectMark.draw(h, { name: ThreadRow.projectLabel(group.key), icon: model.icons[group.key] }),
                   h.span
                     .class(classes(styles.groupLabel, truncate))
                     .attr('data-tip', group.key === '' ? undefined : group.key)
                     .children(group.label),
-                  h.span.class(styles.groupCount).children(String(group.threads.length)),
+                  h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
                 ),
               projectActions(group),
             ),
@@ -3983,8 +4088,7 @@ const makeThreadList = (compact: boolean) =>
                 .attr('aria-controls', `host-rows-${host === '' ? 'here' : host}`)
                 .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
                 .children(
-                  h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
-                  h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
+                  h.span.class(classes(iconMasks.monitor, styles.groupIcon)).attr('aria-hidden', 'true'),
                   h.span.class(classes(styles.groupLabel, truncate)).children(group.label),
                   // Tailscale's Machines dot: green while its link answers, grey once it stopped; the word says it too.
                   ...(host === '' ? [] : [h.span.class(classes(styles.hostDot, down ? styles.hostDotDown : styles.hostDotUp)).attr('aria-hidden', 'true')]),
@@ -3997,7 +4101,7 @@ const makeThreadList = (compact: boolean) =>
                           .children(seen === null ? 'offline' : `offline · last answered ${lastAnswered(seen)}`),
                       ]
                     : []),
-                  h.span.class(styles.hostCount).children(String(group.threads.length)),
+                  h.span.class(classes(iconMasks.chevron, styles.foldChevron, group.collapsed ? false : styles.chevronDown)).attr('aria-hidden', 'true'),
                 ),
             ),
             ...(group.collapsed
@@ -4015,29 +4119,35 @@ const makeThreadList = (compact: boolean) =>
       const listing = () => {
         const drawn = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts))
         // Working and Done read the rows' facts: the presets DSH adds over the plain page.
-        const threads =
-          model.filter === 'working'
-            ? drawn.filter(thread => stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting')
-            : model.filter === 'done'
-              ? drawn.filter(thread => model.facts[thread.id]?.done === true || model.facts[thread.id]?.settled === true)
-              : drawn
+        const keeps = (thread: Thread) => {
+          if (model.filter === 'needs-you') return ['needs-you', 'failed'].includes(sectionOf(thread))
+          if (model.filter === 'working') return stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting'
+          if (model.filter === 'done') return model.facts[thread.id]?.done === true || model.facts[thread.id]?.settled === true
+          return true
+        }
+        const threads = drawn.filter(keeps)
         const ordered = ThreadRow.orderThreads(threads, model.sort).filter(thread => placeOf(thread) === 'row')
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
         // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
         const counted = model.filter === 'all' && model.counts !== null ? model.counts : null
-        const insideOf = (section: Section) => ordered.filter(thread => sectionOf(thread) === section)
         // `threads.counts` places every thread by the same rules (`thread-sections.ts`). Never below the rows drawn: a count
         // read a moment before a turn started must not hide the row it now holds.
-        const countOf = (section: Section, inside: number): number =>
-          counted === null || section === 'archived' ? inside : Math.max(inside, counted.sections[section])
+        const countOf = (sections: ReadonlyArray<Section>, inside: number): number =>
+          counted === null || sections.includes('archived')
+            ? inside
+            : Math.max(
+                inside,
+                sections.reduce((sum, section) => sum + (section === 'archived' ? 0 : counted.sections[section]), 0),
+              )
         return {
           sections: !model.factsRead
             ? []
-            : ThreadSections.order.flatMap(section => {
-                const inside = insideOf(section)
-                const count = countOf(section, inside.length)
-                return count === 0 ? [] : [{ section, inside, count }]
+            : stateGroups.flatMap(group => {
+                const inside = ordered.filter(thread => group.sections.includes(sectionOf(thread)))
+                const count = countOf(group.sections, inside.length)
+                return count === 0 ? [] : [{ key: group.key, title: group.title, inside, count }]
               }),
+          flat: model.group === 'none' ? ordered : [],
           groups:
             model.group === 'state' || model.group === 'none'
               ? []
@@ -4054,7 +4164,6 @@ const makeThreadList = (compact: boolean) =>
                     // Known folders without a thread yet keep their header (and its +) on the plain list only.
                     model.filter === 'all' && model.project === '' ? model.known : [],
                   ),
-          flat: model.group === 'none' ? ordered : [],
           extras: extraLists(threads),
         }
       }
@@ -4066,7 +4175,9 @@ const makeThreadList = (compact: boolean) =>
         ? model.hits.map(hit => hit.thread.id)
         : [
             ...(model.group === 'state'
-              ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside, entry.section))
+              ? listed.sections
+                  .filter(entry => !groupCollapsed(entry.key))
+                  .flatMap(entry => groupRows(entry.key, entry.inside).flatMap(thread => [thread, ...expandedChildren(thread)]))
               : model.group === 'none'
                 ? rowsIn(listed.flat)
                 : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
@@ -4088,7 +4199,7 @@ const makeThreadList = (compact: boolean) =>
       const treeMove = (thread: Thread, key: string) => {
         if (key !== 'ArrowRight' && key !== 'ArrowLeft') return undefined
         const children = visibleNestedOf(thread.id)
-        const expanded = model.expandedParents.includes(thread.id)
+        const expanded = isExpanded(thread.id)
         if (key === 'ArrowRight') {
           if (childCount(thread.id) === 0) return undefined
           if (!expanded) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
@@ -4138,7 +4249,7 @@ const makeThreadList = (compact: boolean) =>
                 .key('threads-facts-loading')
                 .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 3, marker: 'data-threads-loading' })),
             ]
-          if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.section, entry.inside, entry.count))
+          if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.count))
           if (model.group === 'none') return inOrder(listed.flat).flatMap(withChildren)
           return listed.groups.map(group => (model.group === 'host' ? hostSection(group) : projectSection(group)))
         }
@@ -4186,9 +4297,9 @@ const makeThreadList = (compact: boolean) =>
        */
       const summaryView = () => {
         if (model.compact || model.group !== 'state' || searchActive || !model.factsRead) return null
-        const countIn = (section: Section) => listed.sections.find(entry => entry.section === section)?.count ?? 0
+        const countIn = (section: StateGroup) => listed.sections.find(entry => entry.key === section)?.count ?? 0
         // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
-        const card = (section: 'needs-you' | 'active' | 'done', label: string) => {
+        const card = (section: 'needs-you' | 'running' | 'earlier', label: string) => {
           const count = countIn(section)
           if (count === 0) return null
           return h.button
@@ -4201,7 +4312,7 @@ const makeThreadList = (compact: boolean) =>
             .on('click', ThreadListMessage.JumpedToSection({ section }))
             .children(h.span.class(styles.summaryCount).children(String(count)), h.span.class(styles.summaryLabel).children(label))
         }
-        const cards = [card('needs-you', 'Needs you'), card('active', 'Working'), card('done', 'Done')]
+        const cards = [card('needs-you', 'Needs you'), card('running', 'Running'), card('earlier', 'Earlier')]
         // One card only repeats the section heading under it: the cards earn their row when they compare two places.
         if (cards.filter(each => each !== null).length < 2) return null
         return h.nav
@@ -4327,6 +4438,19 @@ const makeThreadList = (compact: boolean) =>
         .class(sections.length === 0 ? styles.list : styles.listShrinks)
         .children(
           ...headItems,
+          // The head (the design's): View, Project and New, then the search under them. The compact landing leaves the
+          // View menu and Add project to the dock's own list: the rows are what it is for.
+          !model.compact &&
+            h.div.class(styles.toolbar).children(
+              viewMenu(),
+              ...(headNamesProject ? [] : [addProject()]),
+              !!model.startsThreads &&
+                Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+                  .attr('id', 'new-thread')
+                  .attr('data-tip', 'New thread')
+                  .class(styles.headButton)
+                  .children('New'),
+            ),
           h.div.class(styles.searchBox).children(
             h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
             h.input
@@ -4335,7 +4459,7 @@ const makeThreadList = (compact: boolean) =>
               .attr('type', 'search')
               .attr('data-page-search', '')
               .attr('aria-label', 'Search threads')
-              .attr('placeholder', 'Search')
+              .attr('placeholder', 'Search threads')
               .value(model.query)
               .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
               .on(
@@ -4349,9 +4473,6 @@ const makeThreadList = (compact: boolean) =>
                 { preventDefault: true },
               ),
           ),
-          // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
-          // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
-          !model.compact && h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
@@ -4364,12 +4485,31 @@ const makeThreadList = (compact: boolean) =>
           ...(card === null ? [] : [card]),
           ...toastView(),
         )
+      /** The design's foot: Archived and its count, one press into the Archived view and one press back out. */
+      const footer = () => {
+        if (model.compact) return []
+        const inArchive = model.filter === 'archived'
+        const count = model.counts?.archived ?? null
+        return [
+          h.div.class(styles.footer).children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'thread-archived')
+              .class(styles.footerButton)
+              .attr('aria-pressed', inArchive ? 'true' : 'false')
+              .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
+              .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? 'all' : 'archived' }))
+              .children(count === null ? 'Archived' : `Archived · ${count}`),
+          ),
+        ]
+      }
+
       return h.div
         .attr('id', 'thread-list-island')
         .attr('data-threads-panel', model.compact ? undefined : '')
         .class(classes(styles.host, phoneTargets))
         .onMount(RowPrefetch())
-        .children(list, ...sections)
+        .children(list, ...sections, ...footer())
     },
   })
 

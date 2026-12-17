@@ -2,13 +2,13 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { fill, openSession, openThreads, platform, seeText, type Viewport } from '@notrecode/web-testing'
+import { openSession, openThreads, platform, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * DSH's project picker over the thread list: every project, or one chosen from a list the person can search; the choice
- * reads that project's threads (`threads.list { project }`) and stays in the address bar. Opening it puts the caret in
- * its search, the arrows and Enter pick without the mouse, and Escape gives focus back to the button. The list is an
- * opaque card in the top layer: the rows behind it never draw over it (the owner's "text going on top").
+ * The thread list's project choice, the View menu's Project submenu: every project with its mark, or one of them; the
+ * choice reads that project's threads (`threads.list { project }`), names it on the View button and stays in the
+ * address bar. The arrows, typing and Enter pick without the mouse, and the caret goes back to the View button. The
+ * submenu is an opaque card in the top layer: the rows behind it never draw over it (the owner's "text going on top").
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -20,6 +20,34 @@ const Created = Schema.Struct({ id: Schema.String })
 
 /** Waits for the caret to reach the element `id`: the kit moves it once the popup has opened or closed. */
 const seeFocus = (page: Page, id: string) => Effect.promise(() => page.waitForFunction(id => document.activeElement?.id === id, id, { timeout: 5_000 }))
+
+/** Opens the View menu and its Project submenu, as a person does. */
+const openProjects = (page: Page) =>
+  Effect.gen(function* () {
+    yield* Effect.promise(() => page.locator('#thread-filters').click())
+    yield* Effect.promise(() => page.locator('[data-list-option="view:project"]').click())
+    yield* placed(page)
+  })
+
+/** Escape closes the submenu, then the View menu. */
+const closeView = (page: Page) =>
+  Effect.promise(async () => {
+    for (let presses = 0; presses < 3 && (await page.locator('#thread-filters-menu').isVisible()); presses++) await page.keyboard.press('Escape')
+    await page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 })
+  })
+
+/** ArrowDown, one row at a time (each press waits for the highlight to move), until `target` is the highlighted row. */
+const arrowTo = (page: Page, target: string, most: number) =>
+  Effect.promise(async () => {
+    const highlighted = () => page.evaluate(() => document.querySelector('[data-highlighted]')?.id ?? '')
+    for (let presses = 0; presses < most && (await page.locator(target).count()) === 0; presses++) {
+      const from = await highlighted()
+      await page.keyboard.press('ArrowDown')
+      // A press the menu has not taken yet (it is still opening) moves nothing: the next one is pressed after a second.
+      await page.waitForFunction(from => (document.querySelector('[data-highlighted]')?.id ?? '') !== from, from, { timeout: 1_000 }).catch(() => undefined)
+    }
+    await page.locator(target).waitFor({ timeout: 5_000 })
+  })
 
 /** The kit has placed the open popup once it wrote the anchor's size on the positioner; before that it is see-through. */
 const placed = (page: Page) =>
@@ -35,24 +63,36 @@ const placed = (page: Page) =>
     ),
   )
 
-/** What the page draws at the popup's centre and at each of its rows: the popup itself, never a thread row behind it. */
+/**
+ * What the page draws at the popup's centre and at each of its rows: the popup itself, never a thread row behind it.
+ * The submenu slides in beside the View menu, so this waits (bounded) for it to settle there.
+ */
 const coveredByPopup = (page: Page) =>
   Effect.promise(() =>
-    page.evaluate(() => {
-      const popup = document.getElementById('thread-project-menu')
-      if (popup === null) return false
-      const points = [popup, ...popup.querySelectorAll('[data-project-option]')].map(element => {
-        const rect = element.getBoundingClientRect()
-        return [rect.x + rect.width / 2, rect.y + rect.height / 2] as const
-      })
-      return points.every(([x, y]) => popup.contains(document.elementFromPoint(x, y)))
-    }),
+    page
+      .waitForFunction(
+        () => {
+          const popup = document.getElementById('thread-project-menu')
+          if (popup === null) return false
+          const points = [popup, ...popup.querySelectorAll('[data-project-option]')].map(element => {
+            const rect = element.getBoundingClientRect()
+            return [rect.x + rect.width / 2, rect.y + rect.height / 2] as const
+          })
+          return points.every(([x, y]) => popup.contains(document.elementFromPoint(x, y)))
+        },
+        null,
+        { timeout: 3_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      ),
   )
 
 describe('web: the thread list project picker', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'searches the projects, narrows the list to the one picked, and goes back to every project',
+      'lists every project with its mark in the View menu, narrows the list to the one picked, and goes back to every project',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -77,52 +117,49 @@ describe('web: the thread list project picker', () => {
           for (const viewport of viewports) {
             yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
             yield* openThreads(page, viewport)
-            yield* Effect.promise(() => page.locator('#thread-project').click())
-            yield* placed(page)
+            yield* openProjects(page)
             yield* seeText(page, '#thread-project-menu', beta.split('/').at(-1) ?? beta)
+            // Each project leads with its mark (its favicon, or a two-letter badge when it has none).
+            yield* Effect.promise(() => page.locator(`[data-project-option="${beta}"] [data-project-mark]`).waitFor({ timeout: 5_000 }))
             assert.isTrue(yield* coveredByPopup(page), `the popup is on top of the rows at ${viewport.name} width`)
             yield* paths.shoot(page, `thread-list/project-picker-${viewport.name}.png`)
-            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* closeView(page)
           }
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
           yield* seeText(page, '#threads', 'Alpha task')
 
-          // Opening it puts the caret in its search, over an opaque card the rows never draw through.
-          yield* Effect.promise(() => page.locator('#thread-project').click())
-          yield* placed(page)
-          yield* seeFocus(page, 'thread-project-search')
-          assert.isTrue(yield* coveredByPopup(page), 'the popup is on top at its centre and at every row')
-          // Escape closes it and gives the caret back to the button.
-          yield* Effect.promise(() => page.keyboard.press('Escape'))
-          yield* Effect.promise(() => page.locator('#thread-project-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
-          yield* seeFocus(page, 'thread-project')
-
-          // The keyboard alone: ArrowDown opens it, typing narrows, the arrows move, Enter picks.
+          // The keyboard alone: ArrowDown opens the View menu and walks to Project, ArrowRight opens it, Enter picks.
+          yield* Effect.promise(() => page.locator('#thread-filters').focus())
           yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
-          yield* placed(page)
-          yield* seeFocus(page, 'thread-project-search')
-          yield* Effect.promise(() => page.keyboard.type('beta'))
-          yield* Effect.promise(() => page.locator(`[data-project-option="${beta}"][data-highlighted]`).waitFor({ timeout: 5_000 }))
+          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ timeout: 5_000 }))
+          yield* arrowTo(page, '[data-list-option="view:project"][data-highlighted]', 16)
+          yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
+          yield* placed(page).pipe(Effect.catchCause(() => Effect.die(new Error('ArrowRight on the highlighted Project row does not open its submenu'))))
+          assert.isTrue(yield* coveredByPopup(page), 'the popup is on top at its centre and at every row')
+          yield* arrowTo(page, `[data-project-option="${beta}"][data-highlighted]`, 6)
           yield* Effect.promise(() => page.keyboard.press('Enter'))
-          yield* seeText(page, '#thread-project', beta.split('/').at(-1) ?? beta)
+          // A project closes the menu; the View button names it and gives the caret back.
+          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
+          yield* seeFocus(page, 'thread-filters')
+          yield* seeText(page, '#thread-filters', beta.split('/').at(-1) ?? beta)
           yield* Effect.promise(() => page.locator('#threads', { hasText: 'Alpha task' }).waitFor({ state: 'detached', timeout: 10_000 }))
 
-          yield* Effect.promise(() => page.locator('#thread-project').click())
-          yield* fill(page, '#thread-project-search', 'alpha')
+          yield* openProjects(page)
           yield* Effect.promise(() => page.locator(`[data-project-option="${alpha}"]`).click())
-          yield* seeText(page, '#thread-project', alpha.split('/').at(-1) ?? alpha)
+          yield* seeText(page, '#thread-filters', alpha.split('/').at(-1) ?? alpha)
           yield* Effect.promise(() => page.locator('#threads', { hasText: 'Beta task' }).waitFor({ state: 'detached', timeout: 10_000 }))
           yield* seeText(page, '#threads', 'Alpha task')
           assert.include(decodeURIComponent(page.url()), `project=${alpha}`, 'the choice is in the address bar')
 
-          yield* Effect.promise(() => page.locator('#thread-project').click())
+          yield* openProjects(page)
           yield* Effect.promise(() => page.locator('[data-project-option="all"]').click())
           yield* seeText(page, '#threads', 'Beta task')
+          yield* seeText(page, '#thread-filters', 'All')
           assert.notInclude(page.url(), 'project=')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.
-      60_000,
+      90_000,
     )
   })
 })

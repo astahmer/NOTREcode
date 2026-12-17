@@ -1,8 +1,9 @@
 import { css } from '@notrecode/design/css'
 
 /**
- * The row's state glyph (DSH's): a still accent dot while a turn works, a half ring while it waits, a cross when it
- * failed, a check when done, an empty ring when idle. Its words stay for a screen reader.
+ * The row's state glyph: an amber dot with a halo while a run waits on the person, a still accent dot while a turn
+ * works (owner 2026-12-16: no spinner anywhere), a green check once the last turn finished or the thread is done, a red
+ * cross when it failed. Its words stay for a screen reader.
  */
 const style = css.class({
   flex: 'none',
@@ -10,12 +11,11 @@ const style = css.class({
   placeItems: 'center',
   width: '14px',
   height: '14px',
-  color: 'fg-subtle',
+  color: 'success-ink',
   lineHeight: 'none',
   // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
   fontSize: 0,
-  '&::before': { content: 'attr(data-mark)', fontSize: 'sm' },
-  // A working turn shows a still accent dot (owner 2026-12-16: no spinner anywhere).
+  '&::before': { content: 'attr(data-mark)', fontSize: 'xs', fontWeight: 'semibold' },
   '&[data-state="running"]::before, &[data-state="working"]::before': {
     content: '""',
     width: '7px',
@@ -23,7 +23,15 @@ const style = css.class({
     borderRadius: 'full',
     backgroundColor: 'accent',
   },
-  '&[data-state="waiting"]': { color: 'warning-ink' },
+  // A run waiting on the person: the one mark that asks for something, so it alone wears a halo.
+  '&[data-state="waiting"]::before': {
+    content: '""',
+    width: '7px',
+    height: '7px',
+    borderRadius: 'full',
+    backgroundColor: 'warning',
+    $raw: { boxShadow: '0 0 0 3px color-mix(in srgb, var(--notre-color-warning) 28%, transparent)' },
+  },
   '&[data-state="failed"]': { color: 'danger-ink' },
   // A phone's row is read at arm's length: a larger mark, and a waiting thread as a filled dot in the accent, the colour
   // of the unread count too: one colour says "look here" (visual council rounds 2 and 3).
@@ -38,10 +46,10 @@ const style = css.class({
 /** Each state's mark and the words a screen reader reads for it. */
 const marks = {
   failed: ['✕', 'The last turn failed'],
-  working: ['◌', 'A turn is running'],
-  waiting: ['◔', 'Waiting for you'],
+  working: ['', 'A turn is running'],
+  waiting: ['', 'Waiting for you'],
   done: ['✓', 'Done'],
-  idle: ['○', 'Idle'],
+  idle: ['✓', 'Finished'],
 } as const
 
 /** The thread state glyph the thread list and the header's breadcrumb share. */

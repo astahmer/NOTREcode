@@ -60,14 +60,19 @@ export const pressKey = (page: Page, key: string) => Effect.promise(() => page.k
 export const centerGroup = '[data-wb-center] [data-wb-group]'
 
 /**
- * Picks an entry of the thread list's filters popover (DSH's "All threads ▾"), as a person does: `filter:archived`,
- * `sort:title`, `group:project` or `select`. An order or a grouping keeps the popover open, so it is closed after.
+ * Picks an entry of the thread list's View menu, as a person does: `filter:archived`, `sort:title`, `group:project`,
+ * `project:<path>`, `display:dense` or `select`. Sort, Group and Project are submenus, opened first from their row. An
+ * order, a grouping or a display switch keeps the menu open, so it is closed after (Escape closes one level at a time).
  */
 export const listOption = (page: Page, value: string) =>
   Effect.promise(async () => {
     await page.locator('#thread-filters').click()
+    const kind = value.slice(0, value.indexOf(':'))
+    if (kind === 'sort' || kind === 'group' || kind === 'project') await page.locator(`[data-list-option="view:${kind}"]`).click()
     await page.locator(`[data-list-option="${value}"]`).click()
-    if (await page.locator('#thread-filters-menu').isVisible()) await page.keyboard.press('Escape')
+    // The pointer leaves first: resting on a submenu's row would open that submenu again once Escape closed it.
+    await page.mouse.move(0, 0)
+    for (let presses = 0; presses < 3 && (await page.locator('#thread-filters-menu').isVisible()); presses++) await page.keyboard.press('Escape')
     await page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 })
   })
 
@@ -117,12 +122,16 @@ export const openMenu = (page: Page, viewport: Viewport) =>
     : Effect.void
 
 /**
- * Opens a thread row's menu as a person does on this viewport: its `⋯` on a wide page, a finger held on the row on a phone
+ * Opens a thread row's menu as a person does on this viewport: its `⋯` on a wide page (hovered first), a finger held on the row on a phone
  * (the row draws no `⋯` there; the shell's `row-press.ts` asks the row for its menu after 500 ms).
  */
 export const openRowMenu = (page: Page, row: Locator) =>
   Effect.promise(async () => {
-    if ((page.viewportSize()?.width ?? 1280) >= 768) return row.locator('[data-row-actions]').click()
+    // A wide page shows the row's `⋯` over its logo and age once a mouse is over the row.
+    if ((page.viewportSize()?.width ?? 1280) >= 768) {
+      await row.hover()
+      return row.locator('[data-row-actions]').click()
+    }
     const box = await row.locator('[data-part="row-title"]').first().boundingBox()
     if (box === null) throw new Error('the row has no title on screen to hold')
     const point = { x: box.x + Math.min(24, box.width / 2), y: box.y + box.height / 2 }

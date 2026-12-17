@@ -5,8 +5,9 @@ import { Effect, Schema } from 'effect'
 import { fill, listOption, openSession, openThreads, platform, press, seeText, type Viewport } from '@notrecode/web-testing'
 
 /**
- * DSH's thread list: Pinned, Active, Idle and Done sections with their counts (the reader's own marks and the run's
- * state from `threads.facts`), each row a state glyph, its title and age, then its project line. Done starts folded.
+ * The thread list's state groups: Needs you, Pinned, Running and Earlier with their counts (the reader's own marks and
+ * the run's state from `threads.facts`; a turn parked on an approval needs the person, Earlier gathers the finished and
+ * the done rows), each row a state glyph, its title and age. Every group starts open.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -21,14 +22,19 @@ const Created = Schema.Struct({ id: Schema.String })
 /** Waits for a section header to read `text`: the rows settle once the page's facts arrive after a remount. */
 const sectionIs = (page: Page, name: string, text: string) =>
   Effect.promise(() =>
-    page.waitForFunction(
-      ([name, text]) => document.querySelector(`[data-section="${name}"] > button`)?.textContent?.replace(/\s+/gu, ' ').trim() === text.replace(/\s+/gu, ''),
-      [name, text] as const,
-      { timeout: 10_000 },
-    ),
+    page
+      .waitForFunction(
+        ([name, text]) => document.querySelector(`[data-section="${name}"] > button`)?.textContent?.replace(/\s+/gu, '') === text.replace(/\s+/gu, ''),
+        [name, text] as const,
+        { timeout: 10_000 },
+      )
+      .catch(async (error: unknown) => {
+        const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-section] > button')].map(header => header.textContent).join(' | '))
+        throw new Error(`the ${name} group never read "${text}"; the headers read: ${drawn}`, { cause: error })
+      }),
   )
 
-/** The kit has placed the open filters popover once it wrote the anchor's size on its positioner. */
+/** The kit has placed the open View menu once it wrote the anchor's size on its positioner. */
 const filtersPlaced = (page: Page) =>
   Effect.promise(() =>
     page.waitForFunction(
@@ -42,18 +48,10 @@ const filtersPlaced = (page: Page) =>
     ),
   )
 
-const section = (page: Page, name: string) =>
-  Effect.promise(() =>
-    page
-      .locator(`[data-section="${name}"] > button`)
-      .innerText()
-      .then(text => text.replace(/\s+/gu, ' ').trim()),
-  )
-
 describe('web: the thread list sections', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'sorts threads into Pinned, Active, Idle and Done with counts, and draws each row’s state',
+      'sorts threads into Needs you, Pinned and Earlier with counts, and draws each row’s state',
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(script)
@@ -72,7 +70,7 @@ describe('web: the thread list sections', () => {
           yield* thread('Idle idea')
           yield* invoke('threads.mark', { thread: pinned.id, pinned: true })
           yield* invoke('threads.mark', { thread: done.id, done: true })
-          // A turn parked on its approval: the Active section's waiting row.
+          // A turn parked on its approval: the Needs you group's waiting row.
           yield* fill(page, '#message-draft', 'Write a note')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#approval', 'Demo write')
@@ -80,29 +78,32 @@ describe('web: the thread list sections', () => {
           for (const viewport of viewports) {
             yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
             yield* openThreads(page, viewport)
-            yield* seeText(page, '[data-section="active"]', 'Write a note')
+            yield* seeText(page, '[data-section="needs-you"]', 'Write a note')
+            yield* sectionIs(page, 'needs-you', 'Needs you 1')
             yield* sectionIs(page, 'pinned', 'Pinned 1')
-            yield* sectionIs(page, 'active', 'Active 1')
-            yield* sectionIs(page, 'idle', 'Idle 1')
-            yield* sectionIs(page, 'done', 'Done 1')
+            // Earlier gathers the finished thread and the one marked done.
+            yield* sectionIs(page, 'earlier', 'Earlier 2')
             assert.strictEqual(
-              yield* Effect.promise(() => page.locator('[data-section="done"] > button').getAttribute('aria-expanded')),
-              'false',
-              'Done starts folded',
+              yield* Effect.promise(() => page.locator('[data-section="earlier"] > button').getAttribute('aria-expanded')),
+              'true',
+              'every group starts open',
             )
-            // The live chip (agent.events) or the facts' glyph: either way the row says a turn is under way.
-            const state = yield* Effect.promise(() =>
-              page
-                .locator('[data-section="active"] [data-part="run-state"], [data-section="active"] [data-part="row-glyph"]')
-                .first()
-                .getAttribute('data-state'),
+            yield* seeText(page, '[data-section="earlier"]', 'Finished chore')
+            // The live chip (agent.events) or the facts' glyph: either way the row says it waits on the person, as a plain
+            // dot (no spinner, no words drawn: the mark is empty and the words are for a screen reader).
+            const glyph = page.locator('[data-section="needs-you"] [data-part="run-state"], [data-section="needs-you"] [data-part="row-glyph"]').first()
+            assert.include(['running', 'waiting', 'working'], yield* Effect.promise(() => glyph.getAttribute('data-state')))
+            assert.strictEqual(yield* Effect.promise(() => glyph.getAttribute('data-mark')), '', 'a dot, not a drawn mark')
+            assert.strictEqual(yield* Effect.promise(() => glyph.evaluate(element => getComputedStyle(element).fontSize)), '0px', 'its words are not drawn')
+            // The finished rows wear a check.
+            yield* Effect.promise(() =>
+              page.locator('[data-section="earlier"] [data-part="row-glyph"][data-mark="✓"]').first().waitFor({ state: 'attached', timeout: 10_000 }),
             )
-            assert.include(['running', 'waiting', 'working'], state)
             yield* paths.shoot(page, `thread-list/sections-${viewport.name}.png`)
           }
           // The row menu pins the idle thread; hover Done marks a pinned one done.
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
-          const idle = page.locator('[data-section="idle"] [data-thread]', { hasText: 'Idle idea' })
+          const idle = page.locator('[data-section="earlier"] [data-thread]', { hasText: 'Idle idea' })
           yield* Effect.promise(() => idle.hover())
           yield* Effect.promise(() => idle.locator('[data-row-actions]').click())
           yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Pin', exact: true }).click())
@@ -116,28 +117,28 @@ describe('web: the thread list sections', () => {
           yield* Effect.promise(() => pinnedRow.locator('[data-row-done]').click())
           // Pinned wins over done (DSH): the row stays in Pinned, its glyph a check.
           yield* Effect.promise(() => pinnedRow.locator('[data-part="row-glyph"][data-state="done"]').waitFor({ state: 'attached', timeout: 10_000 }))
-          assert.strictEqual(yield* section(page, 'pinned'), 'Pinned 2')
+          yield* sectionIs(page, 'pinned', 'Pinned 2')
           yield* paths.shoot(page, 'thread-list/marks-desktop.png')
 
-          // DSH's filters popover: every preset with every thread's count, and Working narrows to the turn under way.
+          // The View menu: every preset with every thread's count, and Working narrows to the turn under way.
+          yield* seeText(page, '#thread-filters', 'All · State')
           yield* Effect.promise(() => page.locator('#thread-filters').click())
           yield* seeText(page, '[data-list-option="filter:working"]', 'Working1')
           yield* seeText(page, '[data-list-option="filter:all"]', 'All threads4')
           yield* filtersPlaced(page)
-          // DSH opens it outside the sidebar, on its right, top-aligned with the button: the list stays in view.
+          // It drops below its button, its left edge on the button's.
           const placement = yield* Effect.promise(() =>
             page.evaluate(() => {
               const popup = document.getElementById('thread-filters-menu')?.getBoundingClientRect()
-              const sidebar = document.getElementById('thread-list')?.closest('[data-wb-dock]')?.getBoundingClientRect()
               const button = document.getElementById('thread-filters')?.getBoundingClientRect()
-              return { popupLeft: popup?.left ?? 0, popupTop: popup?.top ?? 0, sidebarRight: sidebar?.right ?? Infinity, buttonTop: button?.top ?? 0 }
+              return { left: popup?.left ?? -1, top: popup?.top ?? 0, buttonLeft: button?.left ?? 0, buttonBottom: button?.bottom ?? Infinity }
             }),
           )
-          assert.isAtLeast(placement.popupLeft, placement.sidebarRight, 'the filters popover opens right of the sidebar')
-          assert.approximately(placement.popupTop, placement.buttonTop, 1, 'its top lines up with the button')
+          assert.isAtLeast(placement.top, placement.buttonBottom, 'the View menu opens below its button')
+          assert.approximately(placement.left, placement.buttonLeft, 1, 'its left edge lines up with the button')
           yield* paths.shoot(page, 'thread-list/filters-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
-          // A phone has no room beside the list: the popover falls back below its button, inside the screen.
+          // A phone keeps it below its button, inside the screen.
           const phone = viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true }
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
           yield* openThreads(page, phone)

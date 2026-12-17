@@ -24,7 +24,12 @@ const send = (page: Page, text: string) =>
     await page.locator('#message-draft').press('Enter')
   })
 
-const rowActions = (page: Page, text: string) => rowOf(page, text).locator('[data-row-actions]')
+/** A row's ⋯, pressed as a mouse does: over the row first, which shows its actions over its logo and age. */
+const pressActions = (page: Page, text: string) =>
+  Effect.promise(async () => {
+    await rowOf(page, text).hover()
+    await rowOf(page, text).locator('[data-row-actions]').click()
+  })
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
 const tabTitles = (page: Page) => Effect.promise(() => page.locator('[data-wb-tab]').allInnerTexts())
 
@@ -100,13 +105,13 @@ describe('thread row actions and the archive toast', () => {
           yield* seeText(page, '[data-wb-tab]', 'Renamed from the row')
 
           // The row menu: Rename is prefilled again, Fork makes a thread, Open to the side is offered.
-          yield* Effect.promise(() => rowActions(page, 'Renamed from the row').click())
+          yield* pressActions(page, 'Renamed from the row')
           yield* Effect.promise(() => menuItem(page, 'Rename').click())
           const menuRename = page.locator('#threads input[aria-label^="Rename "]')
           yield* Effect.promise(() => menuRename.waitFor({ timeout: 0 }))
           assert.strictEqual(yield* Effect.promise(() => menuRename.inputValue()), 'Renamed from the row', 'the menu renames from the current title')
           yield* Effect.promise(() => menuRename.press('Escape'))
-          yield* Effect.promise(() => rowActions(page, 'Renamed from the row').click())
+          yield* pressActions(page, 'Renamed from the row')
           yield* Effect.promise(() => menuItem(page, 'Show in thread panel').waitFor({ timeout: 0 }))
           yield* Effect.promise(() =>
             menuItem(page, 'More')
@@ -118,7 +123,7 @@ describe('thread row actions and the archive toast', () => {
           yield* paths.shoot(page, 'thread-actions-desktop-02-forked.png')
 
           // Archive: a toast with Undo, and the archived thread's tab closes (QA #13).
-          yield* Effect.promise(() => rowActions(page, '(fork)').click())
+          yield* pressActions(page, '(fork)')
           yield* Effect.promise(() =>
             menuItem(page, 'More')
               .click()

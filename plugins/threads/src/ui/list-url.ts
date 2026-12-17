@@ -17,13 +17,13 @@ export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
 export type ThreadSort = typeof ThreadSort.Type
 
 /**
- * Which threads the list draws (DSH's presets): every unarchived one (the default), the ones a turn works on, the
- * unread ones, the done ones, or the archived ones.
+ * Which threads the list draws (DSH's presets): every unarchived one (the default), the ones waiting on the person (a
+ * question, an approval, a failed last turn), the ones a turn works on, the unread ones, the done ones, or the archived ones.
  */
-export const ThreadFilter = Schema.Literals(['all', 'working', 'unread', 'done', 'archived'])
+export const ThreadFilter = Schema.Literals(['all', 'needs-you', 'working', 'unread', 'done', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
-/** How the list groups its rows: DSH's state sections (the default), one group per project, one per machine, or none. */
+/** How the list groups its rows: by state (the default), one group per project, one per machine, or one plain list. */
 export const ThreadGroup = Schema.Literals(['state', 'project', 'host', 'none'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
