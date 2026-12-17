@@ -64,6 +64,12 @@ export const ShellRegions = {
    * Its items get `compact: 'true'` on the rail and `'false'` as the phone menu's rows.
    */
   railProjects: 'shell.rail-projects',
+  /**
+   * Beside the left rail, between it and the list (VP8's second column): the project's apps a plugin draws. The shell has
+   * no item here and draws no region while nothing fills it, so the rail is today's. Its items get `compact: 'true'`
+   * there and `'false'` in the phone's menu, under the projects.
+   */
+  railProjectApps: 'shell.rail-project-apps',
   phoneLead: 'shell.phone-lead',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',

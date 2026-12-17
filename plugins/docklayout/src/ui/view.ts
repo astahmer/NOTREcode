@@ -1161,6 +1161,11 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly railBelowAdd?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
   /**
+   * Drawn beside the rail, between it and the area's list (VS Code's activity bar next to its side bar): the host's own
+   * column, such as the project's apps (views-and-projects VP8). It takes no room while it draws nothing.
+   */
+  readonly railBeside?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /**
    * A side area's head (DSH's sidebar head: collapse, back, forward, new thread, palette). Open, its `bar` sits across the
    * rail and the list. Folded, the `bar` keeps the cell over the rail and `lead` opens the stage's top-left tab strip, so
    * the tabs start right after a compact group instead of past the open area's width (owner r-y3).
@@ -2668,6 +2673,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           inputs.railBelowAdd?.(side) ?? null,
           !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
+      const beside = inputs.railBeside?.(side) ?? null
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
       /** The rail and the list under the area's top bar, when the shell gives one. */
@@ -2694,7 +2700,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return h.div
           .key(`dock-${side}`)
           .class(styles.contents)
-          .children(...topped([rail]))
+          .children(...topped(side === 'left' ? [rail, beside] : [beside, rail]))
       const panes = Layouts.dockGroups(model.layout, side).flatMap((id, index) => {
         const entry = model.layout.groups[id]
         const panel = entry === undefined ? undefined : model.layout.panels[entry.active]
@@ -2739,7 +2745,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .key(`dock-${side}`)
         .class(styles.contents)
-        .children(...(side === 'left' ? [...topped([rail, list]), splitterView] : [splitterView, ...topped([list, rail])]))
+        .children(...(side === 'left' ? [...topped([rail, beside, list]), splitterView] : [splitterView, ...topped([list, beside, rail])]))
     }
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').attr('data-wb-notice', '').children(model.notice))

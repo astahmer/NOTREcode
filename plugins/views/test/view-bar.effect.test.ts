@@ -36,6 +36,15 @@ const nothingEmitted = (current: { readonly emitted: ReadonlyArray<unknown> }) =
 
 const watched = (workspace: Workspace) => ViewBarMessage.Watched({ workspace })
 
+/** The bar over the work area (`placement: 'bar'`), or the views as the phone drawer's buttons (`'drawer'`). */
+const mounted = (placement: 'bar' | 'drawer' = 'bar') =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+    s.subscription('placement', ViewBarMessage.Configured({ placement }))
+
+    return s
+  })
+
 describe('the view bar', () => {
   it.effect('is contributed to shell.view-bar by the plugin, with the page commands every action runs', () =>
     Effect.gen(function* () {
@@ -66,7 +75,7 @@ describe('the view bar', () => {
 
   it.effect('draws nothing before the watch answers, nor with views off', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      const s = yield* mounted()
       s.expect(bar).toBeAbsent()
       s.subscription('views', watched(off))
       s.expect(bar).toBeAbsent()
@@ -77,7 +86,7 @@ describe('the view bar', () => {
 
   it.effect('fills the active tab with its colour over a stripe of it; the others show a dot', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      const s = yield* mounted()
       s.subscription('views', watched(on('review')))
       s.expect(bar).toExist()
       s.expect(tab('review')).toHaveAttribute('aria-selected', 'true')
@@ -91,7 +100,7 @@ describe('the view bar', () => {
 
   it.effect('a press on another view switches through page.layout.reload; the watch that follows reloads nothing more', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      const s = yield* mounted()
       s.subscription('views', watched(on('main')))
       s.click(tab('review')).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: { operation: 'views.switch', input: { id: 'review' } } }))
       s.expect(tab('review')).toHaveAttribute('aria-selected', 'true')
@@ -103,7 +112,7 @@ describe('the view bar', () => {
 
   it.effect('a switch made elsewhere (the CLI, the palette) asks the page to show the new view’s layout', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      const s = yield* mounted()
       s.subscription('views', watched(on('main'))).check(nothingEmitted)
       s.subscription('views', watched(on('review'))).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
       s.expect(tab('review')).toHaveAttribute('aria-selected', 'true')
@@ -112,7 +121,7 @@ describe('the view bar', () => {
 
   it.effect('+ adds a view and shows it, saving the arrangement shown first', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      const s = yield* mounted()
       s.subscription('views', watched(on('main')))
       s.click(Locator.attr('data-view-add')).emitted(
         IslandEvents.RunCommand({ command: 'layout.reload', input: { operation: 'views.create', input: { name: 'View 3', activate: true } } }),
@@ -122,7 +131,7 @@ describe('the view bar', () => {
 
   it.effect('a right click offers Rename, the colours and Delete, each a page command', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      const s = yield* mounted()
       s.subscription('views', watched(on('main')))
       s.fire(tab('review'), 'contextmenu')
       s.expect(tab('review')).toHaveAttribute('aria-expanded', 'true')
@@ -142,6 +151,63 @@ describe('the view bar', () => {
       s.type(field, 'Code review')
       s.keydown(field, 'Enter').emitted(IslandEvents.RunCommand({ command: 'views.rename', input: { id: 'review', name: 'Code review' } }))
       s.expect(field).toBeAbsent()
+    }),
+  )
+
+  it.effect('the stripe follows the active view: its colour changes with a switch made anywhere', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(on('main')))
+      s.expect(stripe).toHaveAttribute('style', 'background-color:#3b82f6')
+      s.subscription('views', watched(on('review'))).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
+      s.expect(stripe).toHaveAttribute('data-view-stripe', 'review')
+      s.expect(stripe).toHaveAttribute('style', 'background-color:#f59e0b')
+    }),
+  )
+
+  it.effect('reads where it sits first, from its region’s input', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ViewBarNoDeps, {})
+      s.subscription('views', watched(on('main')))
+      s.expect(bar).toBeAbsent()
+      s.subscription('placement', ViewBarMessage.Configured({ placement: 'bar' }))
+      s.expect(bar).toExist()
+    }),
+  )
+})
+
+const choice = (id: string) => Locator.attr('data-view-choice', id)
+
+describe('the views in the phone’s drawer (VP11)', () => {
+  it.effect('are one button per view, the active one filled with its colour, and no bar, stripe or tab', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted('drawer')
+      s.subscription('views', watched(on('review')))
+      s.expect(Locator.attr('data-view-drawer')).toExist()
+      s.expect(bar).toBeAbsent()
+      s.expect(stripe).toBeAbsent()
+      s.expect(choice('review')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(choice('review')).toHaveAttribute('style', 'background-color:#f59e0b;color:#111111')
+      s.expect(choice('main')).toHaveAttribute('aria-pressed', 'false')
+      s.expect(choice('main')).toHaveText('Main')
+    }),
+  )
+
+  it.effect('a press switches as the bar does; a switch made elsewhere reloads nothing from the drawer (the bar does)', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted('drawer')
+      s.subscription('views', watched(on('main'))).check(nothingEmitted)
+      s.click(choice('review')).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: { operation: 'views.switch', input: { id: 'review' } } }))
+      s.subscription('views', watched(on('main'))).check(nothingEmitted)
+      s.expect(choice('main')).toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('draw nothing with views off', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted('drawer')
+      s.subscription('views', watched(off))
+      s.expect(Locator.attr('data-view-drawer')).toBeAbsent()
     }),
   )
 })

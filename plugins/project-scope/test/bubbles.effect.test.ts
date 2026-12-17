@@ -7,18 +7,23 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { IslandEvents } from '@notrecode/web-plugin'
-import { focusedDraftProjectAttribute, focusedThreadAttribute, layoutProjectScopeAttribute, scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
+import {
+  focusedDraftProjectAttribute,
+  focusedThreadAttribute,
+  layoutProjectScopeAttribute,
+  scopedProjectAttribute,
+  scopedTabProjectAttribute,
+} from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { projectScopeBuiltin } from '../src/builtin.ts'
 import { projectScopePlugin } from '../src/index.ts'
-import { LoadProjects, LoadViews, ProjectBubblesMessage, ProjectBubblesNoDeps, ResolveThread, WriteScope } from '../src/ui/bubbles.ts'
+import { LoadProjects, ProjectBubblesMessage, ProjectBubblesNoDeps, ResolveThread, WriteScope } from '../src/ui/bubbles.ts'
 
 /**
- * The project bubbles (views-and-projects V2, V3): All and one bubble per project in the rail, the lit project's views
- * that follow it under them, and the page's scoped project written only while the layout turns scope on (VP4). Focusing
+ * The project bubbles (views-and-projects V2, V3): All and one bubble per project in the rail (a row in the phone's
+ * drawer), and the page's scoped project written only while the layout turns scope on (VP4). Focusing
  * a tab moves the bubble to its project (VP9); a bubble press changes the side views only, never a tab, and the active
- * tab's project keeps a ring with "Active tab: <project> · Back" until Back or the next tab change (VP10).
+ * tab's project keeps a ring until a press on it, the apps' Back or the next tab change (VP10).
  */
 
 const root = () => document.documentElement
@@ -32,26 +37,27 @@ const page = (options: { readonly layout: boolean; readonly thread?: string; rea
 }
 
 afterEach(() => {
-  for (const attribute of [layoutProjectScopeAttribute, focusedThreadAttribute, focusedDraftProjectAttribute, scopedProjectAttribute])
+  for (const attribute of [
+    layoutProjectScopeAttribute,
+    focusedThreadAttribute,
+    focusedDraftProjectAttribute,
+    scopedProjectAttribute,
+    scopedTabProjectAttribute,
+  ])
     root().removeAttribute(attribute)
 })
 
 const app = { path: '/home/me/app', name: 'app', position: null }
 const lib = { path: '/home/me/lib', name: 'lib', position: null }
-const views = [
-  { kind: 'threads', title: 'Threads', icon: 'threads' },
-  { kind: 'vcs-history', title: 'VCS', icon: 'graph' },
-]
-
 const bubble = (path: string) => Locator.attr('data-project-bubble', path)
 
-/** Mounts the bubbles with the reads answered: both projects, both views that follow the project. */
-const mounted = (options: Parameters<typeof page>[0]) =>
+/** Mounts the bubbles with the reads answered: both projects, in the rail unless `compact: false` (the phone's drawer). */
+const mounted = (options: Parameters<typeof page>[0] & { readonly compact?: boolean }) =>
   Effect.gen(function* () {
     page(options)
     const s = yield* HtmlScene.make(ProjectBubblesNoDeps, {})
+    s.subscription('placement', ProjectBubblesMessage.Configured({ compact: options.compact ?? true }))
     s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib] }))
-    s.resolve(LoadViews, ProjectBubblesMessage.LoadedViews({ views }))
 
     return s
   })
@@ -85,25 +91,47 @@ describe('the project bubbles', () => {
   it.effect('draw nothing and write no scoped project while the layout keeps scope off (VP4)', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: false })
-      s.expectHas(WriteScope.make({ project: null })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: null, tab: null })).resolve(WriteScope, Component.noop)
       s.expect(Locator.attr('data-project-scope', 'rail')).toBeAbsent()
       s.expect(bubble('')).toBeAbsent()
     }),
   )
 
-  it.effect('draw All and one bubble per project with the lit one pilled, and the lit project’s views that follow it', () =>
+  it.effect('draw All and one bubble per project with the lit one pilled, as a column in the rail and no apps of their own', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true })
-      s.expectHas(WriteScope.make({ project: '' })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: '', tab: null })).resolve(WriteScope, Component.noop)
+      s.expect(Locator.attr('data-project-scope', 'rail')).toExist()
       s.expect(bubble('')).toHaveAttribute('data-lit', 'true')
       s.expect(bubble('')).toHaveText('All')
       s.expect(bubble(app.path)).toHaveText('AP')
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'false')
       s.expect(Locator.attr('data-part', 'pill')).toHaveCount(1)
-      s.expect(Locator.attr('data-project-app')).toHaveCount(2)
-      s.expect(Locator.attr('data-part', 'apps-name')).toHaveText('All')
-      // A press on a view opens or shows it through the page's own panel.open.
-      s.click(Locator.attr('data-project-app', 'vcs-history')).emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: {} }))
+      // The project's apps are their own column beside the rail (VP8, `apps.ts`), never stacked under the bubbles.
+      s.expect(Locator.attr('data-project-apps')).toBeAbsent()
+    }),
+  )
+
+  it.effect('in the phone’s drawer the bubbles are one row that scrolls sideways (VP11)', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true, compact: false })
+      s.resolve(WriteScope, Component.noop)
+      s.expect(Locator.attr('data-project-scope', 'row')).toExist()
+      s.expect(Locator.attr('data-project-scope', 'rail')).toBeAbsent()
+      s.expect(bubble(lib.path)).toExist()
+    }),
+  )
+
+  it.effect('write the active tab’s project beside the scoped one, for the apps’ “Active tab” and the ring', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true, draft: app.path })
+      s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
+      // The apps' Back wrote the scope: the bubbles follow it without writing it again.
+      s.click(bubble(lib.path))
+      s.resolve(WriteScope, Component.noop)
+      s.subscription('scope', ProjectBubblesMessage.ScopeChanged({ project: app.path }))
+      s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
+      s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'false')
     }),
   )
 
@@ -112,10 +140,10 @@ describe('the project bubbles', () => {
       const s = yield* mounted({ layout: false })
       s.resolve(WriteScope, Component.noop)
       s.subscription('layout-scope', ProjectBubblesMessage.LayoutScope({ on: true }))
-      s.expectHas(WriteScope.make({ project: '' })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: '', tab: null })).resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toExist()
       s.subscription('layout-scope', ProjectBubblesMessage.LayoutScope({ on: false }))
-      s.expectHas(WriteScope.make({ project: null })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: null, tab: null })).resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toBeAbsent()
     }),
   )
@@ -127,13 +155,12 @@ describe('the project bubbles', () => {
       s.subscription('focus', ProjectBubblesMessage.Focused({ thread: 't1', draft: '' }))
       s.expectHas(ResolveThread.make({ threadId: 't1' }))
       s.resolve(ResolveThread, ProjectBubblesMessage.ResolvedThread({ threadId: 't1', project: lib.path }))
-      s.expectHas(WriteScope.make({ project: lib.path })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: lib.path, tab: lib.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
-      s.expect(Locator.attr('data-part', 'apps-name')).toHaveText('lib')
 
       // A new-thread tab has no thread: its folder names the project.
       s.subscription('focus', ProjectBubblesMessage.Focused({ thread: '', draft: app.path }))
-      s.expectHas(WriteScope.make({ project: app.path })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
 
       // A tab with no project (a terminal, a new thread with no folder) leaves the bubble where it is.
@@ -142,7 +169,7 @@ describe('the project bubbles', () => {
 
       // A thread read once is not read again: its project is kept (a thread never changes project).
       s.subscription('focus', ProjectBubblesMessage.Focused({ thread: 't1', draft: '' }))
-      s.expectHas(WriteScope.make({ project: lib.path })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: lib.path, tab: lib.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
     }),
   )
@@ -164,7 +191,7 @@ describe('the project bubbles', () => {
     }),
   )
 
-  it.effect('VP9, VP10: a bubble press changes the side views only, the active tab keeps a ring, and Back realigns', () =>
+  it.effect('VP9, VP10: a bubble press changes the side views only, and the active tab keeps a ring until it is pressed', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true, draft: app.path })
       s.resolve(WriteScope, Component.noop)
@@ -174,24 +201,22 @@ describe('the project bubbles', () => {
       // The press scopes the side views to lib and asks the page for nothing: no tab opens, moves or closes.
       s.click(bubble(lib.path))
       s.check(current => assert.lengthOf(current.emitted, 0, 'a bubble press never touches a tab'))
-      s.expectHas(WriteScope.make({ project: lib.path })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: lib.path, tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'true')
       s.expect(bubble(lib.path)).toHaveAttribute('data-ring', 'false')
-      s.expect(Locator.attr('data-part', 'active-tab')).toHaveText('Active tab: appBack')
 
-      s.click(Locator.attr('data-project-back', ''))
-      s.expectHas(WriteScope.make({ project: app.path })).resolve(WriteScope, Component.noop)
+      s.click(bubble(app.path))
+      s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'false')
-      s.expect(Locator.attr('data-part', 'active-tab')).toBeAbsent()
 
       // All is a bubble too; the next tab change realigns the ring away.
       s.click(bubble(''))
-      s.expectHas(WriteScope.make({ project: '' })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: '', tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble(app.path)).toHaveAttribute('data-ring', 'true')
       s.subscription('focus', ProjectBubblesMessage.Focused({ thread: '', draft: lib.path }))
-      s.expectHas(WriteScope.make({ project: lib.path })).resolve(WriteScope, Component.noop)
+      s.expectHas(WriteScope.make({ project: lib.path, tab: lib.path })).resolve(WriteScope, Component.noop)
       s.expect(Locator.attr('data-ring', 'true')).toBeAbsent()
       s.expect(bubble(lib.path)).toHaveAttribute('data-lit', 'true')
     }),
@@ -201,8 +226,8 @@ describe('the project bubbles', () => {
     Effect.gen(function* () {
       page({ layout: true })
       const s = yield* HtmlScene.make(ProjectBubblesNoDeps, {})
+      s.subscription('placement', ProjectBubblesMessage.Configured({ compact: true }))
       s.resolve(LoadProjects, ProjectBubblesMessage.ProjectsFailed({ message: 'projects.list is not served' }))
-      s.resolve(LoadViews, ProjectBubblesMessage.LoadedViews({ views: [] }))
       s.resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toHaveAttribute('data-tip', 'All projects · the projects could not be read: projects.list is not served')
     }),

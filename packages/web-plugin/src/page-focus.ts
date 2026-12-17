@@ -14,6 +14,13 @@ export const focusedThreadAttribute = 'data-focused-thread'
 export const scopedProjectAttribute = 'data-scoped-project'
 
 /**
+ * The active tab's project as the project-scope plugin's bubbles follow it (VP9, VP10): present beside
+ * `data-scoped-project` while a tab names a project, absent otherwise. The bubbles write it; the plugin's other parts
+ * (the apps column, the phone chip) read it for the ring's "Active tab: <project> · Back".
+ */
+export const scopedTabProjectAttribute = 'data-scoped-tab-project'
+
+/**
  * Whether the page's layout turns project scope on (views-and-projects VP4): present while `projectScope` is set on the
  * layout shown, absent otherwise. The shell writes it from the layout; the project-scope plugin reads it to decide whether
  * it writes the scoped project at all (`./scoped-project`, `pageScope`).
