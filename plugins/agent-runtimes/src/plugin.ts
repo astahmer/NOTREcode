@@ -12,7 +12,7 @@ import { type MessagePart, messagesList, messagesSend, ThreadArchived, threadsGe
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
-import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
+import { Cause, Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -341,6 +341,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
+      const followFailed = (cause: Cause.Cause<unknown>) =>
+        Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })
       const watchBackground = (wake: PendingWake, armedBy?: string) =>
         Effect.gen(function* () {
           const file = wakeFile(wake)
@@ -348,6 +350,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           yield* fileSystem.writeFileString(file, encodePendingWake({ ...wake, armedPid: host.pid }), { mode: 0o600 })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
+          // Started before the turn settles, so a delegation report of that turn sees the work still running.
           const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
           yield* kernel
             .invoke(runsStart, { kind: backgroundKind, runId: backgroundRunIdOf(work), input: work, threadId: work.threadId })
@@ -355,29 +358,31 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const settled = kernel
             .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
             .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
-          const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
-          const reported = Option.isNone(record)
-            ? Option.none()
-            : yield* KeeperClient.attach({
-                record: record.value,
-                authorize: Effect.void,
-                launch: { input: null, end: false },
-                after: wake.after,
-                // A watcher only reads: it never takes stdin control from a live turn of the session.
-                control: false,
-                onAttached: () => Effect.void,
-                onLine: () => Effect.void,
-                until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
-              }).pipe(
-                Effect.scoped,
-                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
-                Effect.option,
-                Effect.map(Option.flatten),
-              )
-          yield* settled
-          if (Option.isSome(reported)) {
-            // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
-            if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
+          yield* Effect.gen(function* () {
+            const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
+            const reported = Option.isNone(record)
+              ? Option.none()
+              : yield* KeeperClient.attach({
+                  record: record.value,
+                  authorize: Effect.void,
+                  launch: { input: null, end: false },
+                  after: wake.after,
+                  // A watcher only reads: it never takes stdin control from a live turn of the session.
+                  control: false,
+                  onAttached: () => Effect.void,
+                  onLine: () => Effect.void,
+                  until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
+                }).pipe(
+                  Effect.scoped,
+                  Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
+                  Effect.option,
+                  Effect.map(Option.flatten),
+                )
+            // The wake turn starts before the background run ends, so the thread never looks idle between the two.
+            yield* Effect.gen(function* () {
+              if (Option.isNone(reported)) return
+              // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
+              if (ClaudeSessions.liveBusy(wake.keeperId, armedBy)) return
               const wakeInput = {
                 ...wake.turn,
                 wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
@@ -389,14 +394,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 threadId: wake.turn.threadId,
               })
               yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
-            }
-          }
-          yield* fileSystem.remove(file).pipe(Effect.ignore)
+            }).pipe(Effect.ensuring(settled))
+            yield* fileSystem.remove(file).pipe(Effect.ignore)
+          }).pipe(Effect.catchCause(followFailed), Effect.forkIn(forkScope))
         }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
-          Effect.catchCause(cause => Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })),
-          Effect.forkIn(forkScope),
+          Effect.catchCause(followFailed),
           Effect.asVoid,
         )
       /** Every warm session's spool, the one keeper named, or the one spool file named: its keeper id and contents. */
