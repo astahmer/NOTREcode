@@ -193,6 +193,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   TypedMenuText: { value: Schema.String },
   /** Organize rail…: the host opens its organizer (the layout itself has none). */
   RequestedRailOrganize: { side: DockSide },
+  /** Project scope on the layout (views-and-projects VP4): `on` sets `projectScope`, off removes it (absent is off). */
+  SetProjectScope: { on: Schema.Boolean },
   /** `collapsed` omitted flips the dock; true hides it, false shows it. */
   ToggledDock: { side: DockSide, collapsed: Schema.optionalKey(Schema.Boolean) },
   PressedDockSplitter: { side: DockSide, ...point },

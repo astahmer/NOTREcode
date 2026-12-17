@@ -195,6 +195,9 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
 
 const layoutWords = 'layout layouts arrangement workspace'
 
+/** The plugin whose bubbles read the layout's project scope (`page.layout.projectscope`). */
+const projectScopePlugin = 'project-scope'
+
 /** A word typed starts one of the layout words: the palette reads the saved layouts then, not at rest. */
 const namesLayouts = (query: PaletteQuery) =>
   query.query
@@ -2390,6 +2393,24 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [
       { label: 'Reset layout to default', icon: 'refresh', keywords: `reset restore default ${layoutWords}`, input: { confirm: true }, onQuery: true },
     ],
+  }),
+  action({
+    name: 'layout.projectscope',
+    affects: ['layout.panels'],
+    webmcpLocal: true,
+    title: 'Turn project scope on or off',
+    description:
+      "Turns project scope on (`on: true`) or off (`false`; left out, it flips) for the layout shown (views-and-projects VP4): on, the project-scope plugin's bubbles choose the project of the views that follow one (Threads, VCS history) and their own project pickers hide; off, each view shows its own picker again. Run only when the user asked.",
+    input: Schema.Struct({ on: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const on = call.model.panels.layout.projectScope === true
+      return (call.input.on ?? !on) === on ? [] : [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjectScope({ on: !on }) })]
+    },
+    // The bubbles are the project-scope plugin's: with it off the switch would change nothing a person sees.
+    palette: query =>
+      pluginOff({ plugin: projectScopePlugin }, query)
+        ? []
+        : [{ label: 'Toggle project scope', icon: 'folder', keywords: `project scope bubbles projects ${layoutWords}`, input: {}, onQuery: true }],
   }),
   action({
     name: 'presence.follow',

@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Queue, Stream } from 'effect'
-import { scopedProjectAttribute } from './page-focus.ts'
+import { focusedDraftProjectAttribute, focusedThreadAttribute, layoutProjectScopeAttribute, scopedProjectAttribute } from './page-focus.ts'
 
 const page = () => (typeof globalThis.document === 'undefined' ? undefined : globalThis.document.documentElement)
 
@@ -46,4 +46,44 @@ export const scopedProject = {
 export class ScopedProject extends Context.Service<ScopedProject, typeof scopedProject>()('notrecode/web/ScopedProject') {
   /** The page's scoped project, for a component that follows it: provided with its other Commands. */
   static readonly layer = Layer.succeed(ScopedProject, scopedProject)
+}
+
+/** The page's attributes read as one value, now first and then on each change of any of them, each value once. */
+const watched = <A>(attributes: ReadonlyArray<string>, read: () => A, key: (value: A) => string): Stream.Stream<A> =>
+  Stream.callback<A>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const offer = () => Queue.offerUnsafe(queue, read())
+        const observer = new MutationObserver(offer)
+        const root = page()
+        if (root !== undefined) observer.observe(root, { attributes: true, attributeFilter: [...attributes] })
+        offer()
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    ),
+  ).pipe(Stream.changesWith((left, right) => key(left) === key(right)))
+
+/** What the focused tab names a project by: its thread (`''` for none) and, for a new-thread tab, its folder. */
+export interface FocusedTab {
+  readonly thread: string
+  readonly draft: string
+}
+
+const layoutOn = (): boolean => page()?.hasAttribute(layoutProjectScopeAttribute) ?? false
+
+const focusedTab = (): FocusedTab => ({
+  thread: page()?.getAttribute(focusedThreadAttribute) ?? '',
+  draft: page()?.getAttribute(focusedDraftProjectAttribute) ?? '',
+})
+
+/**
+ * What the project-scope plugin reads to drive the scoped project (VP4, VP9): whether the layout shown turns scope on,
+ * and the focused tab. Each `changes` leaves the value at subscription out (a mount reads it with the plain reader).
+ */
+export const pageScope = {
+  layoutOn,
+  layoutChanges: watched([layoutProjectScopeAttribute], layoutOn, String).pipe(Stream.drop(1)),
+  focusedTab,
+  focusChanges: watched([focusedThreadAttribute, focusedDraftProjectAttribute], focusedTab, tab => `${tab.thread}\n${tab.draft}`).pipe(Stream.drop(1)),
 }
