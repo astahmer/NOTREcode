@@ -124,8 +124,8 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   }
 }
 
-/** A 240 px thread column beside its 60 px rail, no right edge (owner round 12; resizable, kept per device with the layout). */
-const leftDock = { collapsed: false, width: 240 } as const
+/** A 320 px thread column beside its 60 px rail, no right edge: room for the Doop sidebar's rows (resizable, kept per device with the layout). */
+const leftDock = { collapsed: false, width: 320 } as const
 const rightDock = { group: null, collapsed: false, width: 320 } as const
 
 /**
