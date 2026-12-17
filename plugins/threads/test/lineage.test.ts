@@ -103,6 +103,35 @@ describe('threads.tree', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // Owner 2026-12-17: a root with 297 sub-threads listed none of the running ones: the limit cut the newest children and
+  // the thread being read, and kept the 199 oldest.
+  it.live('a cut keeps the newest children and the thread it was asked from', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const root = yield* createThread(kernel, { title: 'Root' })
+      const children = yield* Effect.forEach(['c1', 'c2', 'c3', 'c4'], title =>
+        Effect.gen(function* () {
+          const child = yield* createThread(kernel, { title })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })
+
+          return child.id
+        }),
+      )
+      const [c1, , c3, c4] = children
+      const fromRoot = yield* kernel.invoke(threadsTree, { threadId: root.id, limit: 3 })
+      assert.deepStrictEqual(
+        fromRoot.nodes.map(node => node.thread.id),
+        [root.id, c3, c4],
+      )
+      assert.isTrue(fromRoot.truncated)
+      const fromOldest = yield* kernel.invoke(threadsTree, { threadId: c1 ?? '', limit: 3 })
+      assert.deepStrictEqual(
+        fromOldest.nodes.map(node => node.thread.id),
+        [root.id, c1, c4],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('threads.link replaces the recorded parent and refuses a cycle or an unknown thread', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
