@@ -1,7 +1,7 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
-import { ViewColor, ViewId } from './contracts.ts'
+import { ViewColor, ViewId, WorkspacePresets } from './contracts.ts'
 
 /**
  * What the views plugin adds to the page, as data. The view bar fills the shell's top region (`shell.view-bar`), which
@@ -100,6 +100,35 @@ const pageCommands = [
     authority: 'human',
     run: { _tag: 'Operation', layout: 'reload', operation: 'views.disable', input: {} },
     palette: [{ label: 'Turn views off', icon: 'layers', keywords: `turn off disable hide ${keywords}`, input: {}, onQuery: true }],
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'views',
+    id: 'page.views.presets.apply',
+    title: 'Apply a workspace preset',
+    description:
+      'Switch the whole screen to a saved workspace preset (`views.presets.list` names them): its views, their layouts and whether views are on. The screen it replaces is kept as the preset `<previous>`, so applying `<previous>` undoes it. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ name: Schema.NonEmptyString })),
+    authority: 'human',
+    run: { _tag: 'Operation', layout: 'reload', operation: 'views.presets.apply', input: { name: '{input.name}' } },
+    palette: [
+      {
+        label: 'Undo workspace preset',
+        icon: 'layers',
+        keywords: `undo previous preset ${keywords}`,
+        input: { name: WorkspacePresets.previous },
+        onQuery: true,
+      },
+    ],
+    // "preset" in the palette reads the saved presets and offers one row each: `Workspace preset: Focus`.
+    rows: {
+      operation: 'views.presets.list',
+      input: {},
+      list: 'presets',
+      keywords: `preset apply ${keywords}`,
+      label: ['Workspace preset: {name}'],
+      runWith: { name: '{name}' },
+    },
   },
 ] as const satisfies ReadonlyArray<UiContribution>
 

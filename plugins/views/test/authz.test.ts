@@ -9,7 +9,7 @@ import { ClientFrame, layerStaticTokens, ServerFrame, serveSocket } from '@notre
 import { Cause, Effect, Layer, Queue, Schema } from 'effect'
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'
-import { viewsServed } from '../src/contracts.ts'
+import { viewsOperations } from '../src/contracts.ts'
 import { viewsPlugin } from '../src/plugin.ts'
 
 /**
@@ -77,12 +77,29 @@ const inputs = new Map<string, Schema.Json>([
   ['views.remove', { id: 'main' }],
   ['views.enable', {}],
   ['views.disable', {}],
+  ['views.presets.list', {}],
+  ['views.presets.get', { name: 'Focus' }],
+  ['views.presets.save', { name: 'Focus' }],
+  ['views.presets.apply', { name: 'Focus' }],
+  ['views.presets.remove', { name: 'Focus' }],
+  ['views.presets.export', { name: 'Focus' }],
+  [
+    'views.presets.import',
+    {
+      file: {
+        format: 'notrecode.views.preset',
+        version: 1,
+        name: 'Focus',
+        workspace: { enabled: true, active: 'main', views: [{ id: 'main', name: 'Main', color: '#3b82f6', projects: [], layout: null, projectScope: false }] },
+      },
+    },
+  ],
 ])
 
 describe('views authz', () => {
   it('serves every views operation to a full interactive client only', () => {
-    for (const operation of viewsServed) assert.deepStrictEqual(operation.exposure, ['ui'], operation.id)
-    assert.deepStrictEqual([...inputs.keys()].toSorted(), viewsServed.map(operation => operation.id).toSorted())
+    for (const operation of viewsOperations) assert.deepStrictEqual(operation.exposure, ['ui'], operation.id)
+    assert.deepStrictEqual([...inputs.keys()].toSorted(), viewsOperations.map(operation => operation.id).toSorted())
   })
 
   it.effect('the transport refuses each views operation to a @default token and to a guest, and serves views.list to @ui', () =>
@@ -90,7 +107,7 @@ describe('views authz', () => {
       const kernel = yield* makeKernel([layoutPlugin(), viewsPlugin()])
       for (const expose of [['@default'], ['@guest']]) {
         const refused = yield* serve(kernel, expose)
-        for (const [index, operation] of viewsServed.entries()) {
+        for (const [index, operation] of viewsOperations.entries()) {
           yield* refused.send({
             _tag: operation.kind === 'subscription' ? 'Stream' : 'Invoke',
             id: `r${index}`,

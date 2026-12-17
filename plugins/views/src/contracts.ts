@@ -72,7 +72,7 @@ export const Workspace = Schema.Struct({
 export type Workspace = typeof Workspace.Type
 
 /** The whole screen a workspace preset describes (VP5): views on or off, the views and which one shows. */
-const WorkspaceArrangement = Schema.Struct({
+export const WorkspaceArrangement = Schema.Struct({
   enabled: Schema.Boolean.annotate({ description: 'Whether applying the preset turns views on or off.' }),
   active: ViewId,
   views: Schema.Array(View).check(Schema.isMinLength(1)),
@@ -85,6 +85,7 @@ const WorkspaceArrangement = Schema.Struct({
     return duplicate === undefined ? undefined : `the view id ${duplicate} is used twice`
   }),
 )
+export type WorkspaceArrangement = typeof WorkspaceArrangement.Type
 
 const WorkspacePresetName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))
 
@@ -96,6 +97,14 @@ export const WorkspacePresetFile = Schema.Struct({
   workspace: WorkspaceArrangement,
 })
 export type WorkspacePresetFile = typeof WorkspacePresetFile.Type
+
+/**
+ * The preset `views.presets.apply` keeps the screen it replaced in: applying it undoes the last apply (and applying it
+ * again redoes it). The angle brackets keep it apart from a name a person types.
+ */
+export class WorkspacePresets {
+  static readonly previous = '<previous>'
+}
 
 const WorkspacePresetSummary = Schema.Struct({
   name: WorkspacePresetName,
@@ -125,7 +134,7 @@ export class ViewRefused extends Schema.TaggedError<ViewRefused>()('ViewRefused'
   hint: Schema.String,
 }) {}
 
-class WorkspacePresetMissing extends Schema.TaggedError<WorkspacePresetMissing>()('WorkspacePresetMissing', {
+export class WorkspacePresetMissing extends Schema.TaggedError<WorkspacePresetMissing>()('WorkspacePresetMissing', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -236,7 +245,13 @@ export const viewsWatch = defineOperation({
   error: ViewsStorageFailure,
 })
 
-const viewsPresetsList = defineOperation({
+/** A file `views.presets.import` cannot read as a workspace preset: what is wrong with it and where a good one comes from. */
+export class WorkspacePresetInvalid extends Schema.TaggedError<WorkspacePresetInvalid>()('WorkspacePresetInvalid', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const viewsPresetsList = defineOperation({
   id: 'views.presets.list',
   kind: 'query',
   exposure: ['ui'],
@@ -246,7 +261,7 @@ const viewsPresetsList = defineOperation({
   error: ViewsStorageFailure,
 })
 
-const viewsPresetsGet = defineOperation({
+export const viewsPresetsGet = defineOperation({
   id: 'views.presets.get',
   kind: 'query',
   exposure: ['ui'],
@@ -256,7 +271,7 @@ const viewsPresetsGet = defineOperation({
   error: Schema.Union([ViewsStorageFailure, WorkspacePresetMissing]),
 })
 
-const viewsPresetsSave = defineOperation({
+export const viewsPresetsSave = defineOperation({
   id: 'views.presets.save',
   kind: 'mutation',
   exposure: ['ui'],
@@ -271,12 +286,12 @@ const viewsPresetsSave = defineOperation({
   error: ViewsStorageFailure,
 })
 
-const viewsPresetsApply = defineOperation({
+export const viewsPresetsApply = defineOperation({
   id: 'views.presets.apply',
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Switch the whole screen to a saved workspace preset: its views replace the listed ones, and a preset saved with views off turns views off. The views it replaces are parked, so the switch can be undone. Runs only when the user asked.',
+    'Switch the whole screen to a saved workspace preset: its views replace the listed ones, and a preset saved with views off turns views off as `views.disable` does (its active view’s layout is the single one, its other views parked). The screen it replaces is kept as the preset `<previous>`: applying `<previous>` undoes the switch. Runs only when the user asked.',
   input: Schema.Struct({ name: WorkspacePresetName.annotate({ description: 'The preset to apply, as `notre views presets list` prints it.' }) }),
   output: Workspace,
   error: Schema.Union([ViewsStorageFailure, WorkspacePresetMissing]),
@@ -293,7 +308,7 @@ export const viewsPresetsRemove = defineOperation({
   error: Schema.Union([ViewsStorageFailure, WorkspacePresetMissing]),
 })
 
-const viewsPresetsExport = defineOperation({
+export const viewsPresetsExport = defineOperation({
   id: 'views.presets.export',
   kind: 'query',
   exposure: ['ui'],
@@ -303,7 +318,7 @@ const viewsPresetsExport = defineOperation({
   error: Schema.Union([ViewsStorageFailure, WorkspacePresetMissing]),
 })
 
-const viewsPresetsImport = defineOperation({
+export const viewsPresetsImport = defineOperation({
   id: 'views.presets.import',
   kind: 'mutation',
   exposure: ['ui'],
@@ -311,15 +326,13 @@ const viewsPresetsImport = defineOperation({
   description:
     'Save a workspace preset from a file `views.presets.export` wrote, under its own name or `name`, replacing one of the same name; it is not applied. Runs only when the user asked.',
   input: Schema.Struct({
-    file: WorkspacePresetFile,
+    // Read as JSON and decoded once by the plugin, so a wrong file fails with what is wrong and where a good one comes from.
+    file: Schema.Json.annotate({ description: 'The file `notre views presets export` wrote (`format: notrecode.views.preset`).' }),
     name: Schema.optionalKey(WorkspacePresetName).annotate({ description: 'Save it under this name instead of the file’s.' }),
   }),
   output: WorkspacePresetSummary,
-  error: ViewsStorageFailure,
+  error: Schema.Union([ViewsStorageFailure, WorkspacePresetInvalid]),
 })
-
-/** The operations the views plugin serves today; workspace presets (`views.presets.*`) are declared below, not served yet. */
-export const viewsServed = [viewsList, viewsWatch, viewsCreate, viewsUpdate, viewsSwitch, viewsRemove, viewsEnable, viewsDisable] as const
 
 export const viewsOperations = [
   viewsList,

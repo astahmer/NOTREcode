@@ -16,14 +16,27 @@ import {
   viewsDisable,
   viewsEnable,
   viewsList,
+  viewsOperations,
+  viewsPresetsApply,
+  viewsPresetsExport,
+  viewsPresetsGet,
+  viewsPresetsImport,
+  viewsPresetsList,
+  viewsPresetsRemove,
+  viewsPresetsSave,
   viewsRemove,
-  viewsServed,
   ViewsStorageFailure,
   viewsSwitch,
   viewsUpdate,
   viewsWatch,
   Workspace,
+  WorkspaceArrangement,
+  WorkspacePresetFile,
+  WorkspacePresetInvalid,
+  WorkspacePresetMissing,
+  WorkspacePresets,
 } from './contracts.ts'
+import { Presets } from './presets.ts'
 import { viewsUi } from './ui-metadata.ts'
 import { Workspaces } from './workspace.ts'
 
@@ -42,6 +55,13 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-views-presets',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      // Workspace presets (VP5), per installation: the arrangement as JSON under its name.
+      Effect.asVoid(sql`CREATE TABLE views_presets (name TEXT PRIMARY KEY, workspace TEXT NOT NULL, updated_at INTEGER NOT NULL)`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({ workspace: Schema.String, seed: Schema.Number, parked_order: Schema.String, updated_at: Schema.Number })
@@ -51,6 +71,12 @@ const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
 const WorkspaceJson = Schema.fromJsonString(Workspace)
 const decodeWorkspace = Schema.decodeUnknownEffect(WorkspaceJson)
 const encodeWorkspace = Schema.encodeEffect(WorkspaceJson)
+const PresetRow = Schema.Struct({ name: Schema.String, workspace: Schema.String, updated_at: Schema.Number })
+const decodePresetRows = Schema.decodeUnknownEffect(Schema.Array(PresetRow))
+const ArrangementJson = Schema.fromJsonString(WorkspaceArrangement)
+const decodeArrangement = Schema.decodeUnknownEffect(ArrangementJson)
+const encodeArrangement = Schema.encodeEffect(ArrangementJson)
+const decodePresetFile = Schema.decodeUnknownEffect(WorkspacePresetFile)
 const OrderJson = Schema.fromJsonString(Schema.Array(Schema.String))
 const decodeOrder = Schema.decodeUnknownEffect(OrderJson)
 const encodeOrder = Schema.encodeEffect(OrderJson)
@@ -69,6 +95,18 @@ const handBackFailure = (device: string, message: string) =>
   new ViewsStorageFailure({
     message: `views are off, but the device ${device} did not get the active view's layout: ${message}`,
     hint: 'Turn views on and off again (`notre views enable`, then `notre views disable`) to hand it over, or arrange that device by hand.',
+  })
+
+const presetMissing = (name: string) =>
+  new WorkspacePresetMissing({
+    message: `no workspace preset is named ${name}`,
+    hint: 'List the saved presets with `notre views presets list`, or save the current screen under this name with `notre views presets save <name>`.',
+  })
+
+const presetInvalid = (message: string) =>
+  new WorkspacePresetInvalid({
+    message: `the file is not a workspace preset: ${message}`,
+    hint: 'Import a file `notre views presets export <name>` wrote, unchanged (`format: notrecode.views.preset`, `version: 1`); nothing was saved.',
   })
 
 const missing = (id: string, parked: boolean) =>
@@ -114,6 +152,31 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: viewsRemove.id, destructive: true, cli: { path: ['views', 'remove'], positional: ['id'], capabilities: [] } },
     { _tag: 'Tool', operation: viewsEnable.id, cli: { path: ['views', 'enable'], capabilities: [] } },
     { _tag: 'Tool', operation: viewsDisable.id, cli: { path: ['views', 'disable'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: viewsPresetsList.id,
+      cli: { path: ['views', 'presets', 'list'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [{ each: 'presets', lines: ['{name}\t{views} views\tviews {enabled|map:true=on,false=off}\t{updatedAt|time}'] }],
+      },
+    },
+    { _tag: 'Tool', operation: viewsPresetsGet.id, cli: { path: ['views', 'presets', 'get'], positional: ['name'], capabilities: [] } },
+    { _tag: 'Tool', operation: viewsPresetsSave.id, cli: { path: ['views', 'presets', 'save'], positional: ['name'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: viewsPresetsApply.id,
+      cli: { path: ['views', 'presets', 'apply'], positional: ['name'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['showing {active}, views {enabled|map:true=on,false=off}; `notre views presets apply "<previous>"` undoes it'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: viewsPresetsRemove.id,
+      destructive: true,
+      cli: { path: ['views', 'presets', 'remove'], positional: ['name'], capabilities: [] },
+    },
+    { _tag: 'Tool', operation: viewsPresetsExport.id, cli: { path: ['views', 'presets', 'export'], positional: ['name'], capabilities: [] } },
+    { _tag: 'Tool', operation: viewsPresetsImport.id, cli: { path: ['views', 'presets', 'import'], capabilities: [] } },
   ],
 })
 
@@ -127,7 +190,7 @@ export const viewsPlugin = () =>
   definePlugin({
     id: 'views',
     version: '0.1.0',
-    operations: viewsServed,
+    operations: viewsOperations,
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'views', migrations })
@@ -182,6 +245,58 @@ export const viewsPlugin = () =>
       const changed = <A, E>(step: Parameters<typeof change<A, E>>[0]) => Effect.map(change(step), done => done.result)
 
       const remember = (device: string) => sql`INSERT OR IGNORE INTO views_devices (device) VALUES (${device})`.pipe(Effect.mapError(storageFailure))
+
+      /**
+       * Views just turned off (VP6): the active view's layout becomes the single layout of each device the views served.
+       * Views are off now, so these saves go straight to docklayout; a device the views never served keeps its own. The
+       * devices stay known, so a preset applied later with views off reaches them too.
+       */
+      const handBack = (workspace: Workspace) =>
+        Effect.gen(function* () {
+          const layout = Workspaces.active(workspace).layout
+          if (layout === null) return
+          const devices = yield* sql`SELECT device FROM views_devices ORDER BY device`.pipe(Effect.flatMap(decodeDeviceRows), Effect.mapError(storageFailure))
+          const kernel = yield* Kernel
+          yield* Effect.forEach(
+            devices,
+            row =>
+              kernel.invoke(layoutSet, { device: row.device, document: layout }).pipe(
+                Effect.catchTags({
+                  LayoutStorageFailure: failure => Effect.fail(handBackFailure(row.device, failure.message)),
+                  LayoutDocumentInvalid: failure => Effect.fail(handBackFailure(row.device, failure.message)),
+                }),
+              ),
+            { discard: true },
+          )
+        })
+
+      const presets = sql`SELECT name, workspace, updated_at FROM views_presets ORDER BY updated_at DESC, name ASC`.pipe(
+        Effect.flatMap(decodePresetRows),
+        Effect.mapError(storageFailure),
+      )
+
+      const preset = (name: string) =>
+        Effect.gen(function* () {
+          const rows = yield* sql`SELECT name, workspace, updated_at FROM views_presets WHERE name = ${name}`.pipe(
+            Effect.flatMap(decodePresetRows),
+            Effect.mapError(storageFailure),
+          )
+          const row = rows[0]
+          if (row === undefined) return yield* presetMissing(name)
+          const workspace = yield* decodeArrangement(row.workspace).pipe(Effect.mapError(storageFailure))
+
+          return { name: row.name, workspace, updatedAt: row.updated_at }
+        })
+
+      const savePreset = (name: string, arrangement: WorkspaceArrangement) =>
+        Effect.gen(function* () {
+          const text = yield* encodeArrangement(arrangement).pipe(Effect.mapError(storageFailure))
+          const updatedAt = yield* Clock.currentTimeMillis
+          yield* sql`INSERT INTO views_presets (name, workspace, updated_at) VALUES (${name}, ${text}, ${updatedAt})
+            ON CONFLICT (name) DO UPDATE SET workspace = excluded.workspace, updated_at = excluded.updated_at`.pipe(Effect.mapError(storageFailure))
+
+          return Presets.summaryOf(name, arrangement, updatedAt)
+        })
 
       return [
         whenLoaded(exposures),
@@ -293,30 +408,82 @@ export const viewsPlugin = () =>
                 return Effect.succeed({ next: { workspace: parked, seed: false, order }, result: parked })
               })
               if (workspace === null) return (yield* read).workspace
-              // The active view's layout becomes each device's single layout (VP6). Views are off now, so these saves go
-              // straight to docklayout; a device the views never served keeps its own.
-              const layout = Workspaces.active(workspace).layout
-              const devices = yield* sql`SELECT device FROM views_devices ORDER BY device`.pipe(
-                Effect.flatMap(decodeDeviceRows),
-                Effect.mapError(storageFailure),
-              )
-              if (layout !== null) {
-                const kernel = yield* Kernel
-                yield* Effect.forEach(
-                  devices,
-                  row =>
-                    kernel.invoke(layoutSet, { device: row.device, document: layout }).pipe(
-                      Effect.catchTags({
-                        LayoutStorageFailure: failure => Effect.fail(handBackFailure(row.device, failure.message)),
-                        LayoutDocumentInvalid: failure => Effect.fail(handBackFailure(row.device, failure.message)),
-                      }),
-                    ),
-                  { discard: true },
-                )
-              }
-              yield* sql`DELETE FROM views_devices`.pipe(Effect.mapError(storageFailure))
+              yield* handBack(workspace)
 
               return workspace
+            }),
+        }),
+        contribute(viewsPresetsList).impl({
+          name: 'sqlite',
+          run: () =>
+            Effect.gen(function* () {
+              const rows = yield* presets
+              const summaries = yield* Effect.forEach(rows, row =>
+                Effect.map(decodeArrangement(row.workspace).pipe(Effect.mapError(storageFailure)), arrangement =>
+                  Presets.summaryOf(row.name, arrangement, row.updated_at),
+                ),
+              )
+
+              return { presets: summaries }
+            }),
+        }),
+        contribute(viewsPresetsGet).impl({ name: 'sqlite', run: input => preset(input.name) }),
+        contribute(viewsPresetsSave).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.gen(function* () {
+              const arrangement = input.workspace ?? (yield* Effect.map(read, stored => Presets.arrangementOf(stored.workspace, stored.order)))
+              return yield* savePreset(input.name, arrangement)
+            }),
+        }),
+        contribute(viewsPresetsApply).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.gen(function* () {
+              const applied = yield* change(stored =>
+                Effect.gen(function* () {
+                  const chosen = yield* preset(input.name)
+                  // The screen it replaces is the preset `<previous>`: applying that undoes this, and applying it again redoes it.
+                  yield* savePreset(WorkspacePresets.previous, Presets.arrangementOf(stored.workspace, stored.order))
+                  const { workspace, order } = Presets.workspaceOf(chosen.workspace)
+                  // A view never arranged takes the layout the next device reads, as when views are turned on.
+                  const seed = workspace.enabled && Workspaces.active(workspace).layout === null
+
+                  return { next: { workspace, seed, order }, result: undefined }
+                }),
+              )
+              // Views off after it: the preset's active view's layout is each device's single layout, as `views.disable` leaves it.
+              if (!applied.stored.workspace.enabled) yield* handBack(applied.stored.workspace)
+
+              return applied.stored.workspace
+            }),
+        }),
+        contribute(viewsPresetsRemove).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.gen(function* () {
+              const found = yield* preset(input.name)
+              const summary = Presets.summaryOf(found.name, found.workspace, found.updatedAt)
+              // Without `confirm: true` the call is a preview: it names the preset and changes nothing (golden rule 17).
+              if (input.confirm !== true) return { preset: summary, removed: false }
+              yield* sql`DELETE FROM views_presets WHERE name = ${input.name}`.pipe(Effect.mapError(storageFailure))
+
+              return { preset: summary, removed: true }
+            }),
+        }),
+        contribute(viewsPresetsExport).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.map(preset(input.name), found => ({
+              file: { format: 'notrecode.views.preset' as const, version: 1 as const, name: found.name, workspace: found.workspace },
+            })),
+        }),
+        contribute(viewsPresetsImport).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.gen(function* () {
+              const file = yield* decodePresetFile(input.file).pipe(Effect.mapError(error => presetInvalid(error.message)))
+              return yield* savePreset(input.name ?? file.name, file.workspace)
             }),
         }),
         // docklayout.get while views are on: the active view's layout. A view never arranged takes the device's own (the

@@ -54,6 +54,9 @@ describe('page.layout.reload', () => {
       assert.deepStrictEqual(commandMessages('views.switch', bootModel(), { id: 'review' }), [
         ShellMessage.ReloadedLayout({ operation: 'views.switch', input: { id: 'review' } }),
       ])
+      assert.deepStrictEqual(commandMessages('views.presets.apply', bootModel(), { name: 'Focus' }), [
+        ShellMessage.ReloadedLayout({ operation: 'views.presets.apply', input: { name: 'Focus' } }),
+      ])
     } finally {
       for (const dispose of disposers) dispose()
     }
