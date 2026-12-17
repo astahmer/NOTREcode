@@ -1,0 +1,21 @@
+{
+  "name": "@notrecode/views",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts.ts"
+  },
+  "dependencies": {
+    "@notrecode/docklayout": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:"
+  },
+  "notrecode": {
+    "id": "views"
+  }
+}

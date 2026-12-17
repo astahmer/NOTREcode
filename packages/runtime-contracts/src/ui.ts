@@ -800,6 +800,17 @@ export const ToolApproval = Schema.Struct({
 })
 export type ToolApproval = typeof ToolApproval.Type
 
+/**
+ * Whether a panel kind or a rail item follows the page's project (views-and-projects VP7): `follows` reads the project
+ * the shell's project scope chooses and hides its own project dropdown while scope is on; `global` ignores it.
+ * Undeclared means global.
+ */
+export const ProjectScope = Schema.Literals(['follows', 'global']).annotate({
+  description:
+    "`follows`: the view shows the project the page's project scope chooses (its own project dropdown hides while scope is on); `global`: it ignores the project. Undeclared means global.",
+})
+export type ProjectScope = typeof ProjectScope.Type
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
@@ -828,6 +839,8 @@ export const UiContribution = Schema.Union([
      * it like any tab. Default false.
      */
     rail: Schema.optionalKey(Schema.Boolean),
+    /** Whether the view follows the page's project scope (`ProjectScope`). Default global. */
+    project: Schema.optionalKey(ProjectScope),
     /**
      * `true`: a view of one thread offered as an icon at the end of every thread's header (VS Code's editor title
      * actions), opening it on that thread (`params.threadId`). Default false.
@@ -936,6 +949,8 @@ export const UiContribution = Schema.Union([
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */
     hiddenByDefault: Schema.optionalKey(Schema.Boolean),
+    /** Whether the item follows the page's project scope (`ProjectScope`), as a rail item does in the project column. Default global. */
+    project: Schema.optionalKey(ProjectScope),
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**

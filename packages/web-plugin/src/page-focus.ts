@@ -7,6 +7,13 @@
 export const focusedThreadAttribute = 'data-focused-thread'
 
 /**
+ * The project the page's project scope chooses (views-and-projects V1 decision 3): absent while scope is off (a view that
+ * follows the project shows its own project dropdown), `''` for All, else a project path. The project-scope plugin writes
+ * it on `<html>`; a view reads it through `ScopedProject` (`./scoped-project`).
+ */
+export const scopedProjectAttribute = 'data-scoped-project'
+
+/**
  * Who the page follows (owner round 40: presence avatars and follow mode), the participant id or `''` for nobody. The
  * shell writes it on `<html>` beside the focused thread; the watching chip reads it (`./following`) to mark the avatar
  * it follows and to make a second press stop.
