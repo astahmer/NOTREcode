@@ -13,5 +13,7 @@ export const boardsPanel = {
   description: 'Excalidraw boards you and your agents draw on.',
   icon: 'pencil',
   multiple: true,
+  // An open board is a canvas that fills its pane; a centered page column would cap it. The list keeps its own lane.
+  pageColumn: false,
   source: { _tag: 'Island', module: '@notrecode/whiteboard/ui/boards' },
 } satisfies UiContribution
