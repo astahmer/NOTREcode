@@ -1699,7 +1699,7 @@ const styles = {
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
   /** The head: View, Project and New, each sized to its words; View gives way first on a narrow dock. */
-  toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginBottom: 1 }),
+  toolbar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, marginBottom: 1 }),
   headControl: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0, '&:first-child': { flexShrink: 2 } }),
   headButton: css.class({
     display: 'inline-flex',
