@@ -57,6 +57,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: [],
     what: 'Across the top of the work area, over the rail and the docks (the views bar); nothing is drawn while no item fills it.',
   },
+  {
+    name: 'shell.rail-project-apps',
+    params: ['compact'],
+    what: "Beside the left rail (a second 60 px column): the apps of the scoped project; the phone menu's rows under the projects. Nothing is drawn while no item fills it.",
+  },
   { name: 'shell.phone-lead', params: [], what: "The phone top bar's start." },
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },

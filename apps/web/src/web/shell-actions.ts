@@ -2386,7 +2386,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'layout.reload',
     affects: ['layout.panels'],
     paletteless: 'the page runs it after a view switch (the view bar, or a switch another channel made); a person switches the view itself',
-    webmcpLocal: true,
+    // Not an agent tool: with `operation` it runs any operation id, so a page tool would proxy calls the page tools
+    // do not offer. An agent switches with `views.switch`, and the page reloads when it sees the change.
     title: 'Show the layout the server holds',
     description:
       "Replaces the arrangement on screen with the one this device's `docklayout.get` answers now. With `operation`, the arrangement shown is saved first, then that operation runs with `input` (one that changes which layout this device reads, as `views.switch` does), then the new layout shows; a failure leaves the arrangement as it was. Runs only when the user asked.",
