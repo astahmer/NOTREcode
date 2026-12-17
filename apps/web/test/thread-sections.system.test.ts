@@ -110,7 +110,7 @@ describe('web: the thread list sections', () => {
           const idle = page.locator('[data-section="earlier"] [data-thread]', { hasText: 'Idle idea' })
           yield* Effect.promise(() => idle.hover())
           yield* Effect.promise(() => idle.locator('[data-row-actions]').click())
-          yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Pin', exact: true }).click())
+          yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Pin thread' }).click())
           yield* Effect.promise(() =>
             page.waitForFunction(() => document.querySelector('[data-section="pinned"] > button')?.textContent?.includes('2') === true, null, {
               timeout: 10_000,
