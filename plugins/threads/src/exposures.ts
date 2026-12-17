@@ -210,6 +210,16 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'projects.icons',
+    cli: { capabilities: [], positional: ['paths'] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'icons', lines: ['{path}\t{icon|yes:icon}{icon|no:no icon}'], empty: 'no paths given; next: notre projects icons <dir>' }],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'projects.add',
     cli: { capabilities: [], positional: ['path'] },
     render: { _tag: 'Text', lines: ['added {path}; next: notre threads new --project {path}'] },
