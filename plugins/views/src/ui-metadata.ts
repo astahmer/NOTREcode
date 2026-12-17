@@ -32,7 +32,7 @@ const pageCommands = [
       'Show another view: the page swaps to its layout, tabs and projects, and the view left keeps its own (`views.list` names them). Run only when the user asked.',
     input: PageCommands.input(Schema.Struct({ id: ViewId })),
     authority: 'any',
-    run: { _tag: 'Operation', operation: 'views.switch', input: { id: '{input.id}' } },
+    run: { _tag: 'Operation', layout: 'reload', operation: 'views.switch', input: { id: '{input.id}' } },
     // "view" in the palette reads the views and offers one row each: `View: Work`.
     rows: { operation: 'views.list', input: {}, list: 'list', keywords, label: ['View: {name}'], runWith: { id: '{id}' } },
   },
@@ -44,7 +44,7 @@ const pageCommands = [
     description: 'Add a view with this name (and colour), showing a copy of the current layout, and show it. Run only when the user asked.',
     input: PageCommands.input(Schema.Struct({ name: Schema.NonEmptyString, color: Schema.optionalKey(ViewColor) })),
     authority: 'human',
-    run: { _tag: 'Operation', operation: 'views.create', input: { name: '{input.name}', color: '{input.color}', activate: true } },
+    run: { _tag: 'Operation', layout: 'reload', operation: 'views.create', input: { name: '{input.name}', color: '{input.color}', activate: true } },
     palette: [{ label: 'New view', icon: 'plus', keywords: `new add create ${keywords}`, input: { name: 'New view' }, onQuery: true }],
   },
   {
@@ -76,7 +76,7 @@ const pageCommands = [
     input: PageCommands.input(Schema.Struct({ id: ViewId })),
     authority: 'human',
     destructive: true,
-    run: { _tag: 'Operation', operation: 'views.remove', input: { id: '{input.id}', confirm: true } },
+    run: { _tag: 'Operation', layout: 'reload', operation: 'views.remove', input: { id: '{input.id}', confirm: true } },
   },
   {
     _tag: 'PageCommand',
@@ -86,7 +86,7 @@ const pageCommands = [
     description: 'Show the view bar and bring back the views set aside when views were turned off, unchanged. Run only when the user asked.',
     input: PageCommands.input(Schema.Struct({})),
     authority: 'human',
-    run: { _tag: 'Operation', operation: 'views.enable', input: {} },
+    run: { _tag: 'Operation', layout: 'reload', operation: 'views.enable', input: {} },
     palette: [{ label: 'Turn views on', icon: 'layers', keywords: `turn on enable show ${keywords}`, input: {}, onQuery: true }],
   },
   {
@@ -98,7 +98,7 @@ const pageCommands = [
       'Hide the view bar: the view shown keeps its layout as the single one, and the other views are set aside, not deleted (Turn views on brings them back). Run only when the user asked.',
     input: PageCommands.input(Schema.Struct({})),
     authority: 'human',
-    run: { _tag: 'Operation', operation: 'views.disable', input: {} },
+    run: { _tag: 'Operation', layout: 'reload', operation: 'views.disable', input: {} },
     palette: [{ label: 'Turn views off', icon: 'layers', keywords: `turn off disable hide ${keywords}`, input: {}, onQuery: true }],
   },
 ] as const satisfies ReadonlyArray<UiContribution>

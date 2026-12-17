@@ -371,7 +371,15 @@ const MentionChip = Schema.Struct({
  * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
  */
 const PageCommandRun = Schema.Union([
-  Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
+  Schema.TaggedStruct('Operation', {
+    operation: Schema.NonEmptyString,
+    input: JsonObject,
+    /**
+     * `reload`: the operation changes which layout this device reads (a view switch). The page saves the arrangement
+     * shown first, runs it, then shows the layout `docklayout.get` answers, as `page.layout.reload` with an operation does.
+     */
+    layout: Schema.optionalKey(Schema.Literal('reload')),
+  }),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
   Schema.TaggedStruct('Copy', {
     operation: Schema.NonEmptyString,

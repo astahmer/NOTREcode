@@ -927,6 +927,8 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   if (actsOnThread(command) && threadId === '') return `${command.title} acts on a thread: focus a thread tab first (page.thread.open).`
   const values = { threadId, input }
   const run = command.run
+  // Saved first, then run, then reloaded: a layout change still waiting for its save stays in the view it was made in.
+  if (run._tag === 'Operation' && run.layout === 'reload') return [call.m.ReloadedLayout({ operation: run.operation, input: filled(run.input, values) })]
   if (run._tag === 'Operation')
     return [call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), ...correlation(call) } })]
   if (run._tag === 'Copy')
@@ -1010,7 +1012,7 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
           readOnly: command.readOnly ?? false,
           destructive: command.destructive ?? false,
           webmcpLocal: command.authority === 'any',
-          affects: [affectedBy[command.run._tag]],
+          affects: command.run._tag === 'Operation' && command.run.layout === 'reload' ? ['layout.panels', 'kernel'] : [affectedBy[command.run._tag]],
           when: actsOnThread(command) ? WebWhen.focused : undefined,
           run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
           palette: query =>

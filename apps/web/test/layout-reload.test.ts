@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { viewsUi } from '@notrecode/views/ui-metadata'
+import { Schema } from 'effect'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { bootModel, commandMessages, shellUpdate } from './fixtures/shell-root.ts'
 
@@ -36,5 +40,22 @@ describe('page.layout.reload', () => {
 
     const plain = shell.update(changed, ShellMessage.ReloadedLayout({ operation: null, input: {} }))
     assert.deepInclude(argsOf(plain.commands.find(command => command.name === 'ReloadLayout')), { leave: null, operation: null })
+  })
+
+  it('a views page command run from the palette saves the arrangement shown first, as a press on the bar does', () => {
+    // Regression (V4): the palette's `View: Review` row ran `views.switch` straight away, so a layout change still waiting
+    // for its save landed in the view switched to. Every views command that changes which layout this device reads
+    // goes through the reload, which saves first.
+    const disposers = viewsUi.flatMap(entry => {
+      const decoded = Schema.decodeUnknownSync(UiContribution)(entry)
+      return decoded._tag === 'PageCommand' ? [pageRegistry.registerPageCommand(decoded)] : []
+    })
+    try {
+      assert.deepStrictEqual(commandMessages('views.switch', bootModel(), { id: 'review' }), [
+        ShellMessage.ReloadedLayout({ operation: 'views.switch', input: { id: 'review' } }),
+      ])
+    } finally {
+      for (const dispose of disposers) dispose()
+    }
   })
 })
