@@ -1,3 +1,4 @@
+import type { ProjectScope } from '@notrecode/runtime-contracts/ui'
 import { Context, Layer, type Schema } from 'effect'
 
 /**
@@ -20,6 +21,8 @@ export interface OpenableView {
   readonly params?: ReadonlyArray<string>
   /** Whether the view shows one thread, so the launcher opens it with the focused thread's id. */
   readonly thread?: boolean
+  /** Whether the view follows the page's project scope (`PanelKind.project`); absent is global. */
+  readonly project?: ProjectScope
   /** How many things wait in it (`PanelKind.badge`): the query whose answer holds the count, and where. */
   readonly badge?: {
     readonly operation: string

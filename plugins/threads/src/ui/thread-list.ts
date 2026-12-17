@@ -42,7 +42,9 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
-import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
+import { scopedProject } from '@notrecode/web-plugin/scoped-project'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
+import { ListUrl, type ListUrlState, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -328,6 +330,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledProjectMenu: { open: Schema.Boolean },
   TypedProjectQuery: { value: Schema.String },
   ChoseProject: { project: Schema.String },
+  /**
+   * The page's project scope changed (views-and-projects VP7): a project path, `''` for All, `null` once scope is off and
+   * the list's own picker chooses again.
+   */
+  ScopedProject: { project: Schema.NullOr(Schema.String) },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
   Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
@@ -1235,6 +1242,8 @@ const styles = {
     fontWeight: 'semibold',
   }),
   avatarAccent: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+  // A project's colour dot (views-and-projects VP12), the tone its bubble wears in the rail.
+  projectDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full' }),
   avatarSuccess: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
   avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   /** A thread whose last turn failed: tinted, with Dismiss among its actions. */
@@ -1691,6 +1700,11 @@ const ThreadListDef = Html.component({
     filter: ThreadFilter,
     group: ThreadGroup,
     project: Schema.String,
+    /**
+     * The page's project scope (`ScopedProject`): `null` while it is off and the picker chooses `project`; else the scoped
+     * project, `''` for All, which `project` follows and the picker hides for.
+     */
+    scoped: Schema.NullOr(Schema.String),
     projectMenu: Schema.Boolean,
     projectQuery: Schema.String,
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
@@ -1769,6 +1783,16 @@ const ThreadListDef = Html.component({
   events: IslandEvents,
 })
 
+/**
+ * The project and grouping the list draws under the page's project scope (`scope`: `null` off, `''` All, else a path):
+ * off, the list's own URL state; on a project, that project; on All, every project grouped by project (VP12).
+ */
+const scoped = (url: Pick<ListUrlState, 'project' | 'group'>, scope: string | null) => ({
+  scoped: scope,
+  project: scope ?? url.project,
+  group: scope === '' ? ('project' as const) : url.group,
+})
+
 /** The toast a command raises, with the next id so an old timer never dismisses a newer toast. */
 const startToast = (toastSeq: number, toast: { readonly message: string; readonly unarchive?: string }) => {
   const id = toastSeq + 1
@@ -1781,8 +1805,9 @@ const startToast = (toastSeq: number, toast: { readonly message: string; readonl
  */
 const makeThreadList = (compact: boolean) =>
   ThreadListDef.make({
-    init: $ =>
-      $.set({
+    init: $ => {
+      const opening = scoped(ListUrl.read(), scopedProject.current() ?? null)
+      return $.set({
         compact,
         startsThreads: !viewer.guest(),
         threads: [],
@@ -1792,11 +1817,12 @@ const makeThreadList = (compact: boolean) =>
         query: ListUrl.read().q,
         sort: ListUrl.read().sort,
         filter: ListUrl.read().filter,
-        group: ListUrl.read().group,
-        project: ListUrl.read().project,
+        group: opening.group,
+        project: opening.project,
+        scoped: opening.scoped,
         projectMenu: false,
         projectQuery: '',
-        projects: ListUrl.read().project === '' ? [] : [ListUrl.read().project],
+        projects: opening.project === '' ? [] : [opening.project],
         known: [],
         knownVersion: 0,
         counts: null,
@@ -1833,12 +1859,18 @@ const makeThreadList = (compact: boolean) =>
         selected: [],
         batch: null,
       }).run(
-        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, ListUrl.read().project)),
+        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, opening.project)),
         ReadClock.make(),
         ...(ListUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: ListUrl.read().q })]),
-      ),
+      )
+    },
     subscriptions: $ => [
       Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
+      // The page's project scope (VP7): while it is on, the bubbles choose the project instead of the picker.
+      Subscription.make(
+        'scoped-project',
+        scopedProject.switches(project => ThreadListMessage.ScopedProject({ project: project ?? null })),
+      ),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
       Subscription.make(
         'counts',
@@ -2107,8 +2139,15 @@ const makeThreadList = (compact: boolean) =>
         ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
       },
-      UrlState: ($, { q, sort, filter, group, project }) => {
+      ScopedProject: ($, { project }) => {
+        const next = scoped(ListUrl.read(), project)
+        const evolved = $.evolve({ ...next, projectMenu: false, projectQuery: '', selected: [] })
+        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model.filter, next.project)))
+      },
+      UrlState: ($, { q, sort, filter, ...url }) => {
         searchWriter.cancel()
+        // While the page's project scope is on, the bubbles choose the project, whatever the address bar's names.
+        const { group, project } = scoped(url, $.model.scoped)
         const next = $.evolve({
           query: q,
           sort,
@@ -2390,7 +2429,17 @@ const makeThreadList = (compact: boolean) =>
           .children(
             // The glyph's width: the second line starts where the title does, whatever it carries.
             h.span.class(styles.metaIndent).attr('aria-hidden', 'true'),
-            ...(project === '' || !spansProjects
+            // All in the page's project scope (VP12): each row carries its project's colour, the bubble's own.
+            ...(model.scoped === '' && thread.project !== null
+              ? [
+                  h.span
+                    .class(classes(styles.projectDot, viewToneOf(thread.project).solid))
+                    .attr('data-part', 'row-project-dot')
+                    .attr('data-tip', thread.project)
+                    .attr('aria-hidden', 'true'),
+                ]
+              : []),
+            ...(project === '' || !spansProjects || model.scoped === ''
               ? []
               : [
                   h.span
@@ -3770,7 +3819,8 @@ const makeThreadList = (compact: boolean) =>
           ),
           // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
-          !model.compact && h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
+          !model.compact &&
+            h.div.class(styles.toolbar).children(...(headNamesProject || model.scoped !== null ? [] : [projectPicker(), addProject()]), filtersMenu()),
           // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
           !!model.startsThreads &&
             h.div.class(styles.phoneOnly).children(

@@ -14,6 +14,19 @@ export const focusedThreadAttribute = 'data-focused-thread'
 export const scopedProjectAttribute = 'data-scoped-project'
 
 /**
+ * Whether the page's layout turns project scope on (views-and-projects VP4): present while `projectScope` is set on the
+ * layout shown, absent otherwise. The shell writes it from the layout; the project-scope plugin reads it to decide whether
+ * it writes the scoped project at all (`./scoped-project`, `pageScope`).
+ */
+export const layoutProjectScopeAttribute = 'data-layout-project-scope'
+
+/**
+ * The folder the focused new-thread tab opens in (its `params.project`), `''` for none or while a thread tab is focused:
+ * a new thread has no thread id to read its project from (VP9). The shell writes it beside the focused thread.
+ */
+export const focusedDraftProjectAttribute = 'data-focused-draft-project'
+
+/**
  * Who the page follows (owner round 40: presence avatars and follow mode), the participant id or `''` for nobody. The
  * shell writes it on `<html>` beside the focused thread; the watching chip reads it (`./following`) to mark the avatar
  * it follows and to make a second press stop.

@@ -117,6 +117,7 @@ export const pluginIslands = {
   '@notrecode/processes/ui/process-rows': () => import('@notrecode/processes/ui/process-rows'),
   '@notrecode/processes/ui/processes': () => import('@notrecode/processes/ui/processes'),
   '@notrecode/project-checks/ui/results-card': () => import('@notrecode/project-checks/ui/results-card'),
+  '@notrecode/project-scope/ui/bubbles': () => import('@notrecode/project-scope/ui/bubbles'),
   '@notrecode/project-scripts/ui/scripts-menu': () => import('@notrecode/project-scripts/ui/scripts-menu'),
   '@notrecode/prompt-stash/ui/prompts': () => import('@notrecode/prompt-stash/ui/prompts'),
   '@notrecode/relay/ui/devices': () => import('@notrecode/relay/ui/devices'),

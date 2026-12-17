@@ -733,6 +733,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"thread-titles","enabled":false,"conditional":false,"operations":["threads.suggestTitle"]},
   {"id":"artifacts","enabled":true,"conditional":false,"operations":["artifacts.*"]},
   {"id":"vision","enabled":false,"conditional":false,"operations":["vision.look"]},
+  {"id":"project-scope","enabled":false,"conditional":false,"operations":[]},
   {"id":"workstream","enabled":true,"conditional":false,"operations":["workstream.*"]},
   {"id":"workstream-github","enabled":false,"conditional":false,"operations":["workstream.*"]},
   {"id":"fleet","enabled":false,"conditional":false,"operations":["fleet.*","tests.*"]},

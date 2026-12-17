@@ -4,7 +4,13 @@ import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
+import {
+  focusedDraftProjectAttribute,
+  focusedThreadAttribute,
+  followingAttribute,
+  layoutProjectScopeAttribute,
+  scopedProjectAttribute,
+} from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -20,7 +26,8 @@ import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
-import type { ShellRegistry } from './shell-layout.ts'
+import { Regions, ShellRegions } from './regions.ts'
+import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -456,6 +463,19 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.following = model.follow !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
+    // Project scope (views-and-projects VP4, VP9): whether the layout turns it on, and the folder a focused new-thread tab
+    // opens in, which has no thread to read its project from. The project-scope plugin reads both; nothing else does.
+    // With no project column drawn (its plugin off, its item hidden) or the layout keeping scope off, no view follows a
+    // scoped project: the shell clears what the column last wrote, so each view shows its own picker again (VP4, VP7).
+    const projectColumn = Regions.drawnIds(options.registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length > 0
+    if (model.panels.layout.projectScope === true && projectColumn) document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
+    else {
+      document.documentElement.removeAttribute(layoutProjectScopeAttribute)
+      document.documentElement.removeAttribute(scopedProjectAttribute)
+    }
+    const draft =
+      ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined
+    document.documentElement.setAttribute(focusedDraftProjectAttribute, ShellLayout.projectOf(draft))
     // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
     document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
     const connected = model.status === 'connected'

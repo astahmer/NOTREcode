@@ -1072,6 +1072,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       },
       TypedMenuText: message => step({ ...model, menuText: message.value }),
       RequestedRailOrganize: () => step({ ...model, menu: null }),
+      SetProjectScope: ({ on }) => {
+        if ((model.layout.projectScope === true) === on) return step(model)
+        const { projectScope: _off, ...rest } = model.layout
+        return commit(model, on ? { ...model.layout, projectScope: true } : rest)
+      },
       ToggledDock: message =>
         commit(
           { ...model, menu: null },
