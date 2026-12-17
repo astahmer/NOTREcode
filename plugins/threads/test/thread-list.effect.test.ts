@@ -593,6 +593,32 @@ describe('the thread list row names its model', () => {
     }),
   )
 
+  it.effect('scene: Model logos off drops the maker mark, keeps the name while Model names is on, and with both off draws no model', () =>
+    Effect.gen(function* () {
+      const mirrored: Thread = { ...thread('cli', 2), createdBy: { id: 'agent:claude-code', kind: 'agent', installation: null } }
+      const s = yield* loadedScene([thread('a', 1), mirrored], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['a,cli', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), model: 'anthropic/claude-opus-5-5' }, fact('cli', false)] }),
+      )
+      const modelOf = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-model'))
+      listOption(s, 'display:modelLogos')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-maker')).toBeAbsent()
+      s.expect(modelOf('cli')).toBeAbsent()
+      listOption(s, 'display:modelNames')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(modelOf('a')).toHaveText('claude-opus-5-5')
+      s.expect(Locator.attr('data-maker')).toBeAbsent()
+      listOption(s, 'display:modelNames')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(modelOf('a')).toBeAbsent()
+      listOption(s, 'display:modelLogos')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.inside(Locator.attr('data-thread', 'a'), Locator.attr('data-maker', 'claude'))).toExist()
+    }),
+  )
+
   it.effect('scene: a row an agent started with no model of ours wears the agent’s logo, not its id beside the title', () =>
     Effect.gen(function* () {
       const mirrored: Thread = { ...thread('cli', 2), createdBy: { id: 'agent:claude-code', kind: 'agent', installation: null } }

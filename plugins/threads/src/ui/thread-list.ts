@@ -2164,6 +2164,8 @@ const ThreadListDef = Html.component({
     viewSubmenu: Schema.Literals(['', 'project', 'sort', 'group']),
     /** One line per row (the default) or a second line with what the run does or asks (`list-display.ts`). */
     dense: Schema.Boolean,
+    /** The maker's logo of the model a row last ran. */
+    modelLogos: Schema.Boolean,
     /** The model's name beside its maker's logo. */
     modelNames: Schema.Boolean,
     /** Every parent draws its subagents under it; `expandedParents` then holds the ones folded away. */
@@ -2281,6 +2283,7 @@ const makeThreadList = (compact: boolean) =>
         project: ListUrl.read().project,
         viewSubmenu: '',
         dense: readListDisplay().dense,
+        modelLogos: readListDisplay().modelLogos,
         modelNames: readListDisplay().modelNames,
         expandSubagents: readListDisplay().expandSubagents,
         icons: {},
@@ -2577,7 +2580,7 @@ const makeThreadList = (compact: boolean) =>
       SlowMore: ($, { cursor }) => ($.model.loadingMore && $.model.next === cursor ? $.evolve({ slowMore: true }) : $.evolve({})),
       OpenedViewSubmenu: ($, { submenu }) => $.evolve({ viewSubmenu: submenu }),
       ToggledDisplay: ($, { option }) => {
-        const display = { dense: $.model.dense, modelNames: $.model.modelNames, expandSubagents: $.model.expandSubagents, [option]: !$.model[option] }
+        const display = { dense: $.model.dense, modelLogos: $.model.modelLogos, modelNames: $.model.modelNames, expandSubagents: $.model.expandSubagents, [option]: !$.model[option] }
         // A new default for every parent: the rows opened or folded against the old one follow it again.
         const expandedParents = option === 'expandSubagents' ? [] : $.model.expandedParents
         return $.evolve({ ...display, expandedParents }).run(
@@ -2982,12 +2985,14 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      /** The maker's logo of the model the last turn ran, and its name when the View menu asks for names. */
+      /** The maker's logo of the model the last turn ran and its name, each as the View menu asks; neither draws nothing. */
       const modelMark = (thread: Thread) => {
+        if (!model.modelLogos && !model.modelNames) return []
         const model_ = model.facts[thread.id]?.model ?? ''
         // A mirrored CLI session has no turn of ours: its maker is the agent that made it (`agent:claude-code`).
         const agent = thread.createdBy.kind === 'agent' ? thread.createdBy.id.replace(/^agent:/, '') : ''
         if (model_ === '' && agent === '') return [h.span.class(styles.modelSlot).attr('aria-hidden', 'true')]
+        if (model_ === '' && !model.modelLogos) return []
         if (model_ === '')
           return [
             h.span
@@ -3003,7 +3008,7 @@ const makeThreadList = (compact: boolean) =>
             .attr('data-part', 'row-model')
             .attr('data-tip', [model_, account].filter(each => each !== '').join(' · '))
             .children(
-              ...routeIcons(h, { model: model_ }),
+              ...(model.modelLogos ? routeIcons(h, { model: model_ }) : []),
               ...(model.modelNames ? [h.span.class(classes(styles.modelName, truncate)).children(model_.slice(model_.indexOf('/') + 1))] : []),
             ),
         ]
@@ -3118,6 +3123,7 @@ const makeThreadList = (compact: boolean) =>
         ]
         const displays = [
           { value: 'dense', label: 'Compact rows', on: model.dense },
+          { value: 'modelLogos', label: 'Model logos', on: model.modelLogos },
           { value: 'modelNames', label: 'Model names', on: model.modelNames },
           { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
         ] as const
