@@ -80,6 +80,37 @@ describe('keeper', () => {
   )
 
   it.live(
+    "a turn whose folder is gone says so instead of the spawn's NotFound",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const host = yield* Host
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'keeper-' })
+        // A thread workspace removed behind NOTREcode's back (seen 2026-12-16: `jj workspace forget` plus the folder deleted).
+        const gone = path.join(home, 'thread-gone')
+        const refused = yield* KeeperClient.start(spawner, {
+          home,
+          runId: 'run-keeper-gone',
+          binary: '/bin/sh',
+          args: ['-c', 'echo one'],
+          cwd: gone,
+          env: { PATH: '/usr/bin:/bin' },
+          owner: { home, pid: host.pid },
+          attachTimeoutMs: 300,
+          listenTimeoutMs: 30_000,
+          cleanup: [],
+          account: null,
+          session: null,
+        }).pipe(Effect.flip)
+        assert.include(refused.message, `the folder this turn runs in is gone: ${gone}`)
+        assert.include(refused.hint, 'workspaces.remove')
+        assert.notInclude(refused.hint, 'Retry')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live(
     'a server that cannot record the launch never starts the CLI',
     () =>
       Effect.gen(function* () {
