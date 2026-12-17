@@ -9,28 +9,30 @@ const style = css.class({
   flex: 'none',
   display: 'grid',
   placeItems: 'center',
-  width: '14px',
+  // The design's status column: 8 px, the dots fill it and the check and cross spill over it.
+  width: '8px',
   height: '14px',
+  overflow: 'visible',
   color: 'success-ink',
   lineHeight: 'none',
   // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
   fontSize: 0,
-  '&::before': { content: 'attr(data-mark)', fontSize: 'xs', fontWeight: 'semibold' },
+  '&::before': { content: 'attr(data-mark)', fontWeight: 'semibold', $raw: { fontSize: '12px' } },
   '&[data-state="running"]::before, &[data-state="working"]::before': {
     content: '""',
-    width: '7px',
-    height: '7px',
+    width: '8px',
+    height: '8px',
     borderRadius: 'full',
     backgroundColor: 'accent',
   },
   // A run waiting on the person: the one mark that asks for something, so it alone wears a halo.
   '&[data-state="waiting"]::before': {
     content: '""',
-    width: '7px',
-    height: '7px',
+    width: '8px',
+    height: '8px',
     borderRadius: 'full',
     backgroundColor: 'warning',
-    $raw: { boxShadow: '0 0 0 3px color-mix(in srgb, var(--notre-color-warning) 28%, transparent)' },
+    $raw: { boxShadow: '0 0 0 3px color-mix(in srgb, var(--notre-color-warning) 16%, transparent)' },
   },
   '&[data-state="failed"]': { color: 'danger-ink' },
   // A phone's row is read at arm's length: a larger mark, and a waiting thread as a filled dot in the accent, the colour

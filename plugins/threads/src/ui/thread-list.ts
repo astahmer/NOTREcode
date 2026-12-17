@@ -1309,7 +1309,7 @@ const selectBase = {
 /** The open row's wash puts `fg-subtle` under 4.5:1 (4.21 light, 4.22 dark): its quiet text steps up to `fg-muted`. */
 const onActiveRow = { '[data-active="true"] &': { color: 'fg-muted' } } as const
 
-const ageBase = { minWidth: '24px', color: 'fg-subtle', fontSize: 'xs', textAlign: 'right', ...onActiveRow, fontVariantNumeric: 'tabular-nums' } as const
+const ageBase = { minWidth: '26px', color: 'fg-muted', fontSize: 'xs', textAlign: 'right', ...onActiveRow, fontVariantNumeric: 'tabular-nums' } as const
 
 const listBase = {
   position: 'relative',
@@ -1480,11 +1480,11 @@ const styles = {
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
-    borderRadius: 'md',
+    borderRadius: 'lg',
     _hover: { '&:not([data-active="true"]):not([data-open="true"])': { backgroundColor: 'bg-hover' } },
     '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
     // The open thread is a filled card with a hairline edge, as the Doop sidebar draws it (owner 2026-12-17).
-    '&[data-active="true"]': { backgroundColor: 'bg-active', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border', outlineOffset: '-1px' },
+    '&[data-active="true"]': { backgroundColor: 'bg-active', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border-strong', outlineOffset: '-1px' },
     // A phone's swipe toward the start (`rowSwipe`, the shell's `row-press.ts`): the list keeps the vertical scroll, the
     // row follows the finger, and the uncovered end names the action, filled once a lift would run it.
     phone: {
@@ -1605,7 +1605,7 @@ const styles = {
     alignItems: 'flex-start',
     paddingBlock: 0,
     paddingRight: 0.5,
-    '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: 'md' },
+    '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: 'lg' },
   }),
   hitSelect: css.class(selectBase, {
     flexDirection: 'column',
@@ -1635,12 +1635,22 @@ const styles = {
   hostDotUp: css.class({ backgroundColor: 'success' }),
   hostDotDown: css.class({ backgroundColor: 'fg-subtle' }),
   // A subagent's row under its parent: one step in, on a tree line from the parent's glyph with an elbow into its own.
+  // The design's elbow: the row sits 30 px in, and a rounded corner runs from the row above into its own middle.
   nested: css.class({
-    $raw: { paddingLeft: '18px' },
-    '&::before': { content: '""', position: 'absolute', left: '12px', top: 0, bottom: 0, width: '1px', backgroundColor: 'border-strong' },
-    '&::after': { content: '""', position: 'absolute', left: '12px', top: '16px', width: '8px', height: '1px', backgroundColor: 'border-strong' },
-    '&[data-last="true"]::before': { bottom: 'auto', height: '16px' },
-    phone: { '&::after': { top: '22px' }, '&[data-last="true"]::before': { height: '22px' } },
+    $raw: { marginLeft: '30px' },
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      left: '-8px',
+      width: '14px',
+      borderLeftWidth: '1px',
+      borderBottomWidth: '1px',
+      borderLeftStyle: 'solid',
+      borderBottomStyle: 'solid',
+      borderColor: 'border-strong',
+      pointerEvents: 'none',
+      $raw: { top: '-17px', height: 'calc(50% + 17px)', borderBottomLeftRadius: '6px' },
+    },
   }),
   // A subagent's own subagent: one step further in, its tree line from its parent's glyph.
   nestedDeeper: css.class({
@@ -1845,7 +1855,13 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
   }),
-  sectionHeader: css.class({ marginTop: 1.5, '&:first-child': { marginTop: 0.5 } }),
+  sectionHeader: css.class({
+    color: 'fg-muted',
+    fontWeight: 'semibold',
+    lineHeight: 'none',
+    $raw: { minHeight: 'auto', paddingTop: '14px', paddingBottom: '6px' },
+    phone: { $raw: { minHeight: '44px', paddingTop: 0, paddingBottom: 0 } },
+  }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   // A project header: the toggle takes the row, its actions sit at the end (the toggle never holds a button).
   projectHead: css.class({
