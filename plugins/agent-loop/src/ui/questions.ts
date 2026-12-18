@@ -10,7 +10,8 @@ import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { srOnly } from '@notrecode/web-plugin/design'
-import { Identity, Meta } from '@notrecode/web-plugin/identity'
+import { Meta } from '@notrecode/web-plugin/identity'
+import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
@@ -370,8 +371,8 @@ const styles = {
   frame: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, overflowY: 'auto' }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   /** A group's header ("Needs you 3"): the state said once, not on every row under it. */
-  // "○ Needs you 3 · 1 new since Mon 12:44": the new-dot gutter stays empty, the glyph sits in the avatars' column and the
-  // words start on the questions' text edge, so a dot in the gutter never makes a header look pushed in.
+  // "○ Needs you 3 · 1 new since Mon 12:44": the glyph sits in the rows' mark column and the words start on the questions'
+  // text edge.
   group: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -393,7 +394,7 @@ const styles = {
     margin: 0,
     paddingTop: 1.5,
     paddingBottom: 0.5,
-    paddingInlineStart: '44px',
+    paddingInlineStart: '16px',
     fontSize: '2xs',
     fontWeight: 'normal',
     color: 'fg-subtle',
@@ -419,8 +420,6 @@ const styles = {
   subgroupList: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
   groupCount: css.class({ marginInlineStart: '4px', color: 'fg-muted', fontWeight: 'medium', fontVariantNumeric: 'tabular-nums' }),
   groupNew: css.class({ display: 'inline-flex', alignItems: 'baseline', color: 'fg-subtle', fontWeight: 'normal' }),
-  /** The header glyph's column: the avatars' 20 px and their 8 px to the words. */
-  glyphCell: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: '20px', marginInlineEnd: '8px' }),
   /** The rows' mark column: 16 px, the group's state glyph or a row's new dot centred in it. */
   markCell: css.class({
     display: 'inline-flex',
@@ -429,8 +428,6 @@ const styles = {
     flex: 'none',
     width: '16px',
     alignSelf: 'stretch',
-    // The open row's box starts at the gutter's end: its dot steps back over the 16 px and the hairline, outside the box.
-    '[data-open="true"] > button > &': { marginInlineStart: '-17px' },
   }),
   // DESIGN's state marks, one per group: a check is done, a ring is everything else; the new dot is the header's only colour.
   groupMark: css.class({
@@ -448,9 +445,6 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    // The open row is one bounded block on the rows' own edges: its question, answer area and actions in one hairline.
-    // Its box starts past the dot gutter, so a new dot hangs outside the hairline instead of on it.
-    '&[data-open="true"]': { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'md', marginBlock: 0.5, marginInlineStart: '16px' },
   }),
   // Two lines, 44-48 px: the question, then who asked, where, when and the state, one short text block.
   rowHead: css.class({
@@ -471,8 +465,6 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
     '[data-open="true"] > &': { _hover: { backgroundColor: 'transparent' } },
   }),
-  /** Who asked, at a glance: the shared identity tile (`Identity`), its gap to the words. */
-  avatar: css.class({ marginInlineEnd: '8px' }),
   author: css.class({ color: 'fg', fontWeight: 'semibold' }),
   /** A 6 px dot hanging in the gutter left of a new row: the row's words keep the header's text edge. */
   newDot: css.class({
@@ -491,8 +483,7 @@ const styles = {
     overflow: 'hidden',
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
-    // The head trims a long question to keep the row rhythm; the open row shows every word in place.
-    '&[data-open="true"]': { whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', overflowWrap: 'anywhere' },
+    // The head trims a long question to one line; the open row's body shows it whole.
     // A phone has no state column to spare: the title wraps instead of losing its end.
     phone: { whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', overflowWrap: 'anywhere' },
   }),
@@ -526,10 +517,8 @@ const styles = {
     '&[data-tone="waiting"]': { color: 'warning' },
     '&[data-tone="history"]': { color: 'fg-subtle' },
   }),
-  // The open row's body starts at the question's own text edge.
   // The open row's body starts on the question's text edge, past the 16 px mark column.
-  // The open row's box starts 17 px in (the gutter and its hairline), so 27 px more is the questions' 44 px text edge.
-  body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInlineStart: '27px', paddingInlineEnd: '12px', paddingBottom: 1.5 }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInlineStart: '16px', paddingBottom: 1.5 }),
   answeredBy: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', margin: 0, fontSize: '2xs', color: 'fg-muted' }),
   /** The answer, set off by a quote rule (GitHub's blockquote), not an arrow: the strongest line of a settled row. */
   quote: css.class({
@@ -561,7 +550,7 @@ const styles = {
   }),
   notice: css.class({ fontSize: '2xs', color: 'fg-muted' }),
   /** The list's last line: how many rows it showed and what the other tabs hold, so a short tab ends instead of trailing off. */
-  tally: css.class({ margin: 0, paddingTop: 1.5, paddingInlineStart: '44px', fontSize: '2xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  tally: css.class({ margin: 0, paddingTop: 1.5, paddingInlineStart: '16px', fontSize: '2xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   /** Another tab's count in the tally: a quiet link to that tab, underlined on hover. */
   tallyLink: css.class({
     padding: 0,
@@ -881,10 +870,9 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const reads = (model.url.thread === '' ? fresh.map(row => baselineOf(row.threadId)) : [baselineOf(model.url.thread)]).filter(at => at !== null)
       return reads.length === 0 ? '' : ` since ${TextKit.moment({ at: Math.min(...reads), now: model.now })}`
     }
-    // A group's or a subgroup's glyph, in the avatars' column: the dot gutter before it stays empty, as on the rows.
+    // A group's glyph, in the rows' mark column, where a row's new dot sits.
     const glyphView = (mark: 'check' | 'ring', className: string) => [
-      h.span.class(styles.markCell).attr('aria-hidden', 'true'),
-      h.span.class(styles.glyphCell).attr('aria-hidden', 'true').children(h.span.class(className).attr('data-questions-mark', mark)),
+      h.span.class(styles.markCell).attr('aria-hidden', 'true').children(h.span.class(className).attr('data-questions-mark', mark)),
     ]
     // "Earlier" is a subgroup of its group: a quiet label and its count over the rows it holds, nested in the list.
     // A header's press folds what it holds, as the thread list's sections fold: a chevron that turns, the rows gone.
@@ -928,7 +916,6 @@ export const QuestionsNoDeps = QuestionsDef.make({
       const fresh = isNew(row)
       const age = ageOf(row, expanded)
       const asker = QuestionNames.asker(row, model.board?.viewer ?? '')
-      const identity = Identity.of(row.direction === 'me-asked' ? (model.board?.viewer ?? '') : (row.participant ?? asker))
       return h.li
         .key(row.id)
         .class(styles.row)
@@ -949,17 +936,9 @@ export const QuestionsNoDeps = QuestionsDef.make({
                 .attr('aria-hidden', 'true')
                 .children(h.span.class(styles.newDot).attr('data-question-new', fresh ? 'true' : 'false')),
               fresh && h.span.class(srOnly).children('New'),
-              h.span
-                .class(`${identity.className} ${styles.avatar}`)
-                .attr('aria-hidden', 'true')
-                .attr('data-question-avatar', '')
-                .attr('data-agent', identity.agent ? 'true' : undefined)
-                .children(asker.slice(0, 1)),
               h.span.class(styles.rowText).children(
-                h.span
-                  .class(styles.question)
-                  .attr('data-open', expanded ? 'true' : 'false')
-                  .children(row.text),
+                // Open, the body shows the question whole; folded, one line of it with its inline Markdown.
+                !expanded && h.span.class(styles.question).children(...InlineMarkdown(h, row.text.replace(/\s*\n\s*/gu, ' '))),
                 // Folded, an answered row still says what was decided; open, its quote below says it whole.
                 !(row.answer === null || expanded) && h.span.class(styles.preview).attr('data-question-preview', '').children(answerWordsOf(row.answer)),
                 h.span
@@ -989,10 +968,11 @@ export const QuestionsNoDeps = QuestionsDef.make({
             ),
           expanded
             ? h.div.class(styles.body).children(
+                h.div.attr('data-question-text', '').children(...QuestionAnswer.rich(h, { text: row.text, label: 'Question preview' })),
                 row.answer === null
                   ? row.detail === ''
                     ? null
-                    : h.p.class(styles.detail).children(row.detail)
+                    : h.p.class(styles.detail).children(...InlineMarkdown(h, row.detail))
                   : h.p.class(styles.quote).attr('data-question-quote', '').children(answerWordsOf(row.answer)),
                 // One line under an answer: who answered, when, and the work it points at ("You answered · now · commit 373bd54b").
                 !(row.answer === null && row.links.length === 0) &&

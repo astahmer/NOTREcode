@@ -69,7 +69,7 @@ const row = (over: Partial<QuestionRow> & Pick<QuestionRow, 'id' | 'text' | 'sta
 const rows: ReadonlyArray<QuestionRow> = [
   row({
     id: 'q:bbbbbbbb',
-    text: 'Ship on Friday?',
+    text: 'Ship on **Friday**?',
     status: 'open',
     detail: 'Open · reply ready: yes',
     mark: 'waiting',
@@ -291,14 +291,19 @@ describe('Questions panel', () => {
         // "Needs you" is said once, in the group's header, never again on each row under it.
         .expect(Locator.attr('data-questions-group', 'needs'))
         .toHaveText(/^Needs you1/u)
-        // The row leads with its asker's initial (an agent's mark is dashed) and no chevron: the whole row opens.
+        // The row leads with its state mark only: the asker is named in the meta line, never in an avatar column (2026-12-18).
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         // An open row ends its meta line on how long it has waited, a date on every row, never a blank column.
         .toHaveText(/(?:waiting|·)?\S*$/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-age')))
         .toHaveText(/\S/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-avatar')))
-        .toHaveAttribute('data-agent', 'true')
+        .toBeAbsent()
+        // Agent text is markdown: the question renders it with the chat's renderer, never the raw stars (2026-12-18).
+        .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.tag('strong')))
+        .toHaveText('Friday')
+        .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .toHaveText(/^(?!.*\*\*).*Friday/su)
         .expect(Locator.attr('data-question-meta'))
         .toHaveText(/^coder(?:(?!coder).)*$/u)
         // The tabs are the one control: nothing folds inside a tab, and no second header repeats the tab.
@@ -311,7 +316,7 @@ describe('Questions panel', () => {
         .resolve(questionsUrl.writing, undefined)
         // A folded answered row still says what was decided, its meta who answered and the age column since: who · when · state.
         .expect(Locator.attr('data-question-row', 'q:aaaaaaaa'))
-        .toHaveText(/^cKeep the old API\?nocoder.*alice answered$/u)
+        .toHaveText(/^Keep the old API\?nocoder.*alice answered$/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:aaaaaaaa'), Locator.attr('data-question-preview')))
         .toHaveText('no')
         .expect(Locator.attr('data-question-row', 'a:ak000001'))
@@ -547,6 +552,25 @@ describe('Questions panel', () => {
         .resolve(LoadBoard, QuestionsMessage.Loaded({ board }))
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
         .toBeAbsent()
+    }),
+  )
+
+  // The kit radio emits nothing for the value already picked, so a picked answer could not be taken back (2026-12-18).
+  it.effect('scene: clicking the picked choice again clears it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-question-row', 'q:bbbbbbbb'))
+        .expectHas(questionsUrl.save({ ...questionsUrl.defaults, item: 'q:bbbbbbbb' }))
+        .resolve(questionsUrl.writing, undefined)
+        .expectMount(PluginComposer.Completion({}))
+        .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
+        .expect(Locator.attr('data-question-choice', 'no'))
+        .toHaveAttribute('aria-checked', 'true')
+        .click(Locator.attr('data-question-choice', 'no'))
+        .expect(Locator.attr('data-question-choice', 'no'))
+        .toHaveAttribute('aria-checked', 'false')
+        .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
+        .toHaveAttribute('disabled', '')
     }),
   )
 

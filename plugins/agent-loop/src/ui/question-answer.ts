@@ -367,13 +367,16 @@ export class QuestionAnswer {
                 QuestionAnswer.choiceRow(h, {
                   id: options.id,
                   option,
-                  row: button =>
-                    group
+                  row: button => {
+                    const radio = group
                       .radio({ element: button, value: option.label })
                       .children(
                         group.indicator({ element: h.span.class(classes(choiceMark.radio, styles.mark)), value: option.label, keepMounted: true }),
                         QuestionAnswer.choiceBody(h, option),
-                      ),
+                      )
+                    // The kit radio emits nothing for the value already picked, so the picked choice's own click clears it.
+                    return options.draft.selected[0] === option.label ? radio.on('click', options.onChoice(option.label)) : radio
+                  },
                 }),
               ),
             ),
