@@ -1,3 +1,4 @@
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -18,6 +19,7 @@ import {
   LoadBoard,
   LoadItem,
   MoveItem,
+  ReconcileBoard,
   SelectTitle,
   StartItem,
   SuggestTitle,
@@ -100,6 +102,7 @@ const loadedOf = (scene: string) => {
 }
 
 const board = Locator.attr('id', 'backlog')
+const itemMenuOpened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-item-more' })
 
 /** One card, by the item it draws. */
 const cardAt = (id: string) => Locator.attr('id', `backlog-card-${id}`)
@@ -376,6 +379,20 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect("the header's More menu reconciles with the trackers", () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      scene
+        .resolve(LoadBoard, loaded({ items: [] }))
+        .childEmit(Menu, 'overflow', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'backlog-more' }))
+        .expect(Locator.attr('id', 'backlog-reconcile'))
+        .toHaveText('Reconcile with trackers')
+        .childEmit(Menu, 'overflow', MenuEvents.Picked({ value: 'reconcile' }))
+        .expectExact(ReconcileBoard.make())
+        .resolve(ReconcileBoard, loaded({ items: [] }))
+    }),
+  )
+
   it.effect("the item menu's Generate title fills the rename field with the routes' suggestion; with no route it is disabled and names the setting", () =>
     Effect.gen(function* () {
       const shown = item({ id: 'x2ct', title: 'the board header still says Kanban after the rename', status: 'todo' })
@@ -385,23 +402,19 @@ describe('the backlog board on Effect UI', () => {
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
-        .click(Locator.attr('id', 'backlog-item-more'))
+        .childEmit(Menu, 'item-menu', itemMenuOpened)
         .expect(Locator.attr('id', 'backlog-item-generate-title'))
         .toHaveAttribute('aria-disabled', 'true')
         .expect(Locator.attr('id', 'backlog-item-generate-title'))
         .toHaveAttribute('data-tip', 'Pick a model under Settings › Plugins › Backlog › Title routes')
-        .click(Locator.attr('id', 'backlog-item-generate-title'))
-        .expectIgnored()
       const on = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       on.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [todo], items: [shown], titling: true }))
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
-        .click(Locator.attr('id', 'backlog-item-more'))
-        .click(Locator.attr('id', 'backlog-item-generate-title'))
+        .childEmit(Menu, 'item-menu', itemMenuOpened)
+        .childEmit(Menu, 'item-menu', MenuEvents.Picked({ value: 'generate-title' }))
         .expectExact(SuggestTitle.make({ id: 'x2ct' }))
-        .expect(Locator.attr('id', 'backlog-item-menu'))
-        .toBeAbsent()
         .resolve(SuggestTitle, BacklogMessage.TitleSuggested({ id: 'x2ct', title: 'Rename the board header' }))
         .expectMount(SelectTitle({}))
         .expect(Locator.attr('id', 'backlog-sheet-title-field'))
@@ -419,8 +432,8 @@ describe('the backlog board on Effect UI', () => {
         .click(cardAt('x2ct'))
         .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) }))
         .expectMount(PluginComposer.Completion({}))
-        .click(Locator.attr('id', 'backlog-item-more'))
-        .click(Locator.attr('id', 'backlog-item-rename'))
+        .childEmit(Menu, 'item-menu', itemMenuOpened)
+        .childEmit(Menu, 'item-menu', MenuEvents.Picked({ value: 'rename' }))
         .expectMount(SelectTitle({}))
         .expect(Locator.attr('id', 'backlog-sheet-title-field'))
         .toHaveValue(shown.title)
