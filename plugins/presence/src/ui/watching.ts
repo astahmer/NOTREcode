@@ -21,6 +21,7 @@ import {
 } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
 import { PageReads } from './page-reads.ts'
+import { PresentPage } from './present.ts'
 
 const { agentToneOf, fillOf, initials, isAgent, isPersonColor, labelOf } = Avatar
 
@@ -61,6 +62,12 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   /** The page started or stopped following someone (`''`: nobody). */
   FollowingChanged: { participant: Schema.String },
   WidthChanged: { narrow: Schema.Boolean },
+  /** Present (M12): this tab's Present, Stop or Escape; the page hears it and every chip turns. */
+  PressedPresent: { on: Schema.Boolean },
+  /** The page started or stopped presenting (this chip, another, the palette). */
+  PresentingChanged: { on: Schema.Boolean },
+  /** "Not now" to one presenter's banner, for that presentation. */
+  PressedIgnore: { participant: Schema.String },
 })
 export type WatchingMessage = typeof WatchingMessage.Type
 
@@ -99,7 +106,14 @@ export class Watch extends Command.Service<Watch>()('presence-watching/Watch', {
         Effect.sleep(Duration.millis(delayMillis)).pipe(
           Effect.andThen(
             Effect.suspend(() =>
-              client.invoke(presenceWatch, { thread, via: 'web', session, focus: PageReads.focusNow(), following: following === '' ? null : following }),
+              client.invoke(presenceWatch, {
+                thread,
+                via: 'web',
+                session,
+                focus: PageReads.focusNow(),
+                following: following === '' ? null : following,
+                presenting: PresentPage.now(),
+              }),
             ),
           ),
           Effect.match({
@@ -124,7 +138,14 @@ export class Announce extends Command.Service<Announce>()('presence-watching/Ann
 
       return ({ session, following }) =>
         Effect.suspend(() =>
-          client.invoke(presenceWatch, { thread, via: 'web', session, focus: PageReads.focusNow(), following: following === '' ? null : following }),
+          client.invoke(presenceWatch, {
+            thread,
+            via: 'web',
+            session,
+            focus: PageReads.focusNow(),
+            following: following === '' ? null : following,
+            presenting: PresentPage.now(),
+          }),
         ).pipe(
           Effect.match({
             onSuccess: answer => WatchingMessage.Changed({ view: viewOf(answer) }),
@@ -145,6 +166,14 @@ export class Leave extends Command.Service<Leave>()('presence-watching/Leave', {
       return ({ session }) => client.invoke(presenceLeave, { thread, session }).pipe(Effect.ignore, Effect.as(WatchingMessage.Left()))
     }),
   )
+}
+
+/** Starts or ends presenting for the whole page (`ui/present.ts`): every chip hears it, this one at once. */
+export class PublishPresent extends Command.Service<PublishPresent>()('presence-watching/PublishPresent', {
+  args: { on: Schema.Boolean },
+  success: WatchingMessage,
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(({ on }) => PresentPage.publish(on).pipe(Effect.as(WatchingMessage.PresentingChanged({ on })))))
 }
 
 /** Whether the caller shares where it is, so the switch starts from the server's answer, not a guess. */
@@ -219,6 +248,10 @@ const WatchingModel = Schema.Struct({
   /** Who the page follows (`''`: nobody). */
   following: Schema.String,
   narrow: Schema.Boolean,
+  /** Whether this page presents (M12). */
+  presenting: Schema.Boolean,
+  /** Presenters whose banner this tab dismissed; one that stops presenting leaves, so its next presentation asks again. */
+  ignored: Schema.Array(Schema.String),
 })
 type WatchingModel = typeof WatchingModel.Type
 
@@ -244,6 +277,10 @@ const age = (ms: number) => {
 /** Everyone but the viewer (any of their tabs): alone on a thread, the chip shows nothing. */
 const othersOf = (view: PresenceView, self: string) => view.watchers.filter(watcher => watcher.participant !== self)
 const distinct = (watchers: ReadonlyArray<Watcher>) => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
+/** The participants presenting in a view, any of their tabs. */
+const presentersOf = (view: PresenceView) => new Set(view.watchers.filter(watcher => watcher.presenting).map(watcher => watcher.participant))
+/** A dismissal lasts one presentation: a presenter that stopped is asked about again next time. */
+const stillIgnored = (ignored: ReadonlyArray<string>, view: PresenceView) => ignored.filter(participant => presentersOf(view).has(participant))
 
 /** Where a watcher is, as words: `message 3` in the thread panel, `<panel> · <anchor>` anywhere else. */
 const whereOf = (watcher: Watcher) => {
@@ -368,6 +405,39 @@ const styles = {
     whiteSpace: 'nowrap',
   }),
   followedByNarrow: css.class({ maxWidth: '120px' }),
+  /** Present (M12): the banner and the presenter's own "Presenting · Stop", a pill in the presenter's colour. */
+  presenting: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    marginRight: 0.75,
+    paddingInline: 0.75,
+    height: '24px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'full',
+    color: 'fg',
+    fontSize: '2xs',
+    whiteSpace: 'nowrap',
+  }),
+  presentTone: {
+    cobalt: css.class({ borderColor: 'accent', color: 'accent' }),
+    green: css.class({ borderColor: 'success', color: 'success' }),
+    ink: css.class({ borderColor: 'fg', color: 'fg' }),
+  },
+  presentWho: css.class({ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  presentButton: css.class({
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'sans',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+    textDecoration: 'underline',
+    cursor: 'pointer',
+  }),
 }
 
 /** The tile's fill and, when followed, its ring: the agent's tone, the person's colour, else the quiet grey. */
@@ -404,6 +474,8 @@ export const WatchingNoDeps = WatchingDef.make({
       asked: [],
       following,
       narrow: false,
+      presenting: PresentPage.now(),
+      ignored: [],
     }).run(Watch.make({ session, delayMillis: 0, following }))
   },
   update: {
@@ -411,12 +483,14 @@ export const WatchingNoDeps = WatchingDef.make({
     ListClosed: $ => $.evolve({ open: false }),
     VisibilityRead: ($, { shareWhere }) => $.evolve({ shareWhere }),
     ToggledVisibility: $ => $.run(SetVisibility.make({ where: $.model.shareWhere !== true })),
-    VisibilitySet: ($, { shareWhere }) => $.evolve({ shareWhere, error: null }),
+    // Hiding where ends presenting (M12): the page stops, not only this lease.
+    VisibilitySet: ($, { shareWhere }) =>
+      $.evolve({ shareWhere, error: null }).run(...(!shareWhere && $.model.presenting ? [PublishPresent.make({ on: false })] : [])),
     VisibilityFailed: ($, { error }) => $.evolve({ error }),
     // A heartbeat that landed after the tab was hidden renewed the lease: leave again, schedule nothing.
     Seen: ($, { answer }) => {
       if ($.model.hidden) return $.run(Leave.make({ session: $.model.session }))
-      const next = { ...$.model, view: viewOf(answer), self: answer.self.participant, error: null }
+      const next = { ...$.model, view: viewOf(answer), self: answer.self.participant, error: null, ignored: stillIgnored($.model.ignored, viewOf(answer)) }
       const colors = askColors(next)
       const beat = Watch.make({ session: $.model.session, delayMillis: answer.heartbeatMillis, following: $.model.following })
       return $.set({ ...next, asked: colors.asked }).run(beat, ...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
@@ -424,7 +498,9 @@ export const WatchingNoDeps = WatchingDef.make({
     Changed: ($, { view }) => {
       if ($.model.hidden) return $
       const colors = askColors({ ...$.model, view })
-      return $.evolve({ view, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
+      return $.evolve({ view, asked: colors.asked, ignored: stillIgnored($.model.ignored, view) }).run(
+        ...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]),
+      )
     },
     Failed: ($, { error }) => $.evolve({ error }),
     Hidden: $ => ($.model.hidden ? $ : $.evolve({ hidden: true, open: false }).run(Leave.make({ session: $.model.session }))),
@@ -437,6 +513,14 @@ export const WatchingNoDeps = WatchingDef.make({
         ? $.evolve({ following: participant })
         : $.evolve({ following: participant }).run(Announce.make({ session: $.model.session, following: participant })),
     WidthChanged: ($, { narrow }) => $.evolve({ narrow, open: false }),
+    PressedPresent: ($, { on }) => $.evolve({ open: false }).run(PublishPresent.make({ on })),
+    // The lease says so at once (a hidden tab says it when shown again), so everyone else's banner comes or goes now.
+    PresentingChanged: ($, { on }) => {
+      if ($.model.presenting === on) return $
+      const turned = $.evolve({ presenting: on })
+      return $.model.hidden ? turned : turned.run(Announce.make({ session: $.model.session, following: $.model.following }))
+    },
+    PressedIgnore: ($, { participant }) => $.evolve({ ignored: [...$.model.ignored, participant] }),
     // The followed one's press stops; any other follows them, in their colour for the frame.
     PressedFollow: ($, { participant, name }) => {
       const closed = $.evolve({ open: false })
@@ -452,6 +536,9 @@ export const WatchingNoDeps = WatchingDef.make({
     Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => WatchingMessage.FollowingChanged({ participant })))),
     Subscription.make('visibility', PageReads.tabVisibility.pipe(Stream.map(hidden => (hidden ? WatchingMessage.Hidden() : WatchingMessage.Shown())))),
     HtmlSubscription.onMediaQuery(narrowQuery, narrow => WatchingMessage.WidthChanged({ narrow })),
+    // Present (M12): the page's presenting, from any chip or the palette; Escape is listened to only while presenting.
+    Subscription.make('presenting', PresentPage.changes.pipe(Stream.map(on => WatchingMessage.PresentingChanged({ on })))),
+    model.presenting && Subscription.make('present-escape', PresentPage.escapes.pipe(Stream.map(() => WatchingMessage.PressedPresent({ on: false })))),
     // A page that cannot follow `presence.changed` ends it quietly: the heartbeat still answers every `heartbeatMillis`.
     !model.hidden &&
       Subscription.make(
@@ -475,7 +562,28 @@ export const WatchingNoDeps = WatchingDef.make({
     if (model.view === null || model.self === null) return h.span.attr('data-presence', 'reading')
     const self = model.self
     const others = othersOf(model.view, self)
-    if (others.length === 0) return h.span.attr('data-presence', 'alone')
+    // The presenter's own header (M12): "Presenting · Stop"; Stop is a follow control, and Escape ends it too.
+    const presentingSelf = model.presenting
+      ? [
+          h.span
+            .attr('data-presence', 'presenting-self')
+            .attr('role', 'status')
+            .class(styles.presenting)
+            .children(
+              h.span.attr('data-part', 'present-label').children('Presenting'),
+              h.span.attr('aria-hidden', 'true').children('·'),
+              h.button
+                .attr('type', 'button')
+                .attr('data-part', 'present-stop')
+                .attr('data-follow-control', '')
+                .attr('aria-label', 'Stop presenting')
+                .class(styles.presentButton)
+                .on('click', WatchingMessage.PressedPresent({ on: false }))
+                .children('Stop'),
+            ),
+        ]
+      : []
+    if (others.length === 0) return h.span.attr('data-presence', 'alone').children(...presentingSelf)
     const people = distinct(others)
     const count = `${String(model.view.watching)} watching`
     const named = (watcher: Watcher) => withOrigin(labelOf(watcher), watcher)
@@ -574,12 +682,63 @@ export const WatchingNoDeps = WatchingDef.make({
                 }),
               ),
           ]
+    // Present, in the people list (M12); a person hiding where cannot present, so the row says why instead.
+    const presentRow = h.li.key('presence-present').children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', 'present')
+        .attr('disabled', model.shareWhere === false && !model.presenting ? '' : undefined)
+        .attr('aria-pressed', model.presenting ? 'true' : 'false')
+        .class(classes(styles.row, styles.follow))
+        .on('click', WatchingMessage.PressedPresent({ on: !model.presenting }))
+        .children(
+          h.span.class(styles.name).children(model.presenting ? 'Stop presenting' : 'Present'),
+          h.span.class(styles.meta).children(model.presenting ? 'Esc' : model.shareWhere === false ? 'Show where you are to present' : 'Others can follow you'),
+        ),
+    )
     const list = h.div.class(styles.list).children(
       h.ul
         .attr('aria-label', 'Watching this thread')
         .class(styles.rows)
-        .children(...others.map(row), ...visibilityRow),
+        .children(...others.map(row), presentRow, ...visibilityRow),
     )
+    // Everyone else is offered the presenter's view, never made to follow (D7): Follow is the people list's follow, Ignore
+    // dismisses this presentation. A page that already follows the presenter is not asked.
+    const presenter = people.find(watcher => watcher.presenting && !model.ignored.includes(watcher.participant) && !followed(watcher))
+    const presenterColor = presenter === undefined ? undefined : model.colors[presenter.participant]
+    const banner =
+      presenter === undefined
+        ? []
+        : [
+            h.span
+              .attr('data-presence', 'presenting')
+              .attr('role', 'status')
+              .attr('data-color', presenterColor ?? '')
+              .class(classes(styles.presenting, isPersonColor(presenterColor) && styles.presentTone[presenterColor]))
+              .children(
+                h.span
+                  .attr('data-part', 'present-who')
+                  .class(styles.presentWho)
+                  .children(`${named(presenter)} is presenting`),
+                h.span.attr('aria-hidden', 'true').children('·'),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-part', 'present-follow')
+                  .attr('data-follow-control', '')
+                  .attr('aria-label', `Follow ${named(presenter)}`)
+                  .class(styles.presentButton)
+                  .on('click', WatchingMessage.PressedFollow({ participant: followIdOf(presenter), name: named(presenter) }))
+                  .children('Follow'),
+                h.span.attr('aria-hidden', 'true').children('/'),
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-part', 'present-ignore')
+                  .attr('aria-label', `Ignore ${named(presenter)}’s presentation`)
+                  .class(styles.presentButton)
+                  .on('click', WatchingMessage.PressedIgnore({ participant: presenter.participant }))
+                  .children('Ignore'),
+              ),
+          ]
     // Figma tells the person followed; so does the header, beside the avatars. Any of a person's tabs may be the one
     // following: read every session, then name each person once.
     const followers = distinct(others.filter(watcher => watcher.following === self))
@@ -597,6 +756,8 @@ export const WatchingNoDeps = WatchingDef.make({
       .attr('data-presence', 'watching')
       .class(styles.wrap)
       .children(
+        ...presentingSelf,
+        ...banner,
         ...followedBy,
         // The kit's Popover, the page's one popover contract (golden rule 15): a press on the stack, outside it or Escape
         // asks to close, and the focus goes back to the stack.
@@ -653,7 +814,9 @@ export const WatchingNoDeps = WatchingDef.make({
 })
 
 export const Watching = WatchingNoDeps.pipe(
-  Component.provide([Watch.layer, Announce.layer, Leave.layer, ReadVisibility.layer, SetVisibility.layer, ResolveColors.layer], { local: true }),
+  Component.provide([Watch.layer, Announce.layer, Leave.layer, ReadVisibility.layer, SetVisibility.layer, ResolveColors.layer, PublishPresent.layer], {
+    local: true,
+  }),
 )
 
 export default { component: Watching, events: IslandEvents } satisfies IslandModule

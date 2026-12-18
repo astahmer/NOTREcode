@@ -28,3 +28,30 @@ export const rowAvatars = {
   title: 'Who is here',
   source: { _tag: 'Island', module: '@notrecode/presence/ui/row-avatars' },
 } satisfies UiContribution
+
+/**
+ * Present (M12, spotlight) as a typed page command: the palette's Present and Stop presenting tell this page's watching
+ * chips (`notre:presence.present`, `ui/present.ts`), as the chip's own Present and Stop do. Everyone else on the thread is
+ * offered to follow, never made to (D7). A person presents; an agent is refused (`human`).
+ */
+export const presentCommand = {
+  _tag: 'PageCommand',
+  plugin: 'presence',
+  id: 'page.presence.present',
+  title: 'Present',
+  description:
+    'Starts or stops presenting this thread: everyone else on it sees "<you> is presenting · Follow / Ignore", and those who follow are taken along to each thread you open. Escape or Stop ends it, and so does hiding where you are.',
+  input: {
+    type: 'object',
+    properties: { on: { type: 'boolean', description: '`true` starts presenting, `false` stops.' } },
+    required: ['on'],
+    additionalProperties: false,
+  },
+  authority: 'human',
+  needsThread: true,
+  run: { _tag: 'PageEvent', event: 'notre:presence.present', input: { on: '{input.on}' } },
+  palette: [
+    { label: 'Present', icon: 'eye', keywords: 'present presenting spotlight follow me share screen', input: { on: true } },
+    { label: 'Stop presenting', icon: 'close', keywords: 'present presenting spotlight stop', input: { on: false }, onQuery: true },
+  ],
+} satisfies UiContribution
