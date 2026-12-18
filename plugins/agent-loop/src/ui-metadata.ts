@@ -54,7 +54,7 @@ export const questionsCard = {
   },
   rows: {
     list: 'card',
-    label: ['{text}'],
+    label: ['{cardText}'],
     detail: ['{cardDetail}'],
     value: ['{cardValue}'],
     // The answer under "Latest answer" carries the answered glyph instead of a dot.

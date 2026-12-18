@@ -43,6 +43,7 @@ const row = (over: Partial<QuestionRow> & Pick<QuestionRow, 'id' | 'text' | 'thr
   path: null,
   line: null,
   cardDetail: '',
+  cardText: '',
   cardValue: '',
   cardWho: '',
   cardWhoName: '',

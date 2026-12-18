@@ -56,6 +56,7 @@ const row = (over: Partial<QuestionRow> & Pick<QuestionRow, 'id' | 'text' | 'sta
   path: null,
   line: null,
   cardDetail: '',
+  cardText: '',
   cardValue: '',
   cardWho: '',
   cardWhoName: '',
@@ -234,6 +235,26 @@ describe('the card and the panel agree on what is new', () => {
       s.expect(Locator.inside(Locator.attr('data-questions-group-head', 'needs'), Locator.attr('data-questions-mark', 'ring'))).toExist()
     }),
   )
+
+  it('reads a question on the card without its fenced preview', () => {
+    const board = questionBoardOf(
+      [
+        row({
+          id: 'q:fence001',
+          text: 'Which header layout?\n\n```html preview Header\n<div style="padding:8px">Short header mock</div>\n```\n\nPick **one**.',
+          status: 'open',
+          detail: '',
+          needsPerson: true,
+        }),
+      ],
+      { now: 200, viewer: 'person:alice' },
+    )
+    const card = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1', since: 0 })
+    assert.deepStrictEqual(
+      (card?.rows ?? []).map(each => each.label),
+      ['Which header layout? Pick **one**.'],
+    )
+  })
 })
 
 describe('Questions panel', () => {

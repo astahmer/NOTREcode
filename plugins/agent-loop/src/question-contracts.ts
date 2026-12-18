@@ -495,6 +495,8 @@ export const QuestionRow = Schema.Struct({
   detail: Schema.String,
   /** The card's second line: the answer a settled row was given, or the state of the reader's own ask; '' for none. */
   cardDetail: Schema.String,
+  /** The card's one line: the question's words with its fenced blocks (a preview, code) left to the panel. */
+  cardText: Schema.String,
   /** The card's right column: the age, with who asked in front only when the card's rows have more than one asker. */
   cardValue: Schema.String,
   /** Whose the card row is, as its identity tile reads it: the asker's participant id, or who gave the latest answer. */
