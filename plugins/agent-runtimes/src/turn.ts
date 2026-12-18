@@ -728,19 +728,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const subagentThreads = new Map<string, string>()
     const startedByLaunch = new Map<string, { readonly name: string | null; readonly model: string | null }>()
     const launches = new SubagentLaunches()
-    yield* ExternalThreadHistory.each({
-      threadId: input.threadId,
-      visit: message => {
-        for (const part of message.parts) {
-          if (part._tag === 'ToolCall') launches.noteCall(part.callId, part.tool, part.input)
-          if (part._tag === 'ToolResult') launches.noteResult(part.callId, part.output)
-          if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
-            const data = SubagentThreads.decode(part.data)
-            if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+    // Read once, the first time a subagent reports: a long thread's whole history is hundreds of MB of decoded parts, and
+    // most turns launch no subagent.
+    const launchedBefore = yield* Effect.cached(
+      ExternalThreadHistory.each({
+        threadId: input.threadId,
+        visit: message => {
+          for (const part of message.parts) {
+            if (part._tag === 'ToolCall') launches.noteCall(part.callId, part.tool, part.input)
+            if (part._tag === 'ToolResult') launches.noteResult(part.callId, part.output)
+            if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
+              const data = SubagentThreads.decode(part.data)
+              if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+            }
           }
-        }
-      },
-    })
+        },
+      }).pipe(Effect.provideService(Kernel, kernel)),
+    )
     /**
      * The thread a subagent is mirrored into, made (and linked under this thread) the first time it reports. It records
      * the route the subagent runs on, so its header and composer name this runtime, account and model, not a default.
@@ -956,6 +960,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const event of events) {
             if (event._tag !== 'Subagent') continue
+            yield* launchedBefore.pipe(Effect.catchCause(cause => Effect.logWarning('the subagents this thread launched before could not be read', { cause })))
             const launch = launches.launchOf(event.parent)
             if (event.activity._tag === 'Started') startedByLaunch.set(launch, { name: event.activity.name, model: event.activity.model })
             const own = SubagentThreads.partsOf(event.activity, launches.inputOf(launch))

@@ -80,9 +80,9 @@ describe.concurrent('a turn reads its prompt from where the agent left off', () 
             startReads.length = 0
             assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })).state, 'completed')
 
-            // The one full page from the thread's start left is the turn's fold of the subagents the thread launched.
-            const whole = startReads.filter(read => read.thread === threadId && read.cursor === undefined && read.order !== 'desc' && read.limit === 500)
-            assert.isAtMost(whole.length, 1, JSON.stringify(startReads))
+            // A turn whose CLI launched no subagent never reads the thread from its start.
+            const whole = startReads.filter(read => read.thread === threadId && read.cursor === undefined && read.order !== 'desc')
+            assert.strictEqual(whole.length, 0, JSON.stringify(startReads))
             // A thread this short is read from its end in one small page, not a full one.
             const newest = startReads.filter(read => read.thread === threadId && read.order === 'desc')
             assert.isTrue(newest.length > 0 && newest.every(read => (read.limit ?? 500) < 500), JSON.stringify(startReads))
