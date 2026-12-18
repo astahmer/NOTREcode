@@ -12,7 +12,8 @@ import { Effect, Path, Schema } from 'effect'
  * leaves Bob's list. On his own thread, Share's Invite by name then suggests "Backend · 4 members" and picking it shares
  * the thread with the team.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/members/artifacts/project-rules-{desktop-01-rule-set,desktop-02-composer,
- * phone-03-row,desktop-04-kept-private,phone-05-gone,desktop-06-share-team,phone-07-share-team}.png`.
+ * phone-03-row,desktop-04-kept-private,phone-05-gone}.png`, and Share's team suggestion, which is invites' UI, into
+ * `plugins/invites/artifacts/share-teams-{desktop-01-suggested,phone-02-suggested}.png`.
  */
 
 const CreatedThread = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
@@ -54,6 +55,8 @@ describe('web: a project rule shares new threads with a team', () => {
             guests: ['ada', 'alice', 'bob', 'cleo'],
           })
           const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          // Share is the invites plugin's sheet, so its captures prove that plugin's feature from its own folder.
+          const shootShare = shootInto({ directory: path.resolve(import.meta.dirname, '..', '..', 'invites', 'artifacts') })
           const signIn = (viewport: Viewport, who: string) =>
             Effect.gen(function* () {
               const page = yield* open(viewport, `${who} ${viewport.name}`)
@@ -170,10 +173,10 @@ describe('web: a project rule shares new threads with a team', () => {
           const bobDesk = yield* signIn(desktop, 'bob')
           yield* openThread(bobDesk, desktop, own.id)
           yield* suggestTeam(bobDesk)
-          yield* shoot(bobDesk, 'project-rules-desktop-06-share-team.png')
+          yield* shootShare(bobDesk, 'share-teams-desktop-01-suggested.png')
           yield* Effect.promise(() => again.locator(`#threads li[data-thread="${own.id}"] button`).first().click())
           const team = yield* suggestTeam(again)
-          yield* shoot(again, 'project-rules-phone-07-share-team.png')
+          yield* shootShare(again, 'share-teams-phone-02-suggested.png')
           yield* Effect.promise(() => team.click())
           const shared = again.locator('[data-share-person="org:backend"]')
           yield* waitStep({ page: again, step: 'the team is listed in Share', locator: shared, state: 'visible', timeout: 30_000 })
