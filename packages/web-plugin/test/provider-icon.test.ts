@@ -33,6 +33,14 @@ describe('the provider brand marks', () => {
     assert.isNull(brandOf({ model: 'acme/one', provider: 'acme' }))
   })
 
+  it('names both brands of a route whose provider serves another maker, and one when they agree', () => {
+    assert.deepStrictEqual(BrandMarks.routeOf('opencode-go/deepseek-v4.1-flash'), ['opencode', 'deepseek'])
+    assert.deepStrictEqual(BrandMarks.routeOf('mistral/deepseek-v4'), ['mistral', 'deepseek'])
+    assert.deepStrictEqual(BrandMarks.routeOf('anthropic/claude-sonnet-4-5'), [])
+    assert.deepStrictEqual(BrandMarks.routeOf('scripted/default'), [])
+    assert.deepStrictEqual(BrandMarks.routeOf('deepseek-v4'), [])
+  })
+
   it('draws each brand with its own mark', () => {
     const classes = Object.values(BrandMarks.classes)
     assert.strictEqual(new Set(classes).size, classes.length, 'two brands draw one mark')

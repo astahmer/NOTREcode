@@ -142,11 +142,24 @@ const letter = css.class({
   fontWeight: 'semibold',
 })
 
-/** The provider brand set: each brand's mark class, the two sizes, the brand a name means, and the mark as a span. */
+/**
+ * The two brands a `<provider>/<name>` route wears when they differ (OpenCode Go or Mistral serving a DeepSeek model):
+ * the provider's, then the model maker's. Empty when either is unknown or both are one brand.
+ */
+const routeBrandsOf = (model: string): ReadonlyArray<Brand> => {
+  const slash = model.indexOf('/')
+  if (slash < 0) return []
+  const provider = brandOf({ provider: model.slice(0, slash) })
+  const maker = brandOf({ model: model.slice(model.lastIndexOf('/') + 1) })
+  return provider === null || maker === null || provider === maker ? [] : [provider, maker]
+}
+
+/** The provider brand set: each brand's mark class, the two sizes, the brand a name means, the mark as a span and a route's two brands. */
 export class BrandMarks {
   static readonly classes = brandMarks
   static readonly of = brandOf
   static readonly mark = brandMark
+  static readonly routeOf = routeBrandsOf
 }
 
 /** The mark drawn before a model's name: its maker's brand, else the model's first letter in a quiet square. */
@@ -160,4 +173,11 @@ export const providerIcon = <M>(h: Html.H<M>, input: { readonly agent: string; r
     .attr('data-maker', 'other')
     .attr('aria-hidden', 'true')
     .children(first === '' ? '·' : first)
+}
+
+/** The marks before a route's model name: the provider's and the model's when they differ, else `providerIcon`'s one. */
+export const routeIcons = <M>(h: Html.H<M>, input: { readonly model: string }) => {
+  const brands = routeBrandsOf(input.model)
+  if (brands.length === 0) return [providerIcon(h, { agent: '', provider: input.model.split('/')[0] ?? '', model: input.model })]
+  return brands.map((brand, index) => brandMark(h, { brand, size: 'md' }).attr(index === 0 ? 'data-provider' : 'data-maker', brand))
 }

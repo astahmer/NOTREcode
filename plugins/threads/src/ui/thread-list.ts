@@ -34,7 +34,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { providerIcon } from '@notrecode/web-plugin/provider-icon'
+import { providerIcon, routeIcons } from '@notrecode/web-plugin/provider-icon'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
 import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
@@ -2675,7 +2675,7 @@ const makeThreadList = (compact: boolean) =>
                     .attr('data-part', 'row-model')
                     .attr('data-tip', [facts?.model ?? '', facts?.account ?? ''].filter(s => s !== '').join(' · '))
                     .children(
-                      providerIcon(h, { agent: '', provider: (facts?.model ?? '').split('/')[0] ?? '', model: facts?.model ?? '' }),
+                      ...routeIcons(h, { model: facts?.model ?? '' }),
                       h.span.class(truncate).children((facts?.model ?? '').slice((facts?.model ?? '').indexOf('/') + 1)),
                       ...((facts?.account ?? '') === '' || model.compact
                         ? []
