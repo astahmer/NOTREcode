@@ -107,6 +107,11 @@ describe('web: present (spotlight)', () => {
             timeout: 30_000,
           })
 
+          // Lee's own Escape ends Lee's follow, never Sam's presentation: the banner offers it again.
+          yield* Effect.promise(() => lee.keyboard.press('Escape'))
+          yield* waitStep({ page: lee, step: 'the follow ended', locator: lee.locator('#follow-frame'), state: 'detached', timeout: 30_000 })
+          yield* waitStep({ page: lee, step: "Sam's banner again", locator: banner, state: 'visible', timeout: 30_000 })
+
           // Sam's Escape ends presenting, for Sam's header and everyone's banner.
           yield* Effect.promise(() => sam.keyboard.press('Escape'))
           yield* waitStep({ page: sam, step: 'presenting ended', locator: presenting, state: 'detached', timeout: 30_000 })
