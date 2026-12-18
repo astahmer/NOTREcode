@@ -46,6 +46,11 @@ The installation owner (`members.me.installationOwner`, D76) sees everyone's row
 shared; a guest is refused. A source that is off is listed under `unavailable` with the reason, never as "nothing
 shared". No row carries a code, a token, or a guest's address.
 
+An invitation stays listed after its link expires while a guest it let in is still signed in: expiry ends the link, not
+the sessions, and Revoke all signs those guests out. Person shares come from `threads.access` of the threads already in
+the list, or of the one thread asked for: no operation lists every share, so a share on a thread with no page,
+invitation or guest is found from that thread (`notre multiplayer exposure --thread <id>`, or its Share sheet).
+
 `multiplayer.revoke {kind, id}` dispatches to the owning plugin's revoke, whose own rights decide.
 `multiplayer.revokeAll {scope}` takes back `mine` (default) or, for the owner, `everything`: without `confirm: true` it
 only lists what it would revoke; with it, it revokes each row and returns what it revoked and what failed. Project
