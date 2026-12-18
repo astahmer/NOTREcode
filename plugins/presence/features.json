@@ -261,6 +261,10 @@
           "kind": "system",
           "file": "plugins/presence/test/reading-marks.system.test.ts",
           "test": "the owner sees the teammate's mark on the message she reads, named on hover, follows it, and loses it when she hides, at 1280 and 390 px"
+        },
+        {
+          "kind": "debt",
+          "id": "RM1"
         }
       ]
     }
