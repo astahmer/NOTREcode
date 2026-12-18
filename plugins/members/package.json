@@ -9,7 +9,11 @@
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
     "./tui/members": "./src/tui/members.ts",
-    "./ui/members": "./src/ui/members.ts"
+    "./ui/members": "./src/ui/members.ts",
+    "./audience": "./src/audience.ts",
+    "./ui/composer-audience": "./src/ui/composer-audience.ts",
+    "./ui/header-audience": "./src/ui/header-audience.ts",
+    "./ui/row-audience": "./src/ui/row-audience.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

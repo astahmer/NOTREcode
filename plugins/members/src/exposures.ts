@@ -289,7 +289,10 @@ export const exposures = exposeTools({
       complete: { org: orgs },
       render: {
         _tag: 'Text',
-        lines: ['{removed|yes:removed}{removed|no:there was no rule}: new threads of {project} are not shared with {org}', '{removed|yes:threads it already shared keep their grants}'],
+        lines: [
+          '{removed|yes:removed}{removed|no:there was no rule}: new threads of {project} are not shared with {org}',
+          '{removed|yes:threads it already shared keep their grants}',
+        ],
       },
     },
     {

@@ -77,11 +77,13 @@ export class MembershipAudience {
     const org = Policy.orgOf(options.snapshot, options.thread.project)
     const named = [
       options.thread.createdBy,
-      ...setting.grants.filter(grant => grant.rights.includes('read')).flatMap(grant => {
-        // A team's grant (`org:<id>`) reaches each of its members, as the guard does.
-        const team = Policy.orgOfGrant(grant.participant)
-        return team === undefined ? [grant.participant] : options.snapshot.memberships.filter(row => row.org === team).map(row => row.participant)
-      }),
+      ...setting.grants
+        .filter(grant => grant.rights.includes('read'))
+        .flatMap(grant => {
+          // A team's grant (`org:<id>`) reaches each of its members, as the guard does.
+          const team = Policy.orgOfGrant(grant.participant)
+          return team === undefined ? [grant.participant] : options.snapshot.memberships.filter(row => row.org === team).map(row => row.participant)
+        }),
       ...(org === undefined ? [] : options.snapshot.memberships.filter(row => row.org === org.id).map(row => row.participant)),
       ...options.installationOwners,
     ]
