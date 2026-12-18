@@ -176,6 +176,9 @@ describe('web: a project rule shares new threads with a team', () => {
           yield* shootShare(bobDesk, 'share-teams-desktop-01-suggested.png')
           yield* Effect.promise(() => again.locator(`#threads li[data-thread="${own.id}"] button`).first().click())
           const team = yield* suggestTeam(again)
+          // A finger's target at 390 px: the suggestion is at least 44 px tall.
+          const box = yield* Effect.promise(() => team.boundingBox())
+          assert.isAtLeast(box?.height ?? 0, 44, 'the team suggestion is a 44 px target on a phone')
           yield* shootShare(again, 'share-teams-phone-02-suggested.png')
           yield* Effect.promise(() => team.click())
           const shared = again.locator('[data-share-person="org:backend"]')
