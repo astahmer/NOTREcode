@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
+import { Config, Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
 import { CouncilRound } from './round.ts'
 
 /**
@@ -20,8 +20,15 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const manifest = (yield* (yield* Stdio.Stdio).args)[0]
   if (manifest === undefined) return yield* new RoundRefused({ message: 'usage: node --run council:check -- <round folder>/round.json' })
+  const root = yield* fs.realPath(path.dirname(path.resolve(manifest)))
+  const tmpdir = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
+  const tempRoots = yield* Effect.forEach([...new Set([tmpdir.replace(/\/+$/u, ''), '/tmp', '/var/tmp'])], temp =>
+    fs.realPath(temp).pipe(Effect.orElseSucceed(() => temp)),
+  )
+  const misplaced = CouncilRound.placementRefusal({ root, tempRoots })
+  if (misplaced !== undefined) return yield* new RoundRefused({ message: misplaced })
   const round = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(CouncilRound.Round))(yield* fs.readFileString(manifest))
-  const verdict = yield* CouncilRound.check(path.dirname(path.resolve(manifest)), round)
+  const verdict = yield* CouncilRound.check(root, round)
   for (const seat of verdict.seats)
     yield* Console.log(`${seat.valid ? '✓' : '✗'} ${seat.name} (${seat.provider}): ${seat.score === undefined ? 'no score' : `${seat.score}/10`}`)
   yield* Console.log(`median of the seats that qualified: ${verdict.median === undefined ? 'none' : verdict.median}`)

@@ -108,6 +108,17 @@ describe('council round', () => {
     )
   })
 
+  it('refuses a round folder in the system temp dir and keeps one in the repository .tmp', () => {
+    const tempRoots = ['/private/var/folders/xy/T', '/private/tmp']
+    assert.strictEqual(
+      CouncilRound.placementRefusal({ root: '/private/tmp/council-r3', tempRoots }),
+      "/private/tmp/council-r3 is under the system temp dir: move the round to the repository's .tmp/<topic>/<date>/",
+    )
+    assert.isDefined(CouncilRound.placementRefusal({ root: '/private/var/folders/xy/T', tempRoots }))
+    assert.isUndefined(CouncilRound.placementRefusal({ root: '/Users/me/dev/repo/.tmp/council/2026-12-18', tempRoots }))
+    assert.isUndefined(CouncilRound.placementRefusal({ root: '/private/tmpfiles/round', tempRoots }))
+  })
+
   it('reads a seat score from MEDIAN, then overall, then the last n/10', () => {
     assert.strictEqual(CouncilRound.scoreOf('pair 1: 6/10\npair 2: 8/10\nMEDIAN 7.5'), 7.5)
     assert.strictEqual(CouncilRound.scoreOf('PAIR1 y1 overall=8 | x1 overall=6.5'), 6.5)

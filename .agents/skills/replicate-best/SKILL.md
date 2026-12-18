@@ -72,8 +72,9 @@ actually see is not a round:
    For each pair a seat scores each side /10 on layout, density, type, states and polish, names what the weaker side
    should copy, says which side it would ship, lists what lies outside this change apart, and ends with one line
    `MEDIAN <n>` for the pairs.
-7. The round folder (captures, references, answers) lives outside the repository, in your scratch or a temp dir (the
-   repo is public); only the decision lands, as a `plans/` row, the owning README or the research doc.
+7. The round folder (captures, references, answers) lives in the repository's ignored `.tmp/<topic>/<date>/`, never
+   in `/tmp` (`council:check` refuses it); only the decision lands, as a `plans/` row, the owning README or the
+   research doc.
 8. Run `node --run council:check -- <round>/round.json`, then unblind and take the median of our side over the seats
    that qualified. Fix what the seats named and run another round until the median is ≥ 8, or the remaining gaps are
    deliberate and written down with their reason.

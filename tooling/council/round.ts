@@ -110,4 +110,14 @@ const check = Effect.fn('council round check')(function* (root: string, round: R
   } satisfies Verdict
 })
 
-export const CouncilRound = { check, scoreOf, Round } as const
+/**
+ * Prompts, answers and captures are what a later round or the owner re-reads; the system temp dir is wiped on reboot and
+ * by cleanups (owner, 2026-12-18). The round lives in the repository's ignored `.tmp/<topic>/<date>/`; only the seats run
+ * from an empty folder outside the repository.
+ */
+const placementRefusal = (input: { readonly root: string; readonly tempRoots: ReadonlyArray<string> }): string | undefined =>
+  input.tempRoots.some(temp => input.root === temp || input.root.startsWith(`${temp}/`))
+    ? `${input.root} is under the system temp dir: move the round to the repository's .tmp/<topic>/<date>/`
+    : undefined
+
+export const CouncilRound = { check, scoreOf, placementRefusal, Round } as const

@@ -69,8 +69,10 @@ The owner may name other seats or efforts; his choice wins.
 5. Before reading a median, save each seat's answer in a round folder with a `round.json` manifest and run
    `node --run council:check -- <folder>/round.json`: it refuses an empty or preamble answer, a single provider, and
    for a visual round a seat with no picture, a link instead of a picture, or no Opus seat.
-6. Round folders, prompts, answers and pictures live outside the repository (your scratch or a temp dir; the repo is
-   public). Only the decision lands, as a `plans/` row or in the owning README; `docs/research` is refused.
+6. Round folders, prompts, answers and pictures live in the repository's ignored `.tmp/<topic>/<date>/`, never in
+   `/tmp` (`council:check` refuses a round there): they are what the next round re-reads. Seats run from an empty
+   folder outside the repository. Only the decision lands, as a `plans/` row or in the owning README; `docs/research`
+   is refused.
 
 ## Seat biases
 
