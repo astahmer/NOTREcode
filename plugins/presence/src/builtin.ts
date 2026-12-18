@@ -23,6 +23,7 @@ export const presenceBuiltin = {
         'presence.setVisibility',
         'presence.whereabouts',
         'presence.overview',
+        'presence.here',
       ],
     },
   },
