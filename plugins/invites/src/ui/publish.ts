@@ -460,18 +460,19 @@ const selectionOf = (thread: string, model: Model, scope: ShareScope): Selection
 
 /** A served line with what redaction replaced marked: `[REDACTED:…]` and `~` shown as the page shows them, tinted. */
 const markedLine = (h: Html.H<PublishMessage>, line: string, spans: ReadonlyArray<ShareRedactionSpan>) => {
-  const parts: Array<string | ReturnType<typeof h.mark.children>> = []
+  const redacted = (span: ShareRedactionSpan) =>
+    h.mark
+      .class(styles.mark)
+      .attr('data-redacted', span.kind)
+      .attr('title', span.kind === 'secret' ? 'A credential, replaced' : 'A home folder, shortened')
+      .children(line.slice(span.start, span.end))
+  // The type names the local function, not `h.mark`: the dev source tagger rewrites every `h.<tag>` it sees, types too.
+  const parts: Array<string | ReturnType<typeof redacted>> = []
   let at = 0
   for (const span of [...spans].sort((left, right) => left.start - right.start)) {
     if (span.start < at) continue
     if (span.start > at) parts.push(line.slice(at, span.start))
-    parts.push(
-      h.mark
-        .class(styles.mark)
-        .attr('data-redacted', span.kind)
-        .attr('title', span.kind === 'secret' ? 'A credential, replaced' : 'A home folder, shortened')
-        .children(line.slice(span.start, span.end)),
-    )
+    parts.push(redacted(span))
     at = span.end
   }
   if (at < line.length) parts.push(line.slice(at))
