@@ -284,7 +284,7 @@ catalogs:
       version: 0.2.2
 
 patchedDependencies:
-  '@effect/ui': 4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61
+  '@effect/ui': 88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930
 
 importers:
 
@@ -838,10 +838,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../plugins/activity
@@ -1142,7 +1142,7 @@ importers:
     devDependencies:
       '@effect/ui-devtools':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.3.1))(@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7))(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.3.1))(@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7))(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../plugins/federation
@@ -1911,10 +1911,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../design
@@ -1966,7 +1966,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
@@ -2142,10 +2142,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -2191,10 +2191,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -2323,7 +2323,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -2368,7 +2368,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2413,10 +2413,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -2453,10 +2453,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -2624,10 +2624,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -2667,10 +2667,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -2712,7 +2712,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2754,10 +2754,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/agent-runtime-contracts
@@ -2827,10 +2827,10 @@ importers:
         version: 4.1.7(effect@4.1.7)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2896,7 +2896,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -2932,7 +2932,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2971,10 +2971,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -3101,10 +3101,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -3207,10 +3207,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -3237,7 +3237,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -3264,10 +3264,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -3345,10 +3345,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -3381,10 +3381,10 @@ importers:
     devDependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -3420,10 +3420,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -3661,7 +3661,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -3685,7 +3685,7 @@ importers:
     devDependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -3718,10 +3718,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -3826,10 +3826,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -4039,10 +4039,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -4147,7 +4147,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -4177,7 +4177,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -4228,10 +4228,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -4480,10 +4480,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -4538,7 +4538,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -4565,7 +4565,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -4592,7 +4592,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -4667,7 +4667,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -4691,7 +4691,7 @@ importers:
     devDependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -4754,10 +4754,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -4800,10 +4800,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -4852,7 +4852,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -4904,10 +4904,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../artifacts
@@ -5054,10 +5054,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -5087,7 +5087,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -5254,7 +5254,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -5311,7 +5311,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -5356,10 +5356,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -5383,7 +5383,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -5407,10 +5407,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -5546,7 +5546,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/agent-runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/agent-runtime-contracts
@@ -5579,7 +5579,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -5597,7 +5597,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -5627,10 +5627,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -5672,10 +5672,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -5718,7 +5718,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -5772,10 +5772,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -5799,10 +5799,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -5898,10 +5898,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -5950,10 +5950,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -5986,7 +5986,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -6016,7 +6016,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -6035,7 +6035,7 @@ importers:
     devDependencies:
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -6044,10 +6044,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6077,7 +6077,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -6101,10 +6101,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6158,10 +6158,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6230,10 +6230,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6285,10 +6285,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -6385,7 +6385,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6418,7 +6418,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -6448,10 +6448,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../activity
@@ -6555,7 +6555,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6615,10 +6615,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -6699,10 +6699,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/ai-accounts':
         specifier: workspace:*
         version: link:../ai-accounts
@@ -6768,7 +6768,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -6798,10 +6798,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6838,10 +6838,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/ai-accounts':
         specifier: workspace:*
         version: link:../ai-accounts
@@ -6904,10 +6904,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -7010,10 +7010,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -7049,10 +7049,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -7103,10 +7103,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@lydell/node-pty':
         specifier: 'catalog:'
         version: 1.2.0-beta.18
@@ -7173,10 +7173,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -7225,7 +7225,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -7252,10 +7252,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -7288,10 +7288,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -7359,10 +7359,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -7504,10 +7504,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -7549,7 +7549,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -7609,10 +7609,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../activity
@@ -7699,10 +7699,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -7745,10 +7745,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -7804,10 +7804,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -7868,10 +7868,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../activity
@@ -7904,10 +7904,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../../activity
@@ -7955,10 +7955,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -8007,7 +8007,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -8086,10 +8086,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -8161,10 +8161,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -8218,10 +8218,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../artifacts
@@ -8263,7 +8263,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -8314,7 +8314,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -8341,7 +8341,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -8607,7 +8607,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -8649,7 +8649,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -8685,10 +8685,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -8784,7 +8784,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/annotations':
         specifier: workspace:*
         version: link:../annotations
@@ -8827,7 +8827,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -8984,10 +8984,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -9045,7 +9045,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -9066,7 +9066,7 @@ importers:
     devDependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -9120,10 +9120,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -9204,10 +9204,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/activity':
         specifier: workspace:*
         version: link:../activity
@@ -9397,7 +9397,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -9494,10 +9494,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -9533,10 +9533,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -9599,10 +9599,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -9659,10 +9659,10 @@ importers:
         version: 4.1.7(effect@4.1.7)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -9698,7 +9698,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -9762,7 +9762,7 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@mcp-b/global':
         specifier: 6.2.0
         version: 6.2.0
@@ -9795,7 +9795,7 @@ importers:
     devDependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -9834,10 +9834,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@excalidraw/excalidraw':
         specifier: 0.18.1
         version: 0.18.1(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -9886,10 +9886,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:../delegation
@@ -9928,7 +9928,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -9970,10 +9970,10 @@ importers:
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -10037,10 +10037,10 @@ importers:
     dependencies:
       '@effect/ui':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       '@effect/ui-kit':
         specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
@@ -16005,20 +16005,20 @@ snapshots:
     dependencies:
       effect: 4.1.7
 
-  '@effect/ui-devtools@https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.3.1))(@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7))(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)':
+  '@effect/ui-devtools@https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.3.1))(@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7))(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)':
     dependencies:
-      '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
-      '@effect/ui-kit': https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+      '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
+      '@effect/ui-kit': https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)
       effect: 4.1.7
     optionalDependencies:
       '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.3.1)
 
-  '@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)':
+  '@effect/ui-kit@https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7))(effect@4.1.7)':
     dependencies:
-      '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+      '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)
       effect: 4.1.7
 
-  '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)':
+  '@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=88b57a289bb4bc7b60e43c6e4a858da0e28cec5fc7e272dfa1f6a9a0987d3930)(effect@4.1.7)':
     dependencies:
       effect: 4.1.7
 

@@ -18,6 +18,35 @@ index 3190e465ff4d946e938aa4d8af0689dc30ac747b..1d039f79d688423034d06c7e2e6866a6
      slot = outer;
    }
  };
+diff --git a/dist/internal/mountArgs.js b/dist/internal/mountArgs.js
+index 6a1582bcabc4a0182bbe797d0e0aa08428b5e95c..4569872893db4fb51470e9e56852165f5872f5c2 100644
+--- a/dist/internal/mountArgs.js
++++ b/dist/internal/mountArgs.js
+@@ -33,6 +33,7 @@ export const publish = (self, args) => {
+   }
+ };
+ const done = /*#__PURE__*/Cause.done();
++const arrived = {};
+ /**
+  * Ends every reader, the newest first: what they haven't read is dropped.
+  *
+@@ -64,6 +65,7 @@ export const changes = self => Stream.fromChannel(Channel.fromTransform((_, scop
+     if (self.closed) return done;
+     if (reader.unread.length > 0) return Effect.succeed(read(reader, []));
+     return Effect.flatMap(Effect.callback(resume => {
++      if (reader.unread.length > 0) return resume(Effect.succeed(arrived));
+       reader.resume = resume;
+       reader.since = self.published;
+       self.order.add(reader);
+@@ -72,7 +74,7 @@ export const changes = self => Stream.fromChannel(Channel.fromTransform((_, scop
+       });
+     }),
+     // The close can come between the publish and this reader's turn.
+-    args => self.closed ? done : Effect.succeed(read(reader, [args])));
++    args => self.closed ? done : Effect.succeed(read(reader, args === arrived ? [] : [args])));
+   });
+   return Effect.as(Scope.addFinalizer(scope, Effect.sync(() => {
+     self.readers.delete(reader);
 diff --git a/src/internal/kernel.ts b/src/internal/kernel.ts
 index 181fb1010e812b7ba45e39407a7fde1b23973ea8..6eb35933bf6f45355f74645e4656a02d5ba51e8b 100644
 --- a/src/internal/kernel.ts
@@ -39,3 +68,36 @@ index 181fb1010e812b7ba45e39407a7fde1b23973ea8..6eb35933bf6f45355f74645e4656a02d
      slot = outer
    }
  }
+diff --git a/src/internal/mountArgs.ts b/src/internal/mountArgs.ts
+index a64d23611854875400652ac5210830f198bb328e..2ce48c265651c400354feda28414353d60fde376 100644
+--- a/src/internal/mountArgs.ts
++++ b/src/internal/mountArgs.ts
+@@ -71,6 +71,9 @@ export const publish = (self: MountArgs, args: unknown): void => {
+ 
+ const done = Cause.done()
+ 
++/** Resumes a reader whose args arrived before it waited: they are in its `unread`, not in the resume. */
++const arrived = {}
++
+ /**
+  * Ends every reader, the newest first: what they haven't read is dropped.
+  *
+@@ -109,6 +112,9 @@ export const changes = (self: MountArgs): Stream.Stream<any> =>
+       if (reader.unread.length > 0) return Effect.succeed(read(reader, []))
+       return Effect.flatMap(
+         Effect.callback<unknown, Cause.Done>((resume) => {
++          // The fiber can yield between the check above and here: a publish in between went to unread, and
++          // waiting for the next one would leave it there.
++          if (reader.unread.length > 0) return resume(Effect.succeed(arrived))
+           reader.resume = resume
+           reader.since = self.published
+           self.order.add(reader)
+@@ -117,7 +123,7 @@ export const changes = (self: MountArgs): Stream.Stream<any> =>
+           })
+         }),
+         // The close can come between the publish and this reader's turn.
+-        (args) => self.closed ? done : Effect.succeed(read(reader, [args]))
++        (args) => self.closed ? done : Effect.succeed(read(reader, args === arrived ? [] : [args]))
+       )
+     })
+     return Effect.as(
