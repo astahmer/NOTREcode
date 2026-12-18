@@ -1,6 +1,6 @@
 import type { InlineConfig } from 'vite'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
-import { cssExtractor } from '../src/vite-config.ts'
+import { StylesheetSources } from '../src/vite-config.ts'
 
 /**
  * The scene viewer's own Vite config (`plans/sandbox.md` §4.5): the app's YumCSS extractor — the viewer draws the real
@@ -54,7 +54,7 @@ export const sandboxViteConfig = (options: {
       resolveId: id => (id === 'notrecode:scene-index' ? `\0${id}` : null),
       load: id => (id === '\0notrecode:scene-index' ? sceneIndexModule(options.index) : null),
     },
-    cssExtractor(),
+    StylesheetSources.extractor(),
   ],
   build: {
     outDir: `${options.root}/apps/web/sandbox/dist`,

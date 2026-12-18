@@ -51,11 +51,32 @@ const repositoryRoot = new URL('../../..', import.meta.url).pathname
  */
 const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:design|web-plugin)\/src\//, /\/plugins\/docklayout\/src\//, /\/plugins\/[^/]+\/src\/(?:ui|web)\//]
 
-/**
- * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is
- * emitted whatever directory the server started in; yumcss reloads the preset by a URL from Vite's own root.
- */
-export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
+/** The stylesheet's sources: a scan of the files that call css(), not the page's module graph. */
+export class StylesheetSources {
+  /**
+   * Rooted at the repository so an atom only the layout uses is emitted whatever directory the server started in;
+   * yumcss reloads the preset by a URL from Vite's own root.
+   */
+  static readonly extractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
+
+  /**
+   * YumCSS rescans its sources from `handleHotUpdate`, which Vite 8 calls for a changed file only: a style file created
+   * while the dev server ran stayed out of its cached file list, so the classes it defined shipped no rules until a
+   * restart. Vite calls `watchChange` for a created or deleted file too, and its watcher sees only the files the page
+   * imports outside the web root unless those folders are added.
+   */
+  static readonly discovery = (extractor: { readonly invalidate: (file: string) => void }) =>
+    ({
+      name: 'notrecode:stylesheet-source-discovery',
+      apply: 'serve',
+      configureServer: server => {
+        server.watcher.add([`${repositoryRoot}packages/design/src`, `${repositoryRoot}packages/web-plugin/src`, `${repositoryRoot}plugins`])
+      },
+      watchChange: (file, change) => {
+        if (change.event !== 'update' && scannedSources.some(source => source.test(file))) extractor.invalidate(file)
+      },
+    }) satisfies Plugin
+}
 
 /** Vite's eight-character content hash in a built file name: `assets/style-Sd2llkWG.css`. */
 const hashedName = /^(?<stem>.+)-[\w-]{8}\.css$/u
@@ -363,6 +384,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
   const env = options.env ?? {}
   const devtools = effectUiDevtools(env)
   const cacheDir = env[cacheDirEnv]
+  const extractor = StylesheetSources.extractor()
   const config: InlineConfig = {
     root: options.root,
     configFile: false,
@@ -371,7 +393,8 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       narrowEffectUiBarrels(),
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
       viteHot(),
-      cssExtractor(),
+      extractor,
+      StylesheetSources.discovery(extractor),
       stylesheetContentHash(),
       preloadBootChunks(),
       viewManifest(),

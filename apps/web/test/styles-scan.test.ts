@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
 import { createServer } from 'vite'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
+import { StylesheetSources, webViteConfig } from '../src/vite-config.ts'
 
 /**
  * The web stylesheet guards that scan every UI source against a 30 s budget, apart from `styles.test.ts` so their
@@ -18,7 +18,7 @@ describe('web styles: the source scan', () => {
     it(
       'folds every shared button class into the atomic stylesheet',
       () => {
-        const sheet = cssExtractor().load('\0yumcss:css.css') ?? ''
+        const sheet = StylesheetSources.extractor().load('\0yumcss:css.css') ?? ''
         /** A class name that starts with a digit is written as its hex escape (`3obni5` → `\33 obni5`). */
         const selector = (name: string) => name.replace(/^\d/u, digit => `\\${digit.codePointAt(0)!.toString(16)} `)
         const unfolded = Object.entries(buttonClasses).flatMap(([name, classes]) =>
@@ -49,7 +49,7 @@ describe('web styles: the source scan', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const root = path.resolve(import.meta.dirname, '..')
-          const extractor = cssExtractor()
+          const extractor = StylesheetSources.extractor()
           const server = yield* Effect.acquireRelease(
             Effect.promise(() => createServer({ ...webViteConfig({ root }), plugins: [extractor], server: { middlewareMode: true, hmr: false, watch: null } })),
             server => Effect.promise(() => server.close()),
