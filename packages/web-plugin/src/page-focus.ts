@@ -15,8 +15,8 @@ export const scopedProjectAttribute = 'data-scoped-project'
 
 /**
  * The active tab's project as the project-scope plugin's bubbles follow it (VP9, VP10): present beside
- * `data-scoped-project` while a tab names a project, absent otherwise. The bubbles write it; the plugin's other parts
- * (the apps column, the phone chip) read it for the ring's "Active tab: <project> · Back".
+ * `data-scoped-project` while a tab names a project, absent otherwise. The bubbles write it and read it back when they
+ * mount again (a hot reload, the phone's menu), so the ring on the active tab's bubble survives the remount.
  */
 export const scopedTabProjectAttribute = 'data-scoped-tab-project'
 

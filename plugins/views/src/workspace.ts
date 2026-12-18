@@ -78,16 +78,18 @@ const newView = (
     readonly layout?: LayoutDocument
     readonly projectScope?: boolean
   },
-): View =>
-  withScope({
+): View => {
+  // A copy of the active view's arrangement, as a new browser window opens on the one in front, its project scope with it.
+  const layout = input.layout ?? active(workspace).layout
+  return withScope({
     id: mintId(workspace, input.name),
     name: input.name,
     color: input.color ?? nextColor(workspace),
     projects: input.projects ?? [],
-    // A copy of the active view's arrangement, as a new browser window opens on the one in front.
-    layout: input.layout ?? active(workspace).layout,
-    projectScope: input.projectScope ?? false,
+    layout,
+    projectScope: input.projectScope ?? layout?.layout.projectScope ?? false,
   })
+}
 
 /** Without the view `id`; removing the active one shows the view listed before it (or the next). */
 const without = (workspace: Workspace, id: string): Workspace => {

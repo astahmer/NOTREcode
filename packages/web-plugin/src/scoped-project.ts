@@ -122,11 +122,9 @@ export const pageScope = {
   layoutChanges: watched([layoutProjectScopeAttribute], layoutOn, String).pipe(Stream.drop(1)),
   focusedTab,
   focusChanges: watched([focusedThreadAttribute, focusedDraftProjectAttribute], focusedTab, tab => `${tab.thread}\n${tab.draft}`).pipe(Stream.drop(1)),
-  /** The active tab's project the bubbles last wrote (`undefined`: none). */
+  /** The active tab's project the bubbles last wrote (`undefined`: none): a remounted bubbles island keeps its ring. */
   tab,
   setTab,
-  /** That project now first, then each change of it: a reader mounted between two writes misses none. */
-  tabs: watched([scopedTabProjectAttribute], tab, project => project ?? '\u0000'),
   /** The panel kinds the page shows (the focused tab's, each side dock's shown view), now first, then each change. */
   shownKinds: watched([shownPanelKindsAttribute], shownKinds, kinds => kinds.join(' ')),
   /** The active view's projects (`undefined`: no view names any, every project shows), written by the views plugin. */

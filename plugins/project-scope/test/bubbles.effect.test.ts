@@ -25,7 +25,7 @@ import { LoadProjects, ProjectBubblesMessage, ProjectBubblesNoDeps, ResolveThrea
  * The project bubbles (views-and-projects V2, V3): All and one bubble per project in the rail (a row in the phone's
  * drawer), and the page's scoped project written only while the layout turns scope on (VP4). Focusing
  * a tab moves the bubble to its project (VP9); a bubble press changes the side views only, never a tab, and the active
- * tab's project keeps a ring until a press on it, the apps' Back or the next tab change (VP10).
+ * tab's project keeps a ring until a press on it or the next tab change (VP10).
  */
 
 const root = () => document.documentElement
@@ -144,11 +144,11 @@ describe('the project bubbles', () => {
     }),
   )
 
-  it.effect('write the active tab’s project beside the scoped one, for the apps’ “Active tab” and the ring', () =>
+  it.effect('write the active tab’s project beside the scoped one, for the ring', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true, draft: app.path })
       s.expectHas(WriteScope.make({ project: app.path, tab: app.path })).resolve(WriteScope, Component.noop)
-      // The apps' Back wrote the scope: the bubbles follow it without writing it again.
+      // Another bubbles island wrote the scope: these follow it without writing it again.
       s.click(bubble(lib.path))
       s.resolve(WriteScope, Component.noop)
       s.subscription('scope', ProjectBubblesMessage.ScopeChanged({ project: app.path }))

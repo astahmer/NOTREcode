@@ -112,6 +112,10 @@ describe('the views plugin', () => {
       yield* kernel.invoke(viewsUpdate, { id: 'main', projectScope: true })
       const shown = yield* kernel.invoke(layoutGet, { device: 'desk' })
       assert.strictEqual(shown.document?.layout.projectScope, true)
+      // A new view copies the active one's layout, its project scope with it.
+      const copied = yield* kernel.invoke(viewsCreate, { name: 'Copy' })
+      assert.strictEqual(copied.projectScope, true)
+      assert.strictEqual(copied.layout?.layout.projectScope, true)
       const rescoped = yield* kernel.invoke(viewsUpdate, { id: 'main', projectScope: false })
       assert.strictEqual(rescoped.layout?.layout.projectScope, false)
       const created = yield* kernel.invoke(viewsCreate, { name: 'Client', projectScope: true })
@@ -120,6 +124,19 @@ describe('the views plugin', () => {
       yield* kernel.invoke(layoutSet, { device: 'desk', document: { ...page, layout: { ...page.layout, projectScope: false } } })
       const workspace = yield* kernel.invoke(viewsList, {})
       assert.strictEqual(workspace.list.find(view => view.id === 'main')?.projectScope, false)
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('a device layout scoped before views were on keeps its scope when the view first takes it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot
+      const page = layoutOf('threads')
+      yield* kernel.invoke(layoutSet, { device: 'desk', document: { ...page, layout: { ...page.layout, projectScope: true } } })
+      yield* kernel.invoke(viewsEnable, {})
+      const shown = yield* kernel.invoke(layoutGet, { device: 'desk' })
+      assert.strictEqual(shown.document?.layout.projectScope, true)
+      const workspace = yield* kernel.invoke(viewsList, {})
+      assert.strictEqual(workspace.list.find(view => view.id === 'main')?.projectScope, true)
     }).pipe(Effect.provide(services)),
   )
 

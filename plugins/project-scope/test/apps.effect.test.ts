@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { Component } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
@@ -13,13 +12,12 @@ import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { scopedProjectAttribute, scopedTabProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { projectScopePlugin } from '../src/index.ts'
-import { AppsMessage, AppsNoDeps, LoadAppsProjects, LoadAppsViews, WriteBack } from '../src/ui/apps.ts'
+import { AppsMessage, AppsNoDeps, LoadAppsProjects, LoadAppsViews } from '../src/ui/apps.ts'
 import { ChipMessage, ChipNoDeps, LoadChipProjects } from '../src/ui/chip.ts'
 
 /**
  * The project's apps (VP8 column 2, VP11 the drawer's apps) and the phone's project chip (VP11, VP12): both read the
- * page's scoped project the bubbles write, so each draws only while project scope is on, and neither writes it except
- * the apps' Back, which hands the side views back to the active tab's project.
+ * page's scoped project the bubbles write, so each draws only while project scope is on, and neither writes it.
  */
 
 const root = () => document.documentElement
@@ -88,16 +86,19 @@ describe('the project’s apps', () => {
     }),
   )
 
-  it.effect('beside the rail: a column on the project’s tint, its name on top, then the views that follow the project', () =>
+  it.effect('beside the rail: a column on the project’s tint, only the views that follow the project, its name in its label', () =>
     Effect.gen(function* () {
       const s = yield* mountedApps({ compact: true, scoped: lib.path, tab: lib.path })
       s.expect(column).toHaveAttribute('data-placement', 'rail')
-      s.expect(Locator.attr('data-part', 'apps-name')).toHaveText('lib')
+      // The bubble beside the column names the project: the column shows no name of its own (owner, 2026-12-18).
+      s.expect(Locator.attr('data-part', 'apps-name')).toBeAbsent()
+      s.expect(column).toHaveAttribute('aria-label', 'lib: its views')
       s.expect(Locator.attr('data-project-app')).toHaveCount(2)
       s.click(Locator.attr('data-project-app', 'threads')).emitted(IslandEvents.OpenPanel({ kind: 'threads', params: {} }))
-      // With All the column says so.
+      // With All its label says so.
       s.subscription('scope', AppsMessage.ScopeChanged({ project: '' }))
-      s.expect(Locator.attr('data-part', 'apps-name')).toHaveText('All')
+      s.expect(column).toHaveAttribute('aria-label', 'All: its views')
+      s.expect(Locator.attr('data-part', 'apps-name')).toBeAbsent()
     }),
   )
 
@@ -145,17 +146,16 @@ describe('the project’s apps', () => {
     }),
   )
 
-  it.effect('VP10: another project scoped than the active tab’s says so, and Back hands the side views back to the tab’s', () =>
+  it.effect('VP10: another project scoped than the active tab’s adds no line to the column nor the drawer (the bubbles’ ring says it)', () =>
     Effect.gen(function* () {
-      const s = yield* mountedApps({ compact: true, scoped: lib.path, tab: app.path })
-      s.expect(Locator.attr('data-part', 'active-tab')).toHaveText('Active tab: appBack')
-      s.click(Locator.attr('data-project-back', ''))
-      s.expectHas(WriteBack.make({ project: app.path })).resolve(WriteBack, Component.noop)
-      s.subscription('scope', AppsMessage.ScopeChanged({ project: app.path }))
-      s.expect(Locator.attr('data-part', 'active-tab')).toBeAbsent()
-      // The tab's project moving with the bubbles realigns too.
-      s.subscription('tab', AppsMessage.TabChanged({ project: null }))
-      s.expect(Locator.attr('data-part', 'active-tab')).toBeAbsent()
+      const rail = yield* mountedApps({ compact: true, scoped: lib.path, tab: app.path })
+      rail.expect(column).toHaveAttribute('data-project-apps', lib.path)
+      rail.expect(Locator.attr('data-part', 'active-tab')).toBeAbsent()
+      rail.expect(Locator.attr('data-project-back')).toBeAbsent()
+      const drawer = yield* mountedApps({ compact: false, scoped: lib.path, tab: app.path })
+      drawer.expect(Locator.attr('data-part', 'apps-name')).toHaveText('lib')
+      drawer.expect(Locator.attr('data-part', 'active-tab')).toBeAbsent()
+      drawer.expect(Locator.attr('data-project-back')).toBeAbsent()
     }),
   )
 })

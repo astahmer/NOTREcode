@@ -605,7 +605,15 @@ export const viewsPlugin = () =>
                 const seeded = yield* change(current => {
                   if (!current.seed || !current.workspace.enabled) return Effect.succeed({ next: null, result: undefined })
                   const view = Workspaces.active(current.workspace)
-                  const workspace = Workspaces.replace(current.workspace, Workspaces.withScope({ ...view, layout: own.document ?? view.layout }))
+                  const workspace = Workspaces.replace(
+                    current.workspace,
+                    Workspaces.withScope({
+                      ...view,
+                      layout: own.document ?? view.layout,
+                      // Scoped on either side wins: the view set from a channel, or the device's layout from its page.
+                      projectScope: view.projectScope || (own.document?.layout.projectScope ?? false),
+                    }),
+                  )
                   return Effect.succeed({ next: { ...current, workspace, seed: false }, result: undefined })
                 }).pipe(Effect.mapError(asLayoutFailure))
 

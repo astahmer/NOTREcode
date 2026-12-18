@@ -21,12 +21,12 @@ import { KnownProject, ScopeParts } from './parts.ts'
  * only while the layout shown turns project scope on (VP4, `data-layout-project-scope`); off, it removes it, so every
  * view that follows the project shows its own picker again. The shell clears it too whenever the layout keeps scope off
  * or no project column is drawn (this plugin off, its item hidden), so no view keeps following a column that is gone.
- * Beside it, it writes the active tab's project (`data-scoped-tab-project`), which the apps and the chip read.
+ * Beside it, it writes the active tab's project (`data-scoped-tab-project`), which it reads back on a remount for the ring.
  *
  * Juggling (VP9, VP10): focusing a tab moves the bubble to that tab's project (a thread tab's through `threads.get`, kept
  * per thread; a new-thread tab's folder), and a tab with no project leaves it. A bubble press only changes the project
- * the side views show, never a tab; the active tab's project then keeps a ring in its colour, and the apps say "Active
- * tab: <project> · Back". Back writes the scoped project itself; the bubbles follow it. The next tab change realigns.
+ * the side views show, never a tab; the active tab's project then keeps a ring in its colour until a press on it or the
+ * next tab change realigns.
  */
 
 const decodeThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, project: Schema.NullOr(Schema.String) }))
@@ -49,7 +49,7 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   ResolveFailed: { threadId: Schema.String },
   /** A bubble press: `''` is All. Only the side views follow it; no tab changes. */
   ClickedBubble: { project: Schema.String },
-  /** The page's scoped project changed (the apps' Back wrote it, `null`: the shell cleared it). */
+  /** The page's scoped project changed (another bubbles island wrote it, `null`: the shell cleared it). */
   ScopeChanged: { project: Schema.NullOr(Schema.String) },
 })
 
@@ -92,7 +92,7 @@ export class ResolveThread extends Command.Service<ResolveThread>()('project-sco
 
 /**
  * Writes the page's scoped project (`null` removes it: scope off; `''` is All) and, beside it, the active tab's project
- * (`null` removes it), which the apps' "Active tab" and Back read.
+ * (`null` removes it), which a remount reads back to keep the ring.
  */
 export const WriteScope = Command.make(
   'project-scope/WriteScope',
@@ -261,7 +261,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       const next = $.evolve({ scoped: project })
       return next.run(written(next.model))
     },
-    // Another part wrote the scope (the apps' Back): follow it without writing it again. The shell clearing it (`null`)
+    // Another part wrote the scope (the other placement's bubbles): follow it without writing it again. The shell clearing it (`null`)
     // is the layout turning scope off, which `LayoutScope` handles.
     ScopeChanged: ($, { project }) => (project === null || !$.model.layoutOn || project === $.model.scoped ? $.evolve({}) : $.evolve({ scoped: project })),
   },

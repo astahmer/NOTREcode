@@ -331,7 +331,8 @@ describe('the shell’s regions as slots', () => {
       assert.include(railKinds(), threadListPanel.id, 'with scope off Threads keeps its place on the rail')
 
       for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
-      yield* appeared(on.element, '[data-ui-item="project-scope.apps"] [data-project-apps=""] [data-part="apps-name"]', 'All')
+      yield* appeared(on.element, '[data-ui-item="project-scope.apps"] [data-project-apps=""]')
+      assert.isNull(on.element.querySelector('[data-project-apps] [data-part="apps-name"]'), 'column 2 shows no name: the bubble beside it does')
       assert.strictEqual(on.element.querySelector('[data-project-apps]')?.getAttribute('data-placement'), 'rail')
       assert.isNull(on.element.querySelector('[data-rail-projects] [data-project-apps]'), 'the apps are no longer stacked under the bubbles')
       // A view that follows the project leaves column 1 for column 2; it stays open in the layout, only off the rail.

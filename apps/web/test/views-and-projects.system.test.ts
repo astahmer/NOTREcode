@@ -99,14 +99,17 @@ describe('web: views and project scope', () => {
 
           const wide = yield* open(desktop)
           // Project scope first, so both views' layouts carry it (a new view copies the active one's layout).
-          yield* seeAttached(wide, '[data-ui-item="project-scope.bubbles"]')
+          // The rail draws the bubbles only once the layout scopes a project (scope off keeps today's rail).
           yield* runPageCommand({ page: wide, command: 'page.layout.projectscope', input: { on: true } })
-          yield* seeText(wide, '[data-project-apps=""] [data-part="apps-name"]', 'All')
+          yield* seeAttached(wide, '[data-ui-item="project-scope.bubbles"]')
+          yield* seeAttached(wide, '[data-project-apps=""][data-placement="rail"] [data-project-app="threads"]')
           yield* palette(wide, 'Turn views on')
           yield* seeAttached(wide, '[data-view-bar] [data-view-tab]')
+          // The main view's layout carries the scope before a new view copies it.
+          yield* seeAttached(wide, '[data-project-apps=""][data-placement="rail"] [data-project-app="threads"]')
           yield* Effect.promise(() => wide.locator('[data-view-add]').click())
           yield* seeAttached(wide, '[data-view-tab="view-2"][aria-selected="true"]')
-          yield* seeText(wide, '[data-project-apps=""] [data-part="apps-name"]', 'All')
+          yield* seeAttached(wide, '[data-project-apps=""][data-placement="rail"] [data-project-app="threads"]')
           // VP8: the second column sits right of the 60 px rail, as wide as it, before the list.
           // VP8 (B8): All and the projects head column 1, above its launchers.
           const firstInRail = yield* Effect.promise(() => wide.locator('[data-wb-rail="left"] > *').first().getAttribute('data-rail-projects'))
@@ -118,9 +121,10 @@ describe('web: views and project scope', () => {
           // The view switch reloaded the page, which pairs it again: hide the strip once it is back, then shoot.
           yield* hidePairing(wide)
           yield* shot(wide, 'views-and-projects-desktop-01-columns.png')
-          // A press on a project's bubble tints the column with it and names it on top.
+          // A press on a project's bubble tints the column with it; the bubble names it, the column shows no name of its own.
           yield* Effect.promise(() => wide.locator(`[data-project-bubble="${project}"]`).click())
-          yield* seeText(wide, `[data-project-apps="${project}"] [data-part="apps-name"]`, 'app')
+          yield* seeAttached(wide, `[data-project-apps="${project}"][data-placement="rail"] [data-project-app="threads"]`)
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('[data-project-apps] [data-part="apps-name"]').count()), 0, 'no name above column 2')
           // The project's threads are listed, and the second screenshot shows them.
           yield* seeVisible(wide, '[data-wb-root] >> text="Fix the login redirect" >> nth=0', 30_000)
           yield* shot(wide, 'views-and-projects-desktop-02-project.png')
