@@ -1700,6 +1700,8 @@ const styles = {
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
   /** The head: View, Project and New, each sized to its words; View gives way first on a narrow dock. */
   toolbar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, marginBottom: 1 }),
+  /** The phone's bar floats its own New (`#phone-nav-new`) over the list: the head's would be a second one. */
+  newThread: css.class({ phone: { display: 'none' } }),
   headControl: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0, '&:first-child': { flexShrink: 2 } }),
   headButton: css.class({
     display: 'inline-flex',
@@ -4558,7 +4560,7 @@ const makeThreadList = (compact: boolean) =>
                 Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
                   .attr('id', 'new-thread')
                   .attr('data-tip', 'New thread')
-                  .class(styles.headButton)
+                  .class(classes(styles.headButton, styles.newThread))
                   .children('New'),
             ),
           h.div.class(styles.searchBox).children(

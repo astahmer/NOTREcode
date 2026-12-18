@@ -212,7 +212,7 @@ describe('the thread list controls on a phone', () => {
 
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the head’s View, Project and New buttons and the pick control as 44 px targets at 390 px',
+      'draws the head’s View and Project buttons and the pick control as 44 px targets at 390 px, and leaves New to the bar',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
@@ -227,8 +227,11 @@ describe('the thread list controls on a phone', () => {
           yield* openThreads(page, phone)
           yield* seeVisible(page, '#threads')
 
-          // The list's head (View, Add project, New): drawn by the app, not the browser, and a finger picks them.
-          for (const control of ['#thread-filters', '#add-project-trigger', '#new-thread']) {
+          // The list's head (View, Add project): drawn by the app, not the browser, and a finger picks them. New is the
+          // bar's floating button on a phone, so the head draws no second one.
+          yield* seeVisible(page, '#phone-nav-new')
+          assert.isFalse(yield* Effect.promise(() => page.locator('#new-thread').isVisible()), 'the head hides its New on a phone')
+          for (const control of ['#thread-filters', '#add-project-trigger']) {
             yield* seeVisible(page, control)
             const drawn = yield* Effect.promise(() => page.locator(control).getAttribute('class'))
             assert.isAbove((drawn ?? '').length, 0, `${control} is drawn by the app, not left a native control`)
