@@ -34,7 +34,12 @@ const stripe = Locator.attr('data-view-stripe')
 /** The step emitted no event to the page. */
 const nothingEmitted = (current: { readonly emitted: ReadonlyArray<unknown> }) => assert.lengthOf(current.emitted, 0)
 
-const watched = (workspace: Workspace) => ViewBarMessage.Watched({ workspace })
+/**
+ * One `views.watch` frame. The revision follows the active view unless given, as a switch moves it; `shown` follows the
+ * installation's switch unless given.
+ */
+const watched = (workspace: Workspace, revision = workspace.active === 'main' ? 1 : 2, shown = workspace.enabled) =>
+  ViewBarMessage.Watched({ workspace, revision, shown })
 
 /** The bar over the work area (`placement: 'bar'`), or the views as the phone drawer's buttons (`'drawer'`). */
 const mounted = (placement: 'bar' | 'drawer' = 'bar') =>
@@ -116,6 +121,26 @@ describe('the view bar', () => {
       s.subscription('views', watched(on('main'))).check(nothingEmitted)
       s.subscription('views', watched(on('review'))).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
       s.expect(tab('review')).toHaveAttribute('aria-selected', 'true')
+    }),
+  )
+
+  it.effect('a preset applied elsewhere that keeps the active view id still reloads the page’s layout (the revision moved)', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(on('main'), 1)).check(nothingEmitted)
+      // A layout save leaves the revision: nothing reloads.
+      s.subscription('views', watched(on('main'), 1)).check(nothingEmitted)
+      s.subscription('views', watched(on('main'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
+    }),
+  )
+
+  it.effect('a device that turned views off draws no bar, and turning them off reloads its layout', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(on('main'), 1))
+      s.expect(bar).toExist()
+      s.subscription('views', watched(on('main'), 2, false)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
+      s.expect(bar).toBeAbsent()
     }),
   )
 

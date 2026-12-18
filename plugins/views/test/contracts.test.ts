@@ -73,6 +73,8 @@ describe('views contracts', () => {
         'views.remove',
         'views.enable',
         'views.disable',
+        'views.devices.list',
+        'views.devices.set',
         'views.presets.list',
         'views.presets.get',
         'views.presets.save',

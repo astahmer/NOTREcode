@@ -7,7 +7,20 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Fiber, Layer, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { viewsCreate, viewsDisable, viewsEnable, viewsList, viewsRemove, viewsSwitch, viewsUpdate, viewsWatch } from '../src/contracts.ts'
+import {
+  viewsCreate,
+  viewsDevicesList,
+  viewsDevicesSet,
+  viewsDisable,
+  viewsEnable,
+  viewsList,
+  viewsPresetsApply,
+  viewsPresetsSave,
+  viewsRemove,
+  viewsSwitch,
+  viewsUpdate,
+  viewsWatch,
+} from '../src/contracts.ts'
 import { viewsPlugin } from '../src/plugin.ts'
 
 /**
@@ -182,13 +195,82 @@ describe('the views plugin', () => {
       yield* kernel.invoke(viewsCreate, { name: 'Ops', activate: true })
       const seen = yield* Fiber.join(fiber)
       assert.deepStrictEqual(
-        [...seen].map(workspace => [workspace.enabled, workspace.active]),
+        [...seen].map(frame => [frame.workspace.enabled, frame.shown, frame.workspace.active]),
         [
-          [false, 'main'],
-          [true, 'main'],
-          [true, 'ops'],
+          [false, false, 'main'],
+          [true, true, 'main'],
+          [true, true, 'ops'],
         ],
       )
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('the watch revision moves when a preset replaces the layout shown under the same view id, and not on a layout save', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot
+      yield* kernel.invoke(viewsEnable, {})
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: layoutOf('notes') })
+      yield* kernel.invoke(viewsPresetsSave, { name: 'Notes' })
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: layoutOf('terminal') })
+      const fiber = yield* kernel.stream(viewsWatch, { device: 'laptop' }).pipe(Stream.take(3), Stream.runCollect, Effect.forkChild)
+      yield* Effect.yieldNow
+      // A layout save is the page's own: the revision stays, so no page reloads what it just saved.
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: layoutOf('files') })
+      // The preset keeps the active view `main` but replaces its layout: the revision moves.
+      yield* kernel.invoke(viewsPresetsApply, { name: 'Notes' })
+      const [now, saved, applied] = [...(yield* Fiber.join(fiber))]
+      assert.strictEqual(saved?.workspace.active, 'main')
+      assert.strictEqual(saved?.revision, now?.revision, 'a layout save does not move the revision')
+      assert.strictEqual(applied?.workspace.active, 'main', 'the same view id')
+      assert.notStrictEqual(applied?.revision, saved?.revision, 'the preset moved the revision')
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document, layoutOf('notes'))
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('a device that turned views off reads and writes its own layout; the other devices keep following the views (VP3)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot
+      yield* kernel.invoke(layoutSet, { device: 'tablet', document: layoutOf('board') })
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: layoutOf('notes') })
+      yield* kernel.invoke(viewsEnable, {})
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document, layoutOf('notes'))
+      yield* kernel.invoke(viewsCreate, { name: 'Ops', activate: true })
+      yield* kernel.invoke(layoutSet, { device: 'laptop', document: layoutOf('terminal') })
+
+      const tablet = yield* kernel.invoke(viewsDevicesSet, { device: 'tablet', views: 'off' })
+      assert.deepStrictEqual(tablet, { device: 'tablet', views: 'off', shown: false })
+      assert.deepStrictEqual(yield* kernel.invoke(viewsDevicesList, {}), { enabled: true, devices: [tablet] })
+      // The tablet behaves as without the plugin: its own layout, read and written in place.
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'tablet' })).document, layoutOf('board'))
+      yield* kernel.invoke(layoutSet, { device: 'tablet', document: layoutOf('files') })
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'tablet' })).document, layoutOf('files'))
+      // The laptop still follows the views, and the tablet's save went into no view.
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document, layoutOf('terminal'))
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(viewsList, {})).list.map(view => [view.id, view.layout?.layout.panels]),
+        [
+          ['main', layoutOf('notes').layout.panels],
+          ['ops', layoutOf('terminal').layout.panels],
+        ],
+      )
+      const frames = (device: string) => kernel.stream(viewsWatch, { device }).pipe(Stream.take(1), Stream.runCollect)
+      assert.isFalse([...(yield* frames('tablet'))][0]?.shown, 'no view bar on the tablet')
+      assert.isTrue([...(yield* frames('laptop'))][0]?.shown, 'the laptop keeps its bar')
+
+      // Turning views off for everyone hands the active view's layout to the devices it served, not to the tablet.
+      yield* kernel.invoke(viewsDisable, {})
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'tablet' })).document, layoutOf('files'), 'the tablet keeps its own')
+      yield* kernel.invoke(viewsEnable, {})
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'laptop' })).document, layoutOf('terminal'), 'views back on the laptop')
+
+      // Back to the installation's switch: the tablet shows the active view again.
+      assert.deepStrictEqual(yield* kernel.invoke(viewsDevicesSet, { device: 'tablet', views: 'installation' }), {
+        device: 'tablet',
+        views: 'installation',
+        shown: true,
+      })
+      assert.deepStrictEqual(yield* kernel.invoke(viewsDevicesList, {}), { enabled: true, devices: [] })
+      assert.deepStrictEqual((yield* kernel.invoke(layoutGet, { device: 'tablet' })).document, layoutOf('terminal'))
     }).pipe(Effect.provide(services)),
   )
 })

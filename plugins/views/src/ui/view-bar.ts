@@ -19,7 +19,10 @@ import { Workspaces } from '../workspace.ts'
  * It reads one thing, `views.watch`, and changes nothing itself: every action is a page command (`page.views.*`, or
  * `page.layout.reload` naming the operation to run), so the palette, WebMCP and a replay reach the same actions. A
  * switch made anywhere (the CLI, the palette, another page) arrives through the watch, and the bar asks the page to show
- * the layout the server now answers. Views off, or a server without the plugin: the bar draws nothing.
+ * the layout the server now answers. The watch's revision tells when: it moves whenever a views change replaces the layout
+ * this device reads (a switch, a preset applied even with the same active view, views turned on or off here), and never
+ * on a layout save. Views off (for the installation, or for this device alone), or a server without the plugin: the bar
+ * draws nothing.
  *
  * On a phone (VP11, the M1 mockup) the bar keeps only its stripe, 6 px of the active view's colour over the thread, and
  * the views are buttons at the top of the app menu: the shell draws this same item in its drawer with
@@ -31,8 +34,8 @@ const Placement = Schema.Literals(['bar', 'drawer'])
 
 export const ViewBarMessage = UiSchema.TaggedEnum({
   Configured: { placement: Placement },
-  /** The workspace as `views.watch` answered it: the current one, then one per change. */
-  Watched: { workspace: Workspace },
+  /** The workspace as `views.watch` answered it for this device: the current one, then one per change. */
+  Watched: { workspace: Workspace, revision: Schema.Int, shown: Schema.Boolean },
   /** The watch could not be followed (the plugin off, the operation not served to this page): the bar draws nothing. */
   Unavailable: {},
   Pressed: { id: Schema.String },
@@ -50,8 +53,14 @@ const ViewBarModel = Schema.Struct({
   /** `null` until the region's input is read: nothing is drawn, so the drawer never shows a second bar. */
   placement: Schema.NullOr(Placement),
   workspace: Schema.NullOr(Workspace),
-  /** The view this page shows: a watched workspace naming another one asks the page to reload its layout. */
+  /** Whether views show on this device (the installation's switch, unless this device turned them off). */
+  enabled: Schema.Boolean,
+  /** The view this page shows (set at once by a press, so the tab lights before the server answers). */
   shown: Schema.String,
+  /** The watch revision this page's layout matches; `null` before the first answer. */
+  revision: Schema.NullOr(Schema.Int),
+  /** The page asked for the next revision itself (a press, `+`): it already reloads, so that move reloads nothing more. */
+  awaiting: Schema.Boolean,
   menuFor: Schema.String,
   menuOpen: Schema.Boolean,
   renaming: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
@@ -61,6 +70,20 @@ type ViewBarModel = typeof ViewBarModel.Type
 /** Shows the layout the server answers for this device, after `operation` ran (the arrangement shown saved first). */
 const reload = (operation?: { readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }) =>
   IslandEvents.RunCommand({ command: 'layout.reload', input: operation === undefined ? {} : { ...operation } })
+
+/**
+ * This browser's device id, the one the shell saves its layout under (`notrecode.device` in `localStorage`, minted by
+ * the shell's `layout-device.ts`), so the watch answers whether views show on this device. No id yet, or no storage:
+ * the installation's switch.
+ */
+const deviceInput = (): typeof viewsWatch.input.Type => {
+  try {
+    const device = globalThis.localStorage.getItem('notrecode.device')
+    return device !== null && /^[A-Za-z0-9._-]{1,128}$/u.test(device) ? { device } : {}
+  } catch {
+    return {}
+  }
+}
 
 const run = (command: string, input: Readonly<Record<string, Schema.Json>>) => IslandEvents.RunCommand({ command, input })
 
@@ -187,21 +210,24 @@ const ViewBarDef = Html.component({ name: 'ViewBar', model: ViewBarModel, messag
 const closed = { menuOpen: false, menuFor: '' }
 
 export const ViewBarNoDeps = ViewBarDef.make({
-  init: $ => $.set({ placement: null, workspace: null, shown: '', menuFor: '', menuOpen: false, renaming: null }),
+  init: $ =>
+    $.set({ placement: null, workspace: null, enabled: false, shown: '', revision: null, awaiting: false, menuFor: '', menuOpen: false, renaming: null }),
   update: {
     Configured: ($, { placement }) => $.evolve({ placement }),
-    Watched: ($, { workspace }) => {
-      const next = $.evolve({ workspace, shown: workspace.active })
-      // Another channel switched the view (or removed the one shown): the page shows the layout the server now answers.
-      // The bar asks for it; the drawer's copy of the views leaves it to the bar, so the page reloads once.
-      return $.model.placement === 'bar' && $.model.shown !== '' && $.model.shown !== workspace.active ? next.emit(reload()) : next
+    Watched: ($, { workspace, revision, shown }) => {
+      const moved = $.model.revision !== null && $.model.revision !== revision
+      const own = moved && $.model.awaiting
+      const next = $.evolve({ workspace, enabled: shown, shown: workspace.active, revision, awaiting: $.model.awaiting && !moved })
+      // Another channel replaced the layout this device reads (a switch, a preset, views off here): the page shows the
+      // layout the server now answers. The bar asks for it; the drawer's copy leaves it to the bar, so the page reloads once.
+      return $.model.placement === 'bar' && moved && !own ? next.emit(reload()) : next
     },
-    Unavailable: $ => $.evolve({ workspace: null, ...closed, renaming: null }),
+    Unavailable: $ => $.evolve({ workspace: null, enabled: false, ...closed, renaming: null }),
     Pressed: ($, { id }) =>
-      id === $.model.shown ? $.evolve({}) : $.evolve({ shown: id, ...closed }).emit(reload({ operation: 'views.switch', input: { id } })),
+      id === $.model.shown ? $.evolve({}) : $.evolve({ shown: id, awaiting: true, ...closed }).emit(reload({ operation: 'views.switch', input: { id } })),
     Added: $ => {
       const count = $.model.workspace?.list.length ?? 0
-      return $.evolve(closed).emit(reload({ operation: 'views.create', input: { name: `View ${count + 1}`, activate: true } }))
+      return $.evolve({ ...closed, awaiting: true }).emit(reload({ operation: 'views.create', input: { name: `View ${count + 1}`, activate: true } }))
     },
     OpenedMenu: ($, { id }) => $.evolve({ menuFor: id, menuOpen: true, renaming: null }),
     ToggledMenu: ($, { open }) => $.evolve(open ? { menuOpen: $.model.menuFor !== '' } : closed),
@@ -232,8 +258,8 @@ export const ViewBarNoDeps = ViewBarDef.make({
     ),
     Subscription.make(
       'views',
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(viewsWatch, {})))).pipe(
-        Stream.map(workspace => ViewBarMessage.Watched({ workspace })),
+      Stream.unwrap(KernelClient.use(client => Effect.sync(() => client.stream(viewsWatch, deviceInput())))).pipe(
+        Stream.map(frame => ViewBarMessage.Watched(frame)),
         // A page that may not follow the views (or a server without the plugin) shows no bar, as views off does.
         Stream.catchCause(() => Stream.make(ViewBarMessage.Unavailable())),
       ),
@@ -241,7 +267,7 @@ export const ViewBarNoDeps = ViewBarDef.make({
   ],
   view: (h, model) => {
     const workspace = model.workspace
-    if (workspace === null || !workspace.enabled || model.placement === null) return h.span([])
+    if (workspace === null || !model.enabled || model.placement === null) return h.span([])
     const shown = workspace.list.find(view => view.id === model.shown) ?? Workspaces.active(workspace)
     if (model.placement === 'drawer')
       return h.nav

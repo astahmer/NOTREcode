@@ -1,3 +1,4 @@
+import { DeviceId } from '@notrecode/docklayout/contracts'
 import { LayoutDocument } from '@notrecode/docklayout/tree'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
@@ -231,17 +232,73 @@ export const viewsDisable = defineOperation({
 })
 
 /**
+ * Whether views show on one device (VP3): `installation` follows the installation's switch (`views.enable` /
+ * `views.disable`), `off` keeps that device on its own single layout while the others follow the views.
+ */
+const DeviceViews = Schema.Literals(['installation', 'off']).annotate({
+  description: '`installation`: the device follows `views.enable`/`views.disable`; `off`: it keeps its own single layout and shows no view bar.',
+})
+
+/**
+ * What `views.watch` answers: the workspace, whether views show on the device it was asked for, and a revision that
+ * moves whenever a views change replaces the layout a device reads (a switch, a preset applied, views turned on or off,
+ * the view shown removed, a device's switch). A page that sees the revision move shows the layout the server now
+ * answers, whether or not the active view's id changed; saving a layout (`docklayout.set`) does not move it.
+ */
+const WorkspaceWatch = Schema.Struct({
+  workspace: Workspace,
+  shown: Schema.Boolean.annotate({ description: 'Whether views show on the device asked for: the installation’s switch, unless that device turned them off.' }),
+  revision: Schema.Int.annotate({ description: 'Moves when a views change replaces the layout a device reads.' }),
+})
+
+/**
  * Every change to the workspace, as it stands after it: the current one first, then one per change (a view switched,
- * created, renamed, removed, views turned on or off), whichever channel made it. The view bar follows it, so a switch
- * made from the CLI or the palette moves the page's layout too. Read-only.
+ * created, renamed, removed, views turned on or off, a preset applied, a device's switch), whichever channel made it.
+ * The view bar follows it, so a switch made from the CLI or the palette moves the page's layout too. Read-only.
  */
 export const viewsWatch = defineOperation({
   id: 'views.watch',
   kind: 'subscription',
   exposure: ['ui'],
-  description: 'The workspace now (which views exist, which one shows, whether views are on), then again after every change made from any channel. Read-only.',
+  description:
+    'The workspace now (which views exist, which one shows, whether views are on, for `device` when given), then again after every change made from any channel. Read-only.',
+  input: Schema.Struct({
+    device: Schema.optionalKey(DeviceId).annotate({
+      description: 'The device whose switch `shown` answers (`docklayout.get`’s device); omitted, the installation’s.',
+    }),
+  }),
+  output: WorkspaceWatch,
+  error: ViewsStorageFailure,
+})
+
+const DeviceSwitch = Schema.Struct({
+  device: DeviceId,
+  views: DeviceViews,
+  shown: Schema.Boolean.annotate({ description: 'Whether views show on that device now.' }),
+})
+
+export const viewsDevicesList = defineOperation({
+  id: 'views.devices.list',
+  kind: 'query',
+  exposure: ['ui'],
+  description: 'The devices that turned views off for themselves while the installation’s switch decides for every other one. Read-only.',
   input: Schema.Struct({}),
-  output: Workspace,
+  output: Schema.Struct({ enabled: Schema.Boolean, devices: Schema.Array(DeviceSwitch) }),
+  error: ViewsStorageFailure,
+})
+
+export const viewsDevicesSet = defineOperation({
+  id: 'views.devices.set',
+  kind: 'mutation',
+  exposure: ['ui'],
+  idempotent: true,
+  description:
+    'Turn views off on one device (`views: off`: it keeps its own single layout and shows no view bar, the other devices keep the views), or let it follow the installation again (`views: installation`). Runs only when the user asked.',
+  input: Schema.Struct({
+    device: DeviceId.annotate({ description: 'The device, as `docklayout.get` names it (a browser profile mints one).' }),
+    views: DeviceViews,
+  }),
+  output: DeviceSwitch,
   error: ViewsStorageFailure,
 })
 
@@ -343,6 +400,8 @@ export const viewsOperations = [
   viewsRemove,
   viewsEnable,
   viewsDisable,
+  viewsDevicesList,
+  viewsDevicesSet,
   viewsPresetsList,
   viewsPresetsGet,
   viewsPresetsSave,

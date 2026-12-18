@@ -13,6 +13,8 @@ import {
   ViewMissing,
   ViewRefused,
   viewsCreate,
+  viewsDevicesList,
+  viewsDevicesSet,
   viewsDisable,
   viewsEnable,
   viewsList,
@@ -62,9 +64,28 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE views_presets (name TEXT PRIMARY KEY, workspace TEXT NOT NULL, updated_at INTEGER NOT NULL)`),
     ),
   },
+  {
+    id: '003-views-devices-off',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          // The revision `views.watch` answers: it moves when a views change replaces the layout a device reads.
+          sql`ALTER TABLE views_workspace ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`,
+          // The devices that turned views off for themselves (VP3): their layout passes through to docklayout untouched.
+          sql`CREATE TABLE views_devices_off (device TEXT PRIMARY KEY)`,
+        ]),
+      ),
+    ),
+  },
 ]
 
-const Row = Schema.Struct({ workspace: Schema.String, seed: Schema.Number, parked_order: Schema.String, updated_at: Schema.Number })
+const Row = Schema.Struct({
+  workspace: Schema.String,
+  seed: Schema.Number,
+  parked_order: Schema.String,
+  updated_at: Schema.Number,
+  revision: Schema.Number,
+})
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const DeviceRow = Schema.Struct({ device: Schema.String })
 const decodeDeviceRows = Schema.decodeUnknownEffect(Schema.Array(DeviceRow))
@@ -123,6 +144,21 @@ interface Stored {
   /** The ids in the order they were listed before `views.disable` parked them, so `views.enable` puts them back so. */
   readonly order: ReadonlyArray<string>
   readonly updatedAt: number
+  /** Moves when a views change replaces the layout a device reads; `views.watch` answers it. */
+  readonly revision: number
+}
+
+/** What a change stores: the stamps (`updatedAt`, `revision`) are the write's own. */
+type Next = Omit<Stored, 'updatedAt' | 'revision'>
+
+/**
+ * One step of a change: the next stored state (`null`: nothing changes), what the call returns, and whether the change
+ * replaces the layout a device reads (a switch, a preset, views on or off), which moves the revision.
+ */
+interface Step<A> {
+  readonly next: Next | null
+  readonly result: A
+  readonly replaced?: boolean
 }
 
 const exposures = exposeTools({
@@ -152,6 +188,21 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: viewsRemove.id, destructive: true, cli: { path: ['views', 'remove'], positional: ['id'], capabilities: [] } },
     { _tag: 'Tool', operation: viewsEnable.id, cli: { path: ['views', 'enable'], capabilities: [] } },
     { _tag: 'Tool', operation: viewsDisable.id, cli: { path: ['views', 'disable'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: viewsDevicesList.id,
+      cli: { path: ['views', 'devices', 'list'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: ['views {enabled|map:true=on,false=off} for this installation', { each: 'devices', lines: ['{device}\tviews {views}'] }],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: viewsDevicesSet.id,
+      cli: { path: ['views', 'devices', 'set'], positional: ['device', 'views'], capabilities: [] },
+      render: { _tag: 'Text', lines: ['{device}: views {views}, {shown|map:true=view bar shown,false=its own single layout}'] },
+    },
     {
       _tag: 'Tool',
       operation: viewsPresetsList.id,
@@ -194,55 +245,62 @@ export const viewsPlugin = () =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'views', migrations })
-      const changes = yield* PubSub.unbounded<Workspace>()
+      const changes = yield* PubSub.unbounded<{ readonly workspace: Workspace; readonly revision: number }>()
       // Every read-modify-write of the row takes it: a layout save racing a switch lands in one view or the other, whole.
       const lock = yield* Semaphore.make(1)
 
       const read = Effect.gen(function* () {
-        const rows = yield* sql`SELECT workspace, seed, parked_order, updated_at FROM views_workspace WHERE id = 1`.pipe(
+        const rows = yield* sql`SELECT workspace, seed, parked_order, updated_at, revision FROM views_workspace WHERE id = 1`.pipe(
           Effect.flatMap(decodeRows),
           Effect.mapError(storageFailure),
         )
         const row = rows[0]
         // Nothing stored yet: today's single layout as the one implicit view, which takes the next layout a device reads.
-        if (row === undefined) return { workspace: Workspaces.initial(), seed: true, order: [], updatedAt: 0 } satisfies Stored
+        if (row === undefined) return { workspace: Workspaces.initial(), seed: true, order: [], updatedAt: 0, revision: 0 } satisfies Stored
         const workspace = yield* decodeWorkspace(row.workspace).pipe(Effect.mapError(storageFailure))
         const order = yield* decodeOrder(row.parked_order).pipe(Effect.mapError(storageFailure))
 
-        return { workspace, seed: row.seed === 1, order, updatedAt: row.updated_at } satisfies Stored
+        return { workspace, seed: row.seed === 1, order, updatedAt: row.updated_at, revision: row.revision } satisfies Stored
       })
 
-      const write = (stored: Omit<Stored, 'updatedAt'>) =>
+      const write = (stored: Next, revision: number) =>
         Effect.gen(function* () {
           const text = yield* encodeWorkspace(stored.workspace).pipe(Effect.mapError(storageFailure))
           const order = yield* encodeOrder(stored.order).pipe(Effect.mapError(storageFailure))
           const updatedAt = yield* Clock.currentTimeMillis
           const seed = stored.seed ? 1 : 0
-          yield* sql`INSERT INTO views_workspace (id, workspace, seed, parked_order, updated_at) VALUES (1, ${text}, ${seed}, ${order}, ${updatedAt})
-            ON CONFLICT (id) DO UPDATE SET workspace = excluded.workspace, seed = excluded.seed, parked_order = excluded.parked_order, updated_at = excluded.updated_at`.pipe(
+          yield* sql`INSERT INTO views_workspace (id, workspace, seed, parked_order, updated_at, revision) VALUES (1, ${text}, ${seed}, ${order}, ${updatedAt}, ${revision})
+            ON CONFLICT (id) DO UPDATE SET workspace = excluded.workspace, seed = excluded.seed, parked_order = excluded.parked_order, updated_at = excluded.updated_at, revision = excluded.revision`.pipe(
             Effect.mapError(storageFailure),
           )
-          yield* PubSub.publish(changes, stored.workspace)
+          yield* PubSub.publish(changes, { workspace: stored.workspace, revision })
 
-          return { ...stored, updatedAt } satisfies Stored
+          return { ...stored, updatedAt, revision } satisfies Stored
         })
 
-      /**
-       * One change under the lock: `step` answers the next stored state (`null`: nothing changes) and what the call
-       * returns; the stored state after it comes back beside the result.
-       */
-      const change = <A, E>(step: (stored: Stored) => Effect.Effect<{ readonly next: Omit<Stored, 'updatedAt'> | null; readonly result: A }, E>) =>
+      /** One change under the lock: `step` answers a `Step`; the stored state after it comes back beside the result. */
+      const change = <A, E>(step: (stored: Stored) => Effect.Effect<Step<A>, E>) =>
         lock.withPermits(1)(
           Effect.gen(function* () {
             const stored = yield* read
-            const { next, result } = yield* step(stored)
+            const { next, result, replaced } = yield* step(stored)
 
-            return { result, stored: next === null ? stored : yield* write(next) }
+            return { result, stored: next === null ? stored : yield* write(next, stored.revision + (replaced === true ? 1 : 0)) }
           }),
         )
 
       /** A change whose caller wants the result alone. */
       const changed = <A, E>(step: Parameters<typeof change<A, E>>[0]) => Effect.map(change(step), done => done.result)
+
+      const devicesOff = sql`SELECT device FROM views_devices_off ORDER BY device`.pipe(
+        Effect.flatMap(decodeDeviceRows),
+        Effect.map(rows => rows.map(row => row.device)),
+        Effect.mapError(storageFailure),
+      )
+
+      /** Whether views show on `device`: the installation's switch, unless that device turned them off (VP3). */
+      const shownOn = (workspace: Workspace, device: string | undefined) =>
+        !workspace.enabled || device === undefined ? Effect.succeed(workspace.enabled) : Effect.map(devicesOff, off => !off.includes(device))
 
       const remember = (device: string) => sql`INSERT OR IGNORE INTO views_devices (device) VALUES (${device})`.pipe(Effect.mapError(storageFailure))
 
@@ -255,7 +313,11 @@ export const viewsPlugin = () =>
         Effect.gen(function* () {
           const layout = Workspaces.active(workspace).layout
           if (layout === null) return
-          const devices = yield* sql`SELECT device FROM views_devices ORDER BY device`.pipe(Effect.flatMap(decodeDeviceRows), Effect.mapError(storageFailure))
+          // A device that turned views off kept its own layout all along: it keeps it.
+          const devices = yield* sql`SELECT device FROM views_devices WHERE device NOT IN (SELECT device FROM views_devices_off) ORDER BY device`.pipe(
+            Effect.flatMap(decodeDeviceRows),
+            Effect.mapError(storageFailure),
+          )
           const kernel = yield* Kernel
           yield* Effect.forEach(
             devices,
@@ -304,14 +366,16 @@ export const viewsPlugin = () =>
         contribute(viewsList).impl({ name: 'sqlite', run: () => Effect.map(read, stored => stored.workspace) }),
         contribute(viewsWatch).impl({
           name: 'sqlite',
-          run: () =>
+          run: input =>
             Stream.unwrap(
               Effect.gen(function* () {
                 // Subscribed before the current workspace is read, so a change between the two is not lost (it may repeat).
                 const subscription = yield* PubSub.subscribe(changes)
                 const current = yield* read
 
-                return Stream.concat(Stream.make(current.workspace), Stream.fromSubscription(subscription))
+                return Stream.concat(Stream.make({ workspace: current.workspace, revision: current.revision }), Stream.fromSubscription(subscription)).pipe(
+                  Stream.mapEffect(frame => Effect.map(shownOn(frame.workspace, input.device), shown => ({ ...frame, shown }))),
+                )
               }),
             ),
         }),
@@ -332,7 +396,7 @@ export const viewsPlugin = () =>
                   active: input.activate === true ? view.id : stored.workspace.active,
                 }
 
-                return { next: { ...stored, workspace }, result: view }
+                return { next: { ...stored, workspace }, result: view, replaced: input.activate === true }
               }),
             ),
         }),
@@ -363,7 +427,7 @@ export const viewsPlugin = () =>
                 if (stored.workspace.active === input.id) return { next: null, result: stored.workspace }
                 const workspace = { ...stored.workspace, active: input.id }
 
-                return { next: { ...stored, workspace }, result: workspace }
+                return { next: { ...stored, workspace }, result: workspace, replaced: true }
               }),
             ),
         }),
@@ -382,8 +446,13 @@ export const viewsPlugin = () =>
                   })
                 // Without `confirm: true` the call is a preview: it names the view and changes nothing (golden rule 17).
                 const removed = input.confirm === true
+                const workspace = Workspaces.without(stored.workspace, input.id)
 
-                return { next: removed ? { ...stored, workspace: Workspaces.without(stored.workspace, input.id) } : null, result: { view, removed } }
+                return {
+                  next: removed ? { ...stored, workspace } : null,
+                  result: { view, removed },
+                  replaced: workspace.active !== stored.workspace.active,
+                }
               }),
             ),
         }),
@@ -394,7 +463,7 @@ export const viewsPlugin = () =>
               if (stored.workspace.enabled) return Effect.succeed({ next: null, result: stored.workspace })
               const workspace = Workspaces.restored(stored.workspace, stored.order)
               // The single layout a person kept arranging while views were off is the active view's again.
-              return Effect.succeed({ next: { workspace, seed: true, order: [] }, result: workspace })
+              return Effect.succeed({ next: { workspace, seed: true, order: [] }, result: workspace, replaced: true })
             }),
         }),
         contribute(viewsDisable).impl({
@@ -405,12 +474,45 @@ export const viewsPlugin = () =>
                 if (!stored.workspace.enabled) return Effect.succeed({ next: null, result: null })
                 const parked = Workspaces.parked(stored.workspace)
                 const order = stored.workspace.list.map(view => view.id)
-                return Effect.succeed({ next: { workspace: parked, seed: false, order }, result: parked })
+                return Effect.succeed({ next: { workspace: parked, seed: false, order }, result: parked, replaced: true })
               })
               if (workspace === null) return (yield* read).workspace
               yield* handBack(workspace)
 
               return workspace
+            }),
+        }),
+        contribute(viewsDevicesList).impl({
+          name: 'sqlite',
+          run: () =>
+            Effect.gen(function* () {
+              const stored = yield* read
+              const off = yield* devicesOff
+
+              return { enabled: stored.workspace.enabled, devices: off.map(device => ({ device, views: 'off' as const, shown: false })) }
+            }),
+        }),
+        contribute(viewsDevicesSet).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.gen(function* () {
+              const done = yield* change(stored =>
+                Effect.gen(function* () {
+                  const wasOff = (yield* devicesOff).includes(input.device)
+                  const off = input.views === 'off'
+                  if (wasOff === off) return { next: null, result: undefined }
+                  yield* (
+                    off
+                      ? sql`INSERT OR IGNORE INTO views_devices_off (device) VALUES (${input.device})`
+                      : sql`DELETE FROM views_devices_off WHERE device = ${input.device}`
+                  ).pipe(Effect.mapError(storageFailure))
+
+                  // The workspace is unchanged, but that device now reads another layout: the revision moves, its page reloads.
+                  return { next: stored, result: undefined, replaced: true }
+                }),
+              )
+
+              return { device: input.device, views: input.views, shown: yield* shownOn(done.stored.workspace, input.device) }
             }),
         }),
         contribute(viewsPresetsList).impl({
@@ -449,7 +551,7 @@ export const viewsPlugin = () =>
                   // A view never arranged takes the layout the next device reads, as when views are turned on.
                   const seed = workspace.enabled && Workspaces.active(workspace).layout === null
 
-                  return { next: { workspace, seed, order }, result: undefined }
+                  return { next: { workspace, seed, order }, result: undefined, replaced: true }
                 }),
               )
               // Views off after it: the preset's active view's layout is each device's single layout, as `views.disable` leaves it.
@@ -494,7 +596,7 @@ export const viewsPlugin = () =>
             wrap: next => input =>
               Effect.gen(function* () {
                 const stored = yield* read.pipe(Effect.mapError(asLayoutFailure))
-                if (!stored.workspace.enabled) return yield* next(input)
+                if (!(yield* shownOn(stored.workspace, input.device).pipe(Effect.mapError(asLayoutFailure)))) return yield* next(input)
                 yield* remember(input.device).pipe(Effect.mapError(asLayoutFailure))
                 if (!stored.seed) return { document: Workspaces.active(stored.workspace).layout, updatedAt: stored.updatedAt }
                 const own = yield* next(input)
@@ -515,12 +617,15 @@ export const viewsPlugin = () =>
             name: 'active-view',
             wrap: next => input =>
               Effect.gen(function* () {
-                const saved = yield* change(current => {
-                  if (!current.workspace.enabled) return Effect.succeed({ next: null, result: false })
-                  const view = Workspaces.active(current.workspace)
-                  const workspace = Workspaces.replace(current.workspace, { ...view, layout: input.document })
-                  return Effect.succeed({ next: { ...current, workspace, seed: false }, result: true })
-                }).pipe(Effect.mapError(asLayoutFailure))
+                const saved = yield* change(current =>
+                  Effect.gen(function* () {
+                    if (!(yield* shownOn(current.workspace, input.device))) return { next: null, result: false }
+                    const view = Workspaces.active(current.workspace)
+                    const workspace = Workspaces.replace(current.workspace, { ...view, layout: input.document })
+
+                    return { next: { ...current, workspace, seed: false }, result: true }
+                  }),
+                ).pipe(Effect.mapError(asLayoutFailure))
                 if (!saved.result) return yield* next(input)
                 yield* remember(input.device).pipe(Effect.mapError(asLayoutFailure))
 

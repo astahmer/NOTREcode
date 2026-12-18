@@ -77,6 +77,8 @@ const inputs = new Map<string, Schema.Json>([
   ['views.remove', { id: 'main' }],
   ['views.enable', {}],
   ['views.disable', {}],
+  ['views.devices.list', {}],
+  ['views.devices.set', { device: 'web-tablet', views: 'off' }],
   ['views.presets.list', {}],
   ['views.presets.get', { name: 'Focus' }],
   ['views.presets.save', { name: 'Focus' }],
