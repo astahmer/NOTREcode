@@ -24,6 +24,7 @@
     "./card-tabs": "./src/card-tabs.ts",
     "./hover-intent": "./src/hover-intent.ts",
     "./stack-card": "./src/stack-card.ts",
+    "./status-dot": "./src/status-dot.ts",
     "./text-shimmer": "./src/text-shimmer.ts",
     "./step-trail": "./src/step-trail.ts",
     "./provider-icon": "./src/provider-icon.ts",

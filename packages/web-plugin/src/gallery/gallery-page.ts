@@ -8,6 +8,7 @@ import { classes, phoneTargets, truncate } from '../design.ts'
 import { iconMasks } from '../icons.ts'
 import { Ui } from '../parts.ts'
 import { SelectField } from '../select-field.ts'
+import { statusDot } from '../status-dot.ts'
 
 /**
  * The primitives gallery (`/?gallery`): every component of DESIGN.md in its states, with no kernel connection, so a
@@ -176,7 +177,7 @@ export const Gallery = GalleryDef.make({
               badge(h, 'Failed', 'danger'),
               badge(h, 'Off', 'neutral'),
             ),
-          h.div.class(styles.row).children(...tones.map(tone => h.span.class(styles.swatch).children(h.span.class(Ui.dots[tone]), tone))),
+          h.div.class(styles.row).children(...tones.map(tone => h.span.class(styles.swatch).children(h.span.class(statusDot[tone]), tone))),
           h.div.class(styles.row).children(kbd(h, ['⌘', 'K']), kbd(h, ['Enter']), kbd(h, ['Esc']), kbd(h, ['⇧', 'Enter'])),
         ),
         section(

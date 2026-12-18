@@ -20,6 +20,7 @@ import { qrKit } from './qr.kit.ts'
 import { segmentedKit } from './segmented.kit.ts'
 import { selectFieldKit } from './select-field.kit.ts'
 import { stackCardKit } from './stack-card.kit.ts'
+import { statusDotKit } from './status-dot.kit.ts'
 import { switchKit } from './switch.kit.ts'
 import { tabStripKit } from './tab-strip.kit.ts'
 
@@ -36,6 +37,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   selectFieldKit,
   comboFieldKit,
   countBadgeKit,
+  statusDotKit,
   columnHandleKit,
   iconsKit,
   providerIconKit,

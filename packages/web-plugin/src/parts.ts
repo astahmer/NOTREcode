@@ -50,18 +50,6 @@ const badgeTones = {
   danger: css.class(badgeBase, { backgroundColor: 'danger-subtle', color: 'danger-ink' }),
 }
 
-const dotBase = { display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round' } as const
-
-/** The status dot: the one place status color shows in a row. Only `live` moves. */
-const dots = {
-  neutral: css.class(dotBase, { backgroundColor: 'fg-subtle' }),
-  accent: css.class(dotBase, { backgroundColor: 'accent' }),
-  success: css.class(dotBase, { backgroundColor: 'success' }),
-  warning: css.class(dotBase, { backgroundColor: 'warning' }),
-  danger: css.class(dotBase, { backgroundColor: 'danger' }),
-  live: css.class(dotBase, { backgroundColor: 'accent', animation: 'pulse 1.4s ease-in-out infinite' }),
-}
-
 const card = css.class({
   boxSizing: 'border-box',
   display: 'flex',
@@ -192,7 +180,6 @@ export const Ui = {
   skeletonBar,
   skeletonWidths,
   badgeTones,
-  dots,
   card,
   cardTones,
   cardTitle,

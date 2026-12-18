@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { documentColumnClass } from './document-column.ts'
 import { gripGlyph } from './grip.ts'
+import { statusDot } from './status-dot.ts'
 
 /**
  * One look for every panel (owner round 9, after DSH's AI accounts, Agent toolkit and Settings): a page inset from the
@@ -416,7 +417,6 @@ export const panelClasses = {
   errorRecovery: css.class({ margin: 0, color: 'fg' }),
   /** Not read yet: the word and its quiet mark, never a blank or a `0`. */
   unknown: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, color: 'fg-subtle', fontSize: 'sm' }),
-  unknownDot: css.class({ display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round', backgroundColor: 'fg-subtle' }),
   /** Loading: the shape of the rows that are coming, not a spinner. */
   skeleton: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25, paddingBlock: 1 }),
   skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
@@ -577,7 +577,7 @@ export class PanelParts {
       .attr('data-panel-unknown', '')
       .class(panelClasses.unknown)
       .children(
-        h.span.attr('aria-hidden', 'true').class(panelClasses.unknownDot),
+        h.span.attr('aria-hidden', 'true').class(statusDot.unknown),
         h.span.children(options.label ?? 'Unknown'),
         h.button.attr('type', 'button').class(segmentAction).on('click', options.retry).children('Retry'),
       )
