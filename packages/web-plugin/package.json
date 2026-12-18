@@ -20,6 +20,7 @@
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
     "./hover-card": "./src/hover-card.ts",
+    "./ref-card-chip": "./src/ref-card-chip.ts",
     "./hover-intent": "./src/hover-intent.ts",
     "./stack-card": "./src/stack-card.ts",
     "./text-shimmer": "./src/text-shimmer.ts",

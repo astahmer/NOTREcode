@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui/ask-chip": "./src/ui/ask-chip.ts",
     "./ui/thread-work-banner": "./src/ui/thread-work-banner.ts",
     "./ui/thread-work-chip": "./src/ui/thread-work-chip.ts",
     "./ui/work": "./src/ui/work.ts",

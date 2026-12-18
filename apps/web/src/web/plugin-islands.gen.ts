@@ -176,6 +176,7 @@ export const pluginIslands = {
   '@notrecode/workspace/ui/vcs-history': () => import('@notrecode/workspace/ui/vcs-history'),
   '@notrecode/workspace/ui/workspace-chip': () => import('@notrecode/workspace/ui/workspace-chip'),
   '@notrecode/workspace/ui/workspaces': () => import('@notrecode/workspace/ui/workspaces'),
+  '@notrecode/workstream/ui/ask-chip': () => import('@notrecode/workstream/ui/ask-chip'),
   '@notrecode/workstream/ui/thread-work-banner': () => import('@notrecode/workstream/ui/thread-work-banner'),
   '@notrecode/workstream/ui/thread-work-chip': () => import('@notrecode/workstream/ui/thread-work-chip'),
   '@notrecode/workstream/ui/work': () => import('@notrecode/workstream/ui/work'),

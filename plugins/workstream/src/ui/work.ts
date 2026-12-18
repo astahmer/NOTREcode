@@ -3841,12 +3841,14 @@ export const WorkNoDeps = WorkDef.make({
       return $.evolve({ ...values, instance, caret: values.item, ...follow.fields }).run(workUrl.save(values), ...follow.commands)
     },
     Loaded: ($, { board, now }) => {
+      // An item opened by its id alone (a message's ask chip) settles on its row's key once the board names its project.
+      const byId = $.model.item === '' || $.model.item.includes(':') ? undefined : board.rows.find(row => row.id === $.model.item)
+      const item = byId === undefined ? $.model.item : keyOf(byId)
       // A fresh board (a refresh, another window, a close) reads the open item's history again.
-      const follow = followHistory({ ...$.model, board, historyKey: '' })
-      return $.evolve({ board, now, loaded: true, busy: false, error: '', cards: [], ...follow.fields }).run(
-        ...laneMeasures({ ...$.model, board }),
-        ...follow.commands,
-      )
+      const follow = followHistory({ ...$.model, item, board, historyKey: '' })
+      return $.evolve({ board, now, item, loaded: true, busy: false, error: '', cards: [], ...follow.fields })
+        .evolve(byId === undefined ? {} : { caret: item })
+        .run(...laneMeasures({ ...$.model, board }), ...follow.commands, ...(byId === undefined ? [] : [workUrl.save({ ...workUrlValues($.model), item })]))
     },
     Failed: ($, { message }) => $.evolve({ busy: false, loaded: true, error: message }),
     Picked: ($, { patch }) => {

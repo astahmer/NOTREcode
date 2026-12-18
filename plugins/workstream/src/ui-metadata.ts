@@ -113,3 +113,31 @@ export const threadWorkEntries = (placement: ThreadWorkPlacement): ReadonlyArray
   ...(placement === 'banner' || placement === 'both' ? [threadWorkBanner] : []),
   ...(placement === 'card' || placement === 'both' ? [workCard] : []),
 ]
+
+/** An ask's id: eight characters of Crockford base32 (`nvcqa71p`, `ask00003`). */
+const askIdPattern = '^[0-9a-hjkmnp-tv-z]{8}$'
+
+/**
+ * An ask a message names as `ask:nvcqa71p` (owner 2026-12-18, GitHub's `#123` and Linear's `ENG-42` references): the
+ * chip keeps the id and opens Workstreams on the ask; its hover card says what was asked and how far it got.
+ */
+export const askChip = {
+  _tag: 'SlotItem',
+  plugin: 'workstream',
+  slot: 'markdown.inline:ask',
+  id: 'workstream.ask',
+  title: 'Ask',
+  when: [{ param: 'value', matches: askIdPattern }],
+  source: { _tag: 'Island', module: '@notrecode/workstream/ui/ask-chip' },
+} satisfies UiContribution
+
+/** The same ask bare (`ask00003`) or as a plan line anchors it (`^nvcqa71p`, offered without the caret). */
+export const askIdChip = { ...askChip, slot: 'markdown.inline:id', id: 'workstream.ask-id' } satisfies UiContribution
+
+/** An `ask00003` written as inline code; a random id in code reads as a jj change id, so it needs its `ask:`. */
+export const askCodeChip = {
+  ...askChip,
+  slot: 'markdown.inline:code',
+  id: 'workstream.ask-code',
+  when: [{ param: 'value', matches: '^ask[0-9]{5}$' }],
+} satisfies UiContribution

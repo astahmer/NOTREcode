@@ -203,6 +203,17 @@ describe('Workstreams panel', () => {
     }),
   )
 
+  // Owner, 2026-12-18: a message's ask chip opens the panel by the ask's id alone; the board names the project it lives in.
+  it.effect('opened on a bare ask id, settles on that row once the board names its project', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({}, WorkMessage.Opened({ thread: '', item: 'ak000002', instance: '' }))
+      s.expectHas(workUrl.save({ ...workUrl.defaults, item: '/dev/other:ak000002' }))
+        .resolve(workUrl.writing, undefined)
+        .resolve(workUrl.writing, undefined)
+      s.expect(Locator.attr('data-work-detail', 'ak000002')).toExist()
+    }),
+  )
+
   it.effect('the filters keep a stage, a project, a kind, the rows that need the person, a thread and the query', () =>
     Effect.sync(() => {
       const base = { q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '' } as const
