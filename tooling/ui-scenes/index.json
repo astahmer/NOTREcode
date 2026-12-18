@@ -14087,6 +14087,98 @@
             }
           }
         ]
+      },
+      {
+        "id": "invites-team",
+        "label": "Shared with a whole team, which reads its name; Invite by name suggests the caller’s other teams (D73)",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "org:backend",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": []
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "orgs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "enforced": true,
+                "orgs": [
+                  {
+                    "id": "acme",
+                    "name": "Acme",
+                    "isDefault": true,
+                    "createdBy": "local",
+                    "createdAt": 1796403600000,
+                    "members": 9
+                  },
+                  {
+                    "id": "backend",
+                    "name": "Backend",
+                    "isDefault": false,
+                    "createdBy": "local",
+                    "createdAt": 1796403600000,
+                    "members": 4
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     ]
   },

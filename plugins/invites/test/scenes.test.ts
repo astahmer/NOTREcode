@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsAccess } from '@notrecode/members/contracts'
+import { orgsList, threadsAccess } from '@notrecode/members/contracts'
 import { participantsResolve } from '@notrecode/participants/contracts'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
@@ -22,6 +22,7 @@ describe('the Share scenes', () => {
       'invites-loading',
       'invites-phone',
       'invites-populated',
+      'invites-team',
     ])
   })
 
@@ -42,6 +43,26 @@ describe('the Share scenes', () => {
       assert.deepStrictEqual(
         names.profiles.map(profile => profile.name),
         ['Sam', 'Bea'],
+      )
+      assert.deepStrictEqual(kernel.refusedCalls(), [])
+    }),
+  )
+
+  it.effect('the team scene decodes as orgs.list, with each team’s member count', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('invites-team')
+      const access = yield* kernel.client.invoke(threadsAccess, { thread: 't1' })
+      assert.deepStrictEqual(
+        access.grants.map(grant => grant.participant),
+        ['org:backend'],
+      )
+      const teams = yield* kernel.client.invoke(orgsList, {})
+      assert.deepStrictEqual(
+        teams.orgs.map(org => [org.id, org.members]),
+        [
+          ['acme', 9],
+          ['backend', 4],
+        ],
       )
       assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),
