@@ -359,24 +359,27 @@ const isGuest = (participant: string) => participant.startsWith('guest:')
 /** Each face of the overview as a row: the page's open thread names a message by its place, any other `reading`. */
 const rowsOf = (model: Model): ReadonlyArray<Row> =>
   (model.overview?.threads ?? []).flatMap(thread =>
-    thread.watchers.map((watcher): Row => {
-      const focus = watcher.focus ?? null
-      const anchor = focus?.anchor ?? null
-      return {
-        participant: watcher.participant,
-        kind: watcher.kind,
-        name: Here.nameOf(watcher),
-        agent: watcher.agent,
-        thread: thread.thread,
-        title: thread.title ?? thread.thread,
-        place: Here.placeOf(watcher, thread.thread === model.active ? PageReads.messagePlace : () => 'reading'),
-        follow: Here.followOf(watcher),
-        messageId: focus?.panel === 'thread' ? anchor : null,
-        callId: focus?.panel === 'tool' ? anchor : null,
-        busy: focus !== null || watcher.typing === true,
-        guest: isGuest(watcher.participant),
-      }
-    }),
+    // A pick of Hidden draws at once, before the server's next overview leaves the agents out (one waiting stays).
+    thread.watchers
+      .filter(watcher => model.agents !== 'hidden' || watcher.kind !== 'agent' || watcher.activity === 'waiting-approval')
+      .map((watcher): Row => {
+        const focus = watcher.focus ?? null
+        const anchor = focus?.anchor ?? null
+        return {
+          participant: watcher.participant,
+          kind: watcher.kind,
+          name: Here.nameOf(watcher),
+          agent: watcher.agent,
+          thread: thread.thread,
+          title: thread.title ?? thread.thread,
+          place: Here.placeOf(watcher, thread.thread === model.active ? PageReads.messagePlace : () => 'reading'),
+          follow: Here.followOf(watcher),
+          messageId: focus?.panel === 'thread' ? anchor : null,
+          callId: focus?.panel === 'tool' ? anchor : null,
+          busy: focus !== null || watcher.typing === true,
+          guest: isGuest(watcher.participant),
+        }
+      }),
   )
 
 /**

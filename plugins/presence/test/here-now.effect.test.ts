@@ -339,12 +339,23 @@ describe('the presence "Here now" list', () => {
         // Hidden: the server's next overview leaves the agents out, so the list is the people alone.
         s.childEmit(Menu, 'here-agents', MenuEvents.Picked({ value: 'hidden' }))
         s.expectHas(SetAgents.make({ agents: 'hidden', previous: 'all' }))
+        // Drawn at once too: the agents leave before the server's next overview.
+        assert.deepStrictEqual(order(s), ['ada'])
         s.resolve(SetAgents, HereNowMessage.AgentsSaved({ agents: 'hidden' }))
         s.subscription(
           'presence-here',
           HereNowMessage.Received({ overview: { agents: 'hidden', threads: [{ thread: 't1', title: 'Release notes', watching: 1, watchers: [ada] }] } }),
         )
         assert.deepStrictEqual(order(s), ['ada'])
+        // An agent waiting for the reader's approval is the one the server keeps, and the list keeps it too.
+        const waiting: RowWatcher = { ...agent('ops', 'ops', 'r3'), activity: 'waiting-approval' }
+        s.subscription(
+          'presence-here',
+          HereNowMessage.Received({
+            overview: { agents: 'hidden', threads: [{ thread: 't1', title: 'Release notes', watching: 2, watchers: [ada, waiting] }] },
+          }),
+        )
+        assert.deepStrictEqual(order(s), ['ada', 'run:r3'])
         // A pick that is none of the three is ignored.
         s.childEmit(Menu, 'here-agents', MenuEvents.Picked({ value: 'everyone' }))
       }),
