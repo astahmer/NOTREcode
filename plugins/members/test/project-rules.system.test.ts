@@ -9,9 +9,10 @@ import { Effect, Path, Schema } from 'effect'
  * api with Backend, as commenter" from Settings › Members at 1280 px; Alice then creates a thread in `api` and her
  * composer reads "Shared with Backend · Keep private", her header "Backend · via project rule"; Bob, at 390 px, sees the
  * thread in his list marked "via project rule". Alice presses Keep private: her composer reads "Private" and the thread
- * leaves Bob's list.
+ * leaves Bob's list. On his own thread, Share's Invite by name then suggests "Backend · 4 members" and picking it shares
+ * the thread with the team.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/members/artifacts/project-rules-{desktop-01-rule-set,desktop-02-composer,
- * phone-03-row,desktop-04-kept-private,phone-05-gone}.png`.
+ * phone-03-row,desktop-04-kept-private,phone-05-gone,desktop-06-share-team,phone-07-share-team}.png`.
  */
 
 const CreatedThread = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
@@ -152,6 +153,31 @@ describe('web: a project rule shares new threads with a team', () => {
           yield* showRow(again, own.id)
           assert.strictEqual(yield* Effect.promise(() => again.locator(`#threads li[data-thread="${thread.id}"]`).count()), 0, 'the thread left Bob’s list')
           yield* shoot(again, 'project-rules-phone-05-gone.png')
+
+          // 6. Sharing with a team by hand (D73): on his own thread, Share's Invite by name suggests Bob's team with its
+          // member count, at 1280 px and at 390 px, and picking it shares the thread with the whole team.
+          const suggestTeam = (page: Page) =>
+            Effect.gen(function* () {
+              yield* waitStep({ page, step: 'the thread panel', locator: page.locator(`[data-thread-panel="${own.id}"]`), state: 'attached' })
+              yield* Effect.promise(() => page.locator('[data-share="open"]').click())
+              yield* Effect.promise(() => page.locator('[data-share="invite-name"]').fill('back'))
+              const team = page.locator('[data-share="org-suggestion"][data-org="backend"]')
+              yield* waitStep({ page, step: 'Share suggests the team', locator: team, state: 'visible', timeout: 30_000 })
+              assert.match((yield* Effect.promise(() => team.innerText())).trim(), /^Backend · \d+ members$/u)
+
+              return team
+            })
+          const bobDesk = yield* signIn(desktop, 'bob')
+          yield* openThread(bobDesk, desktop, own.id)
+          yield* suggestTeam(bobDesk)
+          yield* shoot(bobDesk, 'project-rules-desktop-06-share-team.png')
+          yield* Effect.promise(() => again.locator(`#threads li[data-thread="${own.id}"] button`).first().click())
+          const team = yield* suggestTeam(again)
+          yield* shoot(again, 'project-rules-phone-07-share-team.png')
+          yield* Effect.promise(() => team.click())
+          const shared = again.locator('[data-share-person="org:backend"]')
+          yield* waitStep({ page: again, step: 'the team is listed in Share', locator: shared, state: 'visible', timeout: 30_000 })
+          assert.include(yield* Effect.promise(() => shared.innerText()), 'Backend')
           assert.deepStrictEqual(pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
       // A real `notre serve` and four Chromium contexts: cross-process, on a loaded machine.
