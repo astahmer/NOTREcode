@@ -13,6 +13,7 @@
     "./ui/present-bar": "./src/ui/present-bar.ts",
     "./ui/reading-marks": "./src/ui/reading-marks.ts",
     "./ui/row-avatars": "./src/ui/row-avatars.ts",
+    "./ui/settings": "./src/ui/settings.ts",
     "./ui/typing-beat": "./src/ui/typing-beat.ts",
     "./ui/typing-line": "./src/ui/typing-line.ts",
     "./ui/watching": "./src/ui/watching.ts",

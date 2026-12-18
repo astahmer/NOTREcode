@@ -156,3 +156,20 @@ export const presentBar = {
   before: ['core:rail'],
   source: { _tag: 'Island', module: '@notrecode/presence/ui/present-bar' },
 } satisfies UiContribution
+
+/**
+ * Settings › Presence (M21): the reader's "Agents" choice, grouped, all or hidden, stored per person on the server with
+ * "Hide where I am". Here now's ⋯ menu is the shortcut to the same choice.
+ */
+export const presenceSettings = {
+  _tag: 'SettingsSection',
+  plugin: 'presence',
+  id: 'presence.settings',
+  title: 'Presence',
+  group: 'plugins',
+  category: 'general',
+  icon: 'users',
+  keywords: 'presence agents here now grouped all hidden watching avatars approval',
+  description: 'How agents show in Here now, the avatars and the reading marks.',
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/settings' },
+} satisfies UiContribution

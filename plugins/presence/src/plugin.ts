@@ -9,8 +9,10 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Duration, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { Agents } from './agents.ts'
 import {
   type AgentFace,
+  type AgentsChoice,
   operations,
   presenceChanged,
   PresenceDenied,
@@ -38,6 +40,7 @@ import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from '
 import {
   hereNow,
   hereNowChip,
+  presenceSettings,
   presentBar,
   presentCommand,
   readingMarks,
@@ -195,16 +198,16 @@ const exposures = exposeTools({
     {
       _tag: 'Tool',
       operation: presenceSetVisibility.id,
-      title: 'Show or hide where you are in the threads you watch',
+      title: 'Show or hide where you are, and choose how agents show to you',
       cli: { capabilities: [] },
-      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}'] },
+      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}', 'agents: {agents}'] },
     },
     {
       _tag: 'Tool',
       operation: presenceVisibility.id,
       title: 'Whether you share where you are',
       cli: { capabilities: [] },
-      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}'] },
+      render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}', 'agents: {agents}'] },
     },
     {
       _tag: 'Tool',
@@ -596,7 +599,8 @@ const makePresence = (options: {
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
       // One resolve names every watcher that has none and every person an agent runs for; presence never prints an id.
-      const me = personOf((yield* CurrentInvocation).participant)
+      const caller = (yield* CurrentInvocation).participant
+      const me = personOf(caller)
       const { watchers, names } = yield* withNames(
         yield* withAgents([...shownLeases, ...fromSubscriptions, ...fromRuns]),
         [...facts.values()].flatMap(origin => (origin.owner === null ? [] : [origin.owner])),
@@ -618,11 +622,14 @@ const makePresence = (options: {
           ? { ...watcher, focus: null, following: null, presenting: false }
           : watcher,
       )
+      // Hiding agents (M21) is the caller's own view: whether the thread is attended still counts everyone.
+      const listed = Agents.shown(yield* store.agentsOf(caller.id), masked, caller.id)
+
       return {
         thread,
         state: masked.some(watcher => !watcher.stale && peopleKinds.has(watcher.kind)) ? 'attended' : 'unattended',
-        watching: new Set(masked.map(watcher => watcher.participant)).size,
-        watchers: masked.slice(0, settings.maxWatchers),
+        watching: new Set(listed.map(watcher => watcher.participant)).size,
+        watchers: listed.slice(0, settings.maxWatchers),
         heartbeatMillis: settings.heartbeatMillis,
         ttlMillis: settings.ttlMillis,
       } satisfies PresenceView
@@ -726,26 +733,30 @@ const makePresence = (options: {
       return { ...answer, typing: input.typing }
     })
 
-  /** The caller's "hide where I am" preference, server-side so it holds across tabs and devices. */
+  /** The caller's "hide where I am" and "Agents" preferences, server-side so they hold across tabs and devices. */
   const visibility = () =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
+      const [where, agents] = yield* Effect.all([store.sharesWhere(participant.id), store.agentsOf(participant.id)])
 
-      return { where: yield* store.sharesWhere(participant.id) }
+      return { where, agents }
     })
 
-  const setVisibility = (input: { readonly where: boolean }) =>
+  /** Sets either preference or both; a field left out keeps its stored value. */
+  const setVisibility = (input: { readonly where?: boolean | undefined; readonly agents?: AgentsChoice | undefined }) =>
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
-      yield* store.setSharesWhere({ participant: participant.id, where: input.where })
+      const where = input.where
+      if (where !== undefined) yield* store.setSharesWhere({ participant: participant.id, where })
+      if (input.agents !== undefined) yield* store.setAgents({ participant: participant.id, agents: input.agents })
       // Hiding where ends presenting (M12), so showing where again does not bring a presentation back.
-      const stopped = input.where ? [] : yield* store.stopPresenting(participant.id)
-      // Hiding or showing where one is changes every thread one is on: the rows and headers that show it re-read now.
+      const stopped = where === false ? yield* store.stopPresenting(participant.id) : []
+      // Either choice changes every thread one is on: the rows, headers and "Here now" that show it re-read now.
       const now = yield* Clock.currentTimeMillis
       const moves = yield* store.moves({ participant: participant.id, runId: null, now, limit: settings.maxWatchers })
       yield* Effect.forEach(new Set([...moves.map(move => move.thread), ...stopped]), announce, { discard: true })
 
-      return { where: input.where }
+      return yield* visibility()
     })
 
   /**
@@ -885,13 +896,17 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const caller = (yield* CurrentInvocation).participant.id
-      const [rows, typed] = yield* Effect.all([
+      const [rows, typed, choice] = yield* Effect.all([
         store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases }),
         store.typists(now),
+        store.agentsOf(caller),
       ])
+      // Hiding agents (M21) needs every agent's activity before the faces are picked: one waiting for approval stays.
+      const early = choice === 'hidden' ? yield* activities(Agents.runsOf(rows, caller)) : null
       const byThread = new Map<string, Map<string, LeaseRow>>()
       for (const row of rows) {
         if (row.participant === caller) continue
+        if (early !== null && !Agents.keepsRow(row, early)) continue
         const people = byThread.get(row.thread) ?? new Map<string, LeaseRow>()
         if (!people.has(row.participant)) people.set(row.participant, row)
         byThread.set(row.thread, people)
@@ -918,7 +933,7 @@ const makePresence = (options: {
       })
       const faces = shown.flatMap(entry => entry.rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })))
       const named = new Map((yield* withNames(yield* withAgents(faces), [])).watchers.map(watcher => [watcher.participant, watcher] as const))
-      const states = yield* activities([...new Set(faces.flatMap(face => (face.kind === 'agent' && face.runId !== null ? [face.runId] : [])))])
+      const states = early ?? (yield* activities([...new Set(faces.flatMap(face => (face.kind === 'agent' && face.runId !== null ? [face.runId] : [])))]))
       const faceOfRow = (row: LeaseRow, typing: boolean): RowWatcher => {
         const watcher = named.get(row.participant)
         const focus = row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor }
@@ -945,6 +960,7 @@ const makePresence = (options: {
             watchers: entry.rows.map(row => faceOfRow(row, entry.typists.has(row.participant))),
             ...(entry.typists.size === 0 ? {} : { typing: entry.typists.size }),
           })),
+          agents: choice,
         } satisfies PresenceOverview,
         lapse: untils.length === 0 ? null : Math.max(0, Math.min(...untils) - now),
       }
@@ -1006,7 +1022,19 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         ? [
             contributeUi({
               plugin: 'presence',
-              entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks, presentCommand, hereNowChip, presentBar],
+              entries: [
+                watchingChip,
+                rowAvatars,
+                hereNow,
+                typingLine,
+                typingBeat,
+                readingMarks,
+                toolReadingMarks,
+                presentCommand,
+                hereNowChip,
+                presentBar,
+                presenceSettings,
+              ],
             }),
           ]
         : []
