@@ -238,6 +238,21 @@ describe('the timeline layer', () => {
     }),
   )
 
+  // Multiplayer M14: a viewer's or a guest's drafts watch is refused; an Annotate there would only be refused in turn.
+  it.effect('offers no Annotate once the drafts watch is refused', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+      s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
+      s.mounted(Surface, { _tag: 'Selected', passage })
+      s.expect(Locator.attr('data-annotations', 'annotate')).toExist()
+      s.subscription('drafts', LayerMessage.WatchFailed())
+      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+      s.mounted(Surface, { _tag: 'Selected', passage: { ...passage, text: 'another passage' } })
+      s.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+    }),
+  )
+
   it.effect('Cancel drops the passage; a touch selection gets the 44 px button', () =>
     Effect.gen(function* () {
       const s = yield* layer()

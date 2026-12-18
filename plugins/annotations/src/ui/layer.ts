@@ -119,6 +119,8 @@ const LayerModel = Schema.Struct({
   active: Schema.NullOr(Active),
   reveal: Schema.NullOr(Reveal),
   error: Schema.String,
+  /** The drafts watch was refused or ended: this person may not annotate here (a viewer, a guest), so no Annotate. */
+  closed: Schema.Boolean,
 })
 type LayerModel = typeof LayerModel.Type
 
@@ -294,6 +296,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       active: null,
       reveal: null,
       error: '',
+      closed: false,
     }),
   subscriptions: () => [Subscription.make('drafts', watched)],
   update: {
@@ -303,8 +306,9 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       return $.evolve({ threadId, annotations: event.annotations, active })
     },
     Bound: ($, { threadId }) => $.evolve({ threadId }),
-    // A server without the plugin, or a read this page may not make: the layer offers nothing rather than failing.
-    WatchFailed: $ => $.evolve({ annotations: [] }),
+    // A server without the plugin, or drafts this person may not keep (a viewer, a guest): the layer offers nothing rather
+    // than an Annotate whose add would be refused.
+    WatchFailed: $ => $.evolve({ annotations: [], closed: true, selection: null, composing: false }),
     Reported: ($, { report }) => {
       return Match.valueTags(report, {
         Selected: report => {
@@ -317,7 +321,10 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         Dismissed: () => $.evolve({ active: null }),
       })
     },
-    Annotated: $ => ($.model.selection === null || $.model.threadId === '' ? $.evolve({}) : $.evolve({ composing: true, comment: '', saving: false, key: '' })),
+    Annotated: $ =>
+      $.model.selection === null || $.model.threadId === '' || $.model.closed
+        ? $.evolve({})
+        : $.evolve({ composing: true, comment: '', saving: false, key: '' }),
     Typed: ($, { value }) => $.evolve({ comment: value }),
     Saved: $ => {
       const passage = $.model.selection
@@ -371,7 +378,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
   view: (h, model) => {
     const annotate = () => {
       const passage = model.selection
-      if (passage === null || model.composing || model.saving || model.threadId === '') return null
+      if (passage === null || model.closed || model.composing || model.saving || model.threadId === '') return null
       const place = annotatePlace(passage)
       return h.button
         .key('annotate')
