@@ -289,11 +289,15 @@ const listingIn = Effect.fnUntraced(function* (model: string, readModels: boolea
     .map(agent => ({ agent: agent.id, model: `${agent.id}/${model}` }))
 })
 
-/** The thread's own role (`agent-loop.agent --thread`) when it is a profile of this loop, not a CLI's id. */
+/**
+ * The thread's own role (`agent-loop.agent --thread`) when it is a saved agent profile, not a CLI's id. One a CLI harness
+ * runs counts too: the composer sends the thread's route on every turn, so an `@marketing` thread on claude-code reaches
+ * the runtime through its model, and its brief was dropped.
+ */
 const threadRole = (sources: AgentLoopSources, threadId: string) =>
   Effect.map(ThreadSettings.overrides(threadId), overrides => {
     const id = Option.getOrUndefined(overrides.agent)
-    return sources.settings.agents.some(agent => agent.id === id && agent.harness === undefined) ? id : undefined
+    return sources.settings.agents.some(agent => agent.id === id) ? id : undefined
   })
 
 /** `agent.run`'s implementation: the runtime a bare model or role names, else the native turn loop. */

@@ -187,6 +187,32 @@ describe('a model id picks its runtime', () => {
     ),
   )
 
+  // 2026-12-18: an @marketing thread (harness claude-code) whose composer sends the thread's route on each turn ran on
+  // claude-code without the agent's brief: the CLI was started with no --append-system-prompt.
+  live("a thread's own agent on a CLI harness keeps its brief when the turn names only the route", () =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'an agent on claude-code' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.agent', value: 'marketing', scope: 'thread', thread: thread.id })
+          const route = { model: 'claude-code/opus', account: null, effort: null }
+          yield* kernel.invoke(agentRun, { threadId: thread.id, route, wait: false })
+          assert.deepStrictEqual(yield* Ref.get(calls), ['claude-code none as marketing'], 'the CLI runs the turn carrying the agent')
+        }),
+      {
+        agentLoop: {
+          defaultModel: 'scripted/default',
+          defaultAgent: 'default',
+          agents: [
+            { id: 'default', model: 'scripted/default' },
+            { id: 'marketing', harness: 'claude-code', model: 'claude-code/claude-opus-5-5', instructions: 'Sell.' },
+          ],
+        },
+      },
+    ),
+  )
+
   live('a bare model id several CLIs list is refused with the namespaced ids to copy', () =>
     withRuntimes(
       calls =>
