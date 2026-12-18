@@ -69,7 +69,11 @@ export const ExternalEvent = Schema.Union([
    * an estimate of notrecode's mirror of it.
    */
   Schema.TaggedStruct('Context', { tokens: Count, window: Schema.optionalKey(Count), compactAt: Schema.optionalKey(Count) }),
-  Schema.TaggedStruct('Failure', { message: Schema.String }),
+  /**
+   * `cause`: the specific error a CLI printed mid-run (Command Code's `run_error`), which a later, generic Failure on its
+   * result line extends instead of replacing.
+   */
+  Schema.TaggedStruct('Failure', { message: Schema.String, cause: Schema.optionalKey(Schema.Literal(true)) }),
   /**
    * What started a turn the person did not: a background task that reported (`task`, its summary) or a message another
    * agent or session sent this one (`agent`, its text). A turn a person's message started carries none.

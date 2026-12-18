@@ -32,7 +32,10 @@ export const commandcodeKeyVariable = 'COMMAND_CODE_API_KEY'
 export const commandcodeLegacyKeyVariable = 'COMMANDCODE_API_KEY'
 
 /** One `AgentEvent` frame: a shape this adapter recognizes and, because its `event.type` set is open, maps to nothing. */
-const CommandCodeFrame = Schema.Struct({ type: Schema.Literal('event'), event: Schema.Struct({ type: Schema.String }) })
+const CommandCodeFrame = Schema.Struct({
+  type: Schema.Literal('event'),
+  event: Schema.Struct({ type: Schema.String, error: Schema.optionalKey(Schema.Json) }),
+})
 
 /**
  * The one final line every headless run ends with. `sessionId` and `stopReason` are optional in the documented contract (a
@@ -82,7 +85,13 @@ const commandcodeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEv
   const decoded = decodeLine(parsed.value)
   if (Option.isNone(decoded)) return Option.none()
   const value = decoded.value
-  if (value.type === 'event') return Option.some([])
+  // The result line of a failed run carries only the CLI's generic wording (`Authentication failed. Please run "cmd
+  // login" first.`); the server's own reason (`Your API key has expired.`) is on this frame alone.
+  if (value.type === 'event') {
+    if (value.event.type !== 'run_error') return Option.some([])
+    const message = errorText(value.event.error, value.event.type)
+    return Option.some([{ _tag: 'Failure', message, cause: true }])
+  }
   const events: Array<ExternalEvent> = []
   if (value.sessionId !== undefined && value.sessionId !== '') events.push({ _tag: 'Session', sessionId: value.sessionId })
   const text = value.finalText ?? ''

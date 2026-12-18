@@ -560,6 +560,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       runModel === null ? { agent: input.agent, sessionId: session, account } : { agent: input.agent, sessionId: session, account, model: runModel }
     const model = yield* Ref.make<string | null>(null)
     const failure = yield* Ref.make<string | null>(null)
+    const failureCause = yield* Ref.make<string | null>(null)
     // The CLI's own context at its latest main-session request, stamped on the steps that follow it.
     const context = yield* Ref.make<Omit<Extract<ExternalEvent, { readonly _tag: 'Context' }>, '_tag'> | null>(null)
     /** Whether this wake turn already posted what started it (`turnTriggerPartKind`). */
@@ -823,7 +824,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             continue
           }
           if (event._tag === 'Failure') {
-            yield* Ref.set(failure, event.message)
+            if (event.cause === true) yield* Ref.set(failureCause, event.message)
+            const cause = yield* Ref.get(failureCause)
+            yield* Ref.set(failure, cause === null || event.message.includes(cause) ? event.message : `${cause}. ${event.message}`)
             continue
           }
           if (event._tag === 'Context') {
