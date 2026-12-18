@@ -34,7 +34,7 @@ import {
 import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
-import { rowAvatars, watchingChip } from './ui-metadata.ts'
+import { hereNow, rowAvatars, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -866,7 +866,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
-      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars] })] : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars, hereNow] })] : []
 
       return [
         contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),

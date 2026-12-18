@@ -28,3 +28,17 @@ export const rowAvatars = {
   title: 'Who is here',
   source: { _tag: 'Island', module: '@notrecode/presence/ui/row-avatars' },
 } satisfies UiContribution
+
+/**
+ * "Here now" (M17), under the thread list: each other person, then each agent, on a thread the reader can read, with the
+ * thread's title and where in it they are; a press opens their thread and follows them. It reads the page's one shared
+ * `presence.overview` stream, the rows' own, so it adds no server stream.
+ */
+export const hereNow = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'sidebar.sections',
+  id: 'presence.here-now',
+  title: 'Here now',
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/here-now' },
+} satisfies UiContribution
