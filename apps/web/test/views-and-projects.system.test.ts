@@ -140,7 +140,7 @@ describe('web: views and project scope', () => {
           const stripe = yield* box(small, '[data-view-stripe]')
           assert.strictEqual(Math.round(stripe.height), 6, 'the phone stripe is 6 px')
           assert.strictEqual(yield* style(small, '[data-view-stripe]', 'background-color'), stripeColor, 'in the active view’s colour')
-          // VP11, VP12: the chip under the tabs names All and opens the menu.
+          // VP11, VP12: the chip over the shown panel names All and opens the More sheet.
           yield* seeVisible(small, '[data-scope-chip=""]', 30_000)
           yield* shot(small, 'views-and-projects-phone-01-thread.png')
           yield* seeText(small, '[data-scope-chip=""] [data-part="chip-name"]', 'All')
@@ -153,7 +153,9 @@ describe('web: views and project scope', () => {
           const order = yield* Effect.promise(() =>
             small.locator('#sidebar [data-drawer-part]').evaluateAll(parts => parts.map(part => part.getAttribute('data-drawer-part'))),
           )
-          assert.deepStrictEqual(order, ['views', 'projects', 'apps', 'actions', 'list', 'foot'])
+          // The plugins' parts lead the More sheet; the sheet's own rows (the App group, from the rail's foot) follow.
+          assert.deepStrictEqual(order, ['views', 'projects', 'apps'])
+          yield* seeAttached(small, '#sidebar [data-sheet-group="app"]')
           // The lit bubble's pill in the row is a bar under it, not a dot.
           const pill = yield* box(small, '#sidebar [data-project-scope="row"] [data-part="pill"]')
           assert.deepStrictEqual([Math.round(pill.width), Math.round(pill.height)], [18, 3], 'the row’s pill is an 18 × 3 bar')

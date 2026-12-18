@@ -55,17 +55,19 @@ describe('web: views and project scope, each combination', () => {
           const both = yield* open(desktop)
           yield* settled(both)
           yield* seeAttached(both, viewTab)
-          yield* seeAttached(both, '[data-ui-item="project-scope.bubbles"]')
           yield* runPageCommand({ page: both, command: 'page.layout.projectscope', input: { on: true } })
+          // The rail draws the bubbles only while the layout scopes a project (scope off keeps today's rail).
+          yield* seeAttached(both, '[data-ui-item="project-scope.bubbles"]')
           yield* seeVisible(both, `[data-project-bubble="${project}"]`, 30_000)
 
           // Project scope only: the views plugin off, the bar's region is gone, the bubbles stay.
           yield* notreCli(home, ['plugins', 'disable', 'views'])
           const scope = yield* open(desktop)
           yield* settled(scope)
-          yield* seeAttached(scope, '[data-ui-item="project-scope.bubbles"]')
           yield* seeGone(scope, viewBarRegion)
           yield* runPageCommand({ page: scope, command: 'page.layout.projectscope', input: { on: true } })
+          // The rail draws the bubbles only while the layout scopes a project (scope off keeps today's rail).
+          yield* seeAttached(scope, '[data-ui-item="project-scope.bubbles"]')
           yield* seeVisible(scope, `[data-project-bubble="${project}"]`, 30_000)
           assert.strictEqual(yield* drawnCount(scope, '[data-view-tab]'), 0, 'project scope only: no view tab')
 
