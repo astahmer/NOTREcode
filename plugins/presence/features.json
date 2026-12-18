@@ -88,7 +88,14 @@
           "desktop": "apps/web/artifacts/presence-desktop-01-alone.png",
           "phone": "apps/web/artifacts/presence-phone-01-alone.png"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-empty", "presence-loading", "presence-error", "presence-populated", "presence-phone"],
+          "screenshots": ["apps/web/artifacts/presence-desktop-01-alone.png", "apps/web/artifacts/presence-phone-01-alone.png"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "runs-and-subscribers",
