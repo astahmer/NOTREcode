@@ -84,6 +84,14 @@ describe('present: the banner everyone else sees', () => {
     s.expect(banner).toBeAbsent()
   })
 
+  it('names a presenter whose other tab does not present: any of their tabs presenting is enough', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    // The presenting tab beat last, so it is listed first; Sam's other, idle tab comes after it.
+    s.resolve(Watch, seen([lee, samPresenting, { ...sam, session: 'web-sam-2' }]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: { sam: 'green' } }))
+    s.expect(Locator.attr('data-part', 'present-who')).toHaveText('Sam is presenting')
+  })
+
   it('is never forced: Ignore dismisses it for that presentation, and a later presentation asks again', () => {
     const s = HtmlScene.start(WatchingNoDeps, {})
     s.resolve(Watch, seen([lee, samPresenting]))

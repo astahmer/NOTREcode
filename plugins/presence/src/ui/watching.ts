@@ -703,8 +703,9 @@ export const WatchingNoDeps = WatchingDef.make({
         .children(...others.map(row), presentRow, ...visibilityRow),
     )
     // Everyone else is offered the presenter's view, never made to follow (D7): Follow is the people list's follow, Ignore
-    // dismisses this presentation. A page that already follows the presenter is not asked.
-    const presenter = people.find(watcher => watcher.presenting && !model.ignored.includes(watcher.participant) && !followed(watcher))
+    // dismisses this presentation. A page that already follows the presenter is not asked. Any of the presenter's tabs may
+    // be the one presenting: read every session, not one per person.
+    const presenter = others.find(watcher => watcher.presenting && !model.ignored.includes(watcher.participant) && !followed(watcher))
     const presenterColor = presenter === undefined ? undefined : model.colors[presenter.participant]
     const banner =
       presenter === undefined

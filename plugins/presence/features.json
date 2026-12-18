@@ -241,6 +241,11 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "names a presenter whose other tab does not present: any of their tabs presenting is enough"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
           "test": "is never forced: Ignore dismisses it for that presentation, and a later presentation asks again"
         },
         {
