@@ -461,12 +461,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
 # base-reds (2026-12-13: a record that trusted "the test file did not change" answered green for two tree guards main had
 # turned red, and 15 of 22 refusals that evening were main's): only its own sha answers a tree guard, and an older one
 # answers only a file whose imports, reads and listed folders main left alone.
-record_answer() { # record_answer <file>... → one `<green|red|unknown> <file>` line; reads the record for origin/main
-  [ -f plugins/project-checks/src/tree-guards.ts ] \
-    && node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" >"$G/own-guards.txt" 2>/dev/null
-  node plugins/integration-queue/src/base-reds-main.ts --map "$LANDER_TEST_MAP" --base "$main" --repo "$R" --guards "$G/own-guards.txt" "$@" 2>/dev/null \
-    || for f in "$@"; do echo "unknown $f"; done
-}
+record_answer() { lander record-answer "$LANDER_TEST_MAP" "$main" "$R" "$G" "$@"; } # record_answer <file>... → one `<green|red|unknown> <file>` line; reads the record for origin/main
 
 # 2026-12-13: main-check stopped writing the map on Dec 8 (its git dir was a deleted thread folder) and no verdict said
 # so; five days later 221 unit files had no record and every gate ran them. The verdict now names a map more than

@@ -339,6 +339,8 @@ static-shadow-record <step> <rc> <gates dir> <time>
                        log `<step>.m3.log`'s answer: `<step>.m3.rc`, its first line in `<step>.m3` and select.note, the whole in static-shadow.log
 map-age-note <clone> <test map dir> <stale commits>
                        the verdict's note on a test map with no sha, a sha the clone lacks, or one more than the stale count behind origin/main
+record-answer <test map dir> <base> <clone> <gates dir> <file>...
+                       one `<green|red|unknown> <file>` line per red file from main-check's record; the tree's own guards go to `own-guards.txt`
 carry-change-ids <base> <original tip>
                        in the rebased clone: give each commit base..HEAD its original's jj change id, print the tip to stage
 rebase-resolve <classify.ts> <merge-tool.ts> <budget file>...
