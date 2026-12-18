@@ -90,7 +90,7 @@ describe('the presence "Here now" section', () => {
     }),
   )
 
-  it.effect('a press on someone opens their thread and follows them; a press on the title only opens it', () =>
+  it.effect('a press on someone opens their thread and follows them, a second press stops; a press on the title only opens it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HereNowNoDeps, {})
       s.subscription('presence-here', HereNowMessage.Received({ overview: twoThreads }))
@@ -107,12 +107,12 @@ describe('the presence "Here now" section', () => {
       s.click(title('bea'))
       s.emitted(opens('t2', 'Billing bug'))
 
-      // The one the page follows is marked, and a press on them only opens their thread.
+      // The one the page follows is marked, and a second press on them stops following (D42), opening nothing.
       s.subscription('following', HereNowMessage.FollowingChanged({ participant: 'bea' }))
       s.expect(who('bea')).toHaveAttribute('aria-pressed', 'true')
       s.expect(who('ada')).toHaveAttribute('aria-pressed', 'false')
       s.click(who('bea'))
-      s.emitted(opens('t2', 'Billing bug'))
+      s.emitted(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
     }),
   )
 

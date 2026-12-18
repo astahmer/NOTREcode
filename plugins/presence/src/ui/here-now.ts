@@ -277,11 +277,11 @@ export const HereNowNoDeps = Def.make({
     WidthChanged: ($, { narrow }) => $.evolve({ narrow, expanded: false }),
     ReceivedActive: ($, { thread }) => $.evolve({ active: thread }),
     FollowingChanged: ($, { participant }) => $.evolve({ following: participant }),
-    // Open their thread at once, then follow them from there (in their colour for the frame); one already followed is
-    // only opened: the frame's Stop, or the header's avatar, stops following.
+    // Open their thread at once, then follow them from there (in their colour for the frame); a second press on the one
+    // already followed stops following, as the header's avatar does (D42), so `aria-pressed` toggles what it says.
     PressedEntry: ($, { thread, title, follow, name, intent }) => {
+      if ($.model.following === follow) return $.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
       const open = IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread, title } }, intent ?? 'current'))
-      if ($.model.following === follow) return $.emit(open)
       const color = $.model.colors[follow]
       return $.emit(
         open,
