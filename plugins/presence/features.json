@@ -452,7 +452,7 @@
     {
       "id": "reading-marks",
       "title": "See where each person reads, in the timeline",
-      "summary": "Each other person's reading place (their thread focus on a message) is a 16 px avatar at the right of that message's row, and an agent's square sits on the tool call it runs (its tool focus, from presence.whereabouts). Three marks then +N, \"Bea is reading here\" on hover, a press follows. Places, not cursors (D54): no caret, no selection. Every row reads the one presence.changed stream the header chip follows; a hidden person has no mark, a stale one is dimmed, never your own.",
+      "summary": "Each other person's reading place (their thread focus on a message) is a 16 px avatar in a 44 px press area at the right of that message's row; on a phone, a 3 px stripe in their colour on the message's edge that a tap opens as a list. An agent's square sits on the tool call it runs now, its latest only, and is not counted in +N. Three marks then +N, \"Bea is reading here\" on hover, a press follows. Places, not cursors (D54): no caret, no selection. A place is told once a scroll rests 700 ms; a mark fades in over 150 ms (not while scrolling, never with reduced motion), dims after a minute still and goes after five. Never your own, nor the one you follow.",
       "surfaces": ["web"],
       "operations": ["presence.changed", "presence.whereabouts", "presence.setVisibility"],
       "proof": [
@@ -487,8 +487,9 @@
           "test": "the owner sees the teammate's mark on the message she reads, named on hover, follows it, and loses it when she hides, at 1280 and 390 px"
         },
         {
-          "kind": "debt",
-          "id": "RM1"
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/marks-desktop-01-mate-reads.webp",
+          "phone": "plugins/presence/artifacts/marks-phone-01-mate-reads.webp"
         }
       ]
     }

@@ -68,6 +68,8 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   PresentingChanged: { on: Schema.Boolean },
   /** "Not now" to one presenter's banner, for that presentation. */
   PressedIgnore: { participant: Schema.String },
+  /** This tab's place changed and its scroll rested (`PageReads.placeSettles`): told now, not at the next heartbeat. */
+  PlaceSettled: {},
 })
 export type WatchingMessage = typeof WatchingMessage.Type
 
@@ -544,6 +546,8 @@ export const WatchingNoDeps = WatchingDef.make({
         IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? { participant, name } : { participant, name, color } }),
       )
     },
+    // The reading marks (M19) move with the reader about 700 ms after a scroll rests; a hidden tab tells nothing.
+    PlaceSettled: $ => ($.model.hidden ? $ : $.run(Announce.make({ session: $.model.session, following: $.model.following }))),
   },
   subscriptions: ({ model }) => [
     // Who the page follows marks an avatar and turns its press into a stop (owner round 40).
@@ -562,14 +566,16 @@ export const WatchingNoDeps = WatchingDef.make({
             const client = yield* KernelClient
             const thread = yield* threadOf
 
-            // Replayed, so the timeline's reading marks share this one server stream instead of opening their own (M17).
-            return client.stream(presenceChanged, { thread }, { replay: true })
+            // Replayed, so the timeline's reading marks share this one server stream instead of opening their own (M19):
+            // each view is the whole of it, so a row drawn late gets the last one only, however long the page is open.
+            return client.stream(presenceChanged, { thread }, { replay: 'latest' })
           }),
         ).pipe(
           Stream.map(view => WatchingMessage.Changed({ view })),
           Stream.catchCause(() => Stream.empty),
         ),
       ),
+    !model.hidden && Subscription.make('place-settles', PageReads.placeSettles.pipe(Stream.map(() => WatchingMessage.PlaceSettled()))),
   ],
   view: (h, model) => {
     if (model.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', model.error)
