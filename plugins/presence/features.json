@@ -603,6 +603,228 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "avatar-photos",
+      "title": "See a teammate’s profile picture in every presence face",
+      "summary": "A person who set a profile picture (participants.set) shows it in every presence face: the header’s stack and its people list, the thread rows, Here now (its rows, the phone chip and sheet), the typing line and the reading marks. The picture is cropped round (object-fit cover) inside the person’s colour, which stays visible as a ring. Until the picture arrives, when there is none, or when it cannot be read, the face keeps its initials: no broken image and no layout shift. Faces below 24 px hold one initial, the 24 px header face two. The picture is decoration (alt=\"\"): the name is said by the face’s label. Each island learns the hash from the participants.resolve it already makes for the colour, and the bytes are read with participants.avatar once per hash per page, shared by every face and island. Agents keep their square and never show a picture.",
+      "surfaces": ["web"],
+      "operations": ["participants.resolve", "participants.avatar"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a face below 24 px holds one initial; the header’s 24 px holds two"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a thread row draws the picture once it is read, over the initial that stays until then; an agent keeps its square"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "no picture, or one that cannot be read, leaves the initials"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "Here now draws the picture in a person’s row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "the header’s stack draws the picture inside the 24 px face, which keeps two initials under it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "the typing line’s 16 px face draws the picture over its one initial"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a reading mark draws the picture over its one initial"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "one participants.resolve names each face’s colour and picture hash; a refused one names none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "each picture is read once per page, however many faces and islands draw it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a picture that cannot be read answers no URL, and a face drawn later tries again"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/avatar.system.test.ts",
+          "test": "the owner sees the teammate's picture on the row, in Here now and in the header, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/avatar-desktop-01-photo.webp",
+          "phone": "plugins/presence/artifacts/avatar-phone-01-photo.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/avatar-desktop-01-photo.webp", "plugins/presence/artifacts/avatar-phone-01-photo.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "agents-choice",
+      "title": "Choose how agents show to you: grouped, all or hidden",
+      "summary": "Each person picks how agents show in presence, in Settings › Presence or the ⋯ menu of Here now's header: Grouped (the default) folds two agents or more into one \"N agents running\" row of Here now, All lists each agent on its own row, Hidden has the server leave agents out of that person's header stack and people list, row avatars, Here now and reading marks. Hidden still shows an agent waiting for your approval. The choice is stored per person on the server with \"Hide where I am\" (presence.visibility, presence.setVisibility), so every device follows it, and it changes nothing for anyone else. Each choice is a 44 px target on a phone.",
+      "surfaces": ["web"],
+      "operations": ["presence.visibility", "presence.setVisibility"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "grouped is the default, and the choice round-trips without touching \"hide where I am\""
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "hidden drops agents from the header, rows and Here now, except the one waiting for approval; Sam still sees both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "a change re-reads the header Bea follows at once, and showing agents again brings them back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "a database from before the setting gains it: a stored \"hide where I am\" stays, and the agents read grouped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "keeps people, the reader itself and an agent waiting for approval"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "all lists every agent on its own row, grouped folds them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "the head’s ⋯ menu stores the pick with presence.setVisibility and draws it at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/settings-section.effect.test.ts",
+          "test": "is a general section of the plugins group, drawn by the settings island"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/settings-section.effect.test.ts",
+          "test": "reads the choice, and a press stores the new one with presence.setVisibility"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/settings-section.effect.test.ts",
+          "test": "a refused write says so and shows the choice that still holds"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/agents.system.test.ts",
+          "test": "Hidden takes the agents out of the owner’s Here now but keeps the one waiting for his approval in the header, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/agents-desktop-01-hidden.webp",
+          "phone": "plugins/presence/artifacts/agents-phone-01-hidden.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/agents-desktop-01-hidden.webp", "plugins/presence/artifacts/agents-phone-01-hidden.webp"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "back-and-left",
+      "title": "Go back to where you were after a follow, and see who just left",
+      "summary": "When a follow starts the page remembers the follower's place (the thread, the message at the top, the scroll); when it stops, whatever stopped it, the thread view it stopped on offers \"← Back to where I was\" for 10 s, a 44 px target under the header (thread.rail) that a press takes back and that a press elsewhere or the 10 s take down. On a touchscreen the follower's own scroll ends a follow only past 80 px, or a tap; desktop is unchanged. A person who disconnects stays listed for 10 minutes, at 40 % opacity with \"left 4m ago\", in the header's people list and Here now, never on a row and never in a count. Persons only, no toast; the page's memory only, never sent; a 30 s tick runs only while such a row is drawn.",
+      "surfaces": ["web"],
+      "operations": ["presence.overview", "presence.list", "presence.whereabouts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "a follow started from an avatar remembers the place read at the press, and its stop offers it where the page is"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "the offer stays up 10 s on the clock, and not a moment less"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "a press returns to the thread and message the follower was at, and takes the offer down everywhere"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "a press anywhere else takes it down, and so does a new offer of none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/follow.test.ts",
+          "test": "a scroll past 80 px ends it, a shorter one does not; a tap ends it, a drift that lifts does not"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/recently-left.effect.test.ts",
+          "test": "gone and not listed on their thread: left now; listed and quiet: left when they went quiet; listed and fresh: still here"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/recently-left.effect.test.ts",
+          "test": "is listed for 10 minutes, the latest first, and says how long ago in minutes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/recently-left.effect.test.ts",
+          "test": "lists who left dimmed with the time, after the people here, and never counts them"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/back.system.test.ts",
+          "test": "a stopped follow offers the way back for 10 s at 1280 and 390 px, and one who just left stays listed, dimmed"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/back-desktop-01-chip.webp",
+          "phone": "plugins/presence/artifacts/back-phone-01-chip.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": [
+            "plugins/presence/artifacts/back-desktop-01-chip.webp",
+            "plugins/presence/artifacts/back-phone-01-chip.webp",
+            "plugins/presence/artifacts/left-desktop-01-recent.webp"
+          ],
+          "recordings": []
+        }
+      }
     }
   ]
 }

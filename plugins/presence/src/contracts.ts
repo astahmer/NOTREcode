@@ -224,17 +224,29 @@ export const presenceChanged = defineOperation({
   onGenerationChange: 'restart',
 })
 
-const Visibility = Schema.Struct({
-  where: Schema.Boolean.annotate({ description: 'False hides where the caller is in every thread it watches; the caller still shows as watching.' }),
+const WhereShared = Schema.Boolean.annotate({ description: 'False hides where the caller is in every thread it watches; the caller still shows as watching.' })
+
+/**
+ * How agents show to the caller (M21): `grouped` (the default) folds two or more agents in "Here now" into one row,
+ * `all` lists each agent on its own row, `hidden` leaves agents out of every presence answer the caller reads, except
+ * an agent waiting for approval.
+ */
+export const AgentsChoice = Schema.Literals(['grouped', 'all', 'hidden']).annotate({
+  description:
+    'How agents show to the caller: grouped (two or more fold into one "N agents running" row), all (one row each), or hidden (left out of presence, except an agent waiting for the caller\'s approval).',
 })
+export type AgentsChoice = typeof AgentsChoice.Type
+
+const Visibility = Schema.Struct({ where: WhereShared, agents: AgentsChoice })
+const VisibilityInput = Schema.Struct({ where: Schema.optionalKey(WhereShared), agents: Schema.optionalKey(AgentsChoice) })
 
 export const presenceSetVisibility = defineOperation({
   id: 'presence.setVisibility',
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Show or hide where the caller is in the threads it watches: with `where: false` everyone else still sees it watching, but not the panel, message or tool call it is on. Stored per participant on the server, so it holds across tabs and devices. Runs only when the user asked.',
-  input: Visibility,
+    'Show or hide where the caller is in the threads it watches: with `where: false` everyone else still sees it watching, but not the panel, message or tool call it is on. `agents` sets how agents show to the caller (grouped, all, or hidden except one waiting for approval); a field left out keeps its value. Stored per participant on the server, so it holds across tabs and devices. Runs only when the user asked.',
+  input: VisibilityInput,
   output: Visibility,
   error: PresenceError,
 })
@@ -243,7 +255,7 @@ export const presenceVisibility = defineOperation({
   id: 'presence.visibility',
   kind: 'query',
   exposure: ['default', 'guest'],
-  description: 'Whether the caller shares where it is in a thread (sharing is the default). Read-only.',
+  description: 'Whether the caller shares where it is in a thread (sharing is the default), and how agents show to it (grouped is the default). Read-only.',
   input: Schema.Struct({}),
   output: Visibility,
   error: PresenceError,
@@ -303,7 +315,11 @@ export const ThreadPresence = Schema.Struct({
 })
 export type ThreadPresence = typeof ThreadPresence.Type
 
-export const PresenceOverview = Schema.Struct({ threads: Schema.Array(ThreadPresence) })
+export const PresenceOverview = Schema.Struct({
+  threads: Schema.Array(ThreadPresence),
+  /** How agents show to the caller (`presence.setVisibility`): "Here now" folds them when grouped. */
+  agents: Schema.optionalKey(AgentsChoice),
+})
 export type PresenceOverview = typeof PresenceOverview.Type
 
 /** The faces one row shows at most (D42's three, then "+N"): the row is the quietest place presence draws. */
@@ -314,7 +330,7 @@ export const presenceOverview = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Follow who else is on each thread, for the thread list: every thread with a fresh lease the caller can read, most recently seen first, each with up to three faces and the count. Never the caller, never a thread the caller cannot read or this installation does not hold (it is not named), and never a participant that hides where it is (`presence.setVisibility`): on a row, the thread is where one is. A new overview follows each join, leave, move or visibility change. Read-only.',
+    'Follow who else is on each thread, for the thread list: every thread with a fresh lease the caller can read, most recently seen first, each with up to three faces and the count. Never the caller, never a thread the caller cannot read or this installation does not hold (it is not named), never a participant that hides where it is (`presence.setVisibility`), and no agent when the caller hides agents (unless it waits for approval): on a row, the thread is where one is. A new overview follows each join, leave, move or visibility change. Read-only.',
   input: Schema.Struct({}),
   output: PresenceOverview,
   error: PresenceError,
@@ -346,7 +362,7 @@ export const presenceHere = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Who else is where now (the sidebar\'s "Here now"): each person, then each agent, with a fresh lease on a thread the caller can read, the thread\'s title and where in it they are. Never the caller, never a thread the caller cannot read or this installation does not hold, and never a participant that hides where it is (`presence.setVisibility`). Read-only.',
+    'Who else is where now (the sidebar\'s "Here now"): each person, then each agent, with a fresh lease on a thread the caller can read, the thread\'s title and where in it they are. Never the caller, never a thread the caller cannot read or this installation does not hold, never a participant that hides where it is (`presence.setVisibility`), and no agent when the caller hides agents (unless it waits for approval). Read-only.',
   input: Schema.Struct({}),
   output: HereNow,
   error: PresenceError,

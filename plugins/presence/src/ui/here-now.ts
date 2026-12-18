@@ -1,8 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
-import { Popover } from '@effect/ui-kit'
+import { MenuTrigger, Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -12,12 +11,16 @@ import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { Effect, Schema, Stream } from 'effect'
-import { type HereEntry, PresenceOverview, presenceOverview } from '../contracts.ts'
+import { Agents } from '../agents.ts'
+import { AgentsChoice, type HereEntry, PresenceOverview, presenceOverview, presenceSetVisibility } from '../contracts.ts'
 import { Here } from '../here.ts'
 import { Avatar } from './avatar.ts'
+import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
+import { LeftPerson, RecentlyLeft } from './recently-left.ts'
 
 /**
  * "Here now" (plan §9 M17, D42, D45, D46): who else is where, after Live Share's participant list. A compact section under
@@ -30,6 +33,9 @@ import { PageReads } from './page-reads.ts'
  * People on the reader's open thread come first, then the other active ones (they publish a place, or type), then the
  * idle ones (no place); agents fold into one row, "3 agents running", that opens on a press. At most `shownRows` rows,
  * then "+N". A guest wears a "guest" tag.
+ *
+ * The head's ⋯ menu is a shortcut to the reader's "Agents" setting (M21, also in Settings › Presence): grouped folds the
+ * agents as above, all lists each on its own row, hidden has the server leave them out (one waiting for approval stays).
  *
  * It follows the page's one `presence.overview` stream, shared with the rows' avatars (the transport replays its last
  * answer), so it adds no server stream. The server already left out the reader, threads they cannot read and people who
@@ -53,8 +59,10 @@ export const HereNowMessage = UiSchema.TaggedEnum({
   Placed: { header: Schema.Boolean },
   /** The page's overview changed. */
   Received: { overview: PresenceOverview },
-  /** `participants.resolve` named the faces' colours (cobalt, green, ink). */
-  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** `participants.resolve` named the faces' colours (cobalt, green, ink) and their pictures' hashes (M20). */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** One picture was read (`''`: it could not be, the initials stay). */
+  Pictured: { hash: Schema.String, url: Schema.String },
   Toggled: {},
   /** "+N" was pressed (or "Show fewer"): every row, or the first `shownRows` again. */
   ToggledMore: {},
@@ -75,6 +83,16 @@ export const HereNowMessage = UiSchema.TaggedEnum({
   PressedFollow: { thread: Schema.String, title: Schema.String, participant: Schema.String, follow: Schema.String, name: Schema.String },
   SheetOpened: {},
   SheetClosed: {},
+  /** The head's ⋯ was pressed: the "Agents" menu opens, or closes. */
+  AgentsMenuToggled: {},
+  AgentsMenuClosed: {},
+  /** A choice of the "Agents" menu: drawn at once, then stored for the reader on the server. */
+  PickedAgents: { agents: AgentsChoice },
+  /** The server's answer to a pick: the choice it holds now. */
+  AgentsSaved: { agents: AgentsChoice },
+  /** Recently left (M22): who left lately, as the page remembers them, and the time. */
+  LeftChanged: { left: Schema.Array(LeftPerson), now: Schema.Number },
+  LeftTicked: { now: Schema.Number },
 })
 export type HereNowMessage = typeof HereNowMessage.Type
 
@@ -85,6 +103,9 @@ const Model = Schema.Struct({
   overview: Schema.NullOr(PresenceOverview),
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** Each face's picture hash, and each picture's URL by hash (`''` while it loads or once it failed). */
+  avatars: Schema.Record(Schema.String, Schema.String),
+  pictures: Schema.Record(Schema.String, Schema.String),
   collapsed: Schema.Boolean,
   narrow: Schema.Boolean,
   more: Schema.Boolean,
@@ -92,6 +113,12 @@ const Model = Schema.Struct({
   sheetOpen: Schema.Boolean,
   active: Schema.String,
   following: Schema.String,
+  /** How the reader wants agents shown: the overview's word for it, or the one just picked. */
+  agents: AgentsChoice,
+  agentsMenu: Schema.Boolean,
+  /** Recently left (M22): the page's memory, and the clock its "left 4m ago" reads. */
+  left: Schema.Array(LeftPerson),
+  now: Schema.Number,
 })
 type Model = typeof Model.Type
 
@@ -125,11 +152,39 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-he
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(participantsResolve, { ids }).pipe(
+      return ({ ids }) => AvatarPictures.resolve(client, ids).pipe(Effect.map(HereNowMessage.Colored))
+    }),
+  )
+}
+
+/** One face's picture, read once for the whole page (`avatar-pictures.ts`). */
+export class LoadPicture extends Command.Service<LoadPicture>()('presence-here-now/LoadPicture', {
+  args: { hash: Schema.String },
+  success: HereNowMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) => AvatarPictures.load(client, hash).pipe(Effect.map(url => HereNowMessage.Pictured({ hash, url })))
+    }),
+  )
+}
+
+/** Stores the reader's "Agents" choice; a refused write answers the choice it had, so the menu shows what holds. */
+export class SetAgents extends Command.Service<SetAgents>()('presence-here-now/SetAgents', {
+  args: { agents: AgentsChoice, previous: AgentsChoice },
+  success: HereNowMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ agents, previous }) =>
+        client.invoke(presenceSetVisibility, { agents }).pipe(
           Effect.match({
-            onSuccess: answer => HereNowMessage.Colored({ colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])) }),
-            onFailure: () => HereNowMessage.Colored({ colors: {} }),
+            onSuccess: answer => HereNowMessage.AgentsSaved({ agents: answer.agents }),
+            onFailure: () => HereNowMessage.AgentsSaved({ agents: previous }),
           }),
         )
     }),
@@ -166,6 +221,61 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px' },
   }),
+  // The head: the fold button, then the ⋯ shortcut at its end.
+  headRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }),
+  // The ⋯: as quiet as the count, the 44 px target on touch.
+  menuButton: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    touch: { width: '44px', height: '44px' },
+    phone: { width: '44px', height: '44px' },
+  }),
+  dots: css.class({ width: '14px', height: '14px' }),
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  menuPopup: css.class({
+    minWidth: '200px',
+    maxWidth: '260px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    fontSize: 'sm',
+    outline: 'none',
+  }),
+  menuLabel: css.class({ paddingInline: 1, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  menuItem: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1,
+    borderRadius: 'sm',
+    cursor: 'pointer',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    touch: { minHeight: '44px' },
+    phone: { minHeight: '44px' },
+  }),
+  check: css.class({ display: 'inline-block', width: '2ch', flex: 'none', color: 'fg-muted' }),
+  menuHelp: css.class({ margin: 0, paddingInline: 1, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
   chevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
   label: css.class({ flex: 1, minWidth: 0 }),
@@ -246,6 +356,9 @@ const styles = {
   overflow: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   chip: css.class({ gap: 0.5, fontVariantNumeric: 'tabular-nums' }),
   sheetBody: css.class({ gap: 0, paddingInline: 1, paddingBlock: 1 }),
+  /** Recently left (M22): the row's look, dimmed, and no press. */
+  left: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '30px', paddingInline: 1.25, fontSize: 'sm', opacity: 0.4 }),
+  leftTime: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
 }
 
 const Def = Html.component({ name: 'PresenceHereNow', model: Model, message: HereNowMessage, events: IslandEvents })
@@ -269,24 +382,27 @@ const isGuest = (participant: string) => participant.startsWith('guest:')
 /** Each face of the overview as a row: the page's open thread names a message by its place, any other `reading`. */
 const rowsOf = (model: Model): ReadonlyArray<Row> =>
   (model.overview?.threads ?? []).flatMap(thread =>
-    thread.watchers.map((watcher): Row => {
-      const focus = watcher.focus ?? null
-      const anchor = focus?.anchor ?? null
-      return {
-        participant: watcher.participant,
-        kind: watcher.kind,
-        name: Here.nameOf(watcher),
-        agent: watcher.agent,
-        thread: thread.thread,
-        title: thread.title ?? thread.thread,
-        place: Here.placeOf(watcher, thread.thread === model.active ? PageReads.messagePlace : () => 'reading'),
-        follow: Here.followOf(watcher),
-        messageId: focus?.panel === 'thread' ? anchor : null,
-        callId: focus?.panel === 'tool' ? anchor : null,
-        busy: focus !== null || watcher.typing === true,
-        guest: isGuest(watcher.participant),
-      }
-    }),
+    // A pick of Hidden draws at once, before the server's next overview leaves the agents out (one waiting stays).
+    thread.watchers
+      .filter(watcher => model.agents !== 'hidden' || watcher.kind !== 'agent' || watcher.activity === 'waiting-approval')
+      .map((watcher): Row => {
+        const focus = watcher.focus ?? null
+        const anchor = focus?.anchor ?? null
+        return {
+          participant: watcher.participant,
+          kind: watcher.kind,
+          name: Here.nameOf(watcher),
+          agent: watcher.agent,
+          thread: thread.thread,
+          title: thread.title ?? thread.thread,
+          place: Here.placeOf(watcher, thread.thread === model.active ? PageReads.messagePlace : () => 'reading'),
+          follow: Here.followOf(watcher),
+          messageId: focus?.panel === 'thread' ? anchor : null,
+          callId: focus?.panel === 'tool' ? anchor : null,
+          busy: focus !== null || watcher.typing === true,
+          guest: isGuest(watcher.participant),
+        }
+      }),
   )
 
 /**
@@ -300,7 +416,8 @@ const linesOf = (model: Model): ReadonlyArray<Line> => {
   const someone = (row: Row): Line => ({ _tag: 'Someone', row })
   const here = people.filter(row => row.thread === model.active)
   const elsewhere = people.filter(row => row.thread !== model.active)
-  const folded: ReadonlyArray<Line> = agents.length > 1 ? [{ _tag: 'Agents', rows: agents }] : agents.map(someone)
+  // Grouped (the default) folds two agents or more into one row; all lists each. Hidden ones never reach the page.
+  const folded: ReadonlyArray<Line> = model.agents === 'grouped' && agents.length > 1 ? [{ _tag: 'Agents', rows: agents }] : agents.map(someone)
   return [...here.map(someone), ...elsewhere.filter(row => row.busy).map(someone), ...folded, ...elsewhere.filter(row => !row.busy).map(someone)]
 }
 
@@ -323,15 +440,26 @@ const unasked = (model: Model, overview: PresenceOverview) =>
 
 const ids = (model: Model) => {
   const of = (part: string) => `here-now-${part}-${String(model.instance)}`
-  return { head: of('head'), rows: of('rows'), chip: of('chip'), sheet: of('sheet'), sheetTitle: of('sheet-title'), agents: of('agents') }
+  return {
+    head: of('head'),
+    rows: of('rows'),
+    chip: of('chip'),
+    sheet: of('sheet'),
+    sheetTitle: of('sheet-title'),
+    agents: of('agents'),
+    menu: of('agents-menu'),
+    menuTrigger: of('agents-menu-trigger'),
+  }
 }
 
-const face = Def.fragment((h, model: Model, entry: Row, stacked: boolean) => {
+const face = Def.fragment((h, model: Model, entry: Pick<Row, 'participant' | 'kind' | 'name' | 'agent'>, stacked: boolean) => {
   const glyph = entry.agent?.glyph ?? ''
   const agent = entry.kind === 'agent'
   const look = { participant: entry.participant, kind: entry.kind, name: entry.name, agent: entry.agent }
+  const url = AvatarPictures.urlOf(model, look)
   return h.span
     .attr('data-color', model.colors[entry.participant] ?? '')
+    .attr('data-photo', url === '' ? undefined : 'on')
     .attr('data-shape', agent ? 'square' : 'circle')
     .attr('aria-hidden', 'true')
     .class(
@@ -347,8 +475,9 @@ const face = Def.fragment((h, model: Model, entry: Row, stacked: boolean) => {
       isMask(glyph)
         ? h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.row)).attr('data-glyph', glyph)
         : entry.agent === null
-          ? Avatar.initials(look)
+          ? Avatar.initialsAt(look, 'row')
           : entry.agent.name.slice(0, 1).toUpperCase(),
+      ...Avatar.photo(h, look, url, 'row'),
     )
 })
 
@@ -435,6 +564,38 @@ const agentsRow = Def.fragment((h, model: Model, rows: ReadonlyArray<Row>) => {
     )
 })
 
+/** The ones who left lately (M22) drawn under the list, at most this many: a trace, not a second list. */
+const leftRows = 3
+
+/** Who left lately, to draw: persons only, the latest first, none the overview names again. */
+const leftOf = (model: Model) => {
+  const here = new Set(rowsOf(model).map(row => row.participant))
+  return RecentlyLeft.shownAt(model.left, model.now)
+    .filter(person => !here.has(person.participant))
+    .slice(0, leftRows)
+}
+
+const leftRow = Def.fragment((h, model: Model, person: LeftPerson) =>
+  h.li
+    .key(`left/${person.participant}`)
+    .class(styles.left)
+    .attr('data-part', 'here-left')
+    .attr('data-left', person.participant)
+    .children(
+      face(h, model, { participant: person.participant, kind: 'human', name: person.name ?? person.participant, agent: null }, false),
+      h.span
+        .class(classes(styles.name, truncate))
+        .attr('data-part', 'here-name')
+        .children(person.name ?? person.participant),
+      h.span.class(classes(styles.detail, truncate)).children(person.title),
+      // The when outlasts the where in a narrow sidebar: the title gives way first.
+      h.span
+        .class(styles.leftTime)
+        .attr('data-part', 'here-left-time')
+        .children(RecentlyLeft.ago(model.now - person.at)),
+    ),
+)
+
 /** The list itself, the section's and the sheet's: at most `shownRows` lines, then "+N". */
 const listOf = Def.fragment((h, model: Model) => {
   const lines = linesOf(model)
@@ -486,7 +647,67 @@ const listOf = Def.fragment((h, model: Model) => {
                 ]
               : []),
           ]),
+      ...leftOf(model).map(person => leftRow(h, model, person)),
     )
+})
+
+/** The head's ⋯: the reader's "Agents" choice, the same three as Settings › Presence. */
+const agentsMenu = Def.fragment((h, model: Model) => {
+  const { menu, menuTrigger } = ids(model)
+  return h.span.attr('data-here-now', 'agents-menu').children(
+    MenuTrigger(h, {
+      element: h.button
+        .attr('id', menuTrigger)
+        .attr('type', 'button')
+        .attr('data-part', 'here-agents-menu')
+        .attr('data-final-focus', menu)
+        .attr('aria-label', 'Here now options')
+        .attr('data-tip', 'Agents: grouped, all or hidden')
+        .class(styles.menuButton),
+      props: { open: model.agentsMenu, popupId: menu },
+      onPress: HereNowMessage.AgentsMenuToggled(),
+    }).children(h.span.class(classes(iconMasks.dots, styles.dots)).attr('aria-hidden', 'true')),
+    Menu(h, {
+      key: 'here-agents',
+      props: { open: model.agentsMenu, id: menu, triggerId: menuTrigger, side: 'bottom', align: 'end', items: Agents.choices },
+      onEmit: {
+        Picked: ({ value }) => {
+          const picked = Agents.choices.find(choice => choice.value === value)
+          return picked === undefined ? undefined : HereNowMessage.PickedAgents({ agents: picked.value })
+        },
+        RequestedClose: ({ reason }) => (reason === 'item-press' ? undefined : HereNowMessage.AgentsMenuClosed()),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => undefined,
+      },
+      view: parts =>
+        parts.positioner(h.div.class(styles.menuPositioner)).children(
+          parts
+            .popup(h.div.class(styles.menuPopup))
+            .attr('aria-label', 'Agents')
+            .children(
+              h.div.class(styles.menuLabel).attr('aria-hidden', 'true').children('Agents'),
+              ...Agents.choices.map(choice =>
+                parts
+                  .item({ element: h.div, value: choice.value })
+                  .class(styles.menuItem)
+                  .attr('data-agents-choice', choice.value)
+                  .attr('role', 'menuitemradio')
+                  .attr('aria-checked', String(model.agents === choice.value))
+                  .children(
+                    h.span
+                      .class(styles.check)
+                      .attr('aria-hidden', 'true')
+                      .children(model.agents === choice.value ? '✓' : ''),
+                    choice.label,
+                  ),
+              ),
+              h.p.class(styles.menuHelp).children(Agents.help),
+            ),
+        ),
+    }),
+  )
 })
 
 /** The phone's header chip: the stack and the count, opening the list in a bottom sheet (the Share sheet's). */
@@ -557,6 +778,8 @@ export const HereNowNoDeps = Def.make({
       overview: null,
       colors: {},
       asked: [],
+      avatars: {},
+      pictures: {},
       collapsed: foldedStore.read(),
       narrow: false,
       more: false,
@@ -564,14 +787,26 @@ export const HereNowNoDeps = Def.make({
       sheetOpen: false,
       active: shellChannel.current().activeThreadId,
       following: PageReads.followingNow(),
+      agents: 'grouped',
+      agentsMenu: false,
+      left: [],
+      now: 0,
     }).run(Configure.make()),
   update: {
     Placed: ($, { header }) => $.evolve({ header }),
     Received: ($, { overview }) => {
       const colors = unasked($.model, overview)
-      return $.evolve({ overview, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
+      return $.evolve({ overview, asked: colors.asked, agents: overview.agents ?? $.model.agents }).run(
+        ...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]),
+      )
     },
-    Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
+    Colored: ($, { colors, avatars }) => {
+      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
+        ...next.hashes.map(hash => LoadPicture.make({ hash })),
+      )
+    },
+    Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberHereNowFolded.make({ folded: !$.model.collapsed })),
     ToggledMore: $ => $.evolve({ more: !$.model.more }),
     ToggledAgents: $ => $.evolve({ agentsOpen: !$.model.agentsOpen }),
@@ -606,43 +841,57 @@ export const HereNowNoDeps = Def.make({
     },
     SheetOpened: $ => $.evolve({ sheetOpen: true }),
     SheetClosed: $ => $.evolve({ sheetOpen: false }),
+    AgentsMenuToggled: $ => $.evolve({ agentsMenu: !$.model.agentsMenu }),
+    AgentsMenuClosed: $ => $.evolve({ agentsMenu: false }),
+    PickedAgents: ($, { agents }) => $.evolve({ agents, agentsMenu: false, agentsOpen: false }).run(SetAgents.make({ agents, previous: $.model.agents })),
+    AgentsSaved: ($, { agents }) => $.evolve({ agents }),
+    LeftChanged: ($, { left, now }) => $.evolve({ left, now }),
+    LeftTicked: ($, { now }) => $.evolve({ now }),
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('presence-here', overview),
     Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => HereNowMessage.ReceivedActive({ thread: snapshot.activeThreadId })))),
     Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => HereNowMessage.FollowingChanged({ participant })))),
     HtmlSubscription.onMediaQuery(narrowQuery, narrow => HereNowMessage.WidthChanged({ narrow })),
+    // Recently left (M22): the page's memory, and a coarse clock only while a "left 4m ago" is drawn.
+    Subscription.make('presence-left', RecentlyLeft.changes.pipe(Stream.map(({ left, now }) => HereNowMessage.LeftChanged({ left, now })))),
+    leftOf(model).length > 0 && Subscription.make('presence-left-tick', RecentlyLeft.ticks.pipe(Stream.map(now => HereNowMessage.LeftTicked({ now })))),
   ],
   view: (h, model) => {
     const people = rowsOf(model).length
     // The overview caps each thread's faces: the count says everyone here, the "+N more" ones included.
     const total = cappedOf(model).reduce((sum, row) => sum + row.extra, people)
     if (model.header) return people === 0 || !model.narrow ? h.span.attr('hidden', '').attr('data-here-now', 'chip-empty') : chipView(h, model, total)
-    if (people === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
+    // Who left lately keeps the section (M22), though never the count.
+    if (people === 0 && leftOf(model).length === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
     const { head, rows } = ids(model)
     return h.section
       .class(classes(styles.section, phoneTargets))
       .attr('data-here-now', 'shown')
       .attr('aria-labelledby', head)
       .children(
-        h.button
-          .attr('type', 'button')
-          .attr('id', head)
-          .attr('aria-expanded', String(!model.collapsed))
-          .attr('aria-controls', rows)
-          .class(styles.head)
-          .on('click', () => HereNowMessage.Toggled())
-          .children(
-            h.span.class(classes(iconMasks.chevron, styles.chevron, model.collapsed ? false : styles.chevronOpen)).attr('aria-hidden', 'true'),
-            h.span.class(classes(styles.label, truncate)).children('Here now'),
-            h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
-          ),
+        h.div.class(styles.headRow).children(
+          h.button
+            .attr('type', 'button')
+            .attr('id', head)
+            .attr('aria-expanded', String(!model.collapsed))
+            .attr('aria-controls', rows)
+            .class(styles.head)
+            .on('click', () => HereNowMessage.Toggled())
+            .children(
+              h.span.class(classes(iconMasks.chevron, styles.chevron, model.collapsed ? false : styles.chevronOpen)).attr('aria-hidden', 'true'),
+              h.span.class(classes(styles.label, truncate)).children('Here now'),
+              // Nobody here but who left: no "0" beside them.
+              total > 0 && h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
+            ),
+          agentsMenu(h, model),
+        ),
         !model.collapsed && listOf(h, model),
       )
   },
 })
 
 /** "Here now" on Effect UI: colours read through the page's client, the place from the island's params. */
-export const HereNow = HereNowNoDeps.pipe(Component.provide([ResolveColors.layer, Configure.layer], { local: true }))
+export const HereNow = HereNowNoDeps.pipe(Component.provide([ResolveColors.layer, Configure.layer, LoadPicture.layer, SetAgents.layer], { local: true }))
 
 export default { component: HereNow, events: IslandEvents } satisfies IslandModule

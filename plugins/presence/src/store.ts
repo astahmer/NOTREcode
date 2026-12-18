@@ -1,7 +1,7 @@
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'
+import { type AgentsChoice, PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'
 
 /**
  * One row per (thread, participant, session), renewed in place by each heartbeat.
@@ -88,6 +88,13 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE presence_leases ADD COLUMN presenting INTEGER NOT NULL DEFAULT 0`),
     ),
   },
+  {
+    // How agents show to this participant (M21): grouped under one row, one row each, or hidden.
+    id: '008-presence-agents',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`ALTER TABLE presence_prefs ADD COLUMN agents TEXT NOT NULL DEFAULT 'grouped'`),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -145,6 +152,7 @@ const typistsLimit = 500
 const decodeUntil = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ until: Schema.Number })))
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
+const decodeAgents = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ agents: Schema.String })))
 
 const storageFailure = (cause: { readonly message: string }) =>
   new PresenceStorageFailure({
@@ -302,6 +310,23 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
         ON CONFLICT (participant) DO UPDATE SET share_where = excluded.share_where`,
     )
 
+  /** How agents show to a participant; `grouped` is the default, and an unknown stored value reads as it. */
+  const agentsOf = (participant: string) =>
+    run(
+      Effect.map(Effect.flatMap(sql`SELECT agents FROM presence_prefs WHERE participant = ${participant}`, decodeAgents), (rows): AgentsChoice => {
+        const stored = rows[0]?.agents
+
+        return stored === 'all' || stored === 'hidden' ? stored : 'grouped'
+      }),
+    )
+
+  /** Stores how agents show to a participant; a first row keeps sharing where (the default). */
+  const setAgents = (options: { readonly participant: string; readonly agents: AgentsChoice }) =>
+    run(
+      sql`INSERT INTO presence_prefs (participant, share_where, agents) VALUES (${options.participant}, 1, ${options.agents})
+        ON CONFLICT (participant) DO UPDATE SET agents = excluded.agents`,
+    )
+
   /** Ends every presentation of one participant (hiding where ends presenting); returns the threads it presented on. */
   const stopPresenting = (participant: string) =>
     run(
@@ -399,6 +424,8 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
     hidden,
     sharesWhere,
     setSharesWhere,
+    agentsOf,
+    setAgents,
     startTyping,
     stopTyping,
     typists,
