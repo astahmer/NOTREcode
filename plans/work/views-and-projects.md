@@ -9,7 +9,7 @@ Two new shell concepts, each its own plugin and each off on a fresh install:
 
 The mockups are on the Doop canvas `0_GiHd9ZvH` ("NOTREcode — Vues & Projets"): frames B4 (the owner's own view bar), B8 (desktop layout), B9 (juggling sequence), M1 (phone). Decisions taken on the canvas are also in its Memory.
 
-**Resume here:** V1–V7 built on local branch `vp/integrate` (nothing pushed). A one-seat design review scored the first captures 5/10; defects 1–7 fixed and recaptured. Next: a real `replicate-best` council (two providers at least) on the new captures, then land. Open: the phone header still shows the drawer toggle next to the project chip; the dark-scheme view bar has no screenshot; VP13 waits for the owner.
+**Resume here:** V1–V7 built on local branch `vp/integrate` (nothing pushed). Council round 2 (two Claude seats, Opus and Sonnet; Flash not configured): median 5.5 each, below 8. Shared defects to fix next: phone thread list floats under ~150 px of empty space; the phone header does not name the view; app launchers in tinted squares compete with project bubbles (make them plain glyphs, a divider after the projects); the current-project mark should be the same pill on phone and desktop, in the project colour; the column-2 tint should be a light wash; count badges are full pills; no "+" to add a project in the column. Kept as decided by the owner, not changed: the dark view bar (B4), the tinted column 2 (VP8). A test instance waits for the owner's feedback.
 
 ## 1. Decisions
 
