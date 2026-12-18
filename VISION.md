@@ -299,7 +299,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 2. ✓ Model picker in the web UI and the REPL. The cheapest available model is recommended at first run.
 3. ✓ A model catalog with context windows, and backoff on rate limits.
 4. ✓ Several subscription accounts per provider (Claude, Codex, OpenCode Go, Copilot), used only through each provider's official CLI, plus API keys stored as secret references.
-5. ✓ Each turn picks an account by strategy, skips signed-out or exhausted ones, and falls back when a quota refuses.
+5. ✓ Each turn picks an account by strategy, skips signed-out or exhausted ones, and falls back when a quota refuses. With `quotaResume` on (off by default), a CLI turn every account refused for quota waits for the earliest reset in a follow-up turn and then answers; a new message cancels the wait.
 6. ◐ Accounts on remote machines: status and login work across machines, and a turn can run on the worker that holds the account (opt-in), with the files it edits applied back into the thread's workspace. A file this machine changed while the turn ran is reported rather than overwritten, and a remote account's quota can be read on demand through the fleet; the background refresh still skips remote accounts, and Mistral billing reads stay local. missing: the background refresh still skips remote accounts, and Mistral billing reads stay local.
 7. ✓ Usage and cost per thread, model and participant.
 8. ✓ Budgets refuse before spending: an alert at 80 %, a pause at 100 %, one-off overrides.
