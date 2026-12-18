@@ -50,7 +50,7 @@ describe('a panel kind asking for the rail', () => {
     ShellLayout.registerKinds(registry)
     const dispose = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
     const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
-    const booted = shell.init('')
+    const booted = shell.update(shell.init('').model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))
     const left = booted.model.panels.layout.docks?.left.group ?? ''
     const railShown = booted.model.panels.layout.groups[left]?.active
 
@@ -84,13 +84,42 @@ describe('a panel kind asking for the rail', () => {
     forget()
   })
 
-  it('keeps a menu the person opened open while the offer lands (the plugin UI registers right after boot)', () => {
+  it('waits for the saved layout when the plugins load first, so the offer joins it instead of replacing it', () => {
     forget()
     const registry = createRegistry<ShellBodyRequirements>()
     ShellLayout.registerKinds(registry)
     const dispose = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
     const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
     const booted = shell.init('')
+    // The device's saved layout: the boot default with Settings open, so it differs from what the page boots with.
+    const arranged = shell.update(booted.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'settings', params: {} }) }))
+    const saved = arranged.model.panels.layout
+    expect(saved).not.toBe(booted.model.panels.layout)
+
+    const loaded = shell.update(booted.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
+    expect(loaded.model.railOffered).toEqual([])
+    expect(loaded.model.panels.revision).toBe(booted.model.panels.revision)
+
+    const restored = shell.update(
+      loaded.model,
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: { version: 2, layout: saved, states: {} }, notice: '' }) }),
+    )
+    const left = restored.model.panels.layout.docks?.left.group ?? ''
+    expect(kindsIn(restored.model, left)).toContain('graph.rail')
+    expect(restored.model.railOffered).toEqual(['graph.rail'])
+    // Every panel of the saved layout is still there: the offer was added to it.
+    for (const id of Object.keys(saved.panels)) expect(restored.model.panels.layout.panels[id]).toBeDefined()
+    dispose()
+    forget()
+  })
+
+  it('keeps a menu the person opened open while the offer lands (the plugin UI registers right after boot)', () => {
+    forget()
+    const registry = createRegistry<ShellBodyRequirements>()
+    ShellLayout.registerKinds(registry)
+    const dispose = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
+    const booted = shell.update(shell.init('').model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))
     const group = booted.model.panels.layout.active ?? ''
     const menu = `menu:${group}`
     const opened = shell.update(booted.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu }) }))
