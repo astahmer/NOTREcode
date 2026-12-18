@@ -241,14 +241,14 @@ comes before that guard compiles; the guard is then `reads: [{ as: 'prs', op: 'g
 
 ### 6.5 Slices
 
-| #   | Slice                                                                                                              | Status               |
-| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------- |
-| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed, §6.7 |
-| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `OPEN`               |
-| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `OPEN`               |
-| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN`               |
-| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `OPEN`               |
-| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN`               |
+| #   | Slice                                                                                                              | Status                              |
+| --- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed twice, §6.7 and §6.9 |
+| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `OPEN`                              |
+| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `OPEN`                              |
+| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN`                              |
+| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `OPEN`                              |
+| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN`                              |
 
 ### 6.6 Riskiest assumption and its falsifier
 
@@ -328,5 +328,54 @@ Findings still open (Opus and Astra):
 - An **enum-exhaustiveness check** at compile time: a clause on an enum field must place every value in the contract
   on the met side or the unmet side. This would have caught `host-failed`. No escape hatch fixes a misread intent.
 
-Resume here: owner to confirm G2 (CEL by the kill line, or keep O1 and add the §6.8 read additions, since CEL alone
-reaches about 14 of 30). Then re-run C0 on the same 30 with E2 reads and the enum check, against the same kill line.
+### 6.9 C0 re-run with the §6.8 read additions (2026-12-18)
+
+The owner approved, as an experiment, keeping O1 and adding the four §6.8 items before deciding G2:
+
+- the E2 fetch read: `gh`, `jj` or `git` with pinned args, or an HTTP GET, returning raw JSON with no `--jq` or template;
+- dependent reads: `forEach` over an earlier read's rows, with `$row.<path>` inputs;
+- a required completeness declaration on every list read: `always`, a flag, a cursor, a count against a total, or below a limit;
+- a required `enumCoverage` that sorts every contract value of an enum field into violating or fine.
+
+Setup: the same 30 objectives, a fresh compile by one Claude Opus 5.5 turn that did not see the first run's output, and
+the same grading against the contracts. A scratch evaluator ran 22 adversarial snapshots on guards 4, 8, 10, 12, 15
+and 22: boundary items, a truncated page, a capped list, a failed read and a failed dependent call. Every one gave the
+expected verdict.
+
+| Outcome         | C0 (O1) | Re-run (O1 + §6.8) | What moved                                                                                                                                                                                                                                                                              |
+| --------------- | ------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Faithful        | 11      | 11                 | Gained conformance of every plugin (dependent read), unread inbox (cursor) and questions waiting on the owner (escalation time). Gained guard 4 (no longer a false met). Lost Mistral freshness, budgets, leftovers and health: the second compile labelled them weakened more strictly |
+| Weakened        | 7       | 14                 | Open PRs (`gh pr list` fetch; a PR closed without merging also passes), the checks of each landing and per-file gate times (integration-queue receipts only), the 22 revisions (ids still a placeholder), and subagents of archived parents                                             |
+| No operation    | 6       | 2                  | Left: main-check runs on main (a fleet script with no record any read reaches), and knip unused exports (no allowlisted fetch runs knip)                                                                                                                                                |
+| Inexpressible   | 5       | 3                  | Left: median of 10 gate times (aggregation), fleet versions compared with this host's (field against field across reads), cron period against last fire (duration from data)                                                                                                            |
+| **False met**   | 1       | **0**              | Guard 4 now covers all 7 `landing.queue` statuses (`held` and `host-failed` are violating). The enum check refuses the C0 guard 4 ("status: no enum coverage")                                                                                                                          |
+| Guards compiled | 19      | 25                 |                                                                                                                                                                                                                                                                                         |
+
+**The kill line still trips**: 11 faithful, below the 24 needed. False mets are now 0, so the trip comes from the faithful count
+alone. Review time was again not measured. Per the owner's instruction, this run stops here, and G2 goes back to the owner.
+
+What the numbers say:
+
+1. The read additions turned the "no data" cases into guards (6 no-operation and 5 inexpressible became 2 and 3). Most of
+   those guards are weakened, though, not faithful. A fetch or a dependent read reaches data that answers a narrower
+   question than the prose asks.
+2. The enum check and declared completeness did the safety work: 0 false met, and every capped or failed read gave
+   `unknown` in the probes.
+3. A faithful score of 24 of 30 looks out of reach for any predicate language over today's reads. The weakened cases are
+   mostly a missing field (when an item became ready, the last event of a run, a PR's merge state), not missing syntax.
+   CEL would add the median and possibly the cron period: 13–14 of 30.
+4. Two compile-hygiene faults that a checker must refuse: clause paths inside `scope`/`each`/`count` were written without
+   the `item.` prefix (normalized mechanically for the probes), and two guards kept placeholders (`<REV_1>`,
+   `<OWNER_DISCORD_CHANNEL_ID>`) that the objective never supplied.
+
+Options for the owner (G2), from the data:
+
+- **a.** Lower the bar to "0 false met, and every weakening named in plain words", and ship O1 with the §6.8 reads,
+  because a weakened guard flagged as weakened is still a useful probe.
+- **b.** Keep the 24-of-30 bar and switch to CEL as the rule says, knowing it reaches about 13–14.
+- **c.** Keep the bar, and first add the missing fields (ready-since, last-event time, PR merge state) to their
+  operations (E5), then run C0 a third time.
+
+Resume here: G2 is the owner's call between a, b and c (§6.9), with both result tables side by side above. Scratch
+evidence is in `/tmp/guards-c0/rerun` (`prompt.md`, `compile.out`, `guards.json`, `eval2.mjs`, `probe.mjs`) and is not
+versioned.
