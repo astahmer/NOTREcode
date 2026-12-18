@@ -13,7 +13,9 @@ const embedToken = new RegExp(String.raw`^!\[([^\]\n]*)\]\(${target}\)$`)
 const embedPiece = new RegExp(String.raw`(!\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
 /** `<https://…>`, CommonMark's autolink: the address without its brackets. */
 const autolinkToken = /^<(https?:\/\/[^\s<>]+)>$/
-const inlineToken = new RegExp(String.raw`(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|<https?:\/\/[^\s<>]+>|!?\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
+const inlineToken = new RegExp(
+  String.raw`(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|(?<![*\w])\*(?![\s*])[^*\n]+?(?<![\s*])\*(?![*\w])|(?<![_\w])_(?![\s_])[^_\n]+?(?<![\s_])_(?![_\w])|<https?:\/\/[^\s<>]+>|!?\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`,
+)
 
 const scheme = /^[a-z][a-z0-9+.-]*:/i
 

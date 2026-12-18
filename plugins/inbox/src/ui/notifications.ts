@@ -1,4 +1,5 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Effect, Schema, Stream } from 'effect'
@@ -477,7 +478,11 @@ export const NotificationInboxNoDeps = Definition.make({
                           ),
                     h.span.class(styles.titleLine).children(
                       item.thread === null
-                        ? h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title)
+                        ? h.span
+                            .attr('id', partId(item, 'title'))
+                            .attr('data-part', 'title')
+                            .class(styles.title)
+                            .children(...InlineMarkdown(h, item.title))
                         : Link.on(Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id, intent: 'current' }) }), {
                             as: 'button',
                             activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
@@ -487,7 +492,7 @@ export const NotificationInboxNoDeps = Definition.make({
                             .attr('data-inbox-row-focus', '')
                             .attr('data-tip', item.threadTitle === undefined ? 'Open the thread' : `Open ${item.threadTitle}`)
                             .class(styles.title, styles.titleLink)
-                            .children(item.title),
+                            .children(...InlineMarkdown(h, item.title)),
                       repeats === 1
                         ? []
                         : h.span

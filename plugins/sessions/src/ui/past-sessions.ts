@@ -1,4 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose as markdownProse } from '@notrecode/web-plugin/markdown-blocks'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SearchHit, SessionMessage, SessionSummary, sessionsImport, sessionsSearch, sessionsShow } from '../contracts.ts'
@@ -214,7 +216,7 @@ const styles = {
   messages: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.75, paddingBottom: 1.25 }),
   message: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', overflowWrap: 'anywhere' }),
   role: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  text: css.class({ margin: 0, whiteSpace: 'pre-wrap' }),
+  text: css.class({ margin: 0 }),
 }
 
 const PastSessionsModel = Schema.Struct({
@@ -294,7 +296,10 @@ const detailView = PastSessionsDef.fragment((h, model: PastSessionsModel, row: S
                   .class(styles.message)
                   .children(
                     h.span.attr('data-session-role', String(entry.seq)).class(styles.role).children(entry.role),
-                    h.p.attr('data-session-text', String(entry.seq)).class(styles.text).children(entry.text),
+                    h.div
+                      .attr('data-session-text', String(entry.seq))
+                      .class(classes(markdownProse, styles.text))
+                      .children(...markdownNodes(h, entry.text)),
                   ),
               ),
             ),
