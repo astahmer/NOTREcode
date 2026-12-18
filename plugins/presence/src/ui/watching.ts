@@ -434,6 +434,8 @@ const styles = {
     ink: css.class({ borderColor: 'fg', color: 'fg' }),
   },
   presentWho: css.class({ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  /** At phone width the header also holds the title and the avatars: the name gives way, Follow and Ignore stay. */
+  presentWhoNarrow: css.class({ maxWidth: '96px' }),
   presentButton: css.class({
     padding: 0,
     borderWidth: 0,
@@ -731,7 +733,7 @@ export const WatchingNoDeps = WatchingDef.make({
               .children(
                 h.span
                   .attr('data-part', 'present-who')
-                  .class(styles.presentWho)
+                  .class(classes(styles.presentWho, model.narrow && styles.presentWhoNarrow))
                   .children(`${named(presenter)} is presenting`),
                 h.span.attr('aria-hidden', 'true').children('·'),
                 h.button
