@@ -4,6 +4,7 @@ import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
+import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
 import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [
@@ -139,6 +140,52 @@ const entryColumns = `provider, model, participant, thread, account, project, in
   cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", cost_micros AS "costMicros", measured, purpose, outcome,
   duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at`
 
+/** One slot as SQL sums it: `current` is 0 or 1. */
+const SlotRow = Schema.Struct({
+  slot: Schema.Number,
+  current: Schema.Number,
+  model: Schema.String,
+  provider: Schema.String,
+  account: Schema.NullOr(Schema.String),
+  project: Schema.NullOr(Schema.String),
+  purpose: Schema.NullOr(UsagePurpose),
+  thread: Schema.NullOr(Schema.String),
+  lastAt: Schema.Number,
+  requests: Schema.Number,
+  failures: Schema.Number,
+  estimatedCalls: Schema.Number,
+  inputTokens: Schema.Number,
+  cachedTokens: Schema.Number,
+  cacheWriteTokens: Schema.Number,
+  outputTokens: Schema.Number,
+  costMicros: Schema.Number,
+})
+
+const slotOf = (row: typeof SlotRow.Type): UsageSlot => ({
+  slot: row.slot,
+  current: row.current === 1,
+  model: row.model,
+  provider: row.provider,
+  account: row.account,
+  project: row.project,
+  purpose: row.purpose,
+  thread: row.thread,
+  lastAt: row.lastAt,
+  requests: row.requests,
+  failures: row.failures,
+  estimatedCalls: row.estimatedCalls,
+  inputTokens: row.inputTokens,
+  cachedTokens: row.cachedTokens,
+  cacheWriteTokens: row.cacheWriteTokens,
+  outputTokens: row.outputTokens,
+  costMicros: row.costMicros,
+})
+
+const LatencyRow = Schema.Struct({ start: Schema.Number, metric: Schema.Literals(['ttft', 'duration']), p50: Schema.Number, p90: Schema.Number })
+
+const decodeSlots = Schema.decodeUnknownEffect(Schema.Array(SlotRow))
+const decodeLatencies = Schema.decodeUnknownEffect(Schema.Array(LatencyRow))
+
 const OutcomeCount = Schema.Struct({ outcome: UsageOutcome, count: Schema.Number })
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(EntryRow))
@@ -256,14 +303,42 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ORDER BY at DESC, id DESC LIMIT ${query.limit ?? defaultRequestsLimit} OFFSET ${query.offset ?? 0}`.pipe(Effect.flatMap(decodeRows))
     const countOutcomes = (query: UsageRequestsQuery) =>
       sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries WHERE ${requestFilter(query)} GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
+    const purposeIs = (purpose: UsagePurpose | undefined) => sql`(${purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${purpose ?? null})`
+    // The slot start on the reader's clock; `%` keeps the dividend's sign, so the remainder is taken twice to floor.
+    const findSlots = (read: UsageDashboardRead) => {
+      const local = sql`(at + ${read.offset})`
+      return sql`SELECT ${local} - ((${local} % ${UsageDashboards.slotMs}) + ${UsageDashboards.slotMs}) % ${UsageDashboards.slotMs} - ${read.offset} AS "slot", at >= ${read.from} AS "current",
+            model, provider, account, project, purpose, thread, MAX(at) AS "lastAt", COUNT(*) AS "requests",
+            SUM(outcome = 'failed') AS "failures", SUM(1 - measured) AS "estimatedCalls", SUM(input_tokens) AS "inputTokens",
+            SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(output_tokens) AS "outputTokens",
+            SUM(cost_micros) AS "costMicros"
+          FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${purposeIs(read.purpose)}
+          GROUP BY 1, 2, model, provider, account, project, purpose, thread`.pipe(
+        Effect.flatMap(decodeSlots),
+        Effect.map(rows => rows.map(slotOf)),
+      )
+    }
+    // Nearest rank per bar, the integer form of `ceil(n * p)` the memory store uses.
+    const findLatencies = (read: UsageDashboardRead) =>
+      sql`WITH bars(start, lo, hi) AS (
+            SELECT json_extract(value, '$.start'), json_extract(value, '$.from'), json_extract(value, '$.to') FROM json_each(${JSON.stringify(read.bars)})
+          ),
+          answered AS (
+            SELECT bars.start AS start, ttft_ms, duration_ms FROM bars JOIN usage_entries ON at >= bars.lo AND at < bars.hi
+            WHERE outcome = 'succeeded' AND ${purposeIs(read.purpose)}
+          ),
+          ranked AS (
+            SELECT start, 'ttft' AS metric, ttft_ms AS value, ROW_NUMBER() OVER (PARTITION BY start ORDER BY ttft_ms) AS rank,
+              COUNT(*) OVER (PARTITION BY start) AS count FROM answered WHERE ttft_ms IS NOT NULL
+            UNION ALL
+            SELECT start, 'duration', duration_ms, ROW_NUMBER() OVER (PARTITION BY start ORDER BY duration_ms),
+              COUNT(*) OVER (PARTITION BY start) FROM answered WHERE duration_ms IS NOT NULL
+          )
+          SELECT start, metric, MAX(CASE WHEN rank = (count * 50 + 99) / 100 THEN value END) AS "p50",
+            MAX(CASE WHEN rank = (count * 90 + 99) / 100 THEN value END) AS "p90"
+          FROM ranked GROUP BY start, metric`.pipe(Effect.flatMap(decodeLatencies))
     return {
-      entries: query =>
-        sql`SELECT ${sql.literal(entryColumns)} FROM usage_entries
-          WHERE at >= ${query.from} AND at < ${query.to} AND (${query.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${query.purpose ?? null})`.pipe(
-          Effect.flatMap(decodeRows),
-          Effect.map(rows => rows.map(entryOf)),
-          Effect.mapError(toStoreError),
-        ),
+      dashboard: read => Effect.all({ slots: findSlots(read), latencies: findLatencies(read) }, { concurrency: 1 }).pipe(Effect.mapError(toStoreError)),
       requests: query =>
         Effect.all([findRequests(query), countOutcomes(query)], { concurrency: 1 }).pipe(
           Effect.map(([rows, counts]) => {

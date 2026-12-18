@@ -6,7 +6,7 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@notrecode/threads/ui/thread-list'
 import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, viewFromUrl } from '@notrecode/backlog/ui/board'
-import { foldDashboard } from '@notrecode/observability'
+import { UsageDashboards } from '@notrecode/observability'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
 import { LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
@@ -143,7 +143,13 @@ const usage = (): Surface => {
   let choose = () => {}
   let readUrl = () => {}
   let chosen = () => ''
-  const loaded = (key: string) => UsageMessage.LoadedDashboard({ key, dashboard: foldDashboard({ from: 0, to: 86_400_000 }, []), titles: {}, now: 0 })
+  const loaded = (key: string) =>
+    UsageMessage.LoadedDashboard({
+      key,
+      dashboard: UsageDashboards.fold(UsageDashboards.plan({ from: 0, to: 86_400_000 }), { slots: [], latencies: [] }),
+      titles: {},
+      now: 0,
+    })
   return {
     surface: 'Settings › Usage',
     key: 'p.usage.range',

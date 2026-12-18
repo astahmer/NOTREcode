@@ -6,7 +6,7 @@ import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@notrecode/threads/ui/thread-list'
-import { foldDashboard } from '@notrecode/observability'
+import { UsageDashboards } from '@notrecode/observability'
 import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '@notrecode/observability/ui/usage'
 import { LoadPluginDetail, LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
 import { PageUrl } from '../src/web/url-state.ts'
@@ -70,7 +70,13 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the usage page, and Back moving its window and group', () =>
     Effect.gen(function* () {
       const page = yield* Story.make(UsageNoDeps, {})
-      const loaded = (key: string) => UsageMessage.LoadedDashboard({ key, dashboard: foldDashboard({ from: 0, to: 86_400_000 }, []), titles: {}, now: 0 })
+      const loaded = (key: string) =>
+        UsageMessage.LoadedDashboard({
+          key,
+          dashboard: UsageDashboards.fold(UsageDashboards.plan({ from: 0, to: 86_400_000 }), { slots: [], latencies: [] }),
+          titles: {},
+          now: 0,
+        })
       page.resolve(ReadInstance, UsageMessage.Placed({ scope: '' })).resolve(usageUrl.reading, usageUrl.defaults)
       page.resolve(LoadDashboard, loaded(page.model.dashboardKey))
       page.send(UsageMessage.ChoseRange({ range: '30d' }))

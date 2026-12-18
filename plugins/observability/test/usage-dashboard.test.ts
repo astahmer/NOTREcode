@@ -8,7 +8,7 @@ import { Effect, Layer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { usageDashboard } from '../src/usage-contracts.ts'
 import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
+import { memoryUsageStore, sqlUsageStore, UsageDashboards, UsageStore, usagePlugin } from '../src/index.ts'
 
 /**
  * `usage.dashboard` (the Usage overview, after dshfiles' Usage page): one read answers every chart, on both stores, from
@@ -157,5 +157,34 @@ describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
       assert.isAtMost(long.buckets.length, 366)
       assert.strictEqual(long.days.length, 366, 'the calendar keeps the last 366 days')
     }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('splits a slot that straddles the window start, and picks latencies by nearest rank over many calls', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 30 * day + 7 * 60_000
+      yield* recordAt(kernel, from - 60_000, { costMicros: 5 })
+      for (let index = 1; index <= 30; index++) yield* recordAt(kernel, from + index * 1_000, { durationMs: index * 10, ttftMs: 31 - index })
+      const dashboard = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.deepStrictEqual([dashboard.totals.requests, dashboard.previous.requests, dashboard.previous.costMicros], [30, 1, 5])
+      const [bar] = dashboard.buckets
+      assert.deepStrictEqual([bar?.durationP50, bar?.durationP90, bar?.ttftP50, bar?.ttftP90], [150, 270, 15, 27])
+    }).pipe(Effect.provide(store())),
+  )
+})
+
+describe('usage.dashboard on the sql store', () => {
+  it.effect('reads the calls of a slot added up, not one row per call', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      const from = 40 * day
+      for (let index = 0; index < 40; index++) yield* recordAt(kernel, from + index * 10_000, { thread: index % 2 === 0 ? 't1' : 't2' })
+      const usage = yield* UsageStore
+      const rows = yield* usage.dashboard(UsageDashboards.plan({ from, to: from + day }))
+      assert.deepStrictEqual(rows.slots.map(slot => [slot.thread, slot.requests, slot.slot]).toSorted(), [
+        ['t1', 20, from],
+        ['t2', 20, from],
+      ])
+    }).pipe(Effect.provide(sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' }))))),
   )
 })

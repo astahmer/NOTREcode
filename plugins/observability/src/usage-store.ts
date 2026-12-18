@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from 'effect'
-import type { UsageEntry, UsageGroup, UsagePurpose, UsageQuery, UsageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequests, UsageRequestsQuery } from './usage-contracts.ts'
+import { type UsageDashboardRead, UsageDashboards, type UsageDashboardRows } from './usage-dashboard.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {
@@ -29,8 +30,8 @@ export interface UsageStoreShape {
   readonly timing: (query: { readonly thread: string }) => Effect.Effect<UsageTimingSums, UsageStoreError>
   /** The request log: one page newest first, and the per-outcome counts the filters match. */
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
-  /** Every call of `[from, to)`, in no particular order: what `usage.dashboard` folds. */
-  readonly entries: (query: UsageEntriesQuery) => Effect.Effect<ReadonlyArray<UsageEntry>, UsageStoreError>
+  /** `usage.dashboard`'s rows: the calls of both windows added up per slot, and each bar's latencies. */
+  readonly dashboard: (read: UsageDashboardRead) => Effect.Effect<UsageDashboardRows, UsageStoreError>
   /**
    * Stores imported calls under one source, keyed by the source's own id so a rerun only adds what was never there.
    * `dryRun` reports what would happen and writes nothing.
@@ -55,13 +56,6 @@ interface UsageImportResult {
   readonly imported: number
   /** Calls already stored under this source. */
   readonly skipped: number
-}
-
-/** A window of calls; `purpose: 'other'` also matches calls recorded before purposes were. */
-interface UsageEntriesQuery {
-  readonly from: number
-  readonly to: number
-  readonly purpose?: UsagePurpose | undefined
 }
 
 /** A request-log page when the query names none: what fits on one screen. */
@@ -219,10 +213,7 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
     report: query => Effect.sync(() => aggregate(entries, query)),
     requests: query => Effect.sync(() => requestsOf(entries, query)),
     timing: query => Effect.sync(() => timingOf(entries.filter(entry => entry.thread === query.thread))),
-    entries: query =>
-      Effect.sync(() =>
-        entries.filter(entry => entry.at >= query.from && entry.at < query.to && (query.purpose === undefined || (entry.purpose ?? 'other') === query.purpose)),
-      ),
+    dashboard: read => Effect.sync(() => UsageDashboards.rowsOf(read, entries)),
     calls: query =>
       Effect.sync(() =>
         entries

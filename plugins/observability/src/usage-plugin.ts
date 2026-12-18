@@ -17,7 +17,7 @@ import {
   usageThreadTiming,
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
-import { foldDashboard } from './usage-dashboard.ts'
+import { UsageDashboards } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
@@ -271,11 +271,11 @@ export const usagePlugin = definePlugin({
         name: 'store',
         run: Effect.fn('usage dashboard')(function* (query) {
           // The window and the one before it, in one read: the deltas compare against the previous window of the same length.
-          const span = Math.max(0, query.to - query.from)
-          const entries = yield* store.entries({ from: Math.max(0, query.from - span), to: query.to, purpose: query.purpose })
-          yield* Effect.annotateCurrentSpan({ 'usage.calls': entries.length })
+          const plan = UsageDashboards.plan(query)
+          const rows = yield* store.dashboard(plan)
+          yield* Effect.annotateCurrentSpan({ 'usage.slots': rows.slots.length })
 
-          return foldDashboard(query, entries)
+          return UsageDashboards.fold(plan, rows)
         }),
       }),
       contribute(usageThread).impl({
