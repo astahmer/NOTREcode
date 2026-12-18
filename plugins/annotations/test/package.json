@@ -14,6 +14,7 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",

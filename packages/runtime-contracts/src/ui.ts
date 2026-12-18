@@ -78,7 +78,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['threadId', 'context'],
     what: "The top bar's end group; menu-placed items, those past five and a phone's unpinned ones fold into the ⋯. `context` (for `when` only, never an item's params): column, folded or strip.",
   },
-  { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
+  {
+    name: 'thread.body',
+    params: ['threadId', 'reader'],
+    what: "A thread panel's body, around the timeline; `reader` (for `when`) is `comment` or `view` for a person who may not send, as on `thread.composer`.",
+  },
   {
     name: 'thread.composer',
     params: ['threadId', 'reader', 'firstRun'],

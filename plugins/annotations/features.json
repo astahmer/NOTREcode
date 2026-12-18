@@ -101,7 +101,7 @@
     {
       "id": "annotate",
       "title": "Select text in a thread and Annotate it; marks, pins and the composer's chip",
-      "summary": "Selecting text in any message shows an Annotate button above it (44 px once a touch selection settles); it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment.",
+      "summary": "Selecting text in any message, a person's as an agent's, shows an Annotate button above it (44 px once a touch selection settles), and the quote keeps that message's id; a viewer, who only reads, is offered none; it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment.",
       "surfaces": ["web"],
       "operations": ["annotations.add", "annotations.reveal"],
       "settings": [],
@@ -125,6 +125,16 @@
           "kind": "scene",
           "file": "plugins/annotations/test/ui.effect.test.ts",
           "test": "two panels keep their own edits"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/annotations/test/any-message.effect.test.ts",
+          "test": "selecting words of a person's message quotes them with that message's id, as on an agent reply"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/annotations/test/any-message.effect.test.ts",
+          "test": "offers Annotate to whoever may comment or send, and never to a viewer"
         },
         {
           "kind": "system",

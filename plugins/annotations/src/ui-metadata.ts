@@ -9,7 +9,9 @@ import { Schema } from 'effect'
 
 /**
  * The selection layer of a thread's timeline (`thread.body`, after the timeline): the Annotate action beside a selected
- * passage, the comment box, the drafts' highlights with their numbered margin pins, and the passage a reveal shows.
+ * passage, the comment box, the drafts' highlights with their numbered margin pins, and the passage a reveal shows. Any
+ * posted message is annotated, a person's as an agent's (multiplayer D53): the quote names the message it was taken from.
+ * A viewer only reads, so the layer draws only for a reader who may comment or send (`reader` is `view` for a viewer).
  */
 export const selectionLayer = {
   _tag: 'SlotItem',
@@ -17,6 +19,7 @@ export const selectionLayer = {
   slot: 'thread.body',
   id: 'annotations.layer',
   after: ['core:timeline'],
+  when: [{ param: 'reader', not: 'view' }],
   title: 'Annotations',
   source: { _tag: 'Island', module: '@notrecode/annotations/ui/layer' },
 } satisfies UiContribution

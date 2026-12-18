@@ -26,7 +26,9 @@ keeps them. The agent loop gives each quote to the model as a Markdown quote wit
 them as quote blocks in the sent message; `notre threads messages` prints them.
 
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
-underlines with a numbered margin pin and one popover each, the reveal), the composer chip (`thread.composer.attachments`,
+underlines with a numbered margin pin and one popover each, the reveal; any posted message is annotated, a person's as
+an agent's, and the quote keeps its message id; the layer draws only when `reader` is not `view`, so a viewer reads
+without Annotate), the composer chip (`thread.composer.attachments`,
 beside the images: "N annotations", its list, ×; it emits `IslandEvents.SendableChanged`, so Send and Enter send the
 drafts alone from an empty draft) and the Annotations panel (`page.annotations.list`). Every action is a
 page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`, `.send`.
