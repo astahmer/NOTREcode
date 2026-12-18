@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive } from '@notrecode/threads/web/composer-component'
+import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '@notrecode/threads/web/composer-tray-component'
 import { type ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
@@ -39,6 +40,7 @@ const opened = (panel: string, seed: Partial<ComposerFacts> = {}) =>
     const s = yield* HtmlScene.make(Composer, { panel })
 
     s.expectMount(Mentions({}))
+    s.expectMount(ComposerScroll.keep({ threadId: seed.threadId ?? 't1' }))
     return s
   })
 
@@ -254,6 +256,7 @@ describe('the composer reports what the person does', () => {
       composerChannels.of('p-other').publish(facts({ scope: 'p-other', threadId: '' }))
       const s = yield* HtmlScene.make(Composer, { panel: 'p-other' })
       s.expectMount(Mentions({}))
+      s.expectMount(ComposerScroll.keep({ threadId: '' }))
       s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Ask anything   @ mention · / commands')
       s.expect(Locator.attr('id', 'message-draft')).toBeAbsent()
     }),

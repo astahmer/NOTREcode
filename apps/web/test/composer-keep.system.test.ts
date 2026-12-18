@@ -19,6 +19,16 @@ const tiles = (page: Page) => Effect.promise(() => page.locator('#attachment-tra
 const draftOf = (page: Page) => Effect.promise(() => composerValue(page.locator('#message-draft')))
 const seatLabel = (page: Page) => Effect.promise(() => page.locator('[data-part="composer-seat"] button').getAttribute('aria-label'))
 
+const longDraft = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n')
+
+const switchAwayAndBack = (page: Page) =>
+  Effect.gen(function* () {
+    const thread = new URL(page.url()).searchParams.get('thread') ?? ''
+    yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
+    yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') === null, null, { timeout: 10_000 }))
+    yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click())
+  })
+
 describe('web: the composer keeps its draft, strips its files and follows web.busyEnter', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -32,6 +42,27 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
           yield* fill(page, '#message-draft', 'First')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')
+
+          // The height handle sits on the card's top edge, the one with the focus ring (owner, 2026-12-18).
+          const handleOwner = yield* Effect.promise(() =>
+            page.locator('[data-part="composer-resize"]').evaluate(handle => handle.parentElement?.getAttribute('data-part') ?? ''),
+          )
+          assert.strictEqual(handleOwner, 'composer-card')
+
+          // A long draft comes back scrolled where it was after another thread and back (owner, 2026-12-18).
+          yield* fill(page, '#message-draft', longDraft)
+          const scrolled = yield* Effect.promise(() =>
+            page.locator('#message-draft').evaluate(field => {
+              field.scrollTop = Math.floor((field.scrollHeight - field.clientHeight) / 2)
+              field.dispatchEvent(new Event('scroll'))
+              return field.scrollTop
+            }),
+          )
+          assert.isAbove(scrolled, 0, 'the draft overflows the field')
+          yield* switchAwayAndBack(page)
+          yield* Effect.promise(() =>
+            page.waitForFunction(expected => document.querySelector<HTMLElement>('#message-draft')?.scrollTop === expected, scrolled, { timeout: 10_000 }),
+          )
 
           // A draft and twelve pictures, through the `+` menu's File.
           yield* fill(page, '#message-draft', 'kept words')

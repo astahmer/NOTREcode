@@ -8,6 +8,7 @@ import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
+import { ComposerScroll } from '@notrecode/threads/web/composer-scroll'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
 import { RecallStep } from '@notrecode/threads/web/composer-recall'
 import { RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
@@ -350,6 +351,7 @@ export const Composer = ComposerDef.make({
             .on(ComposerEditor.openedImage, ({ imageRef }) => ComposerMessage.OpenedImage({ imageRef }))
             .on(composerSharedRevision, revision => ComposerMessage.SharedRevision(revision))
             .on(composerRemoteEdit, edit => ComposerMessage.EditedByOther(edit))
+            .onMount(ComposerScroll.keep({ threadId: facts.threadId }).pipe(Mount.map(() => Component.noop)))
             .on(
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {

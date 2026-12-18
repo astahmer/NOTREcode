@@ -45,6 +45,7 @@
     "./web/composer-editor": "./src/ui/composer-editor.ts",
     "./web/composer-facts": "./src/ui/composer-facts.ts",
     "./web/composer-height": "./src/ui/composer-height.ts",
+    "./web/composer-scroll": "./src/ui/composer-scroll.ts",
     "./web/composer-bar": "./src/ui/composer-bar.ts",
     "./web/thread-view-part": "./src/ui/thread-view-part.ts",
     "./web/thread-panel-part": "./src/ui/thread-panel-part.ts",
