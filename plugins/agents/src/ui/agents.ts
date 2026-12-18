@@ -13,6 +13,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { transient } from '@notrecode/web-plugin/transient'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { choiceMark } from '@notrecode/web-plugin/choice-mark'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plugin/design'
@@ -1150,23 +1151,6 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   accountLine: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, paddingRight: 0.5 }),
-  check: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '14px',
-    height: '14px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'sm',
-    color: 'fg-inverse',
-    fontSize: '2xs',
-    lineHeight: 'none',
-    '&[data-checked="true"]': { backgroundColor: 'accent', borderColor: 'accent' },
-    '&[data-shape="radio"]': { borderRadius: 'full' },
-  }),
   accountName: css.class({ flex: '1', minWidth: 0 }),
   // DSH's picker rows: the account's name, and under it what it has left or why it is skipped.
   accountText: css.class({ display: 'flex', flexDirection: 'column', flex: '1', minWidth: 0, paddingBlock: 0.5 }),
@@ -1761,10 +1745,8 @@ const accountChip = AgentsDef.fragment((h, model: AgentsModel, route: Route, ind
   const check = (checked: boolean, shape: 'box' | 'radio') =>
     h.span
       .attr('aria-hidden', 'true')
-      .attr('data-checked', String(checked))
-      .attr('data-shape', shape)
-      .class(styles.check)
-      .children(checked ? '✓' : '')
+      .attr('data-checked', checked ? '' : undefined)
+      .class(choiceMark[shape])
   const ordered = pick.order === 'listed' && pick.ids.length > 1
   const toggle = (options: {
     readonly id: string
