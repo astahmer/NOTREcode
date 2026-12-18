@@ -5,6 +5,7 @@ import { css } from '@notrecode/design/css'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -241,34 +242,7 @@ const styles = {
   }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingTop: 1.25, paddingBottom: 0.75 }),
   title: css.class({ flex: '1 1 auto', margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
-  tabs: css.class({
-    display: 'flex',
-    gap: 0.25,
-    paddingInline: 1,
-    paddingBottom: 0.75,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-  }),
-  tab: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    height: '26px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    // A finger's target on a phone: three tabs fit a 390 px sheet at 44 px.
-    phone: { height: '44px' },
-  }),
-  tabCount: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  tabs: css.class({ paddingInline: 1 }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 0.5 }),
   day: css.class({
     display: 'flex',
@@ -533,7 +507,7 @@ const head = (h: BellH, model: Model) => [
         .children('Mark all read'),
   ),
   h.div
-    .class(styles.tabs)
+    .class(tabStrip.list, styles.tabs)
     .attr('role', 'tablist')
     .attr('aria-label', 'Show')
     .children(
@@ -544,9 +518,9 @@ const head = (h: BellH, model: Model) => [
           .attr('role', 'tab')
           .attr('aria-selected', String(model.filter === filter))
           .attr('data-inbox-filter', filter)
-          .class(styles.tab)
+          .class(tabStrip.tab)
           .on('click', BellMessage.Filtered({ filter }))
-          .children(label, countOf(model, filter) !== 0 && h.span.class(styles.tabCount).children(String(countOf(model, filter)))),
+          .children(label, countOf(model, filter) !== 0 && h.span.class(tabStrip.count).children(String(countOf(model, filter)))),
       ),
     ),
 ]

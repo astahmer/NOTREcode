@@ -2,6 +2,7 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { SelectField } from '@notrecode/web-plugin/select-field'
+import { tabStrip as tabStripClasses } from '@notrecode/web-plugin/tab-strip'
 import { AccountNames } from '../account-names.ts'
 import { type AccountView, type ExtraUsage, noLocalProfile } from '../contracts.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
@@ -108,7 +109,7 @@ const tabLabels = { models: 'Models', settings: 'Settings', usage: 'Usage' } as 
 
 const tabStrip = (h: H, model: PanelModel) =>
   h.div
-    .class(styles.tabs)
+    .class(tabStripClasses.list, styles.tabsInset)
     .attr('role', 'tablist')
     .attr('aria-label', 'Account sections')
     .children(
@@ -119,7 +120,7 @@ const tabStrip = (h: H, model: PanelModel) =>
           .attr('role', 'tab')
           .attr('data-tab', tab)
           .attr('aria-selected', String(model.tab === tab))
-          .class(styles.tab)
+          .class(tabStripClasses.tab)
           .on('click', PanelMessage.PickedTab({ tab }))
           .children(tabLabels[tab]),
       ),

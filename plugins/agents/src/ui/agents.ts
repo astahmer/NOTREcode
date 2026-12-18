@@ -13,6 +13,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { transient } from '@notrecode/web-plugin/transient'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { choiceMark } from '@notrecode/web-plugin/choice-mark'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
@@ -978,31 +979,6 @@ const styles = {
   editorName: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   facts: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   headActions: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
-  tabs: css.class({
-    display: 'inline-flex',
-    alignSelf: 'flex-start',
-    gap: 0.25,
-    padding: 0.25,
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-  }),
-  tab: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    minHeight: '28px',
-    paddingInline: 1.25,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    '&[aria-selected="true"]': { backgroundColor: 'bg-raised', color: 'fg', boxShadow: 'control' },
-    phone: { minHeight: '44px' },
-  }),
-  tabCount: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
   /** The settings form: one column of label | controls rows, at a reading width (Linear's settings pages). */
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '720px', paddingTop: 0.5 }),
@@ -2387,9 +2363,9 @@ const tabButton = AgentsDef.fragment((h, model: AgentsModel, tab: Tab, label: st
     .attr('role', 'tab')
     .attr('aria-selected', String(model.tab === tab))
     .attr('data-agent-tab', tab)
-    .class(styles.tab)
+    .class(tabStrip.tab)
     .on('click', AgentsMessage.ClickedTab({ tab }))
-    .children(label, count === null ? [] : h.span.class(styles.tabCount).children(String(count))),
+    .children(label, count === null ? [] : h.span.class(tabStrip.count).children(String(count))),
 )
 
 /** The panel below the header and the tab strip: the preset list's own view, or the agent's tab. */
@@ -2469,7 +2445,7 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
       : h.div
           .attr('role', 'tablist')
           .attr('aria-label', 'Agent views')
-          .class(styles.tabs)
+          .class(tabStrip.list)
           .children(
             tabButton(h, model, 'settings', 'Settings', null),
             tabButton(h, model, 'threads', 'Threads', usage?.total ?? null),
