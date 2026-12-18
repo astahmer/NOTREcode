@@ -112,6 +112,17 @@ describe('present: the banner everyone else sees', () => {
     s.expect(Locator.attr('data-part', 'present-who')).toHaveText('Sam is presenting')
   })
 
+  it('Ignore holds while the presenter only steps away: a hidden tab or a lapsed lease is the same presentation', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([lee, samPresenting]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.click(Locator.attr('data-part', 'present-ignore'))
+    // Sam switches to another app (the tab leaves) and comes back, still presenting: Lee is not asked again.
+    s.subscription('presence-changes', WatchingMessage.Changed({ view: view([lee]) }))
+    s.subscription('presence-changes', WatchingMessage.Changed({ view: view([lee, samPresenting]) }))
+    s.expect(banner).toBeAbsent()
+  })
+
   it('goes for everyone once the presenter stops or leaves', () => {
     const s = HtmlScene.start(WatchingNoDeps, {})
     s.resolve(Watch, seen([lee, samPresenting]))

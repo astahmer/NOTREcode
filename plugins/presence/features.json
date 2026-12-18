@@ -251,6 +251,11 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Ignore holds while the presenter only steps away: a hidden tab or a lapsed lease is the same presentation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
           "test": "Present in the people list starts it for the page, the lease says so at once, and the header reads Presenting · Stop"
         },
         {

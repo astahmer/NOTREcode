@@ -279,8 +279,15 @@ const othersOf = (view: PresenceView, self: string) => view.watchers.filter(watc
 const distinct = (watchers: ReadonlyArray<Watcher>) => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
 /** The participants presenting in a view, any of their tabs. */
 const presentersOf = (view: PresenceView) => new Set(view.watchers.filter(watcher => watcher.presenting).map(watcher => watcher.participant))
-/** A dismissal lasts one presentation: a presenter that stopped is asked about again next time. */
-const stillIgnored = (ignored: ReadonlyArray<string>, view: PresenceView) => ignored.filter(participant => presentersOf(view).has(participant))
+/**
+ * A dismissal lasts one presentation: a presenter listed and no longer presenting stopped, and is asked about again next
+ * time. One that is not listed only stepped away (a hidden tab, a lapsed lease): its presentation goes on.
+ */
+const stillIgnored = (ignored: ReadonlyArray<string>, view: PresenceView) => {
+  const presenters = presentersOf(view)
+  const listed = new Set(view.watchers.map(watcher => watcher.participant))
+  return ignored.filter(participant => presenters.has(participant) || !listed.has(participant))
+}
 
 /** Where a watcher is, as words: `message 3` in the thread panel, `<panel> · <anchor>` anywhere else. */
 const whereOf = (watcher: Watcher) => {
