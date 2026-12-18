@@ -5,6 +5,7 @@ import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import packageJson from '../package.json' with { type: 'json' }
@@ -233,12 +234,9 @@ describe('Settings › Secrets', () => {
   it.effect('scene: a paired server lists its own keys, and copy, edit, delete and Add stay on this machine', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.click(Locator.attr('data-secrets-host', ''))
-        .click(Locator.attr('data-secrets-host-option', 'build-box'))
+      s.childEmit(SelectField, 'secrets-host', SelectFieldEvents.Changed({ value: 'build-box' }))
         .resolve(ReadSecrets, SecretsMessage.Loaded({ entries: [anthropic], problems: [], now }))
         .resolve(LoadProjects, SecretsMessage.ProjectsLoaded({ projects: [], current: '' }))
-        .expect(Locator.attr('data-secrets-host', 'build-box'))
-        .toExist()
         .expect(inRow('ANTHROPIC_API_KEY', Locator.attr('data-secret-copy', 'ANTHROPIC_API_KEY')))
         .toBeDisabled()
         .expect(Locator.attr('data-secret-reveal'))

@@ -11,6 +11,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Redacted, Schema } from 'effect'
 import {
@@ -49,7 +50,7 @@ type Provider = typeof Provider.Type
 const ScopeFilter = Schema.Literals(['all', 'global', 'project', 'local'])
 type ScopeFilter = typeof ScopeFilter.Type
 
-const MenuId = Schema.Literals(['', 'host', 'project', 'add', 'provider'])
+const MenuId = Schema.Literals(['', 'add', 'provider'])
 type MenuId = typeof MenuId.Type
 
 const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(Schema.Struct({ name: Schema.String })) }))
@@ -348,45 +349,7 @@ const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, color: 'fg' }),
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }),
   menuWrap: css.class({ position: 'relative', display: 'flex', flex: '1 1 160px', minWidth: 0 }),
-  menuTrigger: css.class({ width: '100%', justifyContent: 'flex-start', textAlign: 'start' }),
   menuLabel: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  menuPanel: css.class({
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    left: 0,
-    zIndex: '20',
-    minWidth: '100%',
-    maxWidth: 'min(420px, 90vw)',
-    maxHeight: '280px',
-    overflowY: 'auto',
-    margin: 0,
-    padding: 0.5,
-    listStyle: 'none',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
-  option: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    width: '100%',
-    minHeight: '32px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    border: 'none',
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg',
-    fontSize: 'sm',
-    textAlign: 'start',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
-  }),
   segmented: css.class({
     display: 'inline-flex',
     flexShrink: 0,
@@ -547,78 +510,44 @@ const iconAction = SecretsDef.fragment(
       .children(secretIcon(h, options.icon)),
 )
 
-/** A toolbar menu (dshfiles' machine select and folder picker): a trigger, and the choices under it while open. */
+/** A toolbar select (dshfiles' machine select and folder picker): the page's select field, as wide as its slot. */
 const toolbarMenu = SecretsDef.fragment(
   (
     h,
-    model: SecretsModel,
     options: {
       readonly id: 'host' | 'project'
       readonly icon: 'monitor' | 'folder'
       readonly label: string
-      readonly title: string
       readonly current: string
-      readonly text: string
       readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string; readonly title?: string }>
       readonly pick: (value: string) => SecretsMessage
     },
   ) =>
     h.div.class(styles.menuWrap).children(
-      h.button
-        .attr('type', 'button')
-        .attr(`data-secrets-${options.id}`, options.current)
-        .attr('aria-haspopup', 'listbox')
-        .attr('aria-expanded', String(model.menu === options.id))
-        .attr('aria-label', options.label)
-        .attr('data-tip', options.title)
-        .class(classes(buttonClasses.secondarySm, styles.menuTrigger))
-        .on('click', SecretsMessage.MenuToggled({ menu: options.id }))
-        .children(secretIcon(h, options.icon), h.span.class(styles.menuLabel).children(options.text), secretIcon(h, 'chevronDown')),
-      model.menu !== options.id
-        ? []
-        : h.ul
-            .attr('role', 'listbox')
-            .attr('aria-label', options.label)
-            .class(styles.menuPanel)
-            .children(
-              ...options.choices.map(choice =>
-                h.li.key(choice.value).children(
-                  h.button
-                    .attr('type', 'button')
-                    .attr('role', 'option')
-                    .attr('aria-selected', String(choice.value === options.current))
-                    .attr(`data-secrets-${options.id}-option`, choice.value)
-                    .attr('data-tip', choice.title ?? choice.label)
-                    .class(styles.option)
-                    .on('click', options.pick(choice.value))
-                    .children(h.span.class(styles.menuLabel).children(choice.label)),
-                ),
-              ),
-            ),
+      SelectField(h, {
+        key: `secrets-${options.id}`,
+        props: { id: `secrets-${options.id}`, label: options.label, icon: options.icon, value: options.current, options: options.choices, wide: true },
+        onEmit: ({ value }) => options.pick(value),
+      }),
     ),
 )
 
 const toolbar = SecretsDef.fragment((h, model: SecretsModel) => {
-  const folder = model.projects.find(each => each.path === model.project)
   const serverOwn = model.current === '' ? '' : `${baseName(model.current)} (server’s)`
   return h.div.class(classes(styles.toolbar, phoneTargets)).children(
-    toolbarMenu(h, model, {
+    toolbarMenu(h, {
       id: 'host',
       icon: 'monitor',
       label: 'Machine',
-      title: 'The machine whose secrets are listed: this one, or a paired server',
       current: model.host,
-      text: model.host === '' ? 'This machine' : model.host,
       choices: [{ value: '', label: 'This machine' }, ...model.hosts.map(host => ({ value: host, label: host }))],
       pick: host => SecretsMessage.HostPicked({ host }),
     }),
-    toolbarMenu(h, model, {
+    toolbarMenu(h, {
       id: 'project',
       icon: 'folder',
       label: 'Project folder',
-      title: folder?.path ?? 'The project whose config layer is read',
       current: model.project,
-      text: folder?.name ?? (model.project !== '' ? model.project : serverOwn === '' ? 'Choose a project folder…' : serverOwn),
       choices: [
         {
           value: '',
