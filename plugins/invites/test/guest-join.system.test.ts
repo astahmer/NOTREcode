@@ -128,7 +128,7 @@ describe('web: an outsider signs in with a code', () => {
           yield* Effect.promise(() => boRow.locator('[data-share="show-code"]').click())
           yield* visible(sam, '[data-share="code-text"]')
           const code = yield* textOf(sam, '[data-share="code-text"]')
-          assert.match(code, /^[A-Z2-9]{6}$/u, `six characters: ${code}`)
+          assert.match(code, /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{6}$/u, `six characters: ${code}`)
           assert.strictEqual(yield* textOf(sam, '[data-share="code-warning"]'), 'Send the code by a different channel than the link.')
           yield* Effect.promise(() => sam.locator('[data-share="join-code"]').scrollIntoViewIfNeeded())
           yield* shoot(sam, 'desktop-06-code.png')
