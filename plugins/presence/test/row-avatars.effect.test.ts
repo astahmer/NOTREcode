@@ -1,0 +1,76 @@
+import { Subscription } from '@effect/ui'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { RowWatcher, ThreadPresence } from '../src/contracts.ts'
+import { rowAvatars } from '../src/ui-metadata.ts'
+import { Configure, ResolveColors, RowAvatarsMessage, RowAvatarsNoDeps } from '../src/ui/row-avatars.ts'
+
+/**
+ * Who else is on a thread, on its row in the thread list (M11): the header's avatars at the row's scale, a person's
+ * circle in their profile colour with their initials, an agent's square with its glyph, at most three and a "+N". The
+ * server side (the reader's readable threads only, never a hidden person) is proved in `overview.test.ts`.
+ */
+
+const person = (participant: string, name: string): RowWatcher => ({ participant, kind: 'human', name, agent: null })
+const ada = person('ada', 'Ada Lovelace')
+const bea = person('bea', 'Bea')
+const coder: RowWatcher = { participant: 'run:r1', kind: 'agent', name: null, agent: { id: 'coder', name: 'notrecode', glyph: '', tone: 2 } }
+
+const row = (watchers: ReadonlyArray<RowWatcher>, watching = watchers.length): ThreadPresence => ({ thread: 't1', watching, watchers })
+
+const avatars = Locator.attr('data-presence', 'row')
+const tile = (participant: string) => Locator.attr('data-watcher', participant)
+const extra = Locator.attr('data-part', 'presence-extra')
+
+/** The row's part of the shared `presence.overview`, keyed by its thread. */
+const overview = Subscription.keyOf('presence-row', 't1')
+
+describe('the presence row avatars', () => {
+  it('is a thread.row.badges item the page loads from the presence package', () => {
+    assert.deepStrictEqual(rowAvatars, {
+      _tag: 'SlotItem',
+      plugin: 'presence',
+      slot: 'thread.row.badges',
+      id: 'presence.row-avatars',
+      title: 'Who is here',
+      source: { _tag: 'Island', module: '@notrecode/presence/ui/row-avatars' },
+    })
+  })
+
+  it.effect('draws each person in their profile colour and an agent as its square, named for the reader', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
+      s.expectHas(Configure.make()).resolve(Configure, RowAvatarsMessage.Configured({ threadId: 't1' }))
+      // Nobody else is here: the row draws nothing at all.
+      s.expect(avatars).toBeAbsent()
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: row([ada, coder]) }))
+      s.expect(tile('ada')).toHaveText('AL')
+      s.expect(tile('ada')).toHaveAttribute('data-shape', 'circle')
+      s.expect(tile('run:r1')).toHaveAttribute('data-shape', 'square')
+      s.expect(tile('run:r1')).toHaveText('N')
+      s.expect(avatars).toHaveAttribute('aria-label', 'Here: Ada Lovelace and notrecode')
+      // Each face's colour is asked once, then painted.
+      s.expectHas(ResolveColors.make({ ids: ['ada', 'run:r1'] })).resolve(ResolveColors, RowAvatarsMessage.Colored({ colors: { ada: 'green' } }))
+      s.expect(tile('ada')).toHaveAttribute('data-color', 'green')
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: row([bea, ada, coder]) }))
+      s.expectHas(ResolveColors.make({ ids: ['bea'] })).resolve(ResolveColors, RowAvatarsMessage.Colored({ colors: { bea: 'cobalt' } }))
+      s.expect(tile('bea')).toHaveAttribute('data-color', 'cobalt')
+      // Everyone left: the row is quiet again.
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: null }))
+      s.expect(avatars).toBeAbsent()
+    }),
+  )
+
+  it.effect('caps the row at three faces and counts the rest', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
+      s.expectHas(Configure.make()).resolve(Configure, RowAvatarsMessage.Configured({ threadId: 't1' }))
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: row([ada, bea, coder], 5) }))
+      s.expectHas(ResolveColors.make({ ids: ['ada', 'bea', 'run:r1'] })).resolve(ResolveColors, RowAvatarsMessage.Colored({ colors: {} }))
+      s.expect(extra).toHaveText('+2')
+      s.expect(avatars).toHaveAttribute('aria-label', 'Here: Ada Lovelace, Bea, notrecode and 2 more')
+    }),
+  )
+})

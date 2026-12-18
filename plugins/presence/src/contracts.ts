@@ -249,4 +249,51 @@ export const presenceWhereabouts = defineOperation({
   onGenerationChange: 'restart',
 })
 
-export const operations = [presenceWatch, presenceList, presenceLeave, presenceChanged, presenceSetVisibility, presenceVisibility, presenceWhereabouts]
+/** One face on a thread row: who, what it is (a person's circle, an agent's square, D45) and the name to show. */
+export const RowWatcher = Schema.Struct({
+  participant: Schema.String,
+  kind: WatcherKind,
+  /** The profile name, else the name its lease carries; null when nothing names it (the row shows the id's initials). */
+  name: Schema.NullOr(Schema.String),
+  /** The agent an `agent` watcher is (D47); null for people. */
+  agent: Schema.NullOr(AgentFace),
+})
+export type RowWatcher = typeof RowWatcher.Type
+
+/** Who else is on one thread now, for its row in the thread list: at most `rowFaces` faces, and how many in all. */
+export const ThreadPresence = Schema.Struct({
+  thread: Schema.String,
+  /** Distinct participants on the thread besides the caller; past the faces listed, the row reads "+N". */
+  watching: Count,
+  watchers: Schema.Array(RowWatcher),
+})
+export type ThreadPresence = typeof ThreadPresence.Type
+
+export const PresenceOverview = Schema.Struct({ threads: Schema.Array(ThreadPresence) })
+export type PresenceOverview = typeof PresenceOverview.Type
+
+/** The faces one row shows at most (D42's three, then "+N"): the row is the quietest place presence draws. */
+export const rowFaces = 3
+
+export const presenceOverview = defineOperation({
+  id: 'presence.overview',
+  kind: 'subscription',
+  exposure: ['default', 'guest'],
+  description:
+    'Follow who else is on each thread, for the thread list: every thread with a fresh lease the caller can read, most recently seen first, each with up to three faces and the count. Never the caller, never a thread the caller cannot read (it is not named), and never a participant that hides where it is (`presence.setVisibility`): on a row, the thread is where one is. A new overview follows each join, leave, move or visibility change. Read-only.',
+  input: Schema.Struct({}),
+  output: PresenceOverview,
+  error: PresenceError,
+  onGenerationChange: 'restart',
+})
+
+export const operations = [
+  presenceWatch,
+  presenceList,
+  presenceLeave,
+  presenceChanged,
+  presenceSetVisibility,
+  presenceVisibility,
+  presenceWhereabouts,
+  presenceOverview,
+]

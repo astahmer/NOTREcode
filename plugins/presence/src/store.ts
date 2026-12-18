@@ -101,6 +101,7 @@ const decodeMoves = Schema.decodeUnknownEffect(
     }),
   ),
 )
+const decodeEverywhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String, ...LeaseRow.fields })))
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
 
@@ -216,6 +217,22 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
+  /**
+   * Fresh leases on every thread (seen after `freshAfter`), most recently seen first, leaving out every participant that
+   * hides where it is: the thread list's rows, where the thread itself is the place. The caller drops the threads its
+   * reader cannot read.
+   */
+  const everywhere = (options: { readonly now: number; readonly freshAfter: number; readonly limit: number }) =>
+    run(
+      Effect.flatMap(
+        sql`SELECT thread, participant, session, kind, via, name, run_id, focus_panel, focus_anchor, following, host, owner, since, seen_at FROM presence_leases
+          WHERE expires_at > ${options.now} AND seen_at > ${options.freshAfter}
+            AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0)
+          ORDER BY seen_at DESC LIMIT ${options.limit}`,
+        decodeEverywhere,
+      ),
+    )
+
   /** The participants that hid where they are: their leases stay, their focus reads as null. */
   const hidden = (participants: ReadonlyArray<string>) =>
     run(
@@ -248,7 +265,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  return { expire, sweep, beat, live, moves, leave, hidden, sharesWhere, setSharesWhere }
+  return { expire, sweep, beat, live, moves, everywhere, leave, hidden, sharesWhere, setSharesWhere }
 })
 
 export type LeaseStore = Effect.Success<ReturnType<typeof makeLeaseStore>>

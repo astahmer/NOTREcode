@@ -7,7 +7,6 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { Identity } from '@notrecode/web-plugin/identity'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
 import {
@@ -20,7 +19,10 @@ import {
   WatchAnswer,
   type Watcher,
 } from '../contracts.ts'
+import { Avatar } from './avatar.ts'
 import { PageReads } from './page-reads.ts'
+
+const { agentToneOf, fillOf, initials, isAgent, isPersonColor, labelOf } = Avatar
 
 /**
  * Who else is here, in the thread header (owner round 40, after Figma, Zed and Google Docs): a stack of avatars in each
@@ -220,9 +222,6 @@ const WatchingModel = Schema.Struct({
 })
 type WatchingModel = typeof WatchingModel.Type
 
-// An agent is named by its agent (D47): the server sends its configured name, never a generic "Agent".
-const labelOf = (watcher: Watcher) => watcher.agent?.name ?? watcher.name ?? watcher.participant.replace(/^run:/u, 'agent ')
-const isAgent = (watcher: Watcher) => watcher.kind === 'agent'
 /** Who a press follows: an agent by its run (`run:<id>`, Zed's follow), a person by its participant. */
 const followIdOf = (watcher: Watcher) => (isAgent(watcher) && watcher.runId !== null ? `run:${watcher.runId}` : watcher.participant)
 const activityWords = { running: 'running', 'waiting-approval': 'waiting for approval' } as const
@@ -238,13 +237,6 @@ const withOrigin = (text: string, watcher: Watcher) => {
   const words = [origin.machine !== null && origin.machine !== '' ? `on ${origin.machine}` : '', origin.owner ?? ''].filter(Boolean)
   return words.length === 0 ? text : [text, ...words].join(' · ')
 }
-const initials = (watcher: Watcher) => {
-  const words = labelOf(watcher)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  const [first = '?', second] = words
-  return (second === undefined ? first.slice(0, 2) : `${first.slice(0, 1)}${second.slice(0, 1)}`).toUpperCase()
-}
 const age = (ms: number) => {
   const seconds = Math.max(0, Math.round(ms / 1000))
   return seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m`
@@ -252,8 +244,6 @@ const age = (ms: number) => {
 /** Everyone but the viewer (any of their tabs): alone on a thread, the chip shows nothing. */
 const othersOf = (view: PresenceView, self: string) => view.watchers.filter(watcher => watcher.participant !== self)
 const distinct = (watchers: ReadonlyArray<Watcher>) => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
-/** An agent's tone slot: the one it chose, else the hash the agent directory paints its tile with. */
-const agentToneOf = (watcher: Watcher) => (watcher.agent === null ? null : (watcher.agent.tone ?? Identity.tone(watcher.agent.id)))
 
 /** Where a watcher is, as words: `message 3` in the thread panel, `<panel> · <anchor>` anywhere else. */
 const whereOf = (watcher: Watcher) => {
@@ -264,40 +254,10 @@ const whereOf = (watcher: Watcher) => {
   return focus.anchor === null ? focus.panel : `${focus.panel} · ${focus.anchor}`
 }
 
-const personColors = ['cobalt', 'green', 'ink'] as const
-
 const styles = {
   wrap: css.class({ display: 'inline-flex', alignItems: 'center' }),
-  // DSH's scale: 24 px tiles with a 2 px page-coloured ring so an overlap reads, the person's colour as the fill.
-  avatar: css.class({
-    position: 'relative',
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxSizing: 'border-box',
-    width: '24px',
-    height: '24px',
-    padding: 0,
-    borderWidth: '2px',
-    borderStyle: 'solid',
-    borderColor: 'bg',
-    // People are circles, agents squares (Figma, Docs, Linear; council round 40): the shape tells them apart at 24 px.
-    borderRadius: 'full',
-    fontSize: '3xs',
-    fontWeight: 'semibold',
-    lineHeight: 'none',
-  }),
-  agentShape: css.class({ borderRadius: 'lg' }),
-  stacked: css.class({ marginLeft: '-1' }),
+  ...Avatar.styles,
   stale: css.class({ opacity: 0.5 }),
-  /** A colour not read yet is the quiet grey, never a guess. */
-  unknown: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted' }),
-  person: {
-    cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
-    green: css.class({ backgroundColor: 'success', color: 'bg' }),
-    ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
-  },
   followed: css.class({ zIndex: 1, outlineWidth: '2px', outlineStyle: 'solid', outlineOffset: '1px', outlineColor: 'accent' }),
   ring: {
     cobalt: css.class({ outlineColor: 'accent' }),
@@ -312,7 +272,6 @@ const styles = {
     css.class({ outlineColor: 'agent-5' }),
     css.class({ outlineColor: 'agent-6' }),
   ],
-  glyph: css.class({ width: '14px', height: '14px', flex: 'none' }),
   // An agent's status on its square's corner: green while it runs, amber while a person must approve it.
   activity: css.class({
     position: 'absolute',
@@ -411,14 +370,11 @@ const styles = {
   followedByNarrow: css.class({ maxWidth: '120px' }),
 }
 
-const isPersonColor = (color: string | undefined): color is (typeof personColors)[number] => personColors.some(known => known === color)
-
 /** The tile's fill and, when followed, its ring: the agent's tone, the person's colour, else the quiet grey. */
 const paintOf = (watcher: Watcher, color: string | undefined, followed: boolean) => {
   const tone = agentToneOf(watcher)
-  if (tone !== null) return classes(Identity.tints[tone] ?? '', followed && styles.followed, followed && (styles.agentRing[tone] ?? ''))
-  if (isPersonColor(color)) return classes(styles.person[color], followed && styles.followed, followed && styles.ring[color])
-  return classes(styles.unknown, followed && styles.followed)
+  const ring = tone !== null ? (styles.agentRing[tone] ?? '') : isPersonColor(color) ? styles.ring[color] : ''
+  return classes(fillOf(watcher, color), followed && styles.followed, followed && ring)
 }
 
 const WatchingDef = Html.component({ name: 'Watching', model: WatchingModel, message: WatchingMessage, events: IslandEvents })
@@ -533,7 +489,7 @@ export const WatchingNoDeps = WatchingDef.make({
     const face = (watcher: Watcher) => {
       const glyph = watcher.agent?.glyph ?? ''
       if (isMask(glyph))
-        return h.span.class(classes(iconMasks[glyph], styles.glyph)).attr('data-part', 'glyph').attr('data-glyph', glyph).attr('aria-hidden', 'true')
+        return h.span.class(classes(iconMasks[glyph], styles.glyph.header)).attr('data-part', 'glyph').attr('data-glyph', glyph).attr('aria-hidden', 'true')
       return watcher.agent === null ? initials(watcher) : watcher.agent.name.slice(0, 1).toUpperCase()
     }
     const tile = (watcher: Watcher, options: { readonly stacked: boolean; readonly ring: boolean; readonly fade: boolean }) => {
@@ -549,6 +505,7 @@ export const WatchingNoDeps = WatchingDef.make({
         .class(
           classes(
             styles.avatar,
+            styles.size.header,
             isAgent(watcher) && styles.agentShape,
             options.stacked && styles.stacked,
             options.fade && watcher.stale && styles.stale,

@@ -160,6 +160,46 @@
       ]
     },
     {
+      "id": "row-presence",
+      "title": "See who else is on each thread from the thread list",
+      "summary": "Each row of the thread list wears the avatars of the people and agents on that thread now: a person as a circle with their initials in their profile colour, an agent as a square with its glyph, at most three and a +N, named for a screen reader. One presence.overview stream feeds every row; it names only threads the reader can read and never a person who chose \"Hide where I am\". A row nobody else is on draws nothing.",
+      "surfaces": ["web"],
+      "operations": ["presence.overview", "presence.setVisibility"],
+      "settings": ["presence.heartbeatMillis", "presence.staleAfterMillis"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/overview.test.ts",
+          "test": "lists only threads the caller can read and never a person who hides where they are"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/overview.test.ts",
+          "test": "caps each row at three faces and counts the rest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/row-avatars.effect.test.ts",
+          "test": "draws each person in their profile colour and an agent as its square, named for the reader"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/row-avatars.effect.test.ts",
+          "test": "caps the row at three faces and counts the rest"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/rows.system.test.ts",
+          "test": "the owner sees the teammate's avatar on the row of the thread she reads, and on no other, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/rows-desktop-01-mate-here.webp",
+          "phone": "plugins/presence/artifacts/rows-phone-01-mate-here.webp"
+        }
+      ]
+    },
+    {
       "id": "privacy",
       "title": "Presence follows the thread's read right",
       "summary": "Every presence call first asks threads.get as the caller, so someone who cannot read a private thread neither sees nor joins its presence: the refusal is `PresenceDenied` with the command that fixes access, and a refused heartbeat writes nothing. With no members plugin loaded, presence is open like the thread itself.",

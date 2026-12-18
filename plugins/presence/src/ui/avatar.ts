@@ -1,0 +1,93 @@
+import { css } from '@notrecode/design/css'
+import { Identity } from '@notrecode/web-plugin/identity'
+import type { RowWatcher } from '../contracts.ts'
+
+/**
+ * One avatar's look, shared by the thread header's stack (`watching.ts`) and the thread list's rows (`row-avatars.ts`):
+ * people are circles in their profile colour with their initials, agents 6 px-corner squares in their tone with their
+ * glyph (D39, D42, D45). A colour not read yet is the quiet grey, never a guess.
+ */
+
+/** What a face needs: who, what it is, and its names. A header watcher and a row watcher both have them. */
+export type Face = Pick<RowWatcher, 'participant' | 'kind' | 'name' | 'agent'>
+
+const personColors = ['cobalt', 'green', 'ink'] as const
+type PersonColor = (typeof personColors)[number]
+
+const styles = {
+  // A 2 px page-coloured ring so an overlap reads, the person's colour as the fill; the size is the place's (`size`).
+  avatar: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    padding: 0,
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'bg',
+    // People are circles, agents squares (Figma, Docs, Linear; council round 40): the shape tells them apart at 24 px.
+    borderRadius: 'full',
+    fontSize: '3xs',
+    fontWeight: 'semibold',
+    lineHeight: 'none',
+  }),
+  agentShape: css.class({ borderRadius: 'lg' }),
+  stacked: css.class({ marginLeft: '-1' }),
+  /** A colour not read yet is the quiet grey, never a guess. */
+  unknown: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted' }),
+  person: {
+    cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
+    green: css.class({ backgroundColor: 'success', color: 'bg' }),
+    ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
+  },
+  /**
+   * DSH's 24 px in the thread header; 20 px on a thread row, the quietest place presence draws (D20), and the least that
+   * still holds two initials at the 11 px minimum text.
+   */
+  size: {
+    header: css.class({ width: '24px', height: '24px' }),
+    row: css.class({ width: '20px', height: '20px' }),
+  },
+  glyph: {
+    header: css.class({ width: '14px', height: '14px', flex: 'none' }),
+    row: css.class({ width: '12px', height: '12px', flex: 'none' }),
+  },
+}
+
+/** The avatar's helpers: what a face is called, its initials, its tone and its fill. */
+export class Avatar {
+  static readonly styles = styles
+
+  static readonly isPersonColor = (color: string | undefined): color is PersonColor => personColors.some(known => known === color)
+
+  // An agent is named by its agent (D47): the server sends its configured name, never a generic "Agent".
+  static readonly labelOf = (face: Face) => face.agent?.name ?? face.name ?? face.participant.replace(/^run:/u, 'agent ')
+
+  static readonly isAgent = (face: Face) => face.kind === 'agent'
+
+  static readonly initials = (face: Face) => {
+    const words = Avatar.labelOf(face)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+    const [first = '?', second] = words
+    return (second === undefined ? first.slice(0, 2) : `${first.slice(0, 1)}${second.slice(0, 1)}`).toUpperCase()
+  }
+
+  /** An agent's tone slot: the one it chose, else the hash the agent directory paints its tile with. */
+  static readonly agentToneOf = (face: Face) => (face.agent === null ? null : (face.agent.tone ?? Identity.tone(face.agent.id)))
+
+  /** The tile's fill alone: the agent's tone, the person's colour, else the quiet grey. */
+  static readonly fillOf = (face: Face, color: string | undefined) => {
+    const tone = Avatar.agentToneOf(face)
+    if (tone !== null) return Identity.tints[tone] ?? ''
+    return Avatar.isPersonColor(color) ? styles.person[color] : styles.unknown
+  }
+
+  /** The ids of `faces` not asked for yet, once each, and the ids asked for after asking them. */
+  static readonly unasked = (faces: ReadonlyArray<Face>, asked: ReadonlyArray<string>) => {
+    const ids = [...new Set(faces.map(face => face.participant))].filter(participant => !asked.includes(participant))
+    return { asked: [...asked, ...ids], ids }
+  }
+}

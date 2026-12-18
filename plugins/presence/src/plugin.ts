@@ -7,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type AgentFace,
@@ -17,18 +17,22 @@ import {
   PresenceInputInvalid,
   presenceLeave,
   presenceList,
+  type PresenceOverview,
+  presenceOverview,
   type PresenceView,
   presenceSetVisibility,
   presenceVisibility,
   presenceWatch,
   presenceWhereabouts,
+  rowFaces,
+  type RowWatcher,
   type Watcher,
   type WatcherKind,
   type Whereabouts,
 } from './contracts.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
-import { watchingChip } from './ui-metadata.ts'
+import { rowAvatars, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -183,11 +187,20 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Internal',
+      operation: presenceOverview.id,
+      reason: 'subscription: the thread list rows follow it; presence.list is the exposed read of one thread and tools are unary calls',
+    },
+    {
+      _tag: 'Internal',
       operation: presenceWhereabouts.id,
       reason: 'subscription: the web follow mode tracks it; presence.list names where each watcher of a thread is as a unary read',
     },
   ],
 })
+
+/** One overview reads at most this many fresh leases and names at most this many threads: a page's list, not the server. */
+const overviewLeases = 1_000
+const overviewThreads = 200
 
 const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly staleAfterMillis: number }): Watcher => {
   const ageMillis = Math.max(0, options.now - row.seen_at)
@@ -614,6 +627,10 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
       yield* store.setSharesWhere({ participant: participant.id, where: input.where })
+      // Hiding or showing where one is changes every thread one is on: the rows and headers that show it re-read now.
+      const now = yield* Clock.currentTimeMillis
+      const moves = yield* store.moves({ participant: participant.id, runId: null, now, limit: settings.maxWatchers })
+      yield* Effect.forEach(new Set(moves.map(move => move.thread)), announce, { discard: true })
 
       return { where: input.where }
     })
@@ -712,10 +729,55 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts }
+  /**
+   * Who else is on each thread, for the thread list's rows (M11): the fresh leases of every thread the caller can read,
+   * one face per participant, the most recently seen first. Hiding where one is hides one from every row (the thread is
+   * the place); the caller is left out, as the header leaves it out. Agents that heartbeat are named by their agent (D47).
+   */
+  const overviewNow = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const caller = (yield* CurrentInvocation).participant.id
+    const rows = yield* store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases })
+    const byThread = new Map<string, Map<string, LeaseRow>>()
+    for (const row of rows) {
+      if (row.participant === caller) continue
+      const people = byThread.get(row.thread) ?? new Map<string, LeaseRow>()
+      if (!people.has(row.participant)) people.set(row.participant, row)
+      byThread.set(row.thread, people)
+    }
+    const candidates = [...byThread.entries()].slice(0, overviewThreads)
+    const allowed = yield* Effect.forEach(candidates, ([thread]) => readable(thread), { concurrency: 8 })
+    const shown = candidates
+      .filter((_, index) => allowed[index] === true)
+      .map(([thread, people]) => ({ thread, watching: people.size, rows: [...people.values()].slice(0, rowFaces) }))
+    const faces = shown.flatMap(entry => entry.rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })))
+    const named = new Map((yield* withNames(yield* withAgents(faces), [])).watchers.map(watcher => [watcher.participant, watcher] as const))
+    const faceOfRow = (row: LeaseRow): RowWatcher => {
+      const watcher = named.get(row.participant)
+      return { participant: row.participant, kind: row.kind, name: watcher?.name ?? row.name, agent: watcher?.agent ?? null }
+    }
+
+    return { threads: shown.map(entry => ({ thread: entry.thread, watching: entry.watching, watchers: entry.rows.map(faceOfRow) })) } satisfies PresenceOverview
+  })
+
+  /**
+   * Re-read on every presence notice (a join, leave, move or visibility change anywhere), and every heartbeat interval
+   * so a lease that went quiet leaves its row without anyone reading that thread; only a changed overview is sent.
+   */
+  const overview = () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const notices = yield* bus.subscribe(presenceTopic)
+        const reads = Stream.merge(notices, Stream.tick(Duration.millis(settings.heartbeatMillis))).pipe(Stream.mapEffect(() => overviewNow))
+
+        return Stream.concat(Stream.fromEffect(overviewNow), reads).pipe(Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)))
+      }),
+    )
+
+  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview }
 }
 
-/** Presence leases, the "N watching" chip in the thread header and the bus notices for live followers. */
+/** Presence leases, the avatars in the thread header and on the thread list's rows, and the bus notices for live followers. */
 export const makePresencePlugin = (options: PresenceOptions = {}) =>
   definePlugin({
     id: 'presence',
@@ -728,7 +790,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
-      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip] })] : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars] })] : []
 
       return [
         contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),
@@ -738,6 +800,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.visibility }),
         contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
         contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant) }),
+        contribute(presenceOverview).impl({ name: 'sqlite', strength: 'default', run: () => presence.overview() }),
         whenLoaded(exposures),
         ...ui,
       ]
