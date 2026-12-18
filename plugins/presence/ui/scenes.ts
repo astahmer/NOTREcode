@@ -25,6 +25,7 @@ const watcher = (over: Partial<Watcher> & Pick<Watcher, 'participant'>): Watcher
   activity: null,
   following: null,
   origin: null,
+  presenting: false,
   ...over,
 })
 

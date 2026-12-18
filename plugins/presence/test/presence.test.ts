@@ -297,6 +297,7 @@ describe('presence leases', () => {
           activity: 'running',
           following: null,
           origin: null,
+          presenting: false,
         },
       ])
       // Owner round 40 council: an agent in presence says what it is doing, so a person sees one waiting on them.
