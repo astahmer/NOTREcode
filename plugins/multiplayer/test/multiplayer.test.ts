@@ -374,6 +374,22 @@ describe('multiplayer.exposure', () => {
     ),
   )
 
+  it.effect('a share with an organization (`org:<id>`) reads as that organization, not as one person', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene(null, null, { grants: [{ participant: 'org:acme', rights: ['read'], grantedBy: 'sam', at: 47 }] })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asSam)
+        assert.deepInclude(
+          inventory.rows.find(row => row.id === 'org:acme'),
+          { kind: 'grant', audience: 'Organization acme' },
+        )
+        const summary = yield* kernel.invoke(multiplayerSummary, { thread: 't2' }).pipe(asSam)
+        assert.deepStrictEqual(summary.counts.people, 1)
+        assert.include(summary.detail, 'and its organization by role')
+      }),
+    ),
+  )
+
   it.effect('the owner sees each project rule as members lists it: who set it and when', () =>
     Effect.scoped(
       Effect.gen(function* () {

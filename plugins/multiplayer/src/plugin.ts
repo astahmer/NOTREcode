@@ -403,7 +403,11 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
               return [id, title?._tag === 'Read' ? (title.value.title ?? null) : null] as const
             }),
           )
-          const people = [...new Set(rows.flatMap(row => [...(row.sharedBy === null ? [] : [row.sharedBy]), ...(row.kind === 'grant' ? [row.id] : [])]))]
+          const people = [
+            ...new Set(
+              rows.flatMap(row => [...(row.sharedBy === null ? [] : [row.sharedBy]), ...(row.kind === 'grant' && !row.id.startsWith('org:') ? [row.id] : [])]),
+            ),
+          ]
           const profiles = people.length === 0 ? ({ _tag: 'Absent' } as const) : yield* read('participants.resolve', { ids: people }, decodeProfiles)
           const nameOf = new Map(profiles._tag === 'Read' ? profiles.value.profiles.map(profile => [profile.participant, profile.name] as const) : [])
           // participants.resolve answers the id itself for someone with no name: that is no name, not a second copy of it.
@@ -416,7 +420,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             ...row,
             title: row.thread === null ? null : (titleOf.get(row.thread) ?? null),
             sharedByName: row.sharedBy === null ? null : sharerName(row.sharedBy),
-            audience: row.kind === 'grant' ? (nameOf.get(row.id) ?? row.id) : row.audience,
+            audience: row.kind !== 'grant' ? row.audience : row.id.startsWith('org:') ? `Organization ${row.id.slice(4)}` : (nameOf.get(row.id) ?? row.id),
           }))
         })
 
@@ -589,8 +593,14 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           // there is no access control to ask, and the line is built from what the other plugins answer.
           if (access._tag === 'Refused') return yield* unknownThread()
           const accessed: Access | null = access._tag === 'Read' ? access.value : null
+          // `org:<id>` names every member of an organization (a project rule, a share with a team): that is the organization.
           const people =
-            accessed === null ? 0 : accessed.grants.filter(grant => !grant.participant.startsWith('guest:') && grant.participant !== accessed.createdBy).length
+            accessed === null
+              ? 0
+              : accessed.grants.filter(
+                  grant => !grant.participant.startsWith('guest:') && !grant.participant.startsWith('org:') && grant.participant !== accessed.createdBy,
+                ).length
+          const orgGrant = accessed !== null && accessed.grants.some(grant => grant.participant.startsWith('org:'))
           const live = invites._tag === 'Read' ? invites.value.invites.filter(liveInvite) : []
           // A caller who may not list the invitations still sees that they exist: one guest grant pattern per invitation.
           const guestPatterns = accessed === null ? 0 : accessed.grants.filter(grant => grant.participant.startsWith('guest:')).length
@@ -608,7 +618,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             guests,
             invitations,
             publicPages,
-            organization: accessed !== null && accessed.enforced && accessed.visibility === 'shared' && accessed.org !== null,
+            organization: orgGrant || (accessed !== null && accessed.enforced && accessed.visibility === 'shared' && accessed.org !== null),
             publicOrigin: address,
             // Unread setting: say the internet rather than under-warn.
             internet: address !== null && (setUrl === null || originOf(setUrl) !== originOf(address)),
