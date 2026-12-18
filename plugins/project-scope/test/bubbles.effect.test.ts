@@ -13,13 +13,15 @@ import {
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
   scopedTabProjectAttribute,
+  viewIdAttribute,
   viewProjectsAttribute,
 } from '@notrecode/web-plugin/page-focus'
 import { css } from '@notrecode/design/css'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { projectScopeBuiltin } from '../src/builtin.ts'
 import { projectScopePlugin } from '../src/index.ts'
-import { LoadProjects, ProjectBubblesMessage, ProjectBubblesNoDeps, ResolveThread, WriteScope } from '../src/ui/bubbles.ts'
+import { LoadProjects, ProjectBubblesMessage, ProjectBubblesNoDeps, projectDrag, ResolveThread, WriteScope } from '../src/ui/bubbles.ts'
 
 /**
  * The project bubbles (views-and-projects V2, V3): All and one bubble per project in the rail (a row in the phone's
@@ -45,6 +47,7 @@ afterEach(() => {
     focusedDraftProjectAttribute,
     scopedProjectAttribute,
     scopedTabProjectAttribute,
+    viewIdAttribute,
     viewProjectsAttribute,
   ])
     root().removeAttribute(attribute)
@@ -91,6 +94,9 @@ describe('the project-scope plugin', () => {
       const bubbles = entries.find(entry => entry.id === 'project-scope.bubbles')
       assert.isDefined(bubbles)
       assert.deepInclude(bubbles, { _tag: 'SlotItem', plugin: 'project-scope', slot: 'shell.rail-projects', requires: ['projects.list'] })
+      // The reorder a drag and Alt with an arrow run, as a page command the palette and WebMCP reach too.
+      const commands = (yield* kernel.invoke(uiContributions, {})).flatMap(entry => (entry._tag === 'PageCommand' ? [entry.id] : []))
+      assert.include(commands, 'page.projectscope.move')
     }).pipe(Effect.scoped),
   )
 })
@@ -267,11 +273,11 @@ describe('the project bubbles', () => {
       s.resolve(WriteScope, Component.noop)
       assert.deepStrictEqual(drawnBubbles(s), ['', web.path, app.path], 'All, then the view’s projects in its order')
 
-      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ projects: [lib.path] }))
+      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ view: 'work', projects: [lib.path] }))
       assert.deepStrictEqual(drawnBubbles(s), ['', lib.path])
 
       // Views off (or a view with no projects): the attribute goes and every project shows again.
-      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ projects: null }))
+      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ view: null, projects: null }))
       assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path, web.path])
     }),
   )
@@ -281,6 +287,80 @@ describe('the project bubbles', () => {
       const s = yield* mounted({ layout: true })
       s.resolve(WriteScope, Component.noop)
       assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path])
+    }),
+  )
+
+  // The rail's launchers reorder by dragging (owner, 2026-12-18): the bubbles do the same, with the same drop line.
+  it.effect('a bubble dragged onto another moves the project through page.projectscope.move, before or after by the half it lands on', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      s.drop(bubble(app.path), { data: { [projectDrag]: lib.path }, y: 4, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'projectscope.move', input: { path: lib.path, before: app.path } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', lib.path, app.path], 'drawn in the new order at once')
+      // The lower half of the last bubble: it goes last, which `projects.move` takes as no `before`.
+      s.drop(bubble(app.path), { data: { [projectDrag]: lib.path }, y: 26, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'projectscope.move', input: { path: lib.path } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path])
+    }),
+  )
+
+  it.effect('All stays first: it neither drags nor takes a drop, and a drop where the project already is changes nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      s.expect(bubble(app.path)).toHaveAttribute('draggable', 'true')
+      assert.isUndefined(s.current.get(bubble('')).attrs?.['draggable'], 'All is not draggable')
+      assert.throws(() => s.drop(bubble(''), { data: { [projectDrag]: lib.path } }))
+      s.drop(bubble(lib.path), { data: { [projectDrag]: app.path }, y: 4, height: 30 }).check(current => assert.lengthOf(current.emitted, 0))
+    }),
+  )
+
+  it.effect('in the phone’s row the half is read across, not down', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true, compact: false })
+      s.resolve(WriteScope, Component.noop)
+      s.drop(bubble(app.path), { data: { [projectDrag]: lib.path }, x: 4, width: 44, y: 40, height: 44 }).emitted(
+        IslandEvents.RunCommand({ command: 'projectscope.move', input: { path: lib.path, before: app.path } }),
+      )
+    }),
+  )
+
+  it.effect('Alt with an arrow along the column moves the focused bubble one place, as the drag does', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      s.keydown(bubble(app.path), 'ArrowDown', { alt: true }).emitted(IslandEvents.RunCommand({ command: 'projectscope.move', input: { path: app.path } }))
+      assert.deepStrictEqual(drawnBubbles(s), ['', lib.path, app.path])
+      s.keydown(bubble(app.path), 'ArrowUp', { alt: true }).emitted(
+        IslandEvents.RunCommand({ command: 'projectscope.move', input: { path: app.path, before: lib.path } }),
+      )
+      // Already first: nothing to do. Without Alt the arrow is the page's.
+      s.keydown(bubble(app.path), 'ArrowUp', { alt: true }).check(current => assert.lengthOf(current.emitted, 0))
+      s.keydown(bubble(app.path), 'ArrowDown').expectIgnored()
+    }),
+  )
+
+  // VP1: while the page names the view's projects, their order is the view's: the view keeps it (`views.update`
+  // through the views plugin's `page.views.projects`), named by command id, never by an import.
+  it.effect('while the page names the view’s projects, a drag reorders the view’s projects through page.views.projects', () =>
+    Effect.gen(function* () {
+      page({ layout: true })
+      root().setAttribute(viewIdAttribute, 'work')
+      root().setAttribute(viewProjectsAttribute, JSON.stringify([web.path, app.path, '/gone']))
+      const s = yield* HtmlScene.make(ProjectBubblesNoDeps, {})
+      s.subscription('placement', ProjectBubblesMessage.Configured({ compact: true }))
+      s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib, web] }))
+      s.resolve(WriteScope, Component.noop)
+      s.drop(bubble(web.path), { data: { [projectDrag]: app.path }, y: 4, height: 30 }).emitted(
+        IslandEvents.RunCommand({ command: 'views.projects', input: { id: 'work', projects: [app.path, web.path, '/gone'] } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', app.path, web.path])
+      s.keydown(bubble(app.path), 'ArrowDown', { alt: true }).emitted(
+        IslandEvents.RunCommand({ command: 'views.projects', input: { id: 'work', projects: [web.path, app.path, '/gone'] } }),
+      )
     }),
   )
 

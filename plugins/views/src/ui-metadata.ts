@@ -70,6 +70,28 @@ const pageCommands = [
   {
     _tag: 'PageCommand',
     plugin: 'views',
+    id: 'page.views.move',
+    title: 'Move a view',
+    description:
+      'Move the view `id` to position `to` in the view bar (0 is first; past the end, last), as dragging its tab does. Only the order changes. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ id: ViewId, to: Schema.Int })),
+    authority: 'human',
+    run: { _tag: 'Operation', operation: 'views.move', input: { id: '{input.id}', to: '{input.to}' } },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'views',
+    id: 'page.views.projects',
+    title: 'Reorder a view’s projects',
+    description:
+      'Set the projects of the view `id`, in the order the project bubbles show them (dragging a bubble while the view names its projects runs it). Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ id: ViewId, projects: Schema.Array(Schema.NonEmptyString) })),
+    authority: 'human',
+    run: { _tag: 'Operation', operation: 'views.update', input: { id: '{input.id}', projects: '{input.projects}' } },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'views',
     id: 'page.views.remove',
     title: 'Delete a view',
     description: 'Delete the view `id` with its layout (the last view stays). Destructive: run only when the user asked.',

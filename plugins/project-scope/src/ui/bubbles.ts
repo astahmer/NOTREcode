@@ -27,6 +27,12 @@ import { KnownProject, ScopeParts } from './parts.ts'
  * per thread; a new-thread tab's folder), and a tab with no project leaves it. A bubble press only changes the project
  * the side views show, never a tab; the active tab's project then keeps a ring in its colour until a press on it or the
  * next tab change realigns.
+ *
+ * A bubble dragged onto another moves its project there, before or after by the half it lands on, with the rail's accent
+ * insertion line (the rail's launchers reorder so, owner 2026-12-18); All stays first and neither drags nor takes a drop.
+ * Alt with an arrow along the column (across the phone's row) moves the focused bubble one place. Each is a page command:
+ * while the page names the view's projects, their order is the view's (`page.views.projects`, the views plugin's command,
+ * named by id, never imported); else the rail's own order (`page.projectscope.move`).
  */
 
 const decodeThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, project: Schema.NullOr(Schema.String) }))
@@ -35,8 +41,8 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   /** Where the island sits: the rail (`compact`) or the phone's drawer. */
   Configured: { compact: Schema.Boolean },
   LoadedProjects: { projects: Schema.Array(KnownProject) },
-  /** The active view's projects as the page names them (`null`: none named, every project shows). */
-  ViewProjects: { projects: Schema.NullOr(Schema.Array(Schema.String)) },
+  /** The active view (`null`: none named) and its projects as the page names them (`null`: none named, every project shows). */
+  ViewProjects: { view: Schema.NullOr(Schema.String), projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** `projects.list` failed: the column keeps All, and its tip says why. */
   ProjectsFailed: { message: Schema.String },
   /** The layout shown turned project scope on or off. */
@@ -51,7 +57,18 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   ClickedBubble: { project: Schema.String },
   /** The page's scoped project changed (another bubbles island wrote it, `null`: the shell cleared it). */
   ScopeChanged: { project: Schema.NullOr(Schema.String) },
+  /** A dragged bubble is over the bubble `path`, on its far half (`after`: below in the rail, right in the row) or near one. */
+  DraggedOver: { path: Schema.String, after: Schema.Boolean },
+  DragLeft: { path: Schema.String },
+  DragEnded: {},
+  /** The bubble `moved` was dropped on the bubble `onto`: before it, or after it. */
+  Dropped: { moved: Schema.String, onto: Schema.String, after: Schema.Boolean },
+  /** Alt with an arrow on a focused bubble: it moves `by` places (−1 up or left, 1 down or right). */
+  Nudged: { path: Schema.String, by: Schema.Int },
 })
+
+/** The drag's data type: a bubble carries its project's path, and only the project bubbles take it. */
+export const projectDrag = 'application/x-notrecode-project'
 
 /** `projects.list` in the rail's order. */
 export class LoadProjects extends Command.Service<LoadProjects>()('project-scope/LoadProjects', { args: {}, success: ProjectBubblesMessage, mode: 'switch' }) {
@@ -110,6 +127,8 @@ const ProjectBubblesModel = Schema.Struct({
   projects: Schema.Array(KnownProject),
   /** The active view's project paths in its order; `null` while the page names none (every project shows). */
   viewProjects: Schema.NullOr(Schema.Array(Schema.String)),
+  /** The view those projects are, which a reorder names; `null` while the page names none. */
+  view: Schema.NullOr(Schema.String),
   problem: Schema.String,
   /** The layout shown turns project scope on: only then does the island write the scoped project and draw. */
   layoutOn: Schema.Boolean,
@@ -121,6 +140,8 @@ const ProjectBubblesModel = Schema.Struct({
   pending: Schema.String,
   /** Each thread's project as `threads.get` answered it. */
   known: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  /** Where a dragged bubble would land: the bubble under it and which side the insertion line takes. */
+  dropAt: Schema.NullOr(Schema.Struct({ path: Schema.String, after: Schema.Boolean })),
 })
 type ProjectBubblesModel = typeof ProjectBubblesModel.Type
 
@@ -139,6 +160,15 @@ const shownProjects = (model: Pick<ProjectBubblesModel, 'projects' | 'viewProjec
     const project = byPath.get(path)
     return project === undefined ? [] : [project]
   })
+}
+
+/** `moved` put before or after `onto` in `order`; `undefined` when either is not there or it lands where it already is. */
+const placed = (order: ReadonlyArray<string>, moved: string, onto: string, after: boolean) => {
+  if (moved === onto || !order.includes(moved) || !order.includes(onto)) return undefined
+  const rest = order.filter(path => path !== moved)
+  const at = rest.indexOf(onto) + (after ? 1 : 0)
+  const next = [...rest.slice(0, at), moved, ...rest.slice(at)]
+  return next.every((path, index) => path === order[index]) ? undefined : next
 }
 
 const styles = {
@@ -172,6 +202,16 @@ const styles = {
     lineHeight: 'tight',
     cursor: 'pointer',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  // Where a dragged bubble would land: the rail's accent insertion line, in the 8 px between two bubbles (across the
+  // column in the rail, down the row in the phone's drawer).
+  railDrop: css.class({
+    '&[data-drop="before"]::after': { content: '""', position: 'absolute', insetInline: '2px', top: '-5px', height: '2px', backgroundColor: 'accent' },
+    '&[data-drop="after"]::after': { content: '""', position: 'absolute', insetInline: '2px', bottom: '-5px', height: '2px', backgroundColor: 'accent' },
+  }),
+  rowDrop: css.class({
+    '&[data-drop="before"]::after': { content: '""', position: 'absolute', insetBlock: '4px', left: '-5px', width: '2px', backgroundColor: 'accent' },
+    '&[data-drop="after"]::after': { content: '""', position: 'absolute', insetBlock: '4px', right: '-5px', width: '2px', backgroundColor: 'accent' },
   }),
   // The rail's bubble is 30 px; a thumb's in the drawer 44 px, the touch target itself. Each its own size, never both.
   railBubble: css.class({ width: '30px', height: '30px' }),
@@ -207,6 +247,34 @@ const ProjectBubblesDef = Html.component({ name: 'ProjectBubbles', model: Projec
 
 type Step = Component.Step<ProjectBubblesModel, typeof ProjectBubblesMessage.Type, IslandEvents, any, any>
 
+/**
+ * `moved` before or after `onto`, drawn there at once and kept through a page command: the view's order while the page
+ * names the view's projects (`page.views.projects`), else the rail's (`page.projectscope.move`, whose `before` is the project
+ * now after it; none when it goes last).
+ */
+const reorder = (step: Step, moved: string, onto: string, after: boolean): Step => {
+  const model = step.model
+  if (model.viewProjects !== null) {
+    const next = placed(model.viewProjects, moved, onto, after)
+    if (next === undefined || model.view === null) return step.evolve({ dropAt: null })
+    return step
+      .evolve({ dropAt: null, viewProjects: next })
+      .emit(IslandEvents.RunCommand({ command: 'views.projects', input: { id: model.view, projects: next } }))
+  }
+  const next = placed(
+    model.projects.map(project => project.path),
+    moved,
+    onto,
+    after,
+  )
+  if (next === undefined) return step.evolve({ dropAt: null })
+  const before = next[next.indexOf(moved) + 1]
+  const byPath = new Map(model.projects.map(project => [project.path, project]))
+  return step
+    .evolve({ dropAt: null, projects: next.flatMap(path => byPath.get(path) ?? []) })
+    .emit(IslandEvents.RunCommand({ command: 'projectscope.move', input: before === undefined ? { path: moved } : { path: moved, before } }))
+}
+
 /** The focused tab names `project` (`null`: none, which leaves the bubble): the side views realign on it (VP9). */
 const align = (step: Step, project: string | null): Step => {
   if (project === null) return step.evolve({ pending: '' })
@@ -223,6 +291,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       compact: null,
       projects: [],
       viewProjects: pageScope.viewProjects() ?? null,
+      view: pageScope.viewId() ?? null,
       problem: '',
       layoutOn,
       // The focused new-thread tab's folder names it; else a remount (a hot reload, the phone's menu) keeps the project
@@ -231,6 +300,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       tab: tab ?? pageScope.tab() ?? null,
       pending: focus.thread,
       known: {},
+      dropAt: null,
     }
     const started = $.set(model).run(LoadProjects.make(), written(model))
     return focus.thread === '' ? started : started.run(ResolveThread.make({ threadId: focus.thread }))
@@ -238,7 +308,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     LoadedProjects: ($, { projects }) => $.evolve({ projects, problem: '' }),
-    ViewProjects: ($, { projects }) => $.evolve({ viewProjects: projects }),
+    ViewProjects: ($, { view, projects }) => $.evolve({ view, viewProjects: projects }),
     ProjectsFailed: ($, { message }) => $.evolve({ problem: message }),
     LayoutScope: ($, { on }) => {
       const next = $.evolve({ layoutOn: on })
@@ -264,6 +334,15 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     // Another part wrote the scope (the other placement's bubbles): follow it without writing it again. The shell clearing it (`null`)
     // is the layout turning scope off, which `LayoutScope` handles.
     ScopeChanged: ($, { project }) => (project === null || !$.model.layoutOn || project === $.model.scoped ? $.evolve({}) : $.evolve({ scoped: project })),
+    DraggedOver: ($, { path, after }) => $.evolve({ dropAt: { path, after } }),
+    DragLeft: ($, { path }) => ($.model.dropAt?.path === path ? $.evolve({ dropAt: null }) : $.evolve({})),
+    DragEnded: $ => $.evolve({ dropAt: null }),
+    Dropped: ($, { moved, onto, after }) => reorder($, moved, onto, after),
+    Nudged: ($, { path, by }) => {
+      const shown = shownProjects($.model).map(project => project.path)
+      const onto = shown[shown.indexOf(path) + by]
+      return onto === undefined || shown.indexOf(path) === -1 ? $.evolve({}) : reorder($, path, onto, by > 0)
+    },
   },
   subscriptions: () => [
     // Where it sits, read per instance from its region's input (a Command's layer is shared by every instance).
@@ -274,7 +353,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     Subscription.make('layout-scope', pageScope.layoutChanges.pipe(Stream.map(on => ProjectBubblesMessage.LayoutScope({ on })))),
     Subscription.make(
       'view-projects',
-      pageScope.viewProjectsChanges.pipe(Stream.map(projects => ProjectBubblesMessage.ViewProjects({ projects: projects ?? null }))),
+      pageScope.shownViewChanges.pipe(Stream.map(shown => ProjectBubblesMessage.ViewProjects({ view: shown.view ?? null, projects: shown.projects ?? null }))),
     ),
     Subscription.make('focus', pageScope.focusChanges.pipe(Stream.map(tab => ProjectBubblesMessage.Focused(tab)))),
     Subscription.make(
@@ -305,11 +384,37 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       .class(classes(size, allLit ? styles.allLit : styles.all))
       .on('click', ProjectBubblesMessage.ClickedBubble({ project: '' }))
       .children(...(allLit ? [pill()] : []), 'All')
+    /** Which half of a bubble a drag is over: the lower one in the rail, the right one in the row puts it after. */
+    const afterHalf = (box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) =>
+      compact ? box.height > 0 && box.y / box.height >= 0.5 : box.width > 0 && box.x / box.width >= 0.5
+    // Alt with the arrows along the bubbles' axis: down the rail's column, across the drawer's row.
+    const steps: Readonly<Record<string, number>> = compact ? { ArrowUp: -1, ArrowDown: 1 } : { ArrowLeft: -1, ArrowRight: 1 }
     const bubbles = shownProjects(model).map(project => {
       const lit = project.path === model.scoped
       const tone = viewToneOf(project.path)
+      const path = project.path
       return h.button
         .key(project.path)
+        .attr('data-drop', model.dropAt?.path === path ? (model.dropAt.after ? 'after' : 'before') : undefined)
+        .draggable({ [projectDrag]: path }, { effectAllowed: 'move' })
+        .on('dragend', ProjectBubblesMessage.DragEnded())
+        .dropTarget({ accepts: [projectDrag], dropEffect: 'move' })
+        .on('dragover', box => ProjectBubblesMessage.DraggedOver({ path, after: afterHalf(box) }))
+        .on('dragleave', ProjectBubblesMessage.DragLeft({ path }))
+        .on('drop', drop => {
+          const moved = drop.data[projectDrag]
+          return moved === undefined || moved === ''
+            ? ProjectBubblesMessage.DragEnded()
+            : ProjectBubblesMessage.Dropped({ moved, onto: path, after: afterHalf(drop) })
+        })
+        .on(
+          'keydown',
+          ({ key, alt }) => {
+            const by = alt ? steps[key] : undefined
+            return by === undefined ? undefined : ProjectBubblesMessage.Nudged({ path, by })
+          },
+          { preventDefault: true },
+        )
         .attr('type', 'button')
         .attr('data-project-bubble', project.path)
         .attr('data-lit', String(lit))
@@ -318,7 +423,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         .attr('aria-label', ring === project.path ? `${project.name}, the active tab's project` : project.name)
         .attr('data-tip', `${project.name} · ${project.path}`)
         .attr('data-tip-side', compact ? 'right' : 'bottom')
-        .class(classes(size, lit ? tone.solid : tone.tint, ring === project.path && tone.ring))
+        .class(classes(size, compact ? styles.railDrop : styles.rowDrop, lit ? tone.solid : tone.tint, ring === project.path && tone.ring))
         .on('click', ProjectBubblesMessage.ClickedBubble({ project: project.path }))
         .children(...(lit ? [pill()] : []), ScopeParts.initialsOf(project.name))
     })

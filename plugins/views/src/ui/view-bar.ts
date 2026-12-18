@@ -17,6 +17,10 @@ import { Workspaces } from '../workspace.ts'
  * its colour and joined to a stripe of that colour under the bar (Chrome's tab groups, VS Code Peacock), the others a
  * colour dot and a name, then a `+`. A press switches; a right click opens Rename, the colours and Delete.
  *
+ * A tab dragged onto another moves its view there (`page.views.move`, the half it lands on says before or after, with the
+ * rail's accent insertion line), as the rail's launchers and Chrome's tab strip reorder; the tab's menu (a right click,
+ * the context-menu key, a long press) offers Move left and Move right, the same command, as Firefox's tab menu does.
+ *
  * It reads one thing, `views.watch`, and changes nothing itself: every action is a page command (`page.views.*`, or
  * `page.layout.reload` naming the operation to run), so the palette, WebMCP and a replay reach the same actions. A
  * switch made anywhere (the CLI, the palette, another page) arrives through the watch, and the bar asks the page to show
@@ -51,6 +55,12 @@ export const ViewBarMessage = UiSchema.TaggedEnum({
   TypedRename: { value: Schema.String },
   CommittedRename: {},
   CancelledRename: {},
+  /** A dragged tab is over the tab `id`, on its right half (`after`) or its left one. */
+  DraggedOver: { id: Schema.String, after: Schema.Boolean },
+  DragLeft: { id: Schema.String },
+  DragEnded: {},
+  /** The tab `moved` was dropped on the tab `onto`: before it, or after it. */
+  Dropped: { moved: Schema.String, onto: Schema.String, after: Schema.Boolean },
 })
 export type ViewBarMessage = typeof ViewBarMessage.Type
 
@@ -69,6 +79,8 @@ const ViewBarModel = Schema.Struct({
   menuFor: Schema.String,
   menuOpen: Schema.Boolean,
   renaming: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  /** Where a dragged tab would land: the tab under it and which side the insertion line takes. */
+  dropAt: Schema.NullOr(Schema.Struct({ id: Schema.String, after: Schema.Boolean })),
 })
 type ViewBarModel = typeof ViewBarModel.Type
 
@@ -90,27 +102,47 @@ const deviceInput = (): typeof viewsWatch.input.Type => {
   }
 }
 
-/** Names the active view's projects on the page (`null` or none removes the name): the bubbles show only those. */
+/**
+ * Names the active view's projects on the page, with the view's id so the bubbles can reorder them (`null` or none
+ * removes both): the bubbles show only those.
+ */
 export const WriteViewProjects = Command.make(
   'views/WriteViewProjects',
-  { args: { projects: Schema.NullOr(Schema.Array(Schema.String)) }, mode: 'switch' },
-  ({ projects }) => Effect.sync(() => pageScope.setViewProjects(projects ?? undefined)).pipe(Effect.as(Component.noop)),
+  { args: { shown: Schema.NullOr(Schema.Struct({ id: Schema.String, projects: Schema.Array(Schema.String) })) }, mode: 'switch' },
+  ({ shown }) => Effect.sync(() => pageScope.setViewProjects(shown?.projects, shown?.id)).pipe(Effect.as(Component.noop)),
 )
 
-/** The projects the view this page shows names, `null` with views off, before the watch answers or for a view with none. */
+/** The view this page shows and its projects, `null` with views off, before the watch answers or for a view with none. */
 const viewProjectsOf = (model: Pick<ViewBarModel, 'workspace' | 'enabled' | 'shown'>) => {
   const workspace = model.workspace
-  const projects = workspace === null || !model.enabled ? [] : (workspace.list.find(view => view.id === model.shown) ?? Workspaces.active(workspace)).projects
-  return projects.length === 0 ? null : projects
+  if (workspace === null || !model.enabled) return null
+  const view = workspace.list.find(each => each.id === model.shown) ?? Workspaces.active(workspace)
+  return view.projects.length === 0 ? null : { id: view.id, projects: view.projects }
 }
+
+/** The drag's data type: a tab carries its view id, and only the bar's tabs take it. */
+export const viewDrag = 'application/x-notrecode-view'
 
 type Step = Component.Step<ViewBarModel, ViewBarMessage, IslandEvents, any, any>
 
 /** The bar (never the drawer's copy) names the shown view's projects on the page. */
-const publish = (step: Step): Step => (step.model.placement === 'bar' ? step.run(WriteViewProjects.make({ projects: viewProjectsOf(step.model) })) : step)
+const publish = (step: Step): Step => (step.model.placement === 'bar' ? step.run(WriteViewProjects.make({ shown: viewProjectsOf(step.model) })) : step)
 
 const run = (command: string, input: Readonly<Record<string, Schema.Json>>) => IslandEvents.RunCommand({ command, input })
 
+/**
+ * `id` moved to `to` (`page.views.move`), drawn there at once; the watch then answers the stored order. Nothing when it
+ * is already there.
+ */
+const moveTo = (step: Step, id: string, to: number): Step => {
+  const workspace = step.model.workspace
+  const from = workspace === null ? -1 : workspace.list.findIndex(view => view.id === id)
+  if (workspace === null || from === -1 || to < 0 || to >= workspace.list.length || to === from) return step.evolve({ dropAt: null })
+  return step.evolve({ dropAt: null, workspace: Workspaces.moved(workspace, id, to) }).emit(run('views.move', { id, to }))
+}
+
+/** Which half of a tab (or a drawer button) a drag is over: the right one puts the dragged view after it. */
+const afterHalf = (box: { readonly x: number; readonly width: number }) => box.width > 0 && box.x / box.width >= 0.5
 /** Black or white ink, whichever reads on the view's own colour (WCAG relative luminance). */
 const inkOn = (color: string) => {
   const channel = (at: number) => {
@@ -124,6 +156,8 @@ const inkOn = (color: string) => {
 const tabId = (id: string) => `view-tab-${id}`
 const renameValue = 'views:rename'
 const removeValue = 'views:remove'
+const leftValue = 'views:move-left'
+const rightValue = 'views:move-right'
 const colorPrefix = 'views:color:'
 
 /** A rename field opens with the whole name selected, so typing replaces it (Finder, VS Code, Linear). */
@@ -179,6 +213,10 @@ const styles = {
     whiteSpace: 'nowrap',
     cursor: 'pointer',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    // Where a dragged tab would land: the rail's accent insertion line, standing between two tabs.
+    position: 'relative',
+    '&[data-drop="before"]::after': { content: '""', position: 'absolute', insetBlock: '4px', left: '-2px', width: '2px', backgroundColor: 'accent' },
+    '&[data-drop="after"]::after': { content: '""', position: 'absolute', insetBlock: '4px', right: '-2px', width: '2px', backgroundColor: 'accent' },
   }),
   // An inactive tab is dimmed until hovered; the active one is filled with its colour (`style`), never both classes'
   // opacity at once.
@@ -223,6 +261,9 @@ const styles = {
     whiteSpace: 'nowrap',
     cursor: 'pointer',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    position: 'relative',
+    '&[data-drop="before"]::after': { content: '""', position: 'absolute', insetBlock: '6px', left: '-4px', width: '2px', backgroundColor: 'accent' },
+    '&[data-drop="after"]::after': { content: '""', position: 'absolute', insetBlock: '6px', right: '-4px', width: '2px', backgroundColor: 'accent' },
   }),
   rename: css.class({
     boxSizing: 'border-box',
@@ -247,7 +288,18 @@ const closed = { menuOpen: false, menuFor: '' }
 
 export const ViewBarNoDeps = ViewBarDef.make({
   init: $ =>
-    $.set({ placement: null, workspace: null, enabled: false, shown: '', revision: null, awaiting: false, menuFor: '', menuOpen: false, renaming: null }),
+    $.set({
+      placement: null,
+      workspace: null,
+      enabled: false,
+      shown: '',
+      revision: null,
+      awaiting: false,
+      menuFor: '',
+      menuOpen: false,
+      renaming: null,
+      dropAt: null,
+    }),
   update: {
     Configured: ($, { placement }) => publish($.evolve({ placement })),
     Watched: ($, { workspace, revision, shown }) => {
@@ -274,6 +326,10 @@ export const ViewBarNoDeps = ViewBarDef.make({
       if (view === undefined) return $.evolve(closed)
       if (value === renameValue) return $.evolve({ ...closed, renaming: { id: view.id, name: view.name } })
       if (value === removeValue) return $.evolve(closed).emit(run('views.remove', { id: view.id }))
+      if (value === leftValue || value === rightValue) {
+        const from = $.model.workspace?.list.findIndex(each => each.id === view.id) ?? -1
+        return moveTo($.evolve(closed), view.id, from + (value === leftValue ? -1 : 1))
+      }
       if (value.startsWith(colorPrefix)) return $.evolve(closed).emit(run('views.color', { id: view.id, color: value.slice(colorPrefix.length) }))
       return $.evolve(closed)
     },
@@ -286,6 +342,14 @@ export const ViewBarNoDeps = ViewBarDef.make({
       return $.evolve({ renaming: null }).emit(run('views.rename', { id: renaming.id, name }))
     },
     CancelledRename: $ => $.evolve({ renaming: null }),
+    DraggedOver: ($, { id, after }) => $.evolve({ dropAt: { id, after } }),
+    DragLeft: ($, { id }) => ($.model.dropAt?.id === id ? $.evolve({ dropAt: null }) : $.evolve({})),
+    DragEnded: $ => $.evolve({ dropAt: null }),
+    Dropped: ($, { moved, onto, after }) => {
+      const rest = ($.model.workspace?.list ?? []).filter(view => view.id !== moved)
+      const at = rest.findIndex(view => view.id === onto)
+      return at === -1 ? $.evolve({ dropAt: null }) : moveTo($, moved, at + (after ? 1 : 0))
+    },
   },
   subscriptions: () => [
     // Read per instance from its region's input (never through a shared Command layer: the bar and the drawer's copy are
@@ -306,6 +370,21 @@ export const ViewBarNoDeps = ViewBarDef.make({
   view: (h, model) => {
     const workspace = model.workspace
     if (workspace === null || !model.enabled || model.placement === null) return h.span([])
+    /** A tab or a drawer button carries its view and takes another one dropped on it, as the rail's launchers do. */
+    const reorderable = (id: string) =>
+      h.button
+        .attr('data-drop', model.dropAt?.id === id ? (model.dropAt.after ? 'after' : 'before') : undefined)
+        .draggable({ [viewDrag]: id }, { effectAllowed: 'move' })
+        .on('dragend', ViewBarMessage.DragEnded())
+        .dropTarget({ accepts: [viewDrag], dropEffect: 'move' })
+        .on('dragover', box => ViewBarMessage.DraggedOver({ id, after: afterHalf(box) }))
+        .on('dragleave', ViewBarMessage.DragLeft({ id }))
+        .on('drop', drop => {
+          const moved = drop.data[viewDrag]
+          return moved === undefined || moved === '' || moved === id
+            ? ViewBarMessage.DragEnded()
+            : ViewBarMessage.Dropped({ moved, onto: id, after: afterHalf(drop) })
+        })
     const shown = workspace.list.find(view => view.id === model.shown) ?? Workspaces.active(workspace)
     if (model.placement === 'drawer')
       return h.nav
@@ -315,7 +394,7 @@ export const ViewBarNoDeps = ViewBarDef.make({
         .children(
           ...workspace.list.map(view => {
             const active = view.id === shown.id
-            const button = h.button
+            const button = reorderable(view.id)
               .key(view.id)
               .attr('type', 'button')
               .attr('data-view-choice', view.id)
@@ -350,7 +429,7 @@ export const ViewBarNoDeps = ViewBarDef.make({
                 key === 'Enter' ? ViewBarMessage.CommittedRename() : key === 'Escape' ? ViewBarMessage.CancelledRename() : undefined,
               ),
           )
-      const button = h.button
+      const button = reorderable(view.id)
         .key(view.id)
         .attr('type', 'button')
         .attr('id', tabId(view.id))
@@ -367,8 +446,11 @@ export const ViewBarNoDeps = ViewBarDef.make({
         onPress: ViewBarMessage.Pressed({ id: view.id }),
       }).children(...(active ? [] : [h.span.class(styles.dot).style({ backgroundColor: view.color }).attr('aria-hidden', 'true')]), view.name)
     }
+    const at = target === undefined ? -1 : workspace.list.indexOf(target)
     const entries = [
       { value: renameValue, label: 'Rename…' },
+      { value: leftValue, label: 'Move left', disabled: at <= 0 },
+      { value: rightValue, label: 'Move right', disabled: at === -1 || at >= workspace.list.length - 1 },
       ...Workspaces.palette.map(color => ({ value: `${colorPrefix}${color.hex}`, label: color.name })),
       { value: removeValue, label: 'Delete view', disabled: workspace.list.length <= 1 },
     ]
@@ -401,6 +483,7 @@ export const ViewBarNoDeps = ViewBarDef.make({
             h.div
               .attr('role', 'tablist')
               .class(styles.tabs)
+
               .children(
                 ...workspace.list.map(tab),
                 h.button

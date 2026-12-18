@@ -36,6 +36,12 @@ export const layoutProjectScopeAttribute = 'data-layout-project-scope'
 export const viewProjectsAttribute = 'data-view-projects'
 
 /**
+ * The id of the view whose projects `data-view-projects` names, written and removed with it by the views plugin's bar:
+ * the bubbles name it when a drag reorders those projects (`page.views.projects`), still without importing that plugin.
+ */
+export const viewIdAttribute = 'data-view-id'
+
+/**
  * The panel kinds the page shows now, space-separated: the focused tab's and each side dock's shown view (not folded).
  * The shell writes it beside the focused thread; the project-scope plugin's apps read it to mark the app whose view is
  * shown (VP8), as the rail marks its own.

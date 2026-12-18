@@ -18,6 +18,7 @@ import {
   viewsDisable,
   viewsEnable,
   viewsList,
+  viewsMove,
   viewsOperations,
   viewsPresetsApply,
   viewsPresetsExport,
@@ -184,6 +185,12 @@ const exposures = exposeTools({
       operation: viewsSwitch.id,
       cli: { path: ['views', 'switch'], positional: ['id'], capabilities: [] },
       render: { _tag: 'Text', lines: ['showing {active}; a page open shows its layout at once'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: viewsMove.id,
+      cli: { path: ['views', 'move'], positional: ['id', 'to'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ each: 'list', lines: ['{id}\t{name}'] }] },
     },
     { _tag: 'Tool', operation: viewsRemove.id, destructive: true, cli: { path: ['views', 'remove'], positional: ['id'], capabilities: [] } },
     { _tag: 'Tool', operation: viewsEnable.id, cli: { path: ['views', 'enable'], capabilities: [] } },
@@ -430,6 +437,24 @@ export const viewsPlugin = () =>
                 const workspace = { ...stored.workspace, active: input.id }
 
                 return { next: { ...stored, workspace }, result: workspace, replaced: true }
+              }),
+            ),
+        }),
+        contribute(viewsMove).impl({
+          name: 'sqlite',
+          run: input =>
+            changed(stored =>
+              Effect.gen(function* () {
+                if (!stored.workspace.list.some(view => view.id === input.id))
+                  return yield* missing(
+                    input.id,
+                    stored.workspace.parked.some(view => view.id === input.id),
+                  )
+                const workspace = Workspaces.moved(stored.workspace, input.id, input.to)
+                const same = workspace.list.every((view, index) => view.id === stored.workspace.list[index]?.id)
+
+                // Only the order changes: the layout a page reads stays, so the revision does not move.
+                return { next: same ? null : { ...stored, workspace }, result: workspace }
               }),
             ),
         }),

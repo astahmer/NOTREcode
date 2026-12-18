@@ -6,6 +6,7 @@ import {
   scopedProjectAttribute,
   scopedTabProjectAttribute,
   shownPanelKindsAttribute,
+  viewIdAttribute,
   viewProjectsAttribute,
 } from './page-focus.ts'
 
@@ -105,13 +106,34 @@ const viewProjects = (): ReadonlyArray<string> | undefined => {
   return value === null || value === undefined ? undefined : Option.getOrUndefined(decodeViewProjects(value))
 }
 
-/** Writes the active view's projects: `undefined` or none removes the attribute. Only the views plugin's bar writes it. */
-const setViewProjects = (projects: ReadonlyArray<string> | undefined): void => {
+/** The id of the view whose projects the page names; `undefined` while it names none. */
+const viewId = (): string | undefined =>
+  page()?.hasAttribute(viewProjectsAttribute) === true ? (page()?.getAttribute(viewIdAttribute) ?? undefined) : undefined
+
+/**
+ * Writes the active view's projects and its id (`view`): `undefined` or none removes both. Only the views plugin's bar
+ * writes them. The id goes first, so a reader woken by the projects finds the view they belong to.
+ */
+const setViewProjects = (projects: ReadonlyArray<string> | undefined, view?: string): void => {
   const root = page()
   if (root === undefined) return
-  if (projects === undefined || projects.length === 0) root.removeAttribute(viewProjectsAttribute)
-  else root.setAttribute(viewProjectsAttribute, JSON.stringify(projects))
+  if (projects === undefined || projects.length === 0) {
+    root.removeAttribute(viewProjectsAttribute)
+    root.removeAttribute(viewIdAttribute)
+    return
+  }
+  if (view === undefined) root.removeAttribute(viewIdAttribute)
+  else root.setAttribute(viewIdAttribute, view)
+  root.setAttribute(viewProjectsAttribute, JSON.stringify(projects))
 }
+
+/** The view the page names projects for: its id (`undefined`: not named) and its projects. */
+interface ShownView {
+  readonly view: string | undefined
+  readonly projects: ReadonlyArray<string> | undefined
+}
+
+const shownView = (): ShownView => ({ view: viewId(), projects: viewProjects() })
 
 /**
  * What the project-scope plugin reads to drive the scoped project (VP4, VP9): whether the layout shown turns scope on,
@@ -129,9 +151,14 @@ export const pageScope = {
   shownKinds: watched([shownPanelKindsAttribute], shownKinds, kinds => kinds.join(' ')),
   /** The active view's projects (`undefined`: no view names any, every project shows), written by the views plugin. */
   viewProjects,
+  viewId,
   setViewProjects,
   /** Each later change of the view's projects; a mount reads the value now with `viewProjects`. */
   viewProjectsChanges: watched([viewProjectsAttribute], viewProjects, projects => (projects === undefined ? '\u0000' : projects.join('\n'))).pipe(
     Stream.drop(1),
   ),
+  /** Each later change of the view's id or projects, which reorders them; a mount reads the value now with `viewId`. */
+  shownViewChanges: watched([viewProjectsAttribute, viewIdAttribute], shownView, shown =>
+    shown.projects === undefined ? '\u0000' : `${shown.view ?? ''}\u0000${shown.projects.join('\n')}`,
+  ).pipe(Stream.drop(1)),
 }

@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The project bubbles at the rail's top, above its launchers (`shell.rail-projects`, views-and-projects V2): All and one bubble per known
@@ -41,4 +43,21 @@ export const projectChip = {
   rank: 200,
   requires: ['projects.list'],
   source: { _tag: 'Island', module: '@notrecode/project-scope/ui/chip' },
+} satisfies UiContribution
+
+/**
+ * Moves a project in the rail's order (`projects.move`), as dragging its bubble does while no view names its projects;
+ * a view that names them keeps their order itself (the views plugin's `page.views.projects`). Alt with an arrow on a
+ * focused bubble runs it too.
+ */
+export const moveProject = {
+  _tag: 'PageCommand',
+  plugin: 'project-scope',
+  id: 'page.projectscope.move',
+  title: 'Move a project',
+  description:
+    "Move the project `path` in the rail's order, before the project `before` names, or last when `before` is left out, as dragging its bubble does. Only the order changes. Run only when the user asked.",
+  input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString, before: Schema.optionalKey(Schema.NonEmptyString) })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'projects.move', input: { path: '{input.path}', before: '{input.before}' } },
 } satisfies UiContribution

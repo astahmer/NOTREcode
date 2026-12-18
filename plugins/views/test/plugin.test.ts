@@ -14,6 +14,7 @@ import {
   viewsDisable,
   viewsEnable,
   viewsList,
+  viewsMove,
   viewsPresetsApply,
   viewsPresetsSave,
   viewsRemove,
@@ -220,6 +221,32 @@ describe('the views plugin', () => {
       assert.strictEqual(after.active, 'main', 'removing the view shown shows the one before it')
       const last = yield* Effect.flip(kernel.invoke(viewsRemove, { id: 'main', confirm: true }))
       assert.strictEqual(last._tag, 'ViewRefused')
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.effect('views.move reorders the view bar, clamps an index past either end and leaves the view shown alone', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot
+      yield* kernel.invoke(viewsEnable, {})
+      yield* kernel.invoke(viewsCreate, { name: 'Review' })
+      yield* kernel.invoke(viewsCreate, { name: 'Ops' })
+      const ids = (workspace: { readonly list: ReadonlyArray<{ readonly id: string }> }) => workspace.list.map(view => view.id)
+
+      const moved = yield* kernel.invoke(viewsMove, { id: 'ops', to: 0 })
+      assert.deepStrictEqual(ids(moved), ['ops', 'main', 'review'])
+      assert.strictEqual(moved.active, 'main', 'only the order changes')
+      assert.deepStrictEqual(ids(yield* kernel.invoke(viewsList, {})), ['ops', 'main', 'review'], 'and it is stored')
+      assert.deepStrictEqual(ids(yield* kernel.invoke(viewsMove, { id: 'ops', to: 1 })), ['main', 'ops', 'review'])
+      assert.deepStrictEqual(ids(yield* kernel.invoke(viewsMove, { id: 'main', to: 99 })), ['ops', 'review', 'main'], 'past the end: last')
+      assert.deepStrictEqual(ids(yield* kernel.invoke(viewsMove, { id: 'main', to: -3 })), ['main', 'ops', 'review'], 'before the start: first')
+
+      const missing = yield* Effect.flip(kernel.invoke(viewsMove, { id: 'gone', to: 0 }))
+      assert.strictEqual(missing._tag, 'ViewMissing')
+      assert.include('hint' in missing ? missing.hint : '', 'notre views list')
+      yield* kernel.invoke(viewsDisable, {})
+      const parked = yield* Effect.flip(kernel.invoke(viewsMove, { id: 'ops', to: 0 }))
+      assert.strictEqual(parked._tag, 'ViewMissing', 'a parked view has no place in the bar')
+      assert.include('hint' in parked ? parked.hint : '', 'notre views enable')
     }).pipe(Effect.provide(services)),
   )
 

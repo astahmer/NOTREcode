@@ -74,6 +74,7 @@ const inputs = new Map<string, Schema.Json>([
   ['views.create', { name: 'Ops' }],
   ['views.update', { id: 'main', name: 'Home' }],
   ['views.switch', { id: 'main' }],
+  ['views.move', { id: 'main', to: 0 }],
   ['views.remove', { id: 'main' }],
   ['views.enable', {}],
   ['views.disable', {}],

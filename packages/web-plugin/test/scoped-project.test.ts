@@ -54,10 +54,12 @@ describe('the active view’s projects on the page', () => {
   it('reads absent as none named, keeps the view’s order, and writing none removes the attribute', () => {
     pageScope.setViewProjects(undefined)
     assert.isUndefined(pageScope.viewProjects())
-    pageScope.setViewProjects(['/b', '/a b'])
+    pageScope.setViewProjects(['/b', '/a b'], 'work')
     assert.deepStrictEqual(pageScope.viewProjects(), ['/b', '/a b'])
+    assert.strictEqual(pageScope.viewId(), 'work', 'the view they belong to, for a reorder')
     pageScope.setViewProjects([])
     assert.isFalse(document.documentElement.hasAttribute(viewProjectsAttribute))
+    assert.isUndefined(pageScope.viewId(), 'removed with them')
     // A value nobody can read is none named: every project shows.
     document.documentElement.setAttribute(viewProjectsAttribute, 'not json')
     assert.isUndefined(pageScope.viewProjects())

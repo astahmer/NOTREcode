@@ -100,6 +100,15 @@ const without = (workspace: Workspace, id: string): Workspace => {
   return { ...workspace, list, parked, active: shown ?? workspace.active }
 }
 
+/** With the listed view `id` at position `to`, clamped to the list (only the order changes). */
+const moved = (workspace: Workspace, id: string, to: number): Workspace => {
+  const view = workspace.list.find(each => each.id === id)
+  if (view === undefined) return workspace
+  const rest = workspace.list.filter(each => each.id !== id)
+  const at = Math.min(Math.max(to, 0), rest.length)
+  return { ...workspace, list: [...rest.slice(0, at), view, ...rest.slice(at)] }
+}
+
 /** Views off (VP6): the active view alone is listed, every other one parked as it is. */
 const parked = (workspace: Workspace): Workspace => ({
   enabled: false,
@@ -128,6 +137,7 @@ export class Workspaces {
   static readonly replace = replace
   static readonly newView = newView
   static readonly without = without
+  static readonly moved = moved
   static readonly parked = parked
   static readonly restored = restored
 }

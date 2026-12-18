@@ -14,7 +14,7 @@ import { css } from '@notrecode/design/css'
 import { Effect, Layer } from 'effect'
 import type { View, Workspace } from '../src/contracts.ts'
 import { viewsPlugin } from '../src/plugin.ts'
-import { SelectName, ViewBarMessage, ViewBarNoDeps, WriteViewProjects } from '../src/ui/view-bar.ts'
+import { SelectName, ViewBarMessage, ViewBarNoDeps, viewDrag, WriteViewProjects } from '../src/ui/view-bar.ts'
 
 /**
  * The view bar (VP8, B4): one tab per view, the active one filled with its colour over a stripe of it, the others a
@@ -80,6 +80,8 @@ describe('the view bar', () => {
         'page.views.remove',
         'page.views.enable',
         'page.views.disable',
+        'page.views.move',
+        'page.views.projects',
       ])
     }).pipe(Effect.provide(Layer.provideMerge(temporaryDatabase('views-ui.db'), NodeServices.layer))),
   )
@@ -133,6 +135,45 @@ describe('the view bar', () => {
       s.subscription('views', watched(on('review'))).check(nothingEmitted)
       // A press on the view shown does nothing.
       s.click(tab('review')).check(nothingEmitted)
+    }),
+  )
+
+  // The rail's launchers reorder by dragging (owner, 2026-12-18): the view tabs do the same, as Chrome's tab strip.
+  it.effect('a tab dragged onto another moves the view through page.views.move, before or after by the half it lands on', () =>
+    Effect.gen(function* () {
+      const ops = view('ops', 'Ops', '#10b981')
+      const three: Workspace = { enabled: true, active: 'main', list: [main, review, ops], parked: [] }
+      const s = yield* mounted()
+      s.subscription('views', watched(three))
+      const order = () => s.current.all(Locator.attr('data-view-tab')).map(node => node.attrs?.['data-view-tab'])
+      s.expect(tab('review')).toHaveAttribute('draggable', 'true')
+      s.drop(tab('main'), { data: { [viewDrag]: 'ops' }, x: 4, width: 60 }).emitted(
+        IslandEvents.RunCommand({ command: 'views.move', input: { id: 'ops', to: 0 } }),
+      )
+      assert.deepStrictEqual(order(), ['ops', 'main', 'review'], 'drawn in the new order at once')
+      s.drop(tab('review'), { data: { [viewDrag]: 'ops' }, x: 50, width: 60 }).emitted(
+        IslandEvents.RunCommand({ command: 'views.move', input: { id: 'ops', to: 2 } }),
+      )
+      assert.deepStrictEqual(order(), ['main', 'review', 'ops'])
+      // Onto itself, or onto the place it already has: nothing to run.
+      s.drop(tab('review'), { data: { [viewDrag]: 'ops' }, x: 50, width: 60 }).check(nothingEmitted)
+    }),
+  )
+
+  it.effect('the tab’s menu moves its view left or right through the same command, and offers neither past an end', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(on('main')))
+      s.fire(tab('main'), 'contextmenu')
+      s.expect(Locator.attr('data-view-action', 'views:move-left')).toHaveAttribute('data-disabled', '')
+      s.childEmit(Menu, 'view-menu', MenuEvents.Picked({ value: 'views:move-right' })).emitted(
+        IslandEvents.RunCommand({ command: 'views.move', input: { id: 'main', to: 1 } }),
+      )
+      s.fire(tab('main'), 'contextmenu')
+      s.expect(Locator.attr('data-view-action', 'views:move-right')).toHaveAttribute('data-disabled', '')
+      s.childEmit(Menu, 'view-menu', MenuEvents.Picked({ value: 'views:move-left' })).emitted(
+        IslandEvents.RunCommand({ command: 'views.move', input: { id: 'main', to: 0 } }),
+      )
     }),
   )
 
@@ -218,7 +259,7 @@ describe('the view bar', () => {
       s.expect(bar).toBeAbsent()
       s.subscription('placement', ViewBarMessage.Configured({ placement: 'bar' }))
       s.expect(bar).toExist()
-      s.expectHas(WriteViewProjects.make({ projects: null })).resolve(WriteViewProjects, Component.noop)
+      s.expectHas(WriteViewProjects.make({ shown: null })).resolve(WriteViewProjects, Component.noop)
     }),
   )
 })
@@ -269,9 +310,9 @@ describe('the active view’s projects on the page', () => {
     Effect.gen(function* () {
       const s = yield* mounted()
       s.subscription('views', watched(withClient('client'), 1))
-      s.expectHas(WriteViewProjects.make({ projects: ['/home/me/api-backend', '/home/me/mobile-app'] }))
+      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] } }))
       s.subscription('views', watched(withClient('main'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
-      s.expectHas(WriteViewProjects.make({ projects: null }))
+      s.expectHas(WriteViewProjects.make({ shown: null }))
     }),
   )
 
@@ -280,7 +321,7 @@ describe('the active view’s projects on the page', () => {
       const s = yield* mounted()
       s.subscription('views', watched(withClient('main'), 1))
       s.click(tab('client')).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: { operation: 'views.switch', input: { id: 'client' } } }))
-      s.expectHas(WriteViewProjects.make({ projects: ['/home/me/api-backend', '/home/me/mobile-app'] }))
+      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] } }))
     }),
   )
 
@@ -288,11 +329,11 @@ describe('the active view’s projects on the page', () => {
     Effect.gen(function* () {
       const s = yield* mounted()
       s.subscription('views', watched({ ...withClient('client'), enabled: false }, 1))
-      s.expectHas(WriteViewProjects.make({ projects: null }))
+      s.expectHas(WriteViewProjects.make({ shown: null }))
       s.subscription('views', watched(withClient('client'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
-      s.expectHas(WriteViewProjects.make({ projects: ['/home/me/api-backend', '/home/me/mobile-app'] }))
+      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] } }))
       s.subscription('views', ViewBarMessage.Unavailable())
-      s.expectHas(WriteViewProjects.make({ projects: null }))
+      s.expectHas(WriteViewProjects.make({ shown: null }))
     }),
   )
 

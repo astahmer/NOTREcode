@@ -70,6 +70,7 @@ describe('views contracts', () => {
         'views.create',
         'views.update',
         'views.switch',
+        'views.move',
         'views.remove',
         'views.enable',
         'views.disable',

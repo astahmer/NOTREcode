@@ -197,6 +197,21 @@ export const viewsSwitch = defineOperation({
   error: Schema.Union([ViewsStorageFailure, ViewMissing]),
 })
 
+export const viewsMove = defineOperation({
+  id: 'views.move',
+  kind: 'mutation',
+  exposure: ['ui'],
+  idempotent: true,
+  description:
+    'Move a view to another place in the view bar, as dragging its tab does: `to` is its new position from 0, and a number past either end puts it first or last. Only the order changes; the view shown stays. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: ViewId,
+    to: Schema.Int.annotate({ description: 'Its new position in the view bar, from 0 (first); past the end puts it last.' }),
+  }),
+  output: Workspace,
+  error: Schema.Union([ViewsStorageFailure, ViewMissing]),
+})
+
 export const viewsRemove = defineOperation({
   id: 'views.remove',
   kind: 'mutation',
@@ -397,6 +412,7 @@ export const viewsOperations = [
   viewsCreate,
   viewsUpdate,
   viewsSwitch,
+  viewsMove,
   viewsRemove,
   viewsEnable,
   viewsDisable,
