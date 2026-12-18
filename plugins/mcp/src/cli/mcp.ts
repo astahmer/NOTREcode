@@ -52,6 +52,7 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
   readonly forwarding: Forwarding
   readonly include: ReadonlyArray<string>
   readonly exclude: ReadonlyArray<string>
+  readonly core: ReadonlyArray<string>
 }) {
   const stdio = yield* Stdio.Stdio
   const project = yield* projectPath
@@ -66,6 +67,7 @@ const forward = Effect.fn('mcp serve forward')(function* (options: {
       scope: Option.match(thread, { onNone: () => ({ project }), onSome: id => ({ project, thread: id }) }),
       ...(options.include.length === 0 ? {} : { include: options.include }),
       ...(options.exclude.length === 0 ? {} : { exclude: options.exclude }),
+      ...(options.core.length === 0 ? {} : { core: options.core }),
     },
     post: httpPost(client),
     input: stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines),
@@ -111,6 +113,9 @@ export const serve = defineCliCommand({
   flags: Schema.Struct({
     expose: repeated('Also serve this operation id or prefix.*; plugins mark the rest.'),
     exclude: repeated('Never serve this operation id or prefix.*.'),
+    core: repeated(
+      'List only tools.search, tools.describe, tools.call and this operation id or prefix.*, to every client; the rest stays callable through them.',
+    ),
   }),
   prepare: () =>
     Effect.gen(function* () {
@@ -138,7 +143,7 @@ export const serve = defineCliCommand({
       // The long-lived half of `notre mcp`: an editor's process list shows which server it started.
       titleProcess('notre mcp serve')
       const expose = flags.expose ?? []
-      if (prepared !== undefined) return yield* forward({ forwarding: prepared, include: expose, exclude: flags.exclude ?? [] })
+      if (prepared !== undefined) return yield* forward({ forwarding: prepared, include: expose, exclude: flags.exclude ?? [], core: flags.core ?? [] })
       const services = yield* cliKernel
       if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
       const mcp = yield* Effect.promise(() => import('../index.ts'))
@@ -151,6 +156,7 @@ export const serve = defineCliCommand({
           scope: Option.match(thread, { onNone: () => ({ project: services.project }), onSome: id => ({ project: services.project, thread: id }) }),
           ...(expose.length === 0 ? {} : { include: expose }),
           ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
+          ...(flags.core === undefined || flags.core.length === 0 ? {} : { core: flags.core }),
         }),
       )
     }),

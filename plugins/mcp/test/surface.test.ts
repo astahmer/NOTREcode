@@ -196,6 +196,27 @@ describe('progressive MCP surface (end to end through an MCP client)', () => {
     10_000,
   )
 
+  // prompt-cache study 2026-12-18: Claude Code put all 783 deferred names (~11k tokens) in every cached prefix.
+  it.live(
+    'a server started with a core lists search/describe/call and that core to every client, flat clients included',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel(plugins)
+          const client = yield* McpTest.makeClient(mcpRegistrations({ kernel, onBehalfOf: local, core: ['weather.*', 'backlog.get'] }), {
+            protocols: [McpProtocol.v2025_11_25],
+            clientInfo: { name: 'claude-code', version: '1.0.0' },
+          })
+          const names = (yield* client.listTools()).tools.map(tool => tool.name).toSorted()
+          assert.deepStrictEqual(names, ['backlog.get', 'tools.call', 'tools.describe', 'tools.search', ...verbs.map(verb => `weather.${verb}`)].toSorted())
+          const called = yield* client.callTool({ name: 'tools.call', arguments: { operation: 'usage.report', input: {} } })
+          assert.isNotTrue(called.isError, textOf(called))
+        }),
+      ).pipe(Effect.provide(services())),
+    // Builds the JSON Schemas of ~130 operations per tools.list call (sync, search, describe, call): over 2 s on a loaded machine.
+    10_000,
+  )
+
   it.live(
     'tools.describe and tools.call are operations too: the CLI, palette and plugins call them through the kernel',
     () =>
