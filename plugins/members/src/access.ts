@@ -888,5 +888,5 @@ export const makeAccess = (options: AccessOptions) => {
     ),
   ]
 
-  return { current, changed, invalidate, factsOf, subjectOf, exempt, contributions, lookup: asLookup }
+  return { current, changed, invalidate, factsOf, learn: factsOfThread, subjectOf, exempt, contributions, lookup: asLookup }
 }
