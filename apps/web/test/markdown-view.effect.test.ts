@@ -265,6 +265,11 @@ describe('markdown on Effect UI', () => {
       s.expect(Locator.attr('data-token', 'trg_ae18f58e')).toHaveText('trg_ae18f58e')
       s.expect(Locator.attr('data-token', 'trg_0b6c6f9e')).toExist()
       s.expect(Locator.attr('data-token')).toHaveCount(2)
+      // Owner, 2026-12-18: an ask id (`ask00003`, or a plan line's anchor `^nvcqa71p`) is offered too, without the caret.
+      const asks = yield* HtmlScene.make(Message, { source: 'Done ask00003 and ^nvcqa71p, not ask0003, x^nvcqa71p or ^1.2.3.' })
+      asks.expect(Locator.attr('data-token', 'ask00003')).toHaveText('ask00003')
+      asks.expect(Locator.attr('data-token', 'nvcqa71p')).toHaveText('nvcqa71p')
+      asks.expect(Locator.attr('data-token')).toHaveCount(2)
     }),
   )
 

@@ -247,10 +247,12 @@ const shortId = /((?<![\w/.:@#-])(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-
 const wholeShortId = /^(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}$/u
 
 /**
- * A bare prefixed id as a plugin mints one (`trg_ae18f58e`): a short lower-case prefix, `_`, then eight or more hex
- * characters, standing alone. Offered as an `id` token; a plugin whose `markdown.inline:id` item matches it draws it.
+ * A bare prefixed id as a plugin mints one, standing alone: a short lower-case prefix, `_`, then eight or more hex
+ * characters (`trg_ae18f58e`), or the prefix then five to eight digits (`ask00003`); or a plan line's block anchor, a caret
+ * then eight lower-case letters or digits (`^nvcqa71p`). Offered as an `id` token without its caret; a plugin whose
+ * `markdown.inline:id` item matches it draws it.
  */
-const prefixedId = /((?<![\w/.:@#-])[a-z]{2,8}_[0-9a-f]{8,32}(?![\w-]))/u
+const prefixedId = /((?<![\w/.:@#^-])(?:[a-z]{2,8}_[0-9a-f]{8,32}|[a-z]{2,8}[0-9]{5,8}|\^[0-9a-z]{8})(?![\w-]))/u
 
 /** Every bare short id a text's prose names, in order, once each; code spans, links and refs are left out. */
 const shortIdsOf = (text: string): ReadonlyArray<string> => {
@@ -291,8 +293,10 @@ export class InlineRefs {
   static readonly tokensOf = tokensOf
   /** Splits plain text around its bare short ids, kept by `split` at the odd indexes. */
   static readonly shortId = shortId
-  /** Splits plain text around its bare prefixed ids (`trg_ae18f58e`), kept by `split` at the odd indexes. */
+  /** Splits plain text around its bare prefixed ids (`trg_ae18f58e`, `^ask00003`), kept by `split` at the odd indexes. */
   static readonly prefixedId = prefixedId
+  /** A split prefixed id as its plugin knows it: without the caret a plan line anchors it with. */
+  static readonly prefixedValue = (id: string) => id.replace(/^\^/u, '')
   /** Whether a whole code span is a short id. */
   static readonly isShortId = (text: string) => wholeShortId.test(text)
   static readonly shortIdsOf = shortIdsOf

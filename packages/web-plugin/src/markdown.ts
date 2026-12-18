@@ -155,7 +155,7 @@ const prosePaths = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<M
 const shortIds = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
   text.split(InlineRefs.prefixedId).flatMap<View.Children<Msg>[number]>((piece, at) =>
     at % 2 === 1
-      ? (refs.token({ _tag: 'Token', scheme: 'id', value: piece }) ?? [piece])
+      ? (refs.token({ _tag: 'Token', scheme: 'id', value: InlineRefs.prefixedValue(piece) }) ?? [piece])
       : piece.split(InlineRefs.shortId).flatMap<View.Children<Msg>[number]>((part, index) => {
           if (part === '') return []
           return index % 2 === 1 ? (refs.token({ _tag: 'Token', scheme: 'id', value: part }) ?? [part]) : [part]
