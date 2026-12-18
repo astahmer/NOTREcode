@@ -115,6 +115,7 @@ export const pluginIslands = {
   '@notrecode/presence/ui/present-bar': () => import('@notrecode/presence/ui/present-bar'),
   '@notrecode/presence/ui/reading-marks': () => import('@notrecode/presence/ui/reading-marks'),
   '@notrecode/presence/ui/row-avatars': () => import('@notrecode/presence/ui/row-avatars'),
+  '@notrecode/presence/ui/settings': () => import('@notrecode/presence/ui/settings'),
   '@notrecode/presence/ui/typing-beat': () => import('@notrecode/presence/ui/typing-beat'),
   '@notrecode/presence/ui/typing-line': () => import('@notrecode/presence/ui/typing-line'),
   '@notrecode/presence/ui/watching': () => import('@notrecode/presence/ui/watching'),

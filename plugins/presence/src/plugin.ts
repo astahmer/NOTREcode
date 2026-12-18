@@ -40,6 +40,7 @@ import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from '
 import {
   hereNow,
   hereNowChip,
+  presenceSettings,
   presentBar,
   presentCommand,
   readingMarks,
@@ -1021,7 +1022,19 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         ? [
             contributeUi({
               plugin: 'presence',
-              entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks, presentCommand, hereNowChip, presentBar],
+              entries: [
+                watchingChip,
+                rowAvatars,
+                hereNow,
+                typingLine,
+                typingBeat,
+                readingMarks,
+                toolReadingMarks,
+                presentCommand,
+                hereNowChip,
+                presentBar,
+                presenceSettings,
+              ],
             }),
           ]
         : []
