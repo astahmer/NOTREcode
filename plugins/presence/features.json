@@ -325,6 +325,85 @@
       ]
     },
     {
+      "id": "present",
+      "title": "Present a thread so teammates can follow you across threads",
+      "summary": "Present, in the header's people list or the palette (page.presence.present), offers everyone else on the thread \"Sam is presenting · Follow / Ignore\" in the presenter's colour. Follow starts the follow; Ignore dismisses that presentation; nobody is made to follow. The presenter reads \"Presenting · Stop\", and the page keeps presenting on each thread it opens, so followers are taken along. Stop, Escape, leaving or hiding where one is ends it for everyone; a person who hides where they are is never announced as presenting.",
+      "surfaces": ["agent"],
+      "operations": ["presence.watch", "presence.setVisibility"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "a lease carries presenting: every view answers it, a change alone is announced, an omitted flag keeps it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "a hidden presenter is never announced: hiding where ends presenting, and a hidden heartbeat cannot start it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "a person presents, an agent does not: an agent heartbeat asking to present is not announced as presenting"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "leaving ends presenting: the lease goes with it, and a new lease does not bring it back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "a presenter that opens another thread presents there, and its latest move is where followers go"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "names the presenter in their colour; Follow starts the existing follow, and a page already following sees no banner"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "names a presenter whose other tab does not present: any of their tabs presenting is enough"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "is never forced: Ignore dismisses it for that presentation, and a later presentation asks again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Ignore holds while the presenter only steps away: a hidden tab or a lapsed lease is the same presentation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Present in the people list starts it for the page, the lease says so at once, and the header reads Presenting · Stop"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "hiding where ends presenting, and a person hiding where is not offered Present"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "the palette’s Present while hiding where does not claim to present: the page stops at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "is a page command the palette lists: Present and Stop presenting, run by a person only"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/present.system.test.ts",
+          "test": "Lee accepts Sam's banner and follows Sam across two threads; Sam's Escape ends it"
+        }
+      ]
+    },
+    {
       "id": "privacy",
       "title": "Presence follows the thread's read right",
       "summary": "Every presence call first asks threads.get as the caller, so someone who cannot read a private thread neither sees nor joins its presence: the refusal is `PresenceDenied` with the command that fixes access, and a refused heartbeat writes nothing. With no members plugin loaded, presence is open like the thread itself.",

@@ -99,6 +99,11 @@ export const Watcher = Schema.Struct({
   following: Schema.NullOr(Schema.String),
   /** Which machine and whose installation an agent runs on; null for people, and for an agent nothing could name. */
   origin: Schema.NullOr(WatcherOrigin),
+  /**
+   * This tab presents (M12, spotlight): everyone else on the thread is offered to follow it, never made to (D7). False for
+   * a participant that hides where it is: hiding where ends presenting.
+   */
+  presenting: Schema.Boolean,
 })
 export type Watcher = typeof Watcher.Type
 
@@ -161,6 +166,13 @@ export const presenceWatch = defineOperation({
     following: Schema.optionalKey(
       Schema.NullOr(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
         description: 'Who the caller’s tab follows (a participant or `run:<id>`), so that person is told; omit to keep it, null for nobody.',
+      }),
+    ),
+    /** Whether the caller's tab presents (M12); omit to keep it. A change announces itself; only a person sharing where presents. */
+    presenting: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. Ignored (false) for an agent or a service, and while the caller hides where it is.',
       }),
     ),
   }),

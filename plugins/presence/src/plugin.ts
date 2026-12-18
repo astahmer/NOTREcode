@@ -35,7 +35,7 @@ import {
 import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
-import { hereNow, readingMarks, rowAvatars, toolReadingMarks, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
+import { hereNow, presentCommand, readingMarks, rowAvatars, toolReadingMarks, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -244,6 +244,7 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     activity: null,
     following: row.following,
     origin: null,
+    presenting: row.presenting === 1,
   }
 }
 
@@ -545,6 +546,7 @@ const makePresence = (options: {
               activity: activityOf(run.state),
               following: null,
               origin: null,
+              presenting: false,
             } satisfies Watcher
           }),
         { concurrency: 3 },
@@ -570,6 +572,7 @@ const makePresence = (options: {
         activity: null,
         following: null,
         origin: null,
+        presenting: false,
       }))
       // A stale lease whose holder still has the view open is shown once, as that subscription.
       const shownLeases = leases.filter(lease => !lease.stale || !subscribedIds.has(lease.participant))
@@ -590,9 +593,11 @@ const makePresence = (options: {
       // Hiding where is per participant and per server, and it never hides who: the lease and its kind stay listed.
       const hidden = yield* store.hidden([...new Set(all.map(watcher => watcher.participant))])
 
-      // Hiding where also hides whom one follows: following someone is where one is.
+      // Hiding where also hides whom one follows: following someone is where one is. A hidden presenter is never announced.
       const masked = all.map(watcher =>
-        hidden.has(watcher.participant) && (watcher.focus !== null || watcher.following !== null) ? { ...watcher, focus: null, following: null } : watcher,
+        hidden.has(watcher.participant) && (watcher.focus !== null || watcher.following !== null || watcher.presenting)
+          ? { ...watcher, focus: null, following: null, presenting: false }
+          : watcher,
       )
       return {
         thread,
@@ -632,6 +637,9 @@ const makePresence = (options: {
         runId: input.runId ?? null,
         focus: input.focus,
         following: input.following,
+        // Presenting is a person offering where they are to follow (M12): an agent or a service cannot present, and nor can
+        // a person hiding where they are.
+        presenting: input.presenting === true && (!peopleKinds.has(kind) || !(yield* store.sharesWhere(participant.id))) ? false : input.presenting,
         // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
         host: yield* thisMachine,
         owner: personOf(participant),
@@ -689,10 +697,12 @@ const makePresence = (options: {
     Effect.gen(function* () {
       const participant = (yield* CurrentInvocation).participant
       yield* store.setSharesWhere({ participant: participant.id, where: input.where })
+      // Hiding where ends presenting (M12), so showing where again does not bring a presentation back.
+      const stopped = input.where ? [] : yield* store.stopPresenting(participant.id)
       // Hiding or showing where one is changes every thread one is on: the rows and headers that show it re-read now.
       const now = yield* Clock.currentTimeMillis
       const moves = yield* store.moves({ participant: participant.id, runId: null, now, limit: settings.maxWatchers })
-      yield* Effect.forEach(new Set(moves.map(move => move.thread)), announce, { discard: true })
+      yield* Effect.forEach(new Set([...moves.map(move => move.thread), ...stopped]), announce, { discard: true })
 
       return { where: input.where }
     })
@@ -952,7 +962,12 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
       const ui = settings.panel
-        ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks] })]
+        ? [
+            contributeUi({
+              plugin: 'presence',
+              entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks, presentCommand],
+            }),
+          ]
         : []
 
       return [
