@@ -257,13 +257,7 @@ planned() { # planned <filter>... → $G/cache-plan.json, and the files with no 
 drop_slow() {
   : >"$G/slow.files"
   [ "$TEST_BUDGET" = off ] || [ "$FULL_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
-  node -e '
-    const fs = require("fs"); const [results, max, slowFile, ...files] = process.argv.slice(1)
-    let known = {}; try { known = JSON.parse(fs.readFileSync(results, "utf8")).projects.unit.files } catch {}
-    const slow = files.filter((f) => (known[f]?.duration ?? 0) / 1000 > Number(max))
-    fs.writeFileSync(slowFile, slow.map((f) => `${f} ${Math.round(known[f].duration / 1000)}`).join("\n") + (slow.length ? "\n" : ""))
-    console.log(files.filter((f) => !slow.includes(f)).join("\n"))' "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G/slow.files" "$@" \
-    || printf '%s\n' "$@"
+  lander budget-slow "$LANDER_TEST_MAP/results.json" "$FILE_MAX" "$G" "$@" || printf '%s\n' "$@"
 }
 slownote() { [ -s "$G/slow.files" ] && echo "; slow over ${FILE_MAX}s, main-check only: $(cut -d' ' -f1 "$G/slow.files" | head -3 | tr '\n' ',' | sed 's/,$//')"; }
 
@@ -285,47 +279,11 @@ FULL_BUDGET=${LAND_FULL_BUDGET:-180}; FULL_MAX=${LAND_FULL_MAX:-60}
 UNKNOWN_FILE_COST=${LAND_UNKNOWN_FILE_COST:-25}
 budget_full() {
   [ "$FULL_BUDGET" = off ] && { printf '%s\n' "$@"; return 0; }
-  rm -f "$G/deferred.unknown"
-  FILE_OVERHEAD=$FILE_OVERHEAD UNKNOWN_FILE_COST=$UNKNOWN_FILE_COST FULL_BUDGET=$FULL_BUDGET FULL_MAX=$FULL_MAX node -e '
-    const fs = require("fs"); const [results, budget, slowFile, guardFile, deferredFile, unknownFile, changed, ...files] = process.argv.slice(1)
-    const budgetSeconds = Number(process.env.FULL_BUDGET || budget)
-    const maxFiles = Number(process.env.FULL_MAX || 0)
-    let known = {}; try { known = JSON.parse(fs.readFileSync(results, "utf8")).projects.unit.files } catch {}
-    const recorded = f => known[f]?.duration !== undefined
-    const seconds = f => (known[f]?.duration ?? 0) / 1000
-    const hasRecord = Object.keys(known).length > 0
-    const unknownCost = Number(process.env.UNKNOWN_FILE_COST || 0)
-    const deferred = fs.readFileSync(slowFile, "utf8").split("\n").filter(Boolean).map(line => line.split(" ")[0])
-    let guards = []; try { guards = fs.readFileSync(guardFile, "utf8").split("\n").filter(Boolean) } catch {}
-    const always = new Set([...guards, ...changed.split(" ").filter(Boolean)])
-    const kept = files.filter(f => always.has(f))
-    const rest = files.filter(f => !always.has(f)).sort((a, b) => seconds(a) - seconds(b) || a.localeCompare(b))
-    const cost = f => (recorded(f) ? seconds(f) : hasRecord ? unknownCost : budgetSeconds + 1) + Number(process.env.FILE_OVERHEAD || 0)
-    let spent = 0, loose = 0
-    for (const file of rest) {
-      if (maxFiles > 0 && loose >= maxFiles) { deferred.push(file); continue }
-      if (spent + cost(file) <= budgetSeconds) { kept.push(file); spent += cost(file); loose++ } else deferred.push(file)
-    }
-    fs.writeFileSync(deferredFile, deferred.map(f => `${f} ${Math.round(recorded(f) ? seconds(f) : unknownCost)}`).join("\n") + (deferred.length ? "\n" : ""))
-    if (!hasRecord) fs.writeFileSync(unknownFile, "no-record\n")
-    else { const unrecorded = rest.filter(f => !recorded(f)).length; if (unrecorded > 0) fs.writeFileSync(unknownFile, `${unrecorded}\n`) }
-    console.log(kept.sort().join("\n"))' "$LANDER_TEST_MAP/results.json" "$TEST_BUDGET" "$G/slow.files" "$LANDER_TEST_MAP/tree-guards.txt" "$G/deferred.full" "$G/deferred.unknown" "$(echo $TESTS)" "$@"
+  lander budget-full "$LANDER_TEST_MAP/results.json" "$G" "$LANDER_TEST_MAP/tree-guards.txt" "$FULL_BUDGET" "$FULL_MAX" \
+    "$FILE_OVERHEAD" "$UNKNOWN_FILE_COST" "$(echo $TESTS)" "$@"
 }
 # full_budget_note: the deferred count of a whole-project gate, in the words the budgeted selection uses.
-full_budget_note() {
-  local u=""
-  if [ -f "$G/deferred.unknown" ]; then
-    if [ "$(tr -d '[:space:]' <"$G/deferred.unknown")" = no-record ]; then
-      u="; no recorded seconds on this host: only the line's test files and the tree guards ran"
-    else
-      u="; $(tr -d '[:space:]' <"$G/deferred.unknown") unrecorded, costed at ${UNKNOWN_FILE_COST}s"
-    fi
-  fi
-  if [ ! -s "$G/deferred.full" ]; then printf '%s\n' "$u"; return 0; fi
-  local n s; n=$(wc -l <"$G/deferred.full" | tr -d ' ')
-  s=$(awk '{ t += $2 } END { printf "%d", t }' "$G/deferred.full")
-  echo "; untested $n (${s}s recorded) to main-check over the ${FULL_BUDGET}s full budget$u"
-}
+full_budget_note() { lander budget-note "$G" "$UNKNOWN_FILE_COST" "$FULL_BUDGET"; }
 
 served() { # served <count>: every file a plan asked for has a pass; the gate passes with the plan as its log
   cp "$G/cache-plan.json" "$G/tests.log" 2>/dev/null || echo "every selected file served from the result cache" >"$G/tests.log"
@@ -341,12 +299,7 @@ floor_split() { # floor_split <file>... → $G/floor.files (the floor among them
   guards=$(cat "$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null)
   [ -f plugins/project-checks/src/tree-guards.ts ] && guards="$guards
 $(node --input-type=module -e 'const m = await import(process.cwd() + "/plugins/project-checks/src/tree-guards.ts"); console.log(m.treeGuardsIn(process.argv.slice(1)).join("\n"))' "$@" 2>/dev/null)"
-  node -e '
-    const fs = require("fs"); const [floorFile, extraFile, guards, changed, ...files] = process.argv.slice(1)
-    const always = new Set([...guards.split("\n"), ...changed.split(" ")].filter(Boolean))
-    const lines = list => list.map(f => `${f}\n`).join("")
-    fs.writeFileSync(floorFile, lines(files.filter(f => always.has(f))))
-    fs.writeFileSync(extraFile, lines(files.filter(f => !always.has(f))))' "$G/floor.files" "$G/extra.files" "$guards" "$(echo $TESTS)" "$@"
+  lander floor-split "$G" "$guards" "$(echo $TESTS)" "$@"
 }
 unit_run() { # unit_run <name> <file>...: the signed per-file cache, then its failing files plainly so triage reads FAIL lines
   local n=$1 failed; shift

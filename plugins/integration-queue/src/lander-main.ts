@@ -1,6 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
+import { LanderBudget } from './lander-budget.ts'
 import { LanderDerived } from './lander-derived.ts'
 import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
@@ -9,41 +10,8 @@ import { LanderTestLog } from './lander-test-log.ts'
 import { LanderTriage } from './lander-triage.ts'
 
 /**
- * `node plugins/integration-queue/src/lander-main.ts <command> <log>...`, run by `land-git.sh` on the lander
- * (one-landing-path P16, the lander's TypeScript port):
- *
- *   failing-ids <log>      the failing test ids, one per line, sorted
- *   ran-files <log>...     the test files the logs ran, one per line, sorted; a missing log adds nothing
- *   complete <log>         exit 0 when vitest printed its summary, else 1
- *   kr-drop-passed <known reds> <log>...
- *                          drop the known reds whose file ran in the logs without that test failing; no file, no change
- *   repro <gate> <gates dir> <reds> <max workers> <sha> [<test file>...]
- *                          `<sha> <command>` that reruns each red step after an install, or nothing
- *   log-tail <gate> <gates dir> <reds>
- *                          the last 40 lines of the red steps' logs, colors stripped
- *   kr-reds <known reds>   the red ids whose test file still exists (relative to the working directory), one per line
- *   kr-for-main <known reds> <main sha> <time>
- *                          start the list over for a new main, carrying the reds whose file still exists
- *   kr-unchecked <known reds> <failing ids>
- *                          the failing ids' files nothing checked on this main, one per line
- *   kr-record <known reds> <record answers>
- *                          mark the files main-check answered green or red checked; print the ones it could not answer
- *   kr-rerun <known reds> <log> <test file>...
- *                          after a finished rerun on main: drop what passed, mark the files checked, add the reds
- *   kr-main-reds <known reds> <record answers>
- *                          the reds main owns: a red whose file main-check ran green is not one
- *   known-flaky <flakes> <gates dir> <gate> <cut day> [<test file>...]
- *                          move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky`
- *   triage-new <gates dir> <gate>
- *                          write `<gate>.new`: the `<gate>.failing` ids `reds.main` does not hold
- *   triage-rerun <gates dir> <gate> <rerun exit code>
- *                          read `<gate>-rerun.log`: what failed again stays in `<gate>.new`, the rest goes to `<gate>.flaky`
- *   triage-flakes <gates dir> <gate> <flakes> <time> <line branches>
- *                          append one flakes.txt row per `<gate>.flaky` id
- *   triage-verdict <gates dir> <gate> <strict 0|1>
- *                          print the notes of a gate triage passes; exit 1 when it does not pass
- *   derived-owned <gates dir>
- *                          exit 0 when the only red steps are the generated output derived_fix repairs, else 1
+ * `node plugins/integration-queue/src/lander-main.ts <command> <arg>...`, run by `land-git.sh` on the lander
+ * (one-landing-path P16, the lander's TypeScript port). The README's "The lander CLI" lists every command.
  */
 
 /** A command line this tool cannot read: exit 64, as the shell's usage errors. */
@@ -244,6 +212,72 @@ const logTail = Effect.fn('lander log tail')(function* (input: { readonly gate: 
   return LanderRefusal.logTail({ logs })
 })
 
+const budgetSlow = Effect.fn('lander budget slow')(function* (input: {
+  readonly results: string
+  readonly maxSeconds: number
+  readonly gates: string
+  readonly files: ReadonlyArray<string>
+}) {
+  const split = LanderBudget.dropSlow({ durations: LanderBudget.durationsOf(yield* readLog(input.results)), maxSeconds: input.maxSeconds, files: input.files })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'slow.files' }), lines: split.slow })
+
+  return split.kept
+})
+
+const budgetFull = Effect.fn('lander budget full')(function* (input: {
+  readonly results: string
+  readonly gates: string
+  readonly guards: string
+  readonly budgetSeconds: number
+  readonly maxFiles: number
+  readonly overheadSeconds: number
+  readonly unknownCost: number
+  readonly changed: string
+  readonly files: ReadonlyArray<string>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const full = LanderBudget.full({
+    durations: LanderBudget.durationsOf(yield* readLog(input.results)),
+    budgetSeconds: input.budgetSeconds,
+    maxFiles: input.maxFiles,
+    overheadSeconds: input.overheadSeconds,
+    unknownCost: input.unknownCost,
+    always: [...(yield* readLines(input.guards)), ...input.changed.split(' ').filter(file => file !== '')],
+    slow: yield* readLines(yield* gateFile({ gates: input.gates, name: 'slow.files' })),
+    files: input.files,
+  })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'deferred.full' }), lines: full.deferred })
+  const unknownFile = yield* gateFile({ gates: input.gates, name: 'deferred.unknown' })
+  if (full.unknown === undefined) yield* fs.remove(unknownFile, { force: true })
+  else yield* writeLines({ file: unknownFile, lines: [full.unknown] })
+
+  return full.kept
+})
+
+const budgetNote = Effect.fn('lander budget note')(function* (input: { readonly gates: string; readonly unknownCost: number; readonly budgetSeconds: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const unknownFile = yield* gateFile({ gates: input.gates, name: 'deferred.unknown' })
+  const unknown = (yield* fs.exists(unknownFile)) ? (yield* readLog(unknownFile)).replace(/\s/g, '') : undefined
+
+  return LanderBudget.fullNote({
+    deferred: yield* readLines(yield* gateFile({ gates: input.gates, name: 'deferred.full' })),
+    unknown,
+    unknownCost: input.unknownCost,
+    budgetSeconds: input.budgetSeconds,
+  })
+})
+
+const floorSplit = Effect.fn('lander floor split')(function* (input: {
+  readonly gates: string
+  readonly guards: string
+  readonly changed: string
+  readonly files: ReadonlyArray<string>
+}) {
+  const split = LanderBudget.floorSplit({ always: [...input.guards.split('\n'), ...input.changed.split(' ')], files: input.files })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'floor.files' }), lines: split.floor })
+  yield* writeLines({ file: yield* gateFile({ gates: input.gates, name: 'extra.files' }), lines: split.extra })
+})
+
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
 
 const program = Effect.gen(function* () {
@@ -303,13 +337,37 @@ const program = Effect.gen(function* () {
 
     return yield* new LanderRefused({ gate: 'derived', hint: 'A red step derived_fix does not own refuses the line: fix it.' })
   }
+  if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
+  if (command === 'budget-full') {
+    const [budget = '', maxFiles = '', overhead = '', unknownCost = '', changed = '', ...files] = rest
+
+    return yield* printLines(
+      yield* budgetFull({
+        results: first,
+        gates: second,
+        guards: third,
+        budgetSeconds: Number(budget),
+        maxFiles: Number(maxFiles) || 0,
+        overheadSeconds: Number(overhead) || 0,
+        unknownCost: Number(unknownCost) || 0,
+        changed,
+        files,
+      }),
+    )
+  }
+  if (command === 'budget-note') {
+    const note = yield* budgetNote({ gates: first, unknownCost: Number(second) || 0, budgetSeconds: third })
+
+    return yield* Console.log(note)
+  }
+  if (command === 'floor-split') return yield* floorSplit({ gates: first, guards: second, changed: third, files: rest })
   if (command === 'kr-drop-passed') return yield* dropPassed({ file: first, logs: logs.slice(1) })
   if (command === 'kr-reds') return yield* printLines(yield* carriedReds(first))
   if (command === 'failing-ids') return yield* printLines(LanderTestLog.failingIds(yield* readLog(first)))
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, derived-owned, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, derived-owned, budget-slow, budget-full, budget-note, floor-split, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

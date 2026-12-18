@@ -289,6 +289,54 @@ queue, or when it touches none of X's inputs. Any other line moves to the ledger
 first, when a later sha ran its red files green, and dispatches anyway after `LANDQ_HOLD_MAX` seconds (7200) with a note.
 A line whose files no lander can answer, or a red file the test map does not know, holds.
 
+### The lander CLI
+
+`land-git.sh` hands its decisions to `node plugins/integration-queue/src/lander-main.ts <command> <arg>...`
+(one-landing-path P16). A missing input file reads as empty.
+
+```text
+failing-ids <log>      the failing test ids, one per line, sorted
+ran-files <log>...     the test files the logs ran, one per line, sorted; a missing log adds nothing
+complete <log>         exit 0 when vitest printed its summary, else 1
+kr-drop-passed <known reds> <log>...
+                       drop the known reds whose file ran in the logs without that test failing; no file, no change
+repro <gate> <gates dir> <reds> <max workers> <sha> [<test file>...]
+                       `<sha> <command>` that reruns each red step after an install, or nothing
+log-tail <gate> <gates dir> <reds>
+                       the last 40 lines of the red steps' logs, colors stripped
+kr-reds <known reds>   the red ids whose test file still exists (relative to the working directory), one per line
+kr-for-main <known reds> <main sha> <time>
+                       start the list over for a new main, carrying the reds whose file still exists
+kr-unchecked <known reds> <failing ids>
+                       the failing ids' files nothing checked on this main, one per line
+kr-record <known reds> <record answers>
+                       mark the files main-check answered green or red checked; print the ones it could not answer
+kr-rerun <known reds> <log> <test file>...
+                       after a finished rerun on main: drop what passed, mark the files checked, add the reds
+kr-main-reds <known reds> <record answers>
+                       the reds main owns: a red whose file main-check ran green is not one
+known-flaky <flakes> <gates dir> <gate> <cut day> [<test file>...]
+                       move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky`
+triage-new <gates dir> <gate>
+                       write `<gate>.new`: the `<gate>.failing` ids `reds.main` does not hold
+triage-rerun <gates dir> <gate> <rerun exit code>
+                       read `<gate>-rerun.log`: what failed again stays in `<gate>.new`, the rest goes to `<gate>.flaky`
+triage-flakes <gates dir> <gate> <flakes> <time> <line branches>
+                       append one flakes.txt row per `<gate>.flaky` id
+triage-verdict <gates dir> <gate> <strict 0|1>
+                       print the notes of a gate triage passes; exit 1 when it does not pass
+derived-owned <gates dir>
+                       exit 0 when the only red steps are the generated output derived_fix repairs, else 1
+budget-slow <results.json> <max seconds> <gates dir> <test file>...
+                       print the files recorded at most that long; write the others to `slow.files`
+budget-full <results.json> <gates dir> <guards file> <budget> <max files> <overhead> <unknown cost> <changed> <file>...
+                       print what a bounded gate runs; write `deferred.full` and `deferred.unknown`
+budget-note <gates dir> <unknown cost> <budget>
+                       the `; untested N …` clause of a bounded gate, or an empty line
+floor-split <gates dir> <guards> <changed> <test file>...
+                       write `floor.files` (the guards and the line's tests among them) and `extra.files`
+```
+
 ## The post-merge backstop (X1)
 
 X1 moves only checks whose red M1 can scope by dependency: the single moved-check plan is
