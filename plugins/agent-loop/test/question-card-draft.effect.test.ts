@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
@@ -40,15 +41,15 @@ describe('the question card draft', () => {
       globalThis.localStorage.clear()
       const first = yield* loaded(question())
       first
-        .click(Locator.attr('data-question-choice', 'Yes'))
+        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Yes' }))
         .type(Locator.attr('aria-label', 'Your answer'), 'next week')
         .expect(Locator.attr('data-question-choice', 'Yes'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .toHaveAttribute('aria-checked', 'true')
 
       const refreshed = yield* loaded(question())
       refreshed
         .expect(Locator.attr('data-question-choice', 'Yes'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .toHaveAttribute('aria-checked', 'true')
         .click(Locator.attr('data-question-submit', 'q-1'))
         .expectHas(AnswerQuestion.make({ id: 'q-1', draft: { selected: ['Yes'], custom: 'next week' } }))
         .resolve(

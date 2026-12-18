@@ -1,5 +1,8 @@
 import type { Html } from '@effect/ui/html'
+import { Checkbox, RadioGroup } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
+import { choiceMark } from '@notrecode/web-plugin/choice-mark'
+import { classes } from '@notrecode/web-plugin/design'
 import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { Ui } from '@notrecode/web-plugin/parts'
@@ -63,7 +66,7 @@ interface ActionsOptions<M> {
 
 const styles = {
   area: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  /** The radios, one 32 px row each on a pointer (44 on touch), with no gap: a list, not separate buttons. */
+  /** The choices, one 32 px row each on a pointer (44 on touch), with no gap: a list, not separate buttons. */
   choices: css.class({ display: 'flex', flexDirection: 'column', gap: 0 }),
   choice: css.class({
     display: 'flex',
@@ -86,33 +89,17 @@ const styles = {
     borderColor: 'transparent',
     backgroundColor: 'transparent',
     _hover: { backgroundColor: 'bg-hover' },
-    '&[aria-pressed="true"]': { borderColor: 'accent', backgroundColor: 'bg-raised' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
     phone: { minHeight: '44px' },
   }),
-  /** A ring for one choice, a square for several, filled with the accent once picked. */
-  dot: css.class({
-    flex: 'none',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '14px',
-    height: '14px',
-    marginTop: 0.25,
-    borderWidth: '1.5px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'full',
-    '&[data-multi="true"]': { borderRadius: 'xs' },
-    '&[data-on="true"]': { borderWidth: '5px', borderColor: 'accent' },
-    '&[data-multi="true"][data-on="true"]': { borderWidth: '7px' },
-  }),
+  /** The kit's radio or check mark, on the label's first line. */
+  mark: css.class({ marginTop: 0.25 }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   labelRow: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }),
   label: css.class({ fontSize: 'sm', color: 'fg' }),
   note: css.class({ fontSize: '2xs', color: 'fg-muted' }),
-  /** A choice's Markdown description under its row, on the label's edge (the 14 px mark and its 12 px gap). */
-  blockNote: css.class({ paddingInlineStart: '26px', fontSize: 'xs', color: 'fg-muted' }),
+  /** A choice's Markdown description under its row, on the label's edge (the 16 px mark and its 12 px gap). */
+  blockNote: css.class({ paddingInlineStart: '28px', fontSize: 'xs', color: 'fg-muted' }),
   preview: css.class({
     display: 'block',
     boxSizing: 'border-box',
@@ -284,62 +271,107 @@ export class QuestionAnswer {
             .attr('data-question-html', ''),
     )
 
+  /** One choice's row as a kit radio or checkbox (`element`, its indicator inside), then its block note and preview. */
+  static readonly choiceRow = <M, Row>(
+    h: Html.H<M>,
+    options: { readonly id: string; readonly option: AnswerOption; readonly row: (button: ReturnType<Html.H<M>['button']['attr']>) => Row },
+  ) => {
+    const { option } = options
+    const description = option.description ?? ''
+    const below = blockMarkdown.test(description)
+    const describedBy = `question-choice-note:${options.id}:${option.label}`
+    return [
+      options.row(
+        h.button
+          .key(option.label)
+          .attr('type', 'button')
+          .attr('data-question-choice', option.label)
+          .attr('data-recommended', option.recommended ? '' : undefined)
+          .attr('aria-describedby', below ? describedBy : undefined)
+          .class(styles.choice),
+      ),
+      ...(below
+        ? [
+            h.div
+              .key(`note:${option.label}`)
+              .attr('id', describedBy)
+              .attr('data-question-choice-note', option.label)
+              .class(styles.blockNote)
+              .children(...QuestionAnswer.rich(h, { text: description, label: `Preview: ${option.label}` })),
+          ]
+        : []),
+      ...(option.preview === null
+        ? []
+        : [QuestionAnswer.preview(h, { html: option.preview, label: `Preview: ${option.label}`, choice: true }).key(`preview:${option.label}`)]),
+    ]
+  }
+
+  /** A choice's words beside its mark: the label, the Recommended badge, and a one-line description. */
+  static readonly choiceBody = <M>(h: Html.H<M>, option: AnswerOption) => {
+    const description = option.description ?? ''
+    return h.span
+      .class(styles.body)
+      .children(
+        h.span
+          .class(styles.labelRow)
+          .children(
+            h.span.class(styles.label).children(option.label),
+            ...(option.recommended ? [h.span.class(Ui.badgeTones.accent).attr('data-question-recommended', '').children('Recommended')] : []),
+          ),
+        ...(description === '' || blockMarkdown.test(description) ? [] : [h.span.class(styles.note).children(...InlineMarkdown(h, description))]),
+      )
+  }
+
+  /** The choices: one kit `RadioGroup` for a single answer, a kit `Checkbox` per choice for several. */
+  static readonly choices = <M>(h: Html.H<M>, options: BodyOptions<M>) =>
+    options.multiSelect
+      ? h.div
+          .class(styles.choices)
+          .attr('role', 'group')
+          .attr('aria-label', 'Choices')
+          .children(
+            ...options.options.flatMap(option =>
+              QuestionAnswer.choiceRow(h, {
+                id: options.id,
+                option,
+                row: button =>
+                  Checkbox(h, {
+                    key: `choice:${options.id}:${option.label}`,
+                    props: { checked: options.draft.selected.includes(option.label) },
+                    onEmit: { Toggled: () => options.onChoice(option.label) },
+                    view: checkbox =>
+                      checkbox
+                        .root(button)
+                        .children(checkbox.indicator(h.span.class(classes(choiceMark.box, styles.mark))), QuestionAnswer.choiceBody(h, option)),
+                  }),
+              }),
+            ),
+          )
+      : RadioGroup(h, {
+          key: `choices:${options.id}`,
+          props: { value: options.draft.selected[0] ?? null, items: options.options.map(option => ({ value: option.label })) },
+          onEmit: { Picked: ({ value }) => options.onChoice(value) },
+          view: group =>
+            group.root(h.div.class(styles.choices).attr('aria-label', 'Choices')).children(
+              ...options.options.flatMap(option =>
+                QuestionAnswer.choiceRow(h, {
+                  id: options.id,
+                  option,
+                  row: button =>
+                    group
+                      .radio({ element: button, value: option.label })
+                      .children(
+                        group.indicator({ element: h.span.class(classes(choiceMark.radio, styles.mark)), value: option.label, keepMounted: true }),
+                        QuestionAnswer.choiceBody(h, option),
+                      ),
+                }),
+              ),
+            ),
+        })
+
   /** The choices, proposal and own-answer field of one question, in order. */
   static readonly body = <M>(h: Html.H<M>, options: BodyOptions<M>) => [
-    h.div
-      .class(styles.choices)
-      .attr('role', 'group')
-      .attr('aria-label', 'Choices')
-      .children(
-        ...options.options.flatMap(option => {
-          const pressed = options.draft.selected.includes(option.label)
-          const description = option.description ?? ''
-          const below = blockMarkdown.test(description)
-          const describedBy = `question-choice-note:${options.id}:${option.label}`
-          return [
-            h.button
-              .key(option.label)
-              .attr('type', 'button')
-              .attr('aria-pressed', pressed ? 'true' : 'false')
-              .attr('data-question-choice', option.label)
-              .attr('data-recommended', option.recommended ? '' : undefined)
-              .attr('aria-describedby', below ? describedBy : undefined)
-              .class(styles.choice)
-              .on('click', () => options.onChoice(option.label))
-              .children(
-                h.span
-                  .class(styles.dot)
-                  .attr('data-multi', options.multiSelect ? 'true' : 'false')
-                  .attr('data-on', pressed ? 'true' : 'false')
-                  .attr('aria-hidden', 'true'),
-                h.span
-                  .class(styles.body)
-                  .children(
-                    h.span
-                      .class(styles.labelRow)
-                      .children(
-                        h.span.class(styles.label).children(option.label),
-                        ...(option.recommended ? [h.span.class(Ui.badgeTones.accent).attr('data-question-recommended', '').children('Recommended')] : []),
-                      ),
-                    ...(description === '' || below ? [] : [h.span.class(styles.note).children(...InlineMarkdown(h, description))]),
-                  ),
-              ),
-            ...(below
-              ? [
-                  h.div
-                    .key(`note:${option.label}`)
-                    .attr('id', describedBy)
-                    .attr('data-question-choice-note', option.label)
-                    .class(styles.blockNote)
-                    .children(...QuestionAnswer.rich(h, { text: description, label: `Preview: ${option.label}` })),
-                ]
-              : []),
-            ...(option.preview === null
-              ? []
-              : [QuestionAnswer.preview(h, { html: option.preview, label: `Preview: ${option.label}`, choice: true }).key(`preview:${option.label}`)]),
-          ]
-        }),
-      ),
+    QuestionAnswer.choices(h, options),
     options.proposal !== null &&
       h.div.class(styles.proposal).children(
         h.p.class(styles.proposalText).children(options.proposal.text),

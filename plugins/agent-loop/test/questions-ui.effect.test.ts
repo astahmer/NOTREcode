@@ -1,6 +1,7 @@
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
@@ -470,10 +471,10 @@ describe('Questions panel', () => {
         .expect(Locator.text('Choose an option or type an answer'))
         .toBeAbsent()
         .expect(Locator.attr('data-question-choice', 'no'))
-        .toHaveAttribute('aria-pressed', 'false')
-        .click(Locator.attr('data-question-choice', 'no'))
+        .toHaveAttribute('aria-checked', 'false')
+        .childEmit(RadioGroup, 'choices:q:bbbbbbbb', RadioGroupEvents.Picked({ value: 'no' }))
         .expect(Locator.attr('data-question-choice', 'no'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .toHaveAttribute('aria-checked', 'true')
         .expect(Locator.attr('data-question-submit', 'q:bbbbbbbb'))
         .toHaveAttribute('disabled', false)
         .click(Locator.attr('data-question-submit', 'q:bbbbbbbb'))

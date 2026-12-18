@@ -1,5 +1,6 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
@@ -75,7 +76,7 @@ describe('the question card', () => {
         .expect(Locator.attr('data-question-submit', 'q-1'))
         .toHaveAttribute('disabled', '')
         .expect(Locator.attr('data-question-choice', 'Yes'))
-        .toHaveAttribute('aria-pressed', 'false')
+        .toHaveAttribute('aria-checked', 'false')
         // A choice's own preview draws in a sandboxed frame with no network, themed with the page's tokens.
         .expect(Locator.attr('data-choice-preview'))
         .toHaveCount(2)
@@ -83,9 +84,9 @@ describe('the question card', () => {
         .toHaveAttribute('sandbox', 'allow-scripts')
         .expect(Locator.attr('aria-label', 'Preview: Yes'))
         .toHaveAttribute('srcdoc', /default-src 'none'.*--notre-color-bg:/su)
-        .click(Locator.attr('data-question-choice', 'Yes'))
+        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Yes' }))
         .expect(Locator.attr('data-question-choice', 'Yes'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .toHaveAttribute('aria-checked', 'true')
         .expect(Locator.attr('data-question-submit', 'q-1'))
         .toHaveAttribute('disabled', false)
         .click(Locator.attr('data-question-submit', 'q-1'))
@@ -137,10 +138,13 @@ describe('the question card', () => {
     Effect.gen(function* () {
       const first = yield* loaded(question())
       const second = yield* loaded(question({ id: 'q-2', question: 'Tag the release?' }))
-      first.click(Locator.attr('data-question-choice', 'Yes')).expect(Locator.attr('data-question-choice', 'Yes')).toHaveAttribute('aria-pressed', 'true')
+      first
+        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Yes' }))
+        .expect(Locator.attr('data-question-choice', 'Yes'))
+        .toHaveAttribute('aria-checked', 'true')
       second
         .expect(Locator.attr('data-question-choice', 'Yes'))
-        .toHaveAttribute('aria-pressed', 'false')
+        .toHaveAttribute('aria-checked', 'false')
         .expect(Locator.attr('data-question-submit', 'q-2'))
         .toHaveAttribute('disabled', '')
       second
@@ -182,7 +186,9 @@ describe('the question card', () => {
         .toHaveAttribute('disabled', '')
         .expect(Locator.attr('data-question-submit'))
         .toBeAbsent()
-        .click(Locator.attr('data-question-choice', 'SQLite'))
+        .expect(Locator.attr('data-question-choice', 'SQLite'))
+        .toHaveAttribute('role', 'radio')
+        .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'SQLite' }))
         .expect(Locator.attr('data-question-next', 'q-1'))
         .toHaveAttribute('disabled', false)
         .click(Locator.attr('data-question-next', 'q-1'))
@@ -192,8 +198,12 @@ describe('the question card', () => {
         .toHaveText('Runtime')
         .expect(Locator.attr('data-question-submit', 'q-2'))
         .toHaveAttribute('disabled', '')
-        .click(Locator.attr('data-question-choice', 'Node'))
-        .click(Locator.attr('data-question-choice', 'Bun'))
+        .childEmit(Checkbox, 'choice:q-2:Node', CheckboxEvents.Toggled({ checked: true }))
+        .childEmit(Checkbox, 'choice:q-2:Bun', CheckboxEvents.Toggled({ checked: true }))
+        .expect(Locator.attr('data-question-choice', 'Bun'))
+        .toHaveAttribute('role', 'checkbox')
+        .expect(Locator.attr('data-question-choice', 'Bun'))
+        .toHaveAttribute('aria-checked', 'true')
         .expect(Locator.attr('data-question-submit', 'q-2'))
         .toHaveAttribute('disabled', false)
         .click(Locator.attr('data-question-submit', 'q-2'))
@@ -367,11 +377,11 @@ describe('a question rendered rich, recommended and gathered', () => {
         .toHaveText('1 / 2')
         .expect(Locator.attr('data-question-origin', 't-child'))
         .toHaveText('Subagent · Migrate the schema')
-        .click(Locator.attr('data-question-choice', 'Drop'))
+        .childEmit(RadioGroup, 'choices:q-sub', RadioGroupEvents.Picked({ value: 'Drop' }))
         .click(Locator.attr('data-question-next', 'q-sub'))
         .expect(Locator.attr('data-question-origin'))
         .toBeAbsent()
-        .click(Locator.attr('data-question-choice', 'Yes'))
+        .childEmit(RadioGroup, 'choices:q-own', RadioGroupEvents.Picked({ value: 'Yes' }))
         .click(Locator.attr('data-question-submit', 'q-own'))
         .expectHas(
           AnswerQuestions.make({
