@@ -26,6 +26,8 @@ const guest = [
   'presence.setVisibility',
   // Faces on the thread rows (multiplayer M11): only threads the guest may read, so its one thread.
   'presence.overview',
+  // Who is typing (multiplayer M17): the guest's composer says it types in its one thread, and reads who else does there.
+  'presence.typing',
   'participants.get',
   'participants.resolve',
   'participants.set',
