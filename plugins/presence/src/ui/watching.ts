@@ -2,7 +2,6 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
@@ -20,6 +19,7 @@ import {
   type Watcher,
 } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
+import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
 import { BarPress, PresentPage, type PresentBarState } from './present.ts'
 
@@ -57,8 +57,10 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   VisibilitySet: { shareWhere: Schema.Boolean },
   VisibilityFailed: { error: Schema.String },
   PressedFollow: { participant: Schema.String, name: Schema.String },
-  /** `participants.resolve` named the watchers' colours (cobalt, green, ink). */
-  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** `participants.resolve` named the watchers' colours (cobalt, green, ink) and their pictures' hashes (M20). */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** One picture was read (`''`: it could not be, the initials stay). */
+  Pictured: { hash: Schema.String, url: Schema.String },
   /** The page started or stopped following someone (`''`: nobody). */
   FollowingChanged: { participant: Schema.String },
   WidthChanged: { narrow: Schema.Boolean },
@@ -251,13 +253,21 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-wa
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(participantsResolve, { ids }).pipe(
-          Effect.match({
-            onSuccess: answer => WatchingMessage.Colored({ colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])) }),
-            onFailure: () => WatchingMessage.Colored({ colors: {} }),
-          }),
-        )
+      return ({ ids }) => AvatarPictures.resolve(client, ids).pipe(Effect.map(WatchingMessage.Colored))
+    }),
+  )
+}
+
+/** One watcher's picture, read once for the whole page (`avatar-pictures.ts`). */
+export class LoadPicture extends Command.Service<LoadPicture>()('presence-watching/LoadPicture', {
+  args: { hash: Schema.String },
+  success: WatchingMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) => AvatarPictures.load(client, hash).pipe(Effect.map(url => WatchingMessage.Pictured({ hash, url })))
     }),
   )
 }
@@ -275,6 +285,9 @@ const WatchingModel = Schema.Struct({
   /** Each watcher's avatar colour, by participant; `asked` the ids already asked for. */
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** Each watcher's picture hash, and each picture's URL by hash (`''` while it loads or once it failed). */
+  avatars: Schema.Record(Schema.String, Schema.String),
+  pictures: Schema.Record(Schema.String, Schema.String),
   /** Who the page follows (`''`: nobody). */
   following: Schema.String,
   narrow: Schema.Boolean,
@@ -620,6 +633,8 @@ export const WatchingNoDeps = WatchingDef.make({
       error: null,
       colors: {},
       asked: [],
+      avatars: {},
+      pictures: {},
       following,
       narrow: false,
       presenting: PresentPage.now(),
@@ -676,7 +691,13 @@ export const WatchingNoDeps = WatchingDef.make({
     Hidden: $ => ($.model.hidden ? $ : $.evolve({ hidden: true, open: false }).run(Leave.make({ session: $.model.session }))),
     Shown: $ => ($.model.hidden ? $.evolve({ hidden: false }).run(Watch.make({ session: $.model.session, delayMillis: 0, following: $.model.following })) : $),
     Left: $ => $,
-    Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
+    Colored: ($, { colors, avatars }) => {
+      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
+        ...next.hashes.map(hash => LoadPicture.make({ hash })),
+      )
+    },
+    Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     // A hidden tab left the thread: it announces nothing until it is shown again.
     FollowingChanged: ($, { participant }) =>
       $.model.hidden
@@ -877,10 +898,12 @@ export const WatchingNoDeps = WatchingDef.make({
     const tile = (watcher: Watcher, options: { readonly stacked: boolean; readonly ring: boolean; readonly fade: boolean }) => {
       const activity = activityOf(watcher)
       const tone = agentToneOf(watcher)
+      const url = AvatarPictures.urlOf(model, watcher)
       return h.span
         .key(watcher.participant)
         .attr('data-watcher', followIdOf(watcher))
         .attr('data-color', model.colors[watcher.participant] ?? '')
+        .attr('data-photo', url === '' ? undefined : 'on')
         .attr('data-shape', isAgent(watcher) ? 'square' : 'circle')
         .attr('data-tone', tone === null ? undefined : String(tone))
         .attr('data-activity', activity ?? undefined)
@@ -896,6 +919,7 @@ export const WatchingNoDeps = WatchingDef.make({
         )
         .children(
           face(watcher),
+          ...Avatar.photo(h, watcher, url, 'header'),
           ...(activity === null
             ? []
             : [
@@ -1053,7 +1077,17 @@ export const WatchingNoDeps = WatchingDef.make({
 
 export const Watching = WatchingNoDeps.pipe(
   Component.provide(
-    [Watch.layer, Announce.layer, Leave.layer, ReadVisibility.layer, SetVisibility.layer, ResolveColors.layer, PublishPresent.layer, TakeOver.layer],
+    [
+      Watch.layer,
+      Announce.layer,
+      Leave.layer,
+      ReadVisibility.layer,
+      SetVisibility.layer,
+      ResolveColors.layer,
+      PublishPresent.layer,
+      TakeOver.layer,
+      LoadPicture.layer,
+    ],
     {
       local: true,
     },

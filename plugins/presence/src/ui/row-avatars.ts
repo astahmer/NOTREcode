@@ -1,7 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
@@ -9,6 +8,7 @@ import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
 import { type RowWatcher, ThreadPresence } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
+import { AvatarPictures } from './avatar-pictures.ts'
 import { overview } from './overview.ts'
 import { typingSentence, typistsOf } from './typing-words.ts'
 
@@ -28,8 +28,10 @@ export const RowAvatarsMessage = UiSchema.TaggedEnum({
   Configured: { threadId: Schema.String },
   /** This row's part of an overview: null when nobody else is on the thread. */
   Received: { presence: Schema.NullOr(ThreadPresence) },
-  /** `participants.resolve` named the faces' colours (cobalt, green, ink). */
-  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** `participants.resolve` named the faces' colours (cobalt, green, ink) and their pictures' hashes. */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** A picture was read (`''`: it could not be). */
+  Pictured: { hash: Schema.String, url: Schema.String },
 })
 export type RowAvatarsMessage = typeof RowAvatarsMessage.Type
 
@@ -44,7 +46,7 @@ export class Configure extends Command.Service<Configure>()('presence-row-avatar
   )
 }
 
-/** The colours of the faces named here; a profile with none, or a refused read, leaves the quiet grey. */
+/** The colours and pictures of the faces named here; a profile with none, or a refused read, leaves the quiet grey. */
 export class ResolveColors extends Command.Service<ResolveColors>()('presence-row-avatars/ResolveColors', {
   args: { ids: Schema.Array(Schema.String) },
   success: RowAvatarsMessage,
@@ -53,14 +55,21 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-ro
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(participantsResolve, { ids }).pipe(
-          Effect.match({
-            onSuccess: answer =>
-              RowAvatarsMessage.Colored({ colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])) }),
-            onFailure: () => RowAvatarsMessage.Colored({ colors: {} }),
-          }),
-        )
+      return ({ ids }) => AvatarPictures.resolve(client, ids).pipe(Effect.map(RowAvatarsMessage.Colored))
+    }),
+  )
+}
+
+/** One face's picture, read once for the whole page (`avatar-pictures.ts`). */
+export class LoadPicture extends Command.Service<LoadPicture>()('presence-row-avatars/LoadPicture', {
+  args: { hash: Schema.String },
+  success: RowAvatarsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) => AvatarPictures.load(client, hash).pipe(Effect.map(url => RowAvatarsMessage.Pictured({ hash, url })))
     }),
   )
 }
@@ -101,6 +110,9 @@ const Model = Schema.Struct({
   /** Each face's colour, by participant; `asked` the ids already asked for. */
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** Each face's picture hash, by participant, and each picture's URL by hash (`''` while it loads, or when it failed). */
+  avatars: Schema.Record(Schema.String, Schema.String),
+  pictures: Schema.Record(Schema.String, Schema.String),
 })
 
 const Def = Html.component({ name: 'PresenceRowAvatars', model: Model, message: RowAvatarsMessage, events: IslandEvents })
@@ -115,7 +127,7 @@ const namesOf = (presence: ThreadPresence) => {
 }
 
 export const RowAvatarsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', presence: null, colors: {}, asked: [] }).run(Configure.make()),
+  init: $ => $.set({ threadId: '', presence: null, colors: {}, asked: [], avatars: {}, pictures: {} }).run(Configure.make()),
   subscriptions: $ => ($.model.threadId === '' ? [] : [Subscription.make('presence-row', $.model.threadId, watch)]),
   update: {
     Configured: ($, { threadId }) => $.evolve({ threadId }),
@@ -123,7 +135,13 @@ export const RowAvatarsNoDeps = Def.make({
       const colors = Avatar.unasked(presence?.watchers ?? [], $.model.asked)
       return $.evolve({ presence, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
-    Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
+    Colored: ($, { colors, avatars }) => {
+      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
+        ...next.hashes.map(hash => LoadPicture.make({ hash })),
+      )
+    },
+    Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
   },
   view: (h, model) => {
     const presence = model.presence
@@ -136,7 +154,7 @@ export const RowAvatarsNoDeps = Def.make({
     const face = (watcher: RowWatcher) => {
       const glyph = watcher.agent?.glyph ?? ''
       if (isMask(glyph)) return h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.row)).attr('data-glyph', glyph).attr('aria-hidden', 'true')
-      return watcher.agent === null ? Avatar.initials(watcher) : watcher.agent.name.slice(0, 1).toUpperCase()
+      return watcher.agent === null ? Avatar.initialsAt(watcher, 'row') : watcher.agent.name.slice(0, 1).toUpperCase()
     }
     return h.span
       .attr('data-presence', 'row')
@@ -151,6 +169,7 @@ export const RowAvatarsNoDeps = Def.make({
             .attr('data-watcher', watcher.participant)
             .attr('data-color', model.colors[watcher.participant] ?? '')
             .attr('data-shape', Avatar.isAgent(watcher) ? 'square' : 'circle')
+            .attr('data-photo', AvatarPictures.urlOf(model, watcher) === '' ? undefined : 'on')
             .attr('data-typing', watcher.typing === true ? 'on' : undefined)
             .attr('aria-hidden', 'true')
             .class(
@@ -162,7 +181,11 @@ export const RowAvatarsNoDeps = Def.make({
                 Avatar.fillOf(watcher, model.colors[watcher.participant]),
               ),
             )
-            .children(face(watcher), ...(watcher.typing === true ? [h.span.attr('data-part', 'presence-typing').class(styles.typing)] : [])),
+            .children(
+              face(watcher),
+              ...Avatar.photo(h, watcher, AvatarPictures.urlOf(model, watcher), 'row'),
+              ...(watcher.typing === true ? [h.span.attr('data-part', 'presence-typing').class(styles.typing)] : []),
+            ),
         ),
         ...(extra > 0
           ? [
@@ -178,6 +201,6 @@ export const RowAvatarsNoDeps = Def.make({
 })
 
 /** The avatars on Effect UI: each row reads its own thread (`local`). */
-export const RowAvatars = RowAvatarsNoDeps.pipe(Component.provide([Configure.layer, ResolveColors.layer], { local: true }))
+export const RowAvatars = RowAvatarsNoDeps.pipe(Component.provide([Configure.layer, ResolveColors.layer, LoadPicture.layer], { local: true }))
 
 export default { component: RowAvatars, events: IslandEvents } satisfies IslandModule

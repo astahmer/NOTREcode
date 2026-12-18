@@ -2,7 +2,6 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
@@ -10,6 +9,7 @@ import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Record, Schema, Stream } from 'effect'
 import { presenceChanged, PresenceView, presenceWhereabouts, Watcher, Whereabouts } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
+import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
 
 /**
@@ -51,8 +51,10 @@ export const ReadingMarksMessage = UiSchema.TaggedEnum({
   AgentMoved: { where: Whereabouts },
   /** The clock, while a person is marked here: a still mark dims, then goes. */
   Ticked: { now: Schema.Number },
-  /** `participants.resolve` named the readers' colours (cobalt, green, ink). */
-  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** `participants.resolve` named the readers' colours (cobalt, green, ink) and their pictures' hashes (M20). */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** One picture was read (`''`: it could not be, the initial stays). */
+  Pictured: { hash: Schema.String, url: Schema.String },
   /** The page started or stopped following someone (`''`: nobody). */
   FollowingChanged: { participant: Schema.String },
   Hidden: {},
@@ -94,14 +96,21 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-re
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(participantsResolve, { ids }).pipe(
-          Effect.match({
-            onSuccess: answer =>
-              ReadingMarksMessage.Colored({ colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])) }),
-            onFailure: () => ReadingMarksMessage.Colored({ colors: {} }),
-          }),
-        )
+      return ({ ids }) => AvatarPictures.resolve(client, ids).pipe(Effect.map(ReadingMarksMessage.Colored))
+    }),
+  )
+}
+
+/** One reader's picture, read once for the whole page (`avatar-pictures.ts`). */
+export class LoadPicture extends Command.Service<LoadPicture>()('presence-reading-marks/LoadPicture', {
+  args: { hash: Schema.String },
+  success: ReadingMarksMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) => AvatarPictures.load(client, hash).pipe(Effect.map(url => ReadingMarksMessage.Pictured({ hash, url })))
     }),
   )
 }
@@ -167,6 +176,9 @@ const Model = Schema.Struct({
   hidden: Schema.Boolean,
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** Each reader's picture hash, and each picture's URL by hash (`''` while it loads or once it failed). */
+  avatars: Schema.Record(Schema.String, Schema.String),
+  pictures: Schema.Record(Schema.String, Schema.String),
   /** The list of everyone here ("+N", the phone's stripe) is open. */
   open: Schema.Boolean,
 })
@@ -383,6 +395,8 @@ export const ReadingMarksNoDeps = Def.make({
       hidden: false,
       colors: {},
       asked: [],
+      avatars: {},
+      pictures: {},
       open: false,
     }).run(Configure.make()),
   subscriptions: ({ model }) => [
@@ -434,7 +448,13 @@ export const ReadingMarksNoDeps = Def.make({
       return $.evolve({ calls: anchor === null ? others : { ...others, [where.participant]: anchor } })
     },
     Ticked: ($, { now }) => $.evolve({ now: Math.max($.model.now, now) }),
-    Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
+    Colored: ($, { colors, avatars }) => {
+      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
+        ...next.hashes.map(hash => LoadPicture.make({ hash })),
+      )
+    },
+    Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     FollowingChanged: ($, { participant }) => $.evolve({ following: participant }),
     Hidden: $ => $.evolve({ hidden: true, open: false }),
     Shown: $ => $.evolve({ hidden: false }),
@@ -465,9 +485,11 @@ export const ReadingMarksNoDeps = Def.make({
       if (isMask(glyph)) return h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.mark)).attr('data-glyph', glyph).attr('aria-hidden', 'true')
       return watcher.agent === null ? Avatar.initials(watcher).slice(0, 1) : watcher.agent.name.slice(0, 1).toUpperCase()
     }
-    const face = (mark: Mark) =>
-      h.span
+    const face = (mark: Mark) => {
+      const url = AvatarPictures.urlOf(model, mark.watcher)
+      return h.span
         .attr('data-part', 'face')
+        .attr('data-photo', url === '' ? undefined : 'on')
         .attr('aria-hidden', 'true')
         .class(
           classes(
@@ -479,7 +501,8 @@ export const ReadingMarksNoDeps = Def.make({
             Avatar.fillOf(mark.watcher, model.colors[mark.watcher.participant]),
           ),
         )
-        .children(initial(mark.watcher))
+        .children(initial(mark.watcher), ...Avatar.photo(h, mark.watcher, url, 'mark'))
+    }
     const pressOf = (mark: Mark) => ReadingMarksMessage.Pressed({ participant: mark.follow, name: Avatar.labelOf(mark.watcher) })
     const button = (mark: Mark, index: number) =>
       h.button
@@ -588,6 +611,6 @@ export const ReadingMarksNoDeps = Def.make({
 })
 
 /** The marks on Effect UI: each row reads its own place (`local`). */
-export const ReadingMarks = ReadingMarksNoDeps.pipe(Component.provide([Configure.layer, ResolveColors.layer], { local: true }))
+export const ReadingMarks = ReadingMarksNoDeps.pipe(Component.provide([Configure.layer, ResolveColors.layer, LoadPicture.layer], { local: true }))
 
 export default { component: ReadingMarks, events: IslandEvents } satisfies IslandModule

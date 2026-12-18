@@ -1,4 +1,6 @@
+import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { classes } from '@notrecode/web-plugin/design'
 import { Identity } from '@notrecode/web-plugin/identity'
 import type { RowWatcher } from '../contracts.ts'
 
@@ -6,7 +8,9 @@ import type { RowWatcher } from '../contracts.ts'
  * One avatar's look, shared by the thread header's stack (`watching.ts`), the thread list's rows (`row-avatars.ts`) and
  * the timeline's reading marks (`reading-marks.ts`):
  * people are circles in their profile colour with their initials, agents 6 px-corner squares in their tone with their
- * glyph (D39, D42, D45). A colour not read yet is the quiet grey, never a guess.
+ * glyph (D39, D42, D45). A colour not read yet is the quiet grey, never a guess. A person with a profile picture wears it
+ * inside a ring of their colour (M20): the colour still says who is who, and the initials under it stand in while the
+ * picture loads, when there is none, or when it fails (`avatar-pictures.ts`).
  */
 
 /** What a face needs: who, what it is, and its names. A header watcher and a row watcher both have them. */
@@ -14,6 +18,9 @@ export type Face = Pick<RowWatcher, 'participant' | 'kind' | 'name' | 'agent'>
 
 const personColors = ['cobalt', 'green', 'ink'] as const
 type PersonColor = (typeof personColors)[number]
+
+/** Where a face is drawn: the thread header's 24 px, a row's 20 px, a mark's or a typist's 16 px. */
+export type AvatarSize = 'header' | 'row' | 'mark'
 
 const styles = {
   // A page-coloured ring so an overlap reads, the person's colour as the fill. The size, the ring's width and the weight
@@ -43,11 +50,10 @@ const styles = {
     ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
   },
   /**
-   * DSH's 24 px in the thread header; 20 px on a thread row, the quietest place presence draws (D20). Two initials at the
-   * 11 px minimum text ("MA" in Geist) are 17.5 px wide: the 2 px ring inside the box left a 16 px disc they spilled out
-   * of. A row face wears its 1 px ring outside the box instead (an outline, which follows the radius), the medium weight
-   * and the display tracking, so the whole 20 px disc holds them. 16 px for a reading mark in the timeline's margin (M17)
-   * and a typist on the composer's typing line, which hold one initial and a 1 px ring.
+   * DSH's 24 px in the thread header; 20 px on a thread row, the quietest place presence draws (D20). A row face wears its
+   * 1 px ring outside the box (an outline, which follows the radius), so the whole 20 px disc is the face. 16 px for a
+   * reading mark in the timeline's margin (M17) and a typist on the composer's typing line, with a 1 px ring. Below 24 px a
+   * face holds one initial (M20): two at the 11 px minimum text ("MA" in Geist, 17.5 px) were cramped in 20 px.
    */
   size: {
     header: css.class({ width: '24px', height: '24px', borderWidth: '2px', fontWeight: 'semibold' }),
@@ -67,6 +73,18 @@ const styles = {
     header: css.class({ width: '14px', height: '14px', flex: 'none' }),
     row: css.class({ width: '12px', height: '12px', flex: 'none' }),
     mark: css.class({ width: '10px', height: '10px', flex: 'none' }),
+  },
+  /**
+   * The picture over the initials, inset so the person's colour shows around it as a ring (Slack's and Linear's coloured
+   * ring on a photo): who is who still reads by colour, and the follow frame's colour still matches the face. Absolute,
+   * so the box keeps its size whether the picture is there or not; `alt=""` with a failed load draws nothing, never a
+   * broken-image icon, and the initials under it show.
+   */
+  photo: css.class({ position: 'absolute', borderRadius: 'full', objectFit: 'cover', pointerEvents: 'none', userSelect: 'none' }),
+  photoInset: {
+    header: css.class({ top: '1.5px', left: '1.5px', width: 'calc(100% - 3px)', height: 'calc(100% - 3px)' }),
+    row: css.class({ top: '1.5px', left: '1.5px', width: 'calc(100% - 3px)', height: 'calc(100% - 3px)' }),
+    mark: css.class({ top: '1px', left: '1px', width: 'calc(100% - 2px)', height: 'calc(100% - 2px)' }),
   },
 }
 
@@ -88,6 +106,15 @@ export class Avatar {
     const [first = '?', second] = words
     return (second === undefined ? first.slice(0, 2) : `${first.slice(0, 1)}${second.slice(0, 1)}`).toUpperCase()
   }
+
+  /** The initials a face of this size holds: two from 24 px, one (the name's first letter) below. */
+  static readonly initialsAt = (face: Face, size: AvatarSize) => (size === 'header' ? Avatar.initials(face) : Avatar.initials(face).slice(0, 1))
+
+  /** A person's picture over their initials, or nothing (no picture, still loading, failed, or an agent). */
+  static readonly photo = <M>(h: Html.Tags<M>, face: Face, url: string, size: AvatarSize) =>
+    url === '' || Avatar.isAgent(face)
+      ? []
+      : [h.img.attr('src', url).attr('alt', '').attr('draggable', 'false').attr('data-part', 'photo').class(classes(styles.photo, styles.photoInset[size]))]
 
   /** An agent's tone slot: the one it chose, else the hash the agent directory paints its tile with. */
   static readonly agentToneOf = (face: Face) => (face.agent === null ? null : (face.agent.tone ?? Identity.tone(face.agent.id)))
