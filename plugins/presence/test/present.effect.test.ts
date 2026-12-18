@@ -195,6 +195,20 @@ describe('present: the bar everyone else sees', () => {
     s.expect(chip).toBeAbsent()
     hasBar(s, null)
   })
+
+  it('at phone width the shrunk chip keeps Follow and Ignore in the presenter’s colour and names Sam for a screen reader', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([lee, samPresenting]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: { sam: 'green' } }))
+    s.mediaQuery('(max-width: 767px)', true)
+    s.subscription(Subscription.keyOf('present-collapse', ['viewer:sam']), WatchingMessage.Collapsed({ key: 'viewer:sam' }))
+    // The header's room beside the title is small: the name gives way, the presses and the colour stay.
+    s.expect(chip).toHaveAttribute('data-color', 'green')
+    s.expect(chip).toHaveAttribute('aria-label', 'Sam is presenting')
+    s.expect(Locator.attr('data-part', 'present-who')).toBeAbsent()
+    s.expect(Locator.attr('data-part', 'present-follow')).toHaveAttribute('aria-label', 'Follow Sam')
+    s.expect(Locator.attr('data-part', 'present-ignore')).toHaveAttribute('aria-label', 'Ignore Sam’s presentation')
+  })
 })
 
 describe('present: followers stop when the presenter stops (Figma)', () => {
@@ -259,6 +273,15 @@ describe('present: the presenter', () => {
     s.expect(Locator.attr('data-part', 'present-stop')).toHaveAttribute('aria-label', 'Stop presenting')
     s.click(Locator.attr('data-part', 'present-stop'))
     s.expectHas(PublishPresent.make({ on: false }))
+  })
+
+  it('at phone width the shrunk chip keeps the count and Stop, and reads "Presenting, N following" to a screen reader', () => {
+    const { s } = presenting([{ ...sam, following: 'lee' }])
+    s.mediaQuery('(max-width: 767px)', true)
+    s.subscription(Subscription.keyOf('present-collapse', ['presenter']), WatchingMessage.Collapsed({ key: 'presenter' }))
+    s.expect(chip).toHaveAttribute('aria-label', 'Presenting, 1 following')
+    s.expect(Locator.attr('data-part', 'present-count')).toHaveText('1')
+    s.expect(Locator.attr('data-part', 'present-stop')).toHaveText('Stop')
   })
 
   it('Escape ends it; the palette’s Present reaches every chip of the page, alone on the thread too', () => {

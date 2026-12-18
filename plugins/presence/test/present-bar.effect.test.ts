@@ -28,9 +28,9 @@ const show = (s: ReturnType<typeof configured>, role: 'viewer' | 'presenter' | '
   )
 
 describe('present: the bar under the header', () => {
-  it('sits at the top of the thread body, before the timeline, so it never covers the composer', () => {
-    assert.strictEqual(presentBar.slot, 'thread.body')
-    assert.deepStrictEqual(presentBar.before, ['core:timeline'])
+  it('sits in the conversation’s row under the header, which never scrolls, so it never covers the composer', () => {
+    assert.strictEqual(presentBar.slot, 'thread.rail')
+    assert.deepStrictEqual(presentBar.before, ['core:rail'])
   })
 
   it('draws nothing until its thread’s chip asks for a bar, and goes when it asks for none', () => {

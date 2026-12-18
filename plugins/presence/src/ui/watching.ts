@@ -409,6 +409,9 @@ const barOf = (model: WatchingModel): PresentBarState | null => {
 const followInput = (participant: string, name: string, color: string | undefined) =>
   color === undefined ? { participant, name } : { participant, name, color }
 
+/** "N following", the presenter's count. */
+const followingOf = (bar: PresentBarState) => `${String(bar.following)} following`
+
 /** Shrinks the bar after `collapseMillis` (owner round: a banner that stays is noise; the chip keeps Stop and Follow). */
 const collapseMillis = 8_000
 
@@ -539,26 +542,31 @@ const styles = {
   presenting: css.class({
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 0.75,
-    marginRight: 0.75,
-    paddingInline: 0.75,
     height: '24px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border',
     borderRadius: 'sm',
-    color: 'fg',
     fontSize: '2xs',
     whiteSpace: 'nowrap',
   }),
+  /** One colour class per chip (an atomic class does not override another): the presenter's, the page's own, or none. */
+  presentPlain: css.class({ borderColor: 'border', color: 'fg' }),
   presentTone: {
     cobalt: css.class({ borderColor: 'accent', color: 'accent' }),
     green: css.class({ borderColor: 'success', color: 'success' }),
     ink: css.class({ borderColor: 'fg', color: 'fg' }),
   },
   presentWho: css.class({ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis' }),
-  /** At phone width the header also holds the title and the avatars: the name gives way, Follow and Ignore stay. */
-  presentWhoNarrow: css.class({ maxWidth: '96px' }),
+  /**
+   * At phone width the header holds the title, this chip and the avatars on one line beside the title's 160 px floor
+   * (`header-measures.ts`, threads), with each press 44 px wide: the words give way and the outline carries the colour,
+   * so Follow and Ignore (or the count and Stop) fit with the avatars in 150 px of a 390 px phone.
+   */
+  presentingWide: css.class({ gap: 0.75, marginRight: 0.75, paddingInline: 0.75 }),
+  presentingNarrow: css.class({ gap: 0.25, marginRight: 0.5, paddingInline: 0.25 }),
+  presentDot: css.class({ display: 'inline-block', flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'currentColor' }),
+  /** The presenter's own chip is in the page's accent, as its bar is. */
+  presentSelf: css.class({ borderColor: 'accent', color: 'accent' }),
   presentMuted: css.class({ color: 'fg-muted' }),
   presentButton: css.class({
     position: 'relative',
@@ -805,22 +813,39 @@ export const WatchingNoDeps = WatchingDef.make({
               .attr('data-role', shrunk.bar.role)
               .attr('data-color', shrunk.bar.color)
               .attr('role', 'status')
-              .class(classes(styles.presenting, isPersonColor(shrunk.bar.color) && styles.presentTone[shrunk.bar.color]))
+              // A phone's header fits its pinned chips beside the title or folds them into the ⋯ (`FitHeader`): there the
+              // chip keeps its presses in the presenter's colour (the presenter's, a dot and the count) and names the rest
+              // for a screen reader.
+              .attr(
+                'aria-label',
+                model.narrow ? (shrunk.bar.role === 'presenter' ? `Presenting, ${followingOf(shrunk.bar)}` : `${shrunk.bar.who} is presenting`) : undefined,
+              )
+              .attr('data-tip', model.narrow && shrunk.bar.role !== 'presenter' ? `${shrunk.bar.who} is presenting` : undefined)
+              .class(
+                classes(
+                  styles.presenting,
+                  model.narrow ? styles.presentingNarrow : styles.presentingWide,
+                  shrunk.bar.role === 'presenter'
+                    ? styles.presentSelf
+                    : isPersonColor(shrunk.bar.color)
+                      ? styles.presentTone[shrunk.bar.color]
+                      : styles.presentPlain,
+                ),
+              )
               .children(
+                ...(model.narrow && shrunk.bar.role === 'presenter' ? [h.span.attr('aria-hidden', 'true').class(styles.presentDot)] : []),
                 ...(shrunk.bar.role === 'presenter'
                   ? [
-                      h.span.attr('data-part', 'present-label').children('Presenting'),
+                      ...(model.narrow ? [] : [h.span.attr('data-part', 'present-label').children('Presenting')]),
                       h.span
                         .attr('data-part', 'present-count')
+                        .attr('aria-hidden', model.narrow ? 'true' : undefined)
                         .class(styles.presentMuted)
-                        .children(`${String(shrunk.bar.following)} following`),
+                        .children(model.narrow ? String(shrunk.bar.following) : followingOf(shrunk.bar)),
                       chipButton('present-stop', 'Stop presenting', 'Stop', 'stop', true),
                     ]
                   : [
-                      h.span
-                        .attr('data-part', 'present-who')
-                        .class(classes(styles.presentWho, model.narrow && styles.presentWhoNarrow))
-                        .children(shrunk.bar.who),
+                      ...(model.narrow ? [] : [h.span.attr('data-part', 'present-who').class(styles.presentWho).children(shrunk.bar.who)]),
                       chipButton('present-follow', `Follow ${shrunk.bar.who}`, 'Follow', 'follow', true),
                       chipButton('present-ignore', `Ignore ${shrunk.bar.who}’s presentation`, '×', 'ignore', false),
                     ]),

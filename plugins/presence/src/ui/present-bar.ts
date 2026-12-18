@@ -8,8 +8,8 @@ import { Avatar } from './avatar.ts'
 import { BarPress, PresentBarState, PresentPage } from './present.ts'
 
 /**
- * Present's bar (M12, spotlight): one 32 px line under the thread's header, at the top of the thread body
- * (`thread.body`, before the timeline), so it never covers the composer. Everyone else reads "Sam is presenting" with
+ * Present's bar (M12, spotlight): one 32 px line under the thread's header, in the conversation's row there
+ * (`thread.rail`'s region, before the rail), so it never scrolls away and never covers the composer. Everyone else reads "Sam is presenting" with
  * Follow and Ignore in Sam's colour; the presenter reads "Presenting · N following" with a Stop that is always in sight
  * (Escape is never the only way out); a Present while someone else presents asks "Take over from Sam?". After 8 s it
  * shrinks to a chip in the header.
@@ -68,6 +68,7 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: 1,
+    flex: 'none',
     boxSizing: 'border-box',
     height: '32px',
     minWidth: 0,
@@ -75,11 +76,9 @@ const styles = {
     paddingRight: 0.5,
     borderLeftWidth: '3px',
     borderLeftStyle: 'solid',
-    borderLeftColor: 'border-strong',
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    backgroundColor: 'bg-muted',
     color: 'fg',
     fontFamily: 'sans',
     fontSize: 'xs',
@@ -87,6 +86,8 @@ const styles = {
   }),
   /** The presenter's own bar is in the page's accent: it is this person's presentation, not someone's colour. */
   self: css.class({ borderLeftColor: 'accent', backgroundColor: 'accent-subtle' }),
+  /** A bar with no colour to wear (one atomic class never overrides another, so each bar takes one of these). */
+  plain: css.class({ borderLeftColor: 'border-strong', backgroundColor: 'bg-muted' }),
   words: css.class({ flex: '1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   who: css.class({ fontWeight: 'medium' }),
   muted: css.class({ color: 'fg-muted' }),
@@ -101,20 +102,17 @@ const styles = {
     paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
     borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
     fontFamily: 'sans',
     fontSize: 'xs',
     fontWeight: 'medium',
     whiteSpace: 'nowrap',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
   }),
+  /** Each press takes one of these: the move the bar offers, or the other one. */
   primary: css.class({ borderColor: 'accent', backgroundColor: 'accent', color: 'accent-fg', _hover: { backgroundColor: 'accent' } }),
-  quiet: css.class({ borderColor: 'transparent', backgroundColor: 'transparent' }),
+  secondary: css.class({ borderColor: 'border-strong', backgroundColor: 'bg', color: 'fg', _hover: { backgroundColor: 'bg-hover' } }),
   /** At phone width each press is 44 px tall and at least as wide; the bar stays 32 px. */
   narrow: css.class({
     _before: { content: '""', position: 'absolute', top: '50%', left: '50%', width: 'max(100%, 44px)', height: '44px', transform: 'translate(-50%, -50%)' },
@@ -149,7 +147,7 @@ export const PresentBarNoDeps = Def.make({
         .attr('aria-label', label)
         // A press that starts or stops a follow must not end the follow it starts (`web/follow.ts`).
         .attr('data-follow-control', options.follow === true ? '' : undefined)
-        .class(classes(styles.button, options.primary === true && styles.primary, model.narrow && styles.narrow))
+        .class(classes(styles.button, options.primary === true ? styles.primary : styles.secondary, model.narrow && styles.narrow))
         .on('click', PresentBarMessage.Pressed({ press }))
         .children(text)
     const who = (text: string) =>
@@ -194,7 +192,7 @@ export const PresentBarNoDeps = Def.make({
       .attr('data-role', bar.role)
       .attr('data-color', bar.color)
       .attr('role', bar.role === 'ask' ? 'alert' : 'status')
-      .class(classes(styles.bar, tone !== null && tone.edge, tone !== null && tone.fill, bar.role === 'presenter' && styles.self))
+      .class(classes(styles.bar, ...(bar.role === 'presenter' ? [styles.self] : tone === null ? [styles.plain] : [tone.edge, tone.fill])))
       .children(
         ...(bar.role === 'presenter' ? [h.span.attr('aria-hidden', 'true').class(styles.dot)] : []),
         h.span
