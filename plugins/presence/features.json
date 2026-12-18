@@ -214,7 +214,7 @@
     {
       "id": "here-now",
       "title": "See who else is where now, from the sidebar or the terminal",
-      "summary": "A compact \"Here now\" section under the thread list names each other person, then each agent, on a thread the reader can read: their avatar, their name, the thread's title and where they are (\"message 12\" on the open thread, replaying, or what the agent is running). A press on someone opens their thread and follows them; a press on the title only opens it. On a phone, past three entries the list folds to its count until opened. It draws from the one shared presence.overview stream; `notre presence here` prints the same list. It never names a thread the reader cannot read, never a person who chose \"Hide where I am\", and never the reader.",
+      "summary": "A compact \"Here now\" section under the thread list names each other person, then each agent, on a thread the reader can read: their avatar, their name, the thread's title and where they are (\"message 12\" on the open thread, replaying, or what the agent is running). A press on someone opens their thread and follows them, and a second press stops; a press on the title only opens it. On a phone, past three entries the list folds to its count until opened. It draws from the one shared presence.overview stream; `notre presence here` prints the same list. It never names a thread the reader cannot read, never a person who chose \"Hide where I am\", and never the reader.",
       "surfaces": ["web", "cli"],
       "operations": ["presence.here", "presence.overview"],
       "proof": [
@@ -236,7 +236,7 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/here-now.effect.test.ts",
-          "test": "a press on someone opens their thread and follows them; a press on the title only opens it"
+          "test": "a press on someone opens their thread and follows them, a second press stops; a press on the title only opens it"
         },
         {
           "kind": "unit",
