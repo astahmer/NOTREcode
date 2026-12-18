@@ -894,6 +894,9 @@ const unreadableView = HostDef.fragment((h, target: Extract<HostTarget, { readon
   )
 })
 
+/** The select reads '' as nothing picked, so this machine's URL key '' needs its own option value. */
+const localPick = 'local'
+
 const pickerView = HostDef.fragment((h, model: HostModel) => {
   const targets = model.targets ?? []
   if (targets.length < 2) return null
@@ -903,13 +906,13 @@ const pickerView = HostDef.fragment((h, model: HostModel) => {
       props: {
         id: 'host-target',
         label: 'Machine',
-        value: model.target,
+        value: model.target === '' ? localPick : model.target,
         options: targets.map(target => ({
-          value: keyOf(target),
-          label: target._tag === 'Worker' ? `${target.name} · fleet worker` : target._tag === 'Paired' ? `${target.name} · paired` : target.name,
+          value: target._tag === 'Local' ? localPick : keyOf(target),
+          label: `${target.name} · ${target._tag === 'Worker' ? 'fleet worker' : target._tag === 'Paired' ? 'paired' : 'this machine'}`,
         })),
       },
-      onEmit: ({ value }) => HostMessage.PickedHost({ value }),
+      onEmit: ({ value }) => HostMessage.PickedHost({ value: value === localPick ? '' : value }),
     }),
   )
 })

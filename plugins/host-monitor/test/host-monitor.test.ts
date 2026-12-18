@@ -109,21 +109,34 @@ const roster = definePlugin({
   ]),
 })
 
+/** Tailscale's view of this machine, as `tailscale.machines` answers it: the name the fleet dials it by. */
+const tailscaleMachines = defineOperation({ id: 'tailscale.machines', kind: 'query', input: Schema.Struct({}), output: Schema.Json })
+const tailnet = definePlugin({
+  id: 'tailscale-stand-in',
+  version: '1.0.0',
+  operations: [tailscaleMachines],
+  setup: Effect.succeed([
+    contribute(tailscaleMachines).impl({ name: 'tailnet', run: () => Effect.succeed({ tailnet: null, self: { name: 'coordinator-box' }, machines: [] }) }),
+  ]),
+})
+
 describe('host-monitor', () => {
   it.live('lists this machine, the paired hosts it may read and the fleet workers, each worker with why it cannot be read', () =>
     Effect.gen(function* () {
-      const alone = yield* (yield* boot()).invoke(hostTargets, {})
+      const lone = yield* boot()
+      const alone = yield* lone.invoke(hostTargets, {})
+      const hostname = (yield* lone.invoke(hostMetrics, {})).host.name
       assert.deepStrictEqual(
-        alone.targets.map(target => target._tag),
-        ['Local'],
-        'with neither federation nor the fleet it still offers this machine',
+        alone.targets,
+        [{ _tag: 'Local', name: hostname.split('.')[0] ?? hostname }],
+        'with neither federation, the fleet nor Tailscale it still offers this machine, by its short host name',
       )
 
-      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), heldGrants, roster], {})
+      const kernel = yield* makeKernel([makeHostMonitorPlugin({ intervalMs: 0, historySize: 5 }), heldGrants, roster, tailnet], {})
       const { targets } = yield* kernel.invoke(hostTargets, {})
       assert.deepStrictEqual(
         targets.map(target => (target._tag === 'Worker' ? `Worker ${target.id} ${target.name}` : `${target._tag} ${target.name}`)),
-        ['Local This machine', 'Paired studio', 'Worker build-box build-box', 'Worker wsl-box WSL box'],
+        ['Local coordinator-box', 'Paired studio', 'Worker build-box build-box', 'Worker wsl-box WSL box'],
         'a worker that is also a paired host is read as the paired host',
       )
       const paired = targets.find(target => target._tag === 'Paired')

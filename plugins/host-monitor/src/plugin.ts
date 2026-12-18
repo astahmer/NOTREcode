@@ -94,6 +94,9 @@ const Roster = Schema.Struct({
   ),
 })
 const decodeRoster = Schema.decodeUnknownOption(Roster)
+const shortName = (hostname: string) => hostname.split('.')[0] ?? hostname
+/** The tailnet's name for this machine: what workers dial and the fleet names its hosts by. */
+const decodeTailnetSelf = Schema.decodeUnknownOption(Schema.Struct({ self: Schema.Struct({ name: Schema.String }) }))
 
 /** The `<name>` a host resource ends with: what its owner called the machine when it shared it. */
 const resourceName = (resource: string) => resource.slice(resource.lastIndexOf('/') + 1)
@@ -257,7 +260,10 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
             reason: 'a fleet worker runs work but boots no notrecode, so nothing there answers CPU, load or process readings',
             hint: `Pair it to read it here: run \`notre pair\` on this machine and \`notre join <link>\` on ${host.id}.`,
           }))
-        return { targets: [{ _tag: 'Local', name: 'This machine' } satisfies HostTarget, ...paired, ...workers] }
+        const tailnet = Option.flatMap(yield* kernel.invokeEncoded('tailscale.machines', {}).pipe(Effect.option), decodeTailnetSelf)
+        const name = Option.isSome(tailnet) ? tailnet.value.self.name : shortName((yield* sampler.current).metrics.host.name)
+
+        return { targets: [{ _tag: 'Local', name } satisfies HostTarget, ...paired, ...workers] }
       })
 
       return [

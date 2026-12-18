@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import type { HostMetrics, HostProcess, HostTarget } from '../src/contracts.ts'
 import { hostPanel } from '../src/ui-metadata.ts'
 import HostIsland, { EndProcess, EndSurplus, Host, HostMessage, HostNoDeps, hostUrl, LoadHost, LoadTargets } from '../src/ui/host.ts'
@@ -73,7 +73,7 @@ const loadedSurplus = HostMessage.Loaded({
 
 const studio = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
 const targets: ReadonlyArray<HostTarget> = [
-  { _tag: 'Local', name: 'This machine' },
+  { _tag: 'Local', name: 'coordinator-box' },
   { _tag: 'Paired', host: studio, name: 'studio' },
   {
     _tag: 'Worker',
@@ -86,6 +86,22 @@ const targets: ReadonlyArray<HostTarget> = [
     hint: 'Pair it to read it here: run `notre pair` on this machine and `notre join <link>` on build-box.',
   },
 ]
+
+const PickerNode = Schema.Struct({
+  _tag: Schema.Literal('Child'),
+  key: Schema.String,
+  props: Schema.Struct({ value: Schema.String, options: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String })) }),
+})
+/** The props the header's SelectField (drawn as a stub in a scene) was handed. */
+const pickerProps = (node: Locator.Node): (typeof PickerNode.Type)['props'] | undefined => {
+  const select = Schema.decodeUnknownOption(PickerNode)(node)
+  if (select._tag === 'Some' && select.value.key === 'host') return select.value.props
+  for (const child of node.children ?? []) {
+    const found = pickerProps(child)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
 
 const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
@@ -195,6 +211,24 @@ describe('Host panel', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.expect(Locator.attr('data-host-picker', '')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the picker names this machine as the current one, and picking it back after a worker reads it again', () =>
+    Effect.gen(function* () {
+      const s = yield* withTargets
+      const picker = pickerProps(s.get(Locator.attr('data-host-picker', '')))
+      assert.strictEqual(picker?.value, 'local')
+      assert.deepStrictEqual(picker?.options[0], { value: 'local', label: 'coordinator-box · this machine' })
+      s.childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'worker:build-box' }))
+        .expectExact(hostUrl.save({ host: 'worker:build-box' }, 'push'))
+        .resolve(hostUrl.writing, undefined)
+        .childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: 'local' }))
+        .expectExact(hostUrl.save({ host: '' }, 'push'), LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: '' }))
+        .resolve(hostUrl.writing, undefined)
+        .resolve(LoadHost, loaded)
+        .expect(Locator.attr('data-host-tile', 'cpu'))
+        .toExist()
     }),
   )
 
