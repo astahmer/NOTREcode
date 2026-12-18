@@ -169,3 +169,93 @@ from). A plan-level probe saves _rounds_; it must never be read as "we are at Ha
 
 Not run yet (`OPEN`, S6). The three arms above are the script; when it runs, add a table here with calls, tokens and cost
 per arm and the verdict against the pass bar.
+
+## 6. Compiled guards: a deterministic check for a prose objective
+
+Source: owner ask, 2026-12-18 ("Merge all open PRs on the notrecode repo" is the objective; generate a deterministic
+check once instead of an LLM round trip each time we re-check a condition decided long ago). Nothing in this plan did
+it yet: a `Checks` step names the project's declared commands only (`plugins/project-checks/src/contracts.ts`
+`CheckDefinition`), a goal's stop rule is prose, and anything else falls to `Judge` (`decide.ask`), which pays a model
+turn on every round, wake and resume and can flip on identical evidence. §5's probe makes a guard cost zero turns, but
+only for a guard that already exists as a declared check. This section is the missing half: turning the objective into
+one.
+
+### 6.1 The need, rephrased (what the council was shown)
+
+1. A person states an arbitrary objective in prose; a model compiles it **once** into a check that only reads.
+2. The check is re-evaluated many times (each round, on a schedule, on an event, on resume) with no model call, and
+   answers `met | unmet | unknown` with the residual (what is still in the way), never a guess.
+3. The model is asked again only when the check cannot decide, or when the objective or the reads it relies on change.
+
+### 6.2 References (replicate-best)
+
+| Reference                                  | What it does                                                                                                               | Verdict                                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Kubernetes status conditions               | `True / False / Unknown` + `reason`, `observedGeneration` ties a verdict to the spec version it saw _(recall)_             | copy: tri-state, verdict pinned to the guard and objective revision                     |
+| Argo Rollouts `AnalysisTemplate`           | a metric query + `successCondition` / `failureCondition`, an explicit inconclusive result, `interval` × `count` _(recall)_ | copy: read and assertion split, inconclusive as a first-class result                    |
+| Prometheus alert rules                     | `absent()` for missing data, `for:` so a flip must hold N evaluations _(recall)_                                           | copy: missing data is unknown; a trigger acts on a flip only after two stable reads     |
+| GitHub required status checks              | merge is gated on named, deterministic checks, re-run on each push, never on a reviewer's prose _(recall)_                 | copy: a guard is a named, re-runnable gate with its receipt                             |
+| Temporal `condition(fn)`                   | a durable wait on a deterministic predicate over workflow state, replay-safe _(recall)_                                    | adapt: our runs already wait on events; the predicate here reads operations, not memory |
+| Bazel / Nx affected                        | re-evaluate only when the inputs a result depends on changed _(recall)_                                                    | adapt: a verdict is cached by its reads' inputs and their `maxAge`, not re-run blindly  |
+| CEL (Kubernetes ValidatingAdmissionPolicy) | typed, terminating, cost-bounded expressions _(recall)_                                                                    | keep as the fallback language (O2) if the clause language fails the §6.6 falsifier      |
+| XState guards                              | pure predicates on transitions                                                                                             | reject as the check itself (O4); the plan run already owns the lifecycle                |
+| AWS Config / dbt tests (Flash, round 1)    | versioned assertion suites, evaluated per resource, "not applicable" as a result _(recall)_                                | copy: per-item evaluation, the residual is the failing items                            |
+
+### 6.3 Options and the council
+
+Council 2026-12-18, two rounds through the official CLIs (`ask-rephrased` round 1 neutral, round 2 on the default
+below): Claude Opus 5.5, GPT 6.3 Astra (medium), DeepSeek 4.1 Flash. Answers stay outside the repository.
+
+| Option                                                                                                   | Opus | Astra | Flash | Status                                              |
+| -------------------------------------------------------------------------------------------------------- | ---- | ----- | ----- | --------------------------------------------------- |
+| O1 read plan (bounded read-only operation calls) + the triggers' `where` clauses, extended, run per item | 8    | 9     | 8     | `CANDIDATE` (the default)                           |
+| O2 read plan + CEL expressions (a new dependency)                                                        | 6    | 7     | 7     | `CANDIDATE` only if O1 fails the §6.6 kill line     |
+| O3 a read-only codemode program (only query operations handed in) returning `{ status, residual }`       | 5    | 7     | 6/8   | hand-written or person-approved escape hatch only   |
+| O4 a generated XState machine per objective                                                              | 2    | 3     | 3     | `REJECTED`: an objective is a state, not a process  |
+| O5 a fixed operation sequence whose output goes to the judge every time                                  | 3    | 2     | 2     | `REJECTED`: re-pays the model; kept as the baseline |
+| The default (§6.4), round 2                                                                              | 8    | 8     | 8     | round 2 findings folded in below                    |
+
+Round 1 was unanimous on a typed read plan plus a side-effect-free assertion, a tri-state verdict pinned to the
+objective's version, and (Opus, Astra) returning the residual instead of a boolean. Flash added the shadow run beside
+the judge and the evidence-hash memo; round 2 then narrowed both (below).
+
+### 6.4 The design (`CANDIDATE`, owner to decide)
+
+| #   | Item                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Status    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| G1  | A **guard** is data: `{ objective, objectiveHash, reads: [{ as, op, input, maxAge }], scope, satisfies: all \| none \| any \| count <cmp> n, clauses, revision }`. `reads` may name **query** operations only (`operations.list` kind), refused at compile otherwise; no shell `command` read in v1.                                                                                                                                                                                       | CANDIDATE |
+| G2  | The clause language is the triggers' `WhereClause` (`plugins/triggers/src/contracts.ts`), moved to a shared contract and extended with `lt / gt / before / olderThan` and `each(path, clauses)` / `count(path)`; one predicate language, not two (golden rule 15).                                                                                                                                                                                                                         | CANDIDATE |
+| G3  | Three-valued evaluation: a missing path, a truncated page or a capped read is `unknown`, never `false`. A confirmed violation still proves `unmet` under `all` even when another read is incomplete. Reads must say whether they are complete (29 of 112 plugin contracts carry a cursor or truncation marker today).                                                                                                                                                                      | CANDIDATE |
+| G4  | The verdict is `{ status, residual, unresolved, evidenceHash, evaluatedAt }`; `olderThan` uses the recorded `evaluatedAt`, so the same evidence always gives the same verdict. `residual` (the open PRs left) is what the working agent gets as its next round's list.                                                                                                                                                                                                                     | CANDIDATE |
+| G5  | One owner, a `guards` plugin: `guards.compile` (mutation, one model turn, only when asked), `guards.eval` (query, no model), `guards.get/list`, `guards.revise`. Consumers by contribution: a plan step `condition: { _tag: 'Guard', guardId }` with `probe: 'first'` (§5); a goal's probe before each round and its stop when `met`; a trigger source `guard` firing on a flip after two stable reads; a `decide` rule that answers from a guard verdict before Jev or the judge (§5 S2). | CANDIDATE |
+| G6  | Review renders the clauses **deterministically** in plain words (not a second model's back-translation, which shares the first's misreading), with today's live residual, per-clause hit counts, two items that just pass and one boundary item that flips the verdict.                                                                                                                                                                                                                    | CANDIDATE |
+| G7  | Trust comes from counterexample coverage, not an agreement count: compile emits positive, negative, empty and incomplete fixtures, and the guard is trusted when it decides all of them right. Until then it runs in shadow beside `decide.ask`, journaling disagreements.                                                                                                                                                                                                                 | CANDIDATE |
+| G8  | `unknown` stays `unknown` for deterministic consumers (a plan step parks, a goal keeps going, a trigger waits). Asking the judge is explicit, and its answer is memoized by `evidenceHash + guard revision + objective hash + evaluator version`.                                                                                                                                                                                                                                          | CANDIDATE |
+| G9  | Staleness: a guard revision is immutable and keyed by objective hash, the read operations' schema versions, the evaluator version and the compiler model. A changed key or K judge disagreements raise a **revision proposal** a person approves; an approved guard is never regenerated silently.                                                                                                                                                                                         | CANDIDATE |
+| G10 | O3 codemode guards exist only when a person wrote or approved them, run with query operations only, and carry the same verdict shape.                                                                                                                                                                                                                                                                                                                                                      | CANDIDATE |
+
+Gap the example needs: "merge all open PRs on the notrecode repo" reads a repository's open pull requests, and only the
+thread-scoped `thread.pullRequest.list` exists. A `github.pulls.list` query (in `workstream-github` or its own plugin)
+comes before that guard compiles; the guard is then `reads: [{ as: 'prs', op: 'github.pulls.list', input: { repo, state:
+'open' } }]`, `scope: prs.items`, `satisfies: none`, residual = the PRs still open.
+
+### 6.5 Slices
+
+| #   | Slice                                                                                                              | Status |
+| --- | ------------------------------------------------------------------------------------------------------------------ | ------ |
+| C0  | The falsifier (§6.6), run before any code                                                                          | `OPEN` |
+| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `OPEN` |
+| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `OPEN` |
+| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN` |
+| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `OPEN` |
+| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN` |
+
+### 6.6 Riskiest assumption and its falsifier
+
+The assumption all three seats named: **most real prose objectives fit read plan + clauses + `each`/`count`** without
+being silently weakened. Falsifier, before C1: take 30 objectives from owner asks and goals history, compile each to
+O1 by hand-prompted model, label adversarial snapshots (boundary items, truncated reads), and time the review.
+Kill line, written before running: fewer than 24 of 30 compile faithfully, a median review over 60 s, or **any** guard
+that declares `met` falsely. Then O2 (CEL) replaces the extended clauses as G2, and the rest of §6.4 stands.
+
+Resume here: C0. No code has landed for §6.
