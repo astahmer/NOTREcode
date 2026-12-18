@@ -471,15 +471,7 @@ record_answer() { # record_answer <file>... → one `<green|red|unknown> <file>`
 # 2026-12-13: main-check stopped writing the map on Dec 8 (its git dir was a deleted thread folder) and no verdict said
 # so; five days later 221 unit files had no record and every gate ran them. The verdict now names a map more than
 # LAND_MAP_STALE commits (20) behind origin/main, or one whose sha is missing or unknown to the clone.
-map_age_note() { # → `; test map …` or nothing
-  local rec behind main; main=$(git -C "$W" rev-parse origin/main 2>/dev/null) || return 0
-  rec=$(tr -d '[:space:]' 2>/dev/null <"$LANDER_TEST_MAP/sha")
-  [ -n "$rec" ] || { echo "; test map has no sha: main-check never recorded one, every unit file is unrecorded"; return 0; }
-  git -C "$W" cat-file -e "$rec^{commit}" 2>/dev/null || { echo "; test map sha ${rec:0:12} is not in this clone: main-check is not refreshing it"; return 0; }
-  behind=$(git -C "$W" rev-list --count "$rec..$main" 2>/dev/null) || return 0
-  [ "$behind" -gt "${LAND_MAP_STALE:-20}" ] || return 0
-  echo "; test map $behind commits behind main (${rec:0:12}, $(git -C "$W" log -1 --format=%cs "$rec")): main-check is not refreshing it"
-}
+map_age_note() { lander map-age-note "$W" "$LANDER_TEST_MAP" "${LAND_MAP_STALE:-20}"; } # → `; test map …` or nothing
 
 known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); what main-check's record answers never runs there
   local ids=$1 main unchecked answered

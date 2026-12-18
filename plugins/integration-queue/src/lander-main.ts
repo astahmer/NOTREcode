@@ -1,10 +1,12 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderBudget } from './lander-budget.ts'
 import { LanderDerived } from './lander-derived.ts'
 import { LanderFlakes } from './lander-flakes.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
+import { LanderMapAge } from './lander-map-age.ts'
 import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
 import { LanderStaticShadow } from './lander-static-shadow.ts'
@@ -230,6 +232,35 @@ const staticShadowRecord = Effect.fn('lander static shadow record')(function* (i
   if (record.note !== '') yield* fs.writeFileString(yield* file('select.note'), record.note, { flag: 'a' })
 })
 
+const git = (work: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const handle = yield* spawner.spawn(ChildProcess.make('git', ['-C', work, ...args], { stdin: 'ignore', stderr: 'ignore' }))
+    const text = yield* Stream.mkString(Stream.decodeText(handle.stdout))
+    if ((yield* handle.exitCode) !== 0) return Option.none<string>()
+
+    return Option.some(text.trim())
+  }).pipe(
+    Effect.scoped,
+    Effect.orElseSucceed(() => Option.none<string>()),
+  )
+
+const mapAgeNote = Effect.fn('lander map age note')(function* (input: { readonly work: string; readonly map: string; readonly stale: number }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const main = yield* git(input.work, ['rev-parse', 'origin/main'])
+  if (Option.isNone(main)) return ''
+  const shaFile = path.join(input.map, 'sha')
+  const recorded = (yield* fs.exists(shaFile)) ? (yield* readLog(shaFile)).replace(/\s/gu, '') : undefined
+  if (recorded === undefined || recorded === '') return LanderMapAge.note({ recorded, inClone: false, behind: undefined, stale: input.stale, date: '' })
+  const inClone = Option.isSome(yield* git(input.work, ['cat-file', '-e', `${recorded}^{commit}`]))
+  if (!inClone) return LanderMapAge.note({ recorded, inClone, behind: undefined, stale: input.stale, date: '' })
+  const behind = Option.map(yield* git(input.work, ['rev-list', '--count', `${recorded}..${main.value}`]), Number)
+  const date = Option.getOrElse(yield* git(input.work, ['log', '-1', '--format=%cs', recorded]), () => '')
+
+  return LanderMapAge.note({ recorded, inClone, behind: Option.getOrUndefined(behind), stale: input.stale, date })
+})
+
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -428,6 +459,11 @@ const program = Effect.gen(function* () {
       LanderStaticShadow.steps(yield* Effect.forEach(['typecheck', 'lint', 'fmt', 'regen', 'map', 'features'], step => stepState({ gates: first, step }))),
     )
   if (command === 'static-shadow-record') return yield* staticShadowRecord({ step: first, rc: Number(second), gates: third, time: rest.join(' ') })
+  if (command === 'map-age-note') {
+    const note = yield* mapAgeNote({ work: first, map: second, stale: Number(third) })
+
+    return yield* printLines(note === '' ? [] : [note])
+  }
   if (command === 'red-line') return yield* Console.log(yield* redLine({ gate: first, gates: second }))
   if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
   if (command === 'budget-full') {
@@ -459,7 +495,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return
