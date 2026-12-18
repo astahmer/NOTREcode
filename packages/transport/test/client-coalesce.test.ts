@@ -213,6 +213,27 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('a snapshot feed (replay latest) hands a late subscriber its last element only, however many it sent', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const early = yield* Queue.unbounded<number>()
+        const late = yield* Queue.unbounded<number>()
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }, { replay: 'latest' }), value => Queue.offer(early, value)))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Queue.take(early), 0)
+        // Past the 128 elements a full replay keeps, a late subscriber still joins the one stream.
+        for (let value = 1; value <= 200; value++) {
+          yield* PubSub.publish(t.bus, value)
+          assert.strictEqual(yield* Queue.take(early), value)
+        }
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }, { replay: 'latest' }), value => Queue.offer(late, value)))
+        assert.strictEqual(yield* Queue.take(late), 200, 'the last snapshot, not the whole history')
+        yield* PubSub.publish(t.bus, 201)
+        assert.deepStrictEqual([yield* Queue.take(early), yield* Queue.take(late)], [201, 201])
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+      }),
+    )
+
     it.effect('a stream with its own correlation id is not shared', () =>
       Effect.gen(function* () {
         const t = yield* start
