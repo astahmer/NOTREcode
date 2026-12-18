@@ -38,6 +38,7 @@ import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
 import {
+  backChip,
   hereNow,
   hereNowChip,
   presenceSettings,
@@ -1034,6 +1035,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
                 hereNowChip,
                 presentBar,
                 presenceSettings,
+                backChip,
               ],
             }),
           ]

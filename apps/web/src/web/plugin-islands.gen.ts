@@ -111,6 +111,7 @@ export const pluginIslands = {
   '@notrecode/pools/ui/pools': () => import('@notrecode/pools/ui/pools'),
   '@notrecode/portals/ui/portals': () => import('@notrecode/portals/ui/portals'),
   '@notrecode/portals/ui/status': () => import('@notrecode/portals/ui/status'),
+  '@notrecode/presence/ui/back-chip': () => import('@notrecode/presence/ui/back-chip'),
   '@notrecode/presence/ui/here-now': () => import('@notrecode/presence/ui/here-now'),
   '@notrecode/presence/ui/present-bar': () => import('@notrecode/presence/ui/present-bar'),
   '@notrecode/presence/ui/reading-marks': () => import('@notrecode/presence/ui/reading-marks'),

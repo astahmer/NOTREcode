@@ -20,6 +20,7 @@ import { Here } from '../here.ts'
 import { Avatar } from './avatar.ts'
 import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
+import { LeftPerson, RecentlyLeft } from './recently-left.ts'
 
 /**
  * "Here now" (plan §9 M17, D42, D45, D46): who else is where, after Live Share's participant list. A compact section under
@@ -89,6 +90,9 @@ export const HereNowMessage = UiSchema.TaggedEnum({
   PickedAgents: { agents: AgentsChoice },
   /** The server's answer to a pick: the choice it holds now. */
   AgentsSaved: { agents: AgentsChoice },
+  /** Recently left (M22): who left lately, as the page remembers them, and the time. */
+  LeftChanged: { left: Schema.Array(LeftPerson), now: Schema.Number },
+  LeftTicked: { now: Schema.Number },
 })
 export type HereNowMessage = typeof HereNowMessage.Type
 
@@ -112,6 +116,9 @@ const Model = Schema.Struct({
   /** How the reader wants agents shown: the overview's word for it, or the one just picked. */
   agents: AgentsChoice,
   agentsMenu: Schema.Boolean,
+  /** Recently left (M22): the page's memory, and the clock its "left 4m ago" reads. */
+  left: Schema.Array(LeftPerson),
+  now: Schema.Number,
 })
 type Model = typeof Model.Type
 
@@ -349,6 +356,9 @@ const styles = {
   overflow: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   chip: css.class({ gap: 0.5, fontVariantNumeric: 'tabular-nums' }),
   sheetBody: css.class({ gap: 0, paddingInline: 1, paddingBlock: 1 }),
+  /** Recently left (M22): the row's look, dimmed, and no press. */
+  left: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '30px', paddingInline: 1.25, fontSize: 'sm', opacity: 0.4 }),
+  leftTime: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
 }
 
 const Def = Html.component({ name: 'PresenceHereNow', model: Model, message: HereNowMessage, events: IslandEvents })
@@ -442,7 +452,7 @@ const ids = (model: Model) => {
   }
 }
 
-const face = Def.fragment((h, model: Model, entry: Row, stacked: boolean) => {
+const face = Def.fragment((h, model: Model, entry: Pick<Row, 'participant' | 'kind' | 'name' | 'agent'>, stacked: boolean) => {
   const glyph = entry.agent?.glyph ?? ''
   const agent = entry.kind === 'agent'
   const look = { participant: entry.participant, kind: entry.kind, name: entry.name, agent: entry.agent }
@@ -554,6 +564,38 @@ const agentsRow = Def.fragment((h, model: Model, rows: ReadonlyArray<Row>) => {
     )
 })
 
+/** The ones who left lately (M22) drawn under the list, at most this many: a trace, not a second list. */
+const leftRows = 3
+
+/** Who left lately, to draw: persons only, the latest first, none the overview names again. */
+const leftOf = (model: Model) => {
+  const here = new Set(rowsOf(model).map(row => row.participant))
+  return RecentlyLeft.shownAt(model.left, model.now)
+    .filter(person => !here.has(person.participant))
+    .slice(0, leftRows)
+}
+
+const leftRow = Def.fragment((h, model: Model, person: LeftPerson) =>
+  h.li
+    .key(`left/${person.participant}`)
+    .class(styles.left)
+    .attr('data-part', 'here-left')
+    .attr('data-left', person.participant)
+    .children(
+      face(h, model, { participant: person.participant, kind: 'human', name: person.name ?? person.participant, agent: null }, false),
+      h.span
+        .class(classes(styles.name, truncate))
+        .attr('data-part', 'here-name')
+        .children(person.name ?? person.participant),
+      h.span.class(classes(styles.detail, truncate)).children(person.title),
+      // The when outlasts the where in a narrow sidebar: the title gives way first.
+      h.span
+        .class(styles.leftTime)
+        .attr('data-part', 'here-left-time')
+        .children(RecentlyLeft.ago(model.now - person.at)),
+    ),
+)
+
 /** The list itself, the section's and the sheet's: at most `shownRows` lines, then "+N". */
 const listOf = Def.fragment((h, model: Model) => {
   const lines = linesOf(model)
@@ -605,6 +647,7 @@ const listOf = Def.fragment((h, model: Model) => {
                 ]
               : []),
           ]),
+      ...leftOf(model).map(person => leftRow(h, model, person)),
     )
 })
 
@@ -746,6 +789,8 @@ export const HereNowNoDeps = Def.make({
       following: PageReads.followingNow(),
       agents: 'grouped',
       agentsMenu: false,
+      left: [],
+      now: 0,
     }).run(Configure.make()),
   update: {
     Placed: ($, { header }) => $.evolve({ header }),
@@ -800,19 +845,25 @@ export const HereNowNoDeps = Def.make({
     AgentsMenuClosed: $ => $.evolve({ agentsMenu: false }),
     PickedAgents: ($, { agents }) => $.evolve({ agents, agentsMenu: false, agentsOpen: false }).run(SetAgents.make({ agents, previous: $.model.agents })),
     AgentsSaved: ($, { agents }) => $.evolve({ agents }),
+    LeftChanged: ($, { left, now }) => $.evolve({ left, now }),
+    LeftTicked: ($, { now }) => $.evolve({ now }),
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('presence-here', overview),
     Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => HereNowMessage.ReceivedActive({ thread: snapshot.activeThreadId })))),
     Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => HereNowMessage.FollowingChanged({ participant })))),
     HtmlSubscription.onMediaQuery(narrowQuery, narrow => HereNowMessage.WidthChanged({ narrow })),
+    // Recently left (M22): the page's memory, and a coarse clock only while a "left 4m ago" is drawn.
+    Subscription.make('presence-left', RecentlyLeft.changes.pipe(Stream.map(({ left, now }) => HereNowMessage.LeftChanged({ left, now })))),
+    leftOf(model).length > 0 && Subscription.make('presence-left-tick', RecentlyLeft.ticks.pipe(Stream.map(now => HereNowMessage.LeftTicked({ now })))),
   ],
   view: (h, model) => {
     const people = rowsOf(model).length
     // The overview caps each thread's faces: the count says everyone here, the "+N more" ones included.
     const total = cappedOf(model).reduce((sum, row) => sum + row.extra, people)
     if (model.header) return people === 0 || !model.narrow ? h.span.attr('hidden', '').attr('data-here-now', 'chip-empty') : chipView(h, model, total)
-    if (people === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
+    // Who left lately keeps the section (M22), though never the count.
+    if (people === 0 && leftOf(model).length === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
     const { head, rows } = ids(model)
     return h.section
       .class(classes(styles.section, phoneTargets))
@@ -830,7 +881,8 @@ export const HereNowNoDeps = Def.make({
             .children(
               h.span.class(classes(iconMasks.chevron, styles.chevron, model.collapsed ? false : styles.chevronOpen)).attr('aria-hidden', 'true'),
               h.span.class(classes(styles.label, truncate)).children('Here now'),
-              h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
+              // Nobody here but who left: no "0" beside them.
+              total > 0 && h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
             ),
           agentsMenu(h, model),
         ),
