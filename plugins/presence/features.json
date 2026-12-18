@@ -327,8 +327,8 @@
     {
       "id": "present",
       "title": "Present a thread so teammates can follow you across threads",
-      "summary": "Present, in the header's people list or the palette (page.presence.present), offers everyone else on the thread \"Sam is presenting · Follow / Ignore\" in the presenter's colour. Follow starts the follow; Ignore dismisses that presentation; nobody is made to follow. The presenter reads \"Presenting · Stop\", and the page keeps presenting on each thread it opens, so followers are taken along. Stop, Escape, leaving or hiding where one is ends it for everyone; a person who hides where they are is never announced as presenting.",
-      "surfaces": ["agent"],
+      "summary": "Present, in the header's people list or the palette (page.presence.present), offers everyone else on the thread \"Sam is presenting · Follow / Ignore\" in a 32 px bar under the header, in the presenter's colour, never over the composer; after 8 s it shrinks to a chip in the header. Follow starts the follow; Ignore dismisses that presentation; nobody is made to follow. The presenter reads \"Presenting · N following\" with a visible Stop, and the page keeps presenting on each thread it opens, so followers are taken along. One presenter per thread: a second Present asks \"Take over from Sam?\". Guests follow but never present. Escape ends it only when no text field has the focus and it closes nothing else; a follower's Escape ends only their follow. Stop, leaving or hiding where one is ends it for everyone, and followers stop following with it.",
+      "surfaces": ["web"],
       "operations": ["presence.watch", "presence.setVisibility"],
       "proof": [
         {
@@ -358,8 +358,23 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "one presenter per thread: a second Present is refused unless it takes over, which ends the first"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "a guest follows but never presents"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
+          "test": "hiding where in one tab ends the other tab’s presentation: its next heartbeat reads that it no longer presents"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/presence/test/present.effect.test.ts",
-          "test": "names the presenter in their colour; Follow starts the existing follow, and a page already following sees no banner"
+          "test": "names the presenter in their colour; Follow starts the existing follow, and a page already following sees no bar"
         },
         {
           "kind": "unit",
@@ -379,7 +394,32 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/present.effect.test.ts",
-          "test": "Present in the people list starts it for the page, the lease says so at once, and the header reads Presenting · Stop"
+          "test": "after 8 s shrinks to a chip in the header in the presenter’s colour, with Follow and Ignore; the next presentation starts as a bar"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "at phone width the shrunk chip keeps Follow and Ignore in the presenter’s colour and names Sam for a screen reader"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "a follower of Sam stops following once Sam stops presenting, but not while Sam only steps away"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Present in the people list starts it for the page; the bar reads Presenting · N following · Stop, and Stop ends it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "counts each follower once, and the shrunk chip keeps N following and a Stop in sight"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Escape ends it; the palette’s Present reaches every chip of the page, alone on the thread too"
         },
         {
           "kind": "unit",
@@ -389,7 +429,17 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "hiding where in another tab ends this tab’s presentation: the server refuses it and the page stops"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
           "test": "the palette’s Present while hiding where does not claim to present: the page stops at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "a guest can follow a presentation but is not offered Present"
         },
         {
           "kind": "unit",
@@ -397,11 +447,53 @@
           "test": "is a page command the palette lists: Present and Stop presenting, run by a person only"
         },
         {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Present while Sam presents asks \"Take over from Sam?\" first; Take over ends Sam’s and starts this one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "Cancel leaves Sam presenting and brings Sam’s bar back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present-bar.effect.test.ts",
+          "test": "sits in the conversation’s row under the header, which never scrolls, so it never covers the composer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present-bar.effect.test.ts",
+          "test": "at phone width each press grows its hit area to 44 px, the bar staying 32 px"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present-bar.effect.test.ts",
+          "test": "never while the composer or any other text field has the focus"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present-bar.effect.test.ts",
+          "test": "never when it closes a menu, a dialog or a popover first, or another handler already used it"
+        },
+        {
           "kind": "system",
           "file": "plugins/presence/test/present.system.test.ts",
-          "test": "Lee accepts Sam's banner and follows Sam across two threads; Sam's Escape ends it"
+          "test": "Sam presents under the header at 1280 and 390 px; Lee follows Sam across two threads, Lee's Escape ends only Lee's follow, and Sam's Stop ends it for everyone"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/present-desktop-01-banner.webp",
+          "phone": "plugins/presence/artifacts/present-phone-01-banner.webp"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/present-desktop-01-banner.webp", "plugins/presence/artifacts/present-phone-01-banner.webp"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "privacy",
