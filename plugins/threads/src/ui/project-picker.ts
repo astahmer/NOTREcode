@@ -45,8 +45,11 @@ const PickerProps = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   /** Add mode's trigger drawn as a rail tile (the rail's Add project): its class, and the popup opens to its right. */
   railTrigger: Schema.optionalKey(Schema.String),
-  /** Add mode's trigger drawn as a labelled button (the thread list's Project): its class; the folder-plus and the word. */
-  labelled: Schema.optionalKey(Schema.String),
+  /**
+   * Add mode opened from elsewhere (the thread list's View menu, `folderPicker.open`): its trigger is drawn unseen, as
+   * the anchor, and closing gives focus to the element with this id instead of that trigger.
+   */
+  returnFocus: Schema.optionalKey(Schema.String),
 })
 
 export const ProjectPickerEvents = UiSchema.TaggedEnum({
@@ -307,8 +310,6 @@ const styles = {
   }),
   label: css.class({ flex: 1, minWidth: 0 }),
   searchHinted: css.class({ $raw: { paddingRight: '96px' } }),
-  /** A tight dock keeps the trigger's icon: the word would push the View menu's label out of its button. */
-  triggerWord: css.class({ paneTight: { display: 'none' } }),
   enterHint: css.class({
     position: 'absolute',
     top: 0,
@@ -347,6 +348,11 @@ const PickerModel = Schema.Struct({
   error: Schema.String,
 })
 type PickerModel = typeof PickerModel.Type
+
+/** Focus back on the control that opened an unseen picker (`returnFocus`), once the popup has closed. */
+const FocusElement = Command.make('project-picker/FocusElement', { args: { id: Schema.String } }, ({ id }) =>
+  Effect.sync(() => document.getElementById(id)?.focus()).pipe(Effect.as(Component.noop)),
+)
 
 const PickerDef = Html.component({ name: 'ProjectPicker', props: PickerProps, model: PickerModel, message: PickerMessage, events: ProjectPickerEvents })
 
@@ -471,9 +477,9 @@ export const ProjectPickerNoDeps = PickerDef.make({
     return $.props.mode === 'choose' ? base.run(LoadProjects.make({ host: $.props.host ?? '' })) : base
   },
   // ⋯'s folded folder entry (a tight pane) and a refused tool's Pick a folder open this picker where its chip sits: a
-  // new thread's, or a plain chat's, which draws the picker until it has a folder.
+  // new thread's, or a plain chat's, which draws the picker until it has a folder. The list's Add project… opens its own.
   subscriptions: $ => [
-    $.props.mode === 'choose' && ($.props.threadId === '' || ($.model.threadLoaded && $.model.threadProject === null))
+    $.props.mode === 'add' || ($.props.mode === 'choose' && ($.props.threadId === '' || ($.model.threadLoaded && $.model.threadProject === null)))
       ? Subscription.make('folded', $.props.id, id =>
           folderPicker.requests.pipe(
             Stream.filter(pickerId => pickerId === id),
@@ -517,10 +523,12 @@ export const ProjectPickerNoDeps = PickerDef.make({
       if ($.props.mode === 'choose' && known) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: path }))
       return $.run(AddProject.make({ path, host: $.props.host ?? '' }))
     },
-    Closing: $ => $.evolve({ open: false }),
+    Closing: $ =>
+      $.props.returnFocus === undefined ? $.evolve({ open: false }) : $.evolve({ open: false }).run(FocusElement.make({ id: $.props.returnFocus })),
     Added: ($, { path, error }) => {
       if (error !== '') return $.evolve({ error })
-      const closed = $.evolve({ open: false })
+      const closed =
+        $.props.returnFocus === undefined ? $.evolve({ open: false }) : $.evolve({ open: false }).run(FocusElement.make({ id: $.props.returnFocus }))
       return $.props.mode === 'add' ? closed.emit(ProjectPickerEvents.Added({ path })) : closed.emit(ProjectPickerEvents.Chose({ project: path }))
     },
   },
@@ -591,6 +599,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
         multiple: true,
         value: [],
         inputInPopup: true,
+        // An unseen trigger cannot take focus back: `returnFocus` names who does.
+        ...(props.returnFocus === undefined ? {} : { finalFocus: false }),
         autoHighlight: true,
         id: props.id,
         side: props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top',
@@ -612,16 +622,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
       },
       view: combobox =>
         h.span.children(
-          props.mode === 'add' && props.labelled !== undefined
-            ? combobox
-                .trigger(h.button)
-                .attr('type', 'button')
-                .attr('id', `${props.id}-trigger`)
-                .attr('aria-label', 'Add project')
-                .attr('data-tip', 'Add a project folder')
-                .attr('data-tip-side', 'bottom')
-                .class(props.labelled)
-                .children(h.span.class(iconMasks.folderPlus).attr('aria-hidden', 'true'), h.span.class(styles.triggerWord).children('Project'))
+          props.mode === 'add' && props.returnFocus !== undefined
+            ? combobox.trigger(h.button).attr('type', 'button').attr('id', `${props.id}-trigger`).attr('tabindex', '-1').attr('aria-label', 'Add project')
             : props.mode === 'add'
               ? combobox
                   .trigger(h.button)

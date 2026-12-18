@@ -43,9 +43,11 @@ describe('web: start a thread in any folder', () => {
 
           // A server with a project opens its sidebar on Version control: `?view=threads` names the thread list.
           yield* Effect.promise(() => page.goto(new URL('/?view=threads', page.url()).href))
-          yield* seeVisible(page, '#add-project-trigger', 15_000)
-          // Add project: a typed path lists its folders, Enter opens the one the name matches, Enter again adds it.
-          yield* Effect.promise(() => page.locator('#add-project-trigger').click())
+          yield* seeVisible(page, '#thread-filters', 15_000)
+          // Add project sits in the View menu (toolbar council 2026-12-18): a typed path lists its folders, Enter opens
+          // the one the name matches, Enter again adds it.
+          yield* Effect.promise(() => page.locator('#thread-filters').click())
+          yield* Effect.promise(() => page.locator('[data-list-option="view:add-project"]').click())
           yield* Effect.promise(() => page.waitForFunction(placed, 'add', { timeout: 10_000 }))
           yield* fill(page, '#add-project-search', '~/dev/')
           yield* seeVisible(page, `[data-folder-option="open:${project}"]`, 10_000)

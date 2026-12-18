@@ -17,6 +17,7 @@ import {
   ArchiveSelected,
   ArchiveThread,
   ExpireToast,
+  OpenAddProject,
   LoadChildren,
   LoadThreadsPage,
   CopyLink,
@@ -583,6 +584,21 @@ describe('the View and Display menus', () => {
     }),
   )
 
+  // Toolbar council (2026-12-18): the view's name takes the head's width and New is its one filled button; Add project
+  // is rare, so it moved into the View menu beside the projects, and opens the head's unseen picker.
+  it.effect('scene: Add project… sits in the View menu, closes it and opens the folder picker under the head', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', 'view:add-project'))).toHaveText('Add project…')
+      s.expect(Locator.attr('id', 'new-thread')).toHaveAttribute('aria-label', 'New thread')
+      s.childEmit(Menu, 'list-filters', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'thread-filters' }))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('aria-expanded', 'true')
+      listOption(s, 'view:add-project')
+      s.expectExact(OpenAddProject.make({})).resolve(OpenAddProject, Component.noop)
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
+
   // Visual council 1 (2026-12-18): the button names the scope, never the grouping (Display's); an on/off setting is a
   // switch, and Only running is drawn only while Expand subagents is on, the one time it changes anything.
   it.effect('scene: the View button names the scope alone, and Only running shows only under Expand subagents', () =>
@@ -678,7 +694,7 @@ describe('the thread list saved views', () => {
       s.expectHas(RememberListViews.make({ views: [] })).resolve(RememberListViews, Component.noop)
       s.expect(Locator.attr('data-list-option', 'saved:0')).toBeAbsent()
       // One press removes it, and the toast's Undo puts it back where it was.
-      s.expect(Locator.attr('id', 'toast')).toHaveText(/Removed the view “Unread · By title”/u)
+      s.expect(Locator.attr('id', 'toast')).toHaveText(/Removed “Unread · By title”/u)
       // An older toast's timer ending leaves this one; its own five seconds have not run yet.
       s.expectHas(ExpireToast.make({ id: 1 })).resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 0 }))
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([]))

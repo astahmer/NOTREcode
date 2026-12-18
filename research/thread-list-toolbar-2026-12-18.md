@@ -1,0 +1,71 @@
+# How should the thread list's toolbar be laid out in a narrow sidebar and on a phone? (2026-12-18)
+
+Owner, 2026-12-18: "maybe we can reorder this properly and make it take the whole space". The row above the thread
+search read `[≡ work] [Display] [Select] [📁+ Project] [New]`, five same-weight bordered boxes pushed to the right.
+Ran `ask-rephrased` (neutral need, nothing of ours shown) with fresh CLI seats (Claude Opus 5.5, GPT 6.3 Astra,
+DeepSeek 4.1 Flash), then `replicate-best` on the agreed default, then visual councils on the built result. The seats'
+answers stay outside the repository; this note keeps the claims.
+
+## Round 1, the neutral question
+
+A narrow sidebar (280–360 px, a phone's whole 390 px screen) lists AI-agent conversations, with one row of controls
+over a full-width search: a view picker (filters and saved views, shows the current view's name; daily), Display
+options (rare), Select mode (occasional), Add project (rare), New thread (constant). Which products solve it, what to
+copy, the usual layout, what changes on a phone.
+
+1. All three named **Linear** first: the view name is a text button with a chevron that takes the free width, Display
+   is one icon opening a popover, one filled create button on the right. Also named: Apple Mail and Notes (Select as
+   an explicit action, compose where the thumb reaches), Things 3 (one strong create, an almost empty header), Notion
+   databases (view name doubles as picker), GitHub issues (select mode swaps the row for batch actions).
+2. Agreed: the picker is left-aligned, borderless, takes the free width and truncates only its name, never the
+   chevron; New is the one filled control at the right edge, never truncated, icon-only when the row is too narrow;
+   the boxes go (flat until hover); Add project is rare and leaves the row.
+3. Split: all three would have moved Display, Select or Add project into the panel header's `⋯`.
+
+## Round 2, the proposed default with our constraints
+
+Constraints given: the header's `⋯` belongs to the docking system (shared by every panel, so entries there are hard to
+find); the owner wants Select visible in the row; a phone already floats New at the bottom right.
+
+1. All three kept the default `[view ▾ ── free width] [Display] [Select] [+ New]` and dropped their own `⋯` advice.
+2. Drop the `≡` glyph before the name: it reads as a navigation drawer and costs width (Opus, Astra).
+3. The hover fill hugs the name and chevron, not the whole free width (Opus).
+4. No count on the picker: it competes for the scarcest pixels and its width jumps; counts stay on the menu's rows
+   (all three).
+5. At 280 px: the picker keeps about 96 px before New drops its word (Opus, Flash); the chevron sits outside the
+   truncating name; tooltips carry the full name.
+6. Add project… goes at the end of the picker's Projects part (all three).
+
+## What was built (replicate-best)
+
+1. Desktop: `[All threads ⌄]` borderless title taking the free width (min 96 px), Display and Select as boxless icons,
+   `+ New` in the app's filled ink primary; under 15rem of toolbar New keeps only its plus.
+2. Phone: the title and the two icons at 44 px; New stays the floating button.
+3. Add project… is a row after More projects; it closes the View menu and opens the same folder picker under the search
+   field (bottom sheet on a phone). Focus returns to the view title when the picker closes.
+4. The View menu keeps opening beside the sidebar, top-aligned with the toolbar (owner's earlier decision), so it never
+   covers the list it filters.
+
+## Visual councils (same three seats, screenshots from Chromium at 1280 × 800 and 390 × 844)
+
+Each round also scored the saved views' `⋯` (Rename / Remove), the compact phone rename sheet and the Remove toast.
+
+1. Round 4: toolbar and actions Opus 7, Astra 8, Flash 7 (median 7). Fixed after it: the picker sliced across the
+   search field; Remove sits after a divider in the danger ink; Undo emphasised. All three chose a small popover
+   over a second sheet for a phone's `⋯`; it keeps the sheet unblurred and highlights the row that owns it.
+2. Round 5: Opus 7, Astra 8.5, Flash 7.5 (median 7.5). Fixed after it: the phone title was 13 px (the `md` token)
+   and below its section heads, now 18 px semibold; phone icons in the full text ink; the picker hung 20 px below the
+   search (its trigger's line box), now 4 px; the phone `⋯` popover keeps 12 px off the screen edge; the phone rename
+   field lines up with the row text. The focus rings the seats saw came from the capture's Escape presses (keyboard
+   modality), not pointer use.
+3. Round 6: Opus 7, Astra 9, Flash 8 (median 8, the bar). Taken: the toast reads `Removed “name”`.
+
+## Left open (round 6 suggestions, not built)
+
+1. A phone's section heads ("EARLIER", 18 px bold caps) still compete with the title (Opus, Astra).
+2. The toast: pause on hover and focus, about 8 s, Ctrl/Cmd+Z while shown (Opus, Flash).
+3. Hide the greyed "Save current view" until there is something to save (Opus, Flash).
+4. Fold the panel's "Threads" header into the toolbar row (Opus); not ours alone: the header belongs to the docking
+   system.
+5. A folder icon instead of a second magnifier in the picker's field (Astra); no divider in the two-item popover
+   (Opus, Astra).

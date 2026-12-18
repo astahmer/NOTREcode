@@ -227,11 +227,11 @@ describe('the thread list controls on a phone', () => {
           yield* openThreads(page, phone)
           yield* seeVisible(page, '#threads')
 
-          // The list's head (View, Add project): drawn by the app, not the browser, and a finger picks them. New is the
-          // bar's floating button on a phone, so the head draws no second one.
+          // The list's head (View, Display): drawn by the app, not the browser, and a finger picks them. New is the
+          // bar's floating button on a phone, so the head draws no second one; Add project sits in the View menu.
           yield* seeVisible(page, '#phone-nav-new')
           assert.isFalse(yield* Effect.promise(() => page.locator('#new-thread').isVisible()), 'the head hides its New on a phone')
-          for (const control of ['#thread-filters', '#add-project-trigger']) {
+          for (const control of ['#thread-filters', '#thread-display']) {
             yield* seeVisible(page, control)
             const drawn = yield* Effect.promise(() => page.locator(control).getAttribute('class'))
             assert.isAbove((drawn ?? '').length, 0, `${control} is drawn by the app, not left a native control`)

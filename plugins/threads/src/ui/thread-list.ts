@@ -50,6 +50,7 @@ import { DisplayOption, readListDisplay, RememberListDisplay } from './list-disp
 import { ProjectMark } from './project-mark.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
+import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
@@ -341,6 +342,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ChoseGroup: { group: ThreadGroup },
   /** The View menu opened or closed; Clear filters (`ResetList`) shows every thread of every project again. */
   ToggledFilters: { open: Schema.Boolean },
+  /** The View menu's Add project…: the menu closes and the folder picker opens under the head. */
+  OpenedAddProject: {},
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
   ToggledChildren: { threadId: Schema.String },
   /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
@@ -1172,6 +1175,11 @@ class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkT
   )
 }
 
+/** The View menu's Add project…: the head's unseen picker opens, as a press on its trigger would. */
+export const OpenAddProject = Command.make('thread-list-island/OpenAddProject', { args: {} }, () =>
+  Effect.sync(() => folderPicker.open('add-project')).pipe(Effect.as(Component.noop)),
+)
+
 /** The one toast leaves after five seconds; its id keeps an older timer from dismissing a newer toast. */
 export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-island/ExpireToast', { args: { id: Schema.Int }, success: ThreadListMessage }) {
   static readonly layer = this.toLayer(
@@ -1794,10 +1802,47 @@ const styles = {
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
-  /** The head: View, Project and New, each sized to its words; View gives way first on a narrow dock. */
-  toolbar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, marginBottom: 1 }),
+  /**
+   * The head (toolbar council 2026-12-18): the view's name takes the free width on the left, its two quiet tools beside
+   * it, and New the one filled button on the right. Its own width decides when New drops its word (`@container`).
+   */
+  toolbar: css.class({ position: 'relative', display: 'flex', alignItems: 'center', gap: 1, marginBottom: 1, containerType: 'inline-size' }),
   /** The phone's bar floats its own New (`#phone-nav-new`) over the list: the head's would be a second one. */
-  newThread: css.class({ phone: { display: 'none' } }),
+  newThread: css.class({ flex: 'none', marginInlineStart: '4px', gap: 0.5, paddingInline: 1, phone: { display: 'none' } }),
+  /** New's word: a narrow head keeps the plus alone, its name in the tip and for a screen reader. */
+  newWord: css.class({ '@container (inline-size < 15rem)': { display: 'none' } }),
+  /** The View menu's control: every width the others leave, so the name reads whole before it is cut. */
+  viewControl: css.class({ flex: '1 1 auto', minWidth: '96px' }),
+  /** The view's name as the head's title: no box, the fill on hover hugs the name and its chevron. */
+  viewTrigger: css.class({
+    borderColor: 'transparent',
+    fontWeight: 'medium',
+    paddingInline: 1,
+    gap: 0.5,
+    minWidth: 0,
+    // A phone's list title outranks its rows and its section heads (toolbar councils 4-5, 2026-12-18).
+    phone: { fontSize: 'lg', fontWeight: 'semibold' },
+  }),
+  viewChevron: css.class({ flex: 'none', width: '14px', height: '14px', color: 'fg-muted' }),
+  /** Display and Select: icons with no box, the pressed one tinted. */
+  headGhost: css.class({ borderColor: 'transparent', color: 'fg-muted', _hover: { color: 'fg' }, phone: { color: 'fg' } }),
+  /**
+   * Add project lives in the View menu (toolbar council): its picker is drawn here unseen, at the search's bottom-left
+   * edge, so it opens under the head and the search instead of across the field (`folderPicker.open`). Its popup stays
+   * visible (`positioner`).
+   */
+  addProjectAnchor: css.class({
+    position: 'absolute',
+    insetInlineStart: 0,
+    bottom: 0,
+    width: 0,
+    height: 0,
+    overflow: 'visible',
+    visibility: 'hidden',
+    // The picker hangs off its trigger's bottom edge: a flat trigger in a flat wrapper puts that edge on the search's.
+    '& :has(> [id$="-trigger"])': { display: 'block', height: 0 },
+    '& [id$="-trigger"]': { display: 'block', height: 0, minHeight: 0, padding: 0, borderWidth: 0 },
+  }),
   headControl: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0, '&:first-child': { flexShrink: 2 } }),
   headButton: css.class({
     display: 'inline-flex',
@@ -1980,6 +2025,9 @@ const styles = {
   viewRow: css.class({
     display: 'flex',
     alignItems: 'center',
+    borderRadius: 'sm',
+    // The row its `⋯` acts on stays marked while the actions are open (toolbar council 2026-12-18).
+    '&:has([data-view-more][data-popup-open])': { backgroundColor: 'bg-hover' },
     '&:hover [data-view-more], &:focus-within [data-view-more], & [data-view-more][data-highlighted], & [data-view-more][data-popup-open]': {
       opacity: 1,
     },
@@ -1997,7 +2045,18 @@ const styles = {
     phone: { width: '44px', opacity: 1 },
   }),
   viewActionsPopup: css.class({ '&[id]': { minWidth: '140px' } }),
-  viewNameRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 0.5, paddingBlock: 0.5 }),
+  /**
+   * A phone dims and blurs what is under any open popover (`preset.ts`); the actions open over the filter sheet, which
+   * stays readable so the row they act on is seen (toolbar council 2026-12-18).
+   */
+  viewActionsPositioner: css.class({
+    // `:is()` carries the global rule's id weight, so this one outranks it.
+    '&:is(:root:has(#phone-nav) *)[popover]:popover-open::backdrop': { backgroundColor: 'transparent', backdropFilter: 'none' },
+  }),
+  /** Remove is the action that loses something (its toast undoes it): after a line, in the danger ink. */
+  viewRemove: css.class({ color: 'danger-ink' }),
+  // A phone's field lines up with the sheet's row text.
+  viewNameRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 0.5, paddingBlock: 0.5, phone: { paddingInline: 1.25 } }),
   viewNameInput: css.class({
     boxSizing: 'border-box',
     width: '100%',
@@ -2230,6 +2289,8 @@ const styles = {
     phone: { left: '4px', right: '4px', bottom: '4px', maxWidth: 'none' },
   }),
   toastMessage: css.class({ flex: 1, minWidth: 0 }),
+  /** Undo is what the toast is for: the accent's ink, so it reads before the message (toolbar council 2026-12-18). */
+  toastUndo: css.class({ color: 'accent-ink', fontWeight: 'semibold' }),
   /** The batch bar sits above the rows, in the flow: a mode, not an overlay, so the rows keep their place. */
   selectionBar: css.class({
     display: 'flex',
@@ -2995,7 +3056,7 @@ const makeThreadList = (compact: boolean) =>
         if (view === undefined || views.length === kept.length) return $.evolve({ views, viewSubmenu: '' })
         // One press takes it, with no question: the toast's Undo puts it back where it was (owner, 2026-12-18).
         const at = kept.findIndex(each => ListViews.same(each, view))
-        const toasted = startToast($.model.toastSeq, { message: `Removed the view “${view.name}”`, restoreView: { view: kept[at] ?? view, index: at } })
+        const toasted = startToast($.model.toastSeq, { message: `Removed “${view.name}”`, restoreView: { view: kept[at] ?? view, index: at } })
         return $.evolve({ views, viewSubmenu: '', ...toasted }).run(RememberListViews.make({ views }), ExpireToast.make({ id: toasted.toast.id }))
       },
       UndoRemovedView: $ => {
@@ -3088,6 +3149,7 @@ const makeThreadList = (compact: boolean) =>
           ...(open ? { views: ListViews.read(), recentProjects: ListViews.recentProjects(), displayOpen: false } : {}),
         })
       },
+      OpenedAddProject: $ => $.evolve({ filtersOpen: false, viewSubmenu: '' }).run(OpenAddProject.make({})),
       ToggledDisplayMenu: ($, { open }) => $.evolve({ displayOpen: open, viewSubmenu: '', ...(open ? { filtersOpen: false } : {}) }),
       ToggledChildren: ($, { threadId }) => {
         // A fold keeps a running row folded and an opening shows every subagent, also the settled ones.
@@ -3699,6 +3761,7 @@ const makeThreadList = (compact: boolean) =>
           { value: 'view:states', label: 'More states' },
           ...recent.map(path => ({ value: `recent:${path}`, label: names.get(path)?.name ?? ThreadRow.projectLabel(path) })),
           { value: 'view:project', label: 'Project' },
+          ...(model.startsThreads ? [{ value: 'view:add-project', label: 'Add project…' }] : []),
           ...model.views.flatMap((view, index) =>
             editingView !== null && ListViews.same(view, editingView.view)
               ? []
@@ -3721,6 +3784,7 @@ const makeThreadList = (compact: boolean) =>
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
+          if (value === 'view:add-project') return ThreadListMessage.OpenedAddProject()
           if (kind === 'saved' && option === 'save') return ThreadListMessage.SavedCurrentView()
           if (kind === 'viewrename') return ThreadListMessage.BeganViewRename({ index: Number(option) })
           if (kind === 'viewremove') return ThreadListMessage.RemovedView({ index: Number(option) })
@@ -3941,6 +4005,8 @@ const makeThreadList = (compact: boolean) =>
                 { value: `viewremove:${index}`, label: 'Remove' },
               ],
               parentItem: `viewmore:${index}`,
+              // A phone's ⋯ sits at the screen's edge: the actions keep off it.
+              collisionPadding: 12,
             },
             onEmit: {
               ...events,
@@ -3957,23 +4023,24 @@ const makeThreadList = (compact: boolean) =>
                   .attr('aria-label', `Actions for ${view.name}`)
                   .attr('data-tip', 'Rename or remove')
                   .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
-                sub.positioner(h.div.class(styles.menuPositioner)).children(
+                sub.positioner(h.div.class(classes(styles.menuPositioner, styles.viewActionsPositioner))).children(
                   sub
                     .popup(h.div.class(classes(styles.menuPopup, styles.subPopup, styles.viewActionsPopup)))
                     .attr('id', `thread-view-actions-${index}`)
                     .attr('aria-label', `Actions for ${view.name}`)
                     .children(
                       // Each keeps the View menu open: Rename turns the row into its field, Remove leaves the list it changed in sight.
-                      ...[
-                        { value: `viewrename:${index}`, label: 'Rename' },
-                        { value: `viewremove:${index}`, label: 'Remove' },
-                      ].map(action =>
-                        sub
-                          .item({ element: h.div, value: action.value, closeOnClick: false })
-                          .class(styles.menuEntry)
-                          .attr('data-list-option', action.value)
-                          .children(h.span.class(classes(styles.menuLabel, truncate)).children(action.label)),
-                      ),
+                      sub
+                        .item({ element: h.div, value: `viewrename:${index}`, closeOnClick: false })
+                        .class(styles.menuEntry)
+                        .attr('data-list-option', `viewrename:${index}`)
+                        .children(h.span.class(classes(styles.menuLabel, truncate)).children('Rename')),
+                      sub.separator(h.div.class(styles.menuSeparator)),
+                      sub
+                        .item({ element: h.div, value: `viewremove:${index}`, closeOnClick: false })
+                        .class(classes(styles.menuEntry, styles.viewRemove))
+                        .attr('data-list-option', `viewremove:${index}`)
+                        .children(h.span.class(classes(styles.menuLabel, truncate)).children('Remove')),
                     ),
                 ),
               ),
@@ -4005,7 +4072,7 @@ const makeThreadList = (compact: boolean) =>
               editingView !== null && reason === 'escape-key' ? ThreadListMessage.CancelledViewName() : ThreadListMessage.ToggledFilters({ open: false }),
           },
           view: (menu: RowMenuParts) =>
-            h.div.class(styles.headControl).children(
+            h.div.class(classes(styles.headControl, styles.viewControl)).children(
               menu
                 // The id goes on the element the kit reads it from: it is the trigger's key, which `triggerId` names, so
                 // the kit marks this button active and keeps it out of the menu's outside-click layer.
@@ -4015,8 +4082,11 @@ const makeThreadList = (compact: boolean) =>
                 .attr('data-sort', model.sort)
                 .attr('data-group', model.group)
                 .attr('aria-label', `View: ${viewLabel}`)
-                .class(styles.headButton)
-                .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(truncate).children(viewLabel)),
+                .class(classes(styles.headButton, styles.viewTrigger))
+                .children(
+                  h.span.class(truncate).children(viewLabel),
+                  h.span.class(classes(iconMasks.chevronDown, styles.viewChevron)).attr('aria-hidden', 'true'),
+                ),
               menu.positioner(h.div.class(styles.menuPositioner)).children(
                 menu
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
@@ -4088,6 +4158,19 @@ const makeThreadList = (compact: boolean) =>
                       false,
                       pickedProjects.length === 0 ? [`project:${allProjects}`] : pickedProjects.map(project => `project:${project}`),
                     ),
+                    // Adding a folder is rare, so it sits with the projects it adds to, not in the head (toolbar council).
+                    ...(model.startsThreads
+                      ? [
+                          menu
+                            .item({ element: h.div, value: 'view:add-project', closeOnClick: true })
+                            .class(styles.menuEntry)
+                            .attr('data-list-option', 'view:add-project')
+                            .children(
+                              h.span.class(iconMasks.folderPlus).attr('aria-hidden', 'true'),
+                              h.span.class(classes(styles.menuLabel, truncate)).children('Add project…'),
+                            ),
+                        ]
+                      : []),
                     ...(model.views.length === 0 && viewActions.length === 0
                       ? []
                       : [
@@ -4156,7 +4239,7 @@ const makeThreadList = (compact: boolean) =>
                 .attr('type', 'button')
                 .attr('aria-label', 'Display')
                 .attr('data-tip', 'Display')
-                .class(classes(styles.headButton, styles.headIcon))
+                .class(classes(styles.headButton, styles.headIcon, styles.headGhost))
                 .children(h.span.class(iconMasks.sliders).attr('aria-hidden', 'true')),
               menu.positioner(h.div.class(styles.menuPositioner)).children(
                 menu
@@ -4227,24 +4310,24 @@ const makeThreadList = (compact: boolean) =>
                 .attr('aria-label', 'Select threads')
                 .attr('aria-pressed', model.selecting ? 'true' : 'false')
                 .attr('data-tip', model.selecting ? 'Stop selecting' : 'Select threads')
-                .class(classes(styles.headButton, styles.headIcon))
+                .class(classes(styles.headButton, styles.headIcon, styles.headGhost))
                 .children(h.span.class(iconMasks.listChecks).attr('aria-hidden', 'true'))
             : null
         return [filters, display, select]
       }
 
-      /** t3code's Add project, one press from the head: the path field over the recent projects and Browse folders…. */
+      /** t3code's Add project, opened from the View menu's Add project…: the path field over the recent projects and Browse folders…. */
       const addProject = () =>
         !model.startsThreads
           ? null
           : h.span
               .key('add-project')
-              .class(styles.headControl)
+              .class(styles.addProjectAnchor)
               .attr('data-add-project', '')
               .children(
                 ProjectPicker(h, {
                   key: 'add-project',
-                  props: { id: 'add-project', mode: 'add', project: '', threadId: '', labelled: styles.headButton },
+                  props: { id: 'add-project', mode: 'add', project: '', threadId: '', returnFocus: 'thread-filters' },
                   onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
                 }),
               )
@@ -5364,7 +5447,7 @@ const makeThreadList = (compact: boolean) =>
                 const undo = (message: ThreadListMessage) =>
                   Button(h, { props: { type: 'button' }, onPress: message })
                     .attr('id', 'toast-undo')
-                    .class(buttonClasses.ghostSm)
+                    .class(classes(buttonClasses.ghostSm, styles.toastUndo))
                     .children('Undo')
                 if (toast.unarchive !== undefined) return undo(ThreadListMessage.UndoArchive({ threadId: toast.unarchive }))
                 if (toast.restoreView !== undefined) return undo(ThreadListMessage.UndoRemovedView())
@@ -5398,12 +5481,11 @@ const makeThreadList = (compact: boolean) =>
       /**
        * What other plugins draw over the list and under its rows (`threads.list-head`, `threads.list-foot`): each item
        * gets the list's project (`''` for every project) and follows its preset through `ListUrl`. The phone's
-       * landing keeps its short list. A head drawn for a picked project names it, so the picker and Add project step aside.
+       * landing keeps its short list.
        */
       const listSlot = (slot: string) =>
         model.compact ? [] : slotItems(h, { slot, params: { project: soleProject(model.project) }, key: slot, onEmit: passOn })
       const headItems = listSlot('threads.list-head')
-      const headNamesProject = headItems.length > 0 && soleProject(model.project) !== ''
 
       /** The saved view's name, over the search while it is renamed (owner 2026-12-18): Enter keeps it, Escape leaves it. */
       const sections = sidebarSections()
@@ -5421,15 +5503,17 @@ const makeThreadList = (compact: boolean) =>
               .class(styles.toolbar)
               .children(
                 ...viewMenu(),
-                ...(headNamesProject ? [] : [addProject()]),
                 !!model.startsThreads &&
                   Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
                     .attr('id', 'new-thread')
+                    .attr('aria-label', 'New thread')
                     .attr('data-tip', 'New thread')
-                    .class(classes(styles.headButton, styles.newThread))
-                    .children('New'),
+                    .class(classes(buttonClasses.primarySm, styles.newThread))
+                    .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), h.span.class(styles.newWord).children('New')),
               ),
           h.div.class(styles.searchBox).children(
+            // The compact landing has no View menu, so no Add project… to open it.
+            !model.compact && addProject(),
             h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
             h.input
               .attr('id', 'thread-search')
