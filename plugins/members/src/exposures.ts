@@ -37,7 +37,7 @@ const access = [
   '{org|missing:nobody else can see it, since there is no organization: `notre orgs create <id>` makes one, then `notre threads share <thread>` shares it with its members}',
   'your rights: {rights|join:, }',
   'agent changes in other people’s turns ask: {approvals}',
-  { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy})'] },
+  { each: 'grants', lines: ['  {participant}: {rights|join:, } (by {grantedBy}[[, {via|map:project-rule=via project rule}]])'] },
 ]
 const membership = '{participant} is {role} in {org}[[ (project {project})]][[, reports to {reportsTo}]]'
 
