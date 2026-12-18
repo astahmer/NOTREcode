@@ -121,10 +121,8 @@ export const StatusMenuView = StatusMenuDef.make({
               h.div.class(styles.heading).attr('aria-hidden', 'true').children('Status bar items'),
               ...props.items.map(item =>
                 menu
-                  .item({ element: h.div, value: item.id })
+                  .checkboxItem({ element: h.div, value: item.id, checked: item.shown, closeOnClick: true })
                   .class(styles.entry)
-                  .attr('role', 'menuitemcheckbox')
-                  .attr('aria-checked', String(item.shown))
                   .attr('data-shown', String(item.shown))
                   .attr('data-status-menu-item', item.id)
                   .children(
