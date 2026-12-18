@@ -1,0 +1,216 @@
+{
+  "plugin": "multiplayer",
+  "features": [
+    {
+      "id": "exposure",
+      "title": "See everything that is shared, one row each",
+      "summary": "Settings › Multiplayer and `notre multiplayer exposure` list every public page, invitation, guest, person share, project rule and public URL with its thread, who shared it, who it reaches, the role, and when it was created, expires and was last opened; the installation owner sees everyone's, anyone else their own, a guest is refused, and a source that is off says so instead of reading as nothing shared.",
+      "surfaces": ["web", "cli"],
+      "operations": ["multiplayer.exposure", "multiplayer.status"],
+      "vision": ["6.35"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "a member sees only what they shared, even when a source answers everyone’s rows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "the installation owner sees everyone’s rows, the guests, the public URL, and that rules are unavailable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "a guest is refused every multiplayer operation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "lists the active exposure with thread, sharer, audience, role and dates, and what could not be checked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "a member reads the options but cannot change them, and sees only what they shared"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
+          "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
+        },
+        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/multiplayer/artifacts/desktop-01-exposure.png",
+          "phone": "plugins/multiplayer/artifacts/phone-01-exposure.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["multiplayer-populated", "multiplayer-phone"],
+          "screenshots": ["plugins/multiplayer/artifacts/desktop-01-exposure.png", "plugins/multiplayer/artifacts/phone-01-exposure.png"],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+      }
+    },
+    {
+      "id": "options",
+      "title": "The sharing options in one place, each written to the plugin that owns it",
+      "summary": "Public pages, how long a public page and an invitation live, how many browsers a link signs in, who sees a new thread and whose agent changes wait for the owner: each read from and written to share-links, invites or members, so their own schema and default still apply; an option whose plugin is off says so, and only the installation owner changes them.",
+      "surfaces": ["web", "cli"],
+      "operations": ["multiplayer.status"],
+      "vision": ["6.35"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "shows each sharing option with its owning plugin, and writes a pick to that plugin’s key"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "turns public pages on through plugins.enable"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
+          "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
+        },
+        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/multiplayer/artifacts/desktop-01-exposure.png",
+          "phone": "plugins/multiplayer/artifacts/phone-01-exposure.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["multiplayer-empty", "multiplayer-phone"],
+          "screenshots": ["plugins/multiplayer/artifacts/desktop-01-exposure.png", "plugins/multiplayer/artifacts/phone-01-exposure.png"],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+      }
+    },
+    {
+      "id": "revoke",
+      "title": "Take back one thing, or everything, through the plugin that owns it",
+      "summary": "Revoke sends a row to its owning plugin's revoke (shareLinks.revoke, invites.revoke, threads.unshare, orgs.rules.remove, tunnel.stop), whose own rights decide. Revoke all takes back what I shared, or for the installation owner everything; it lists first, revokes only once confirmed (the dialog, or --yes), returns what it revoked and what failed, and leaves project rules in place.",
+      "surfaces": ["web", "cli"],
+      "operations": ["multiplayer.revoke", "multiplayer.revokeAll"],
+      "vision": ["6.35"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "dispatches each kind to the operation of the plugin that owns it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "refuses the public URL to a member, without calling tunnel.stop"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "without confirm it only lists what it would revoke"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "mine revokes only what the caller shared"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "everything is the installation owner’s: refused to a member, and for the owner one revoke per invitation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "Revoke asks first, then revokes the row through multiplayer.revoke and reads again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/settings.effect.test.ts",
+          "test": "Revoke all asks with the count (rules stay), revokes everything for the owner, and is off when nothing is left"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
+          "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
+        },
+        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/multiplayer/artifacts/desktop-02-revoked.png",
+          "phone": "plugins/multiplayer/artifacts/phone-02-signed-out.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["multiplayer-populated", "multiplayer-phone"],
+          "screenshots": ["plugins/multiplayer/artifacts/desktop-02-revoked.png", "plugins/multiplayer/artifacts/phone-02-signed-out.png"],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+      }
+    },
+    {
+      "id": "reach-chip",
+      "title": "Who can reach this thread, in its header",
+      "summary": "A chip before Share says Private, Organization, the people, guests and public pages, or Reachable from the internet (only while a running public URL serves the thread), and opens Share when pressed; it reads facts already kept, never probes a tunnel, and draws nothing for a guest. On a phone it folds into the thread's ⋯ with the other header chips.",
+      "surfaces": ["web", "cli"],
+      "operations": ["multiplayer.summary"],
+      "vision": ["6.35"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "says Private, Organization, the parts, or Reachable from the internet"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "reads one thread’s access, invitations, pages and address, never the tunnel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/multiplayer.test.ts",
+          "test": "a guest on the address set in web-auth.publicUrl is shared, not on the internet"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/header-chip.effect.test.ts",
+          "test": "says Private for a thread nobody else reaches, and opens Share when pressed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/multiplayer/test/header-chip.effect.test.ts",
+          "test": "draws nothing when the thread cannot be summarized (a guest, or multiplayer refused)"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/multiplayer/test/multiplayer.system.test.ts",
+          "test": "the owner sees an invitation and its guest under Active exposure, revokes all, and the guest is signed out"
+        },
+        { "kind": "cli", "recording": "plugins/multiplayer/artifacts/multiplayer-session.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/multiplayer/artifacts/desktop-00-chip.png",
+          "phone": "plugins/multiplayer/artifacts/phone-00-chip.png"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["multiplayer-populated-chip"],
+          "screenshots": ["plugins/multiplayer/artifacts/desktop-00-chip.png", "plugins/multiplayer/artifacts/phone-00-chip.png"],
+          "recordings": []
+        },
+        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/multiplayer/artifacts/multiplayer-session.txt"] }
+      }
+    }
+  ]
+}
