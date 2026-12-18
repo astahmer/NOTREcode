@@ -8,6 +8,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Link } from '@notrecode/web-plugin/link'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import {
   defaultFilters,
@@ -122,42 +123,13 @@ const tabLabels = { overview: 'Overview', quota: 'Quota', requests: 'Requests', 
 const styles = {
   /** The page is a query container: a narrow dock draws the phone layout of the charts at any viewport width. */
   root: css.class({ containerType: 'inline-size', containerName: 'usage' }),
-  tabs: css.class({
-    display: 'flex',
-    gap: 0.5,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    overflowX: 'auto',
-  }),
-  tab: css.class({
-    minHeight: '36px',
-    paddingInline: 1.25,
-    // The selected tab's underline sits on the row's hairline, not under it.
-    $raw: { marginBottom: '-1px' },
-    borderWidth: 0,
-    borderBottomWidth: '2px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'transparent',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    _hover: { color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    '&[aria-selected="true"]': { borderBottomColor: 'accent', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
 }
 
 const tabRow = (h: Html.H<UsageMsg>, model: UsageModel) =>
   h.div
     .attr('role', 'tablist')
     .attr('aria-label', 'Usage views')
-    .class(styles.tabs)
+    .class(tabStrip.list)
     .children(
       (['overview', 'quota', 'requests', 'tools'] as const).map(tab =>
         h.button
@@ -167,7 +139,7 @@ const tabRow = (h: Html.H<UsageMsg>, model: UsageModel) =>
           .attr('id', UsageUrl.scopedId(model.scope, `usage-tab-${tab}`))
           .attr('aria-selected', String(model.tab === tab))
           .attr('aria-controls', UsageUrl.scopedId(model.scope, 'usage-body'))
-          .class(styles.tab)
+          .class(tabStrip.tab)
           .on('click', UsageMessage.ChoseTab({ tab }))
           .children(tabLabels[tab]),
       ),

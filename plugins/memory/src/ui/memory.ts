@@ -29,6 +29,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelParts, panelClasses } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { type WordRun, wordDiff } from './word-diff.ts'
 
 /**
@@ -271,29 +272,6 @@ const pills = {
 const styles = {
   panel: css.class({ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 1 }),
   tabs: css.class({ display: 'flex', flex: '1 1 auto', gap: 0.5, minWidth: 0, overflowX: 'auto' }),
-  tab: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    minHeight: '36px',
-    paddingInline: 1.25,
-    $raw: { marginBottom: '-1px' },
-    borderWidth: 0,
-    borderBottomWidth: '2px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'transparent',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    _hover: { color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-    '&[aria-selected="true"]': { borderBottomColor: 'accent', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
   count: css.class({
     minWidth: '18px',
     paddingInline: 0.5,
@@ -939,7 +917,7 @@ export const MemoryNoDeps = MemoryDef.make({
             .attr('aria-selected', String(model.view === view))
             .attr('aria-controls', 'memory-body')
             .attrs(view === 'review' && pending > 0 ? { 'aria-label': `Review, ${pending} waiting` } : {})
-            .class(styles.tab)
+            .class(tabStrip.tab)
             .on('click', MemoryMessage.ChoseView({ view }))
             .children(
               tabLabels[view],

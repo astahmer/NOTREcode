@@ -251,6 +251,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'linear-gradient(to right, transparent, var(--notre-color-bg))',
     count: 1,
   },
+  // The tab strip's selected underline sits on the row's hairline: a negative 1 px offset no spacing token spells.
+  { file: '../../packages/web-plugin/src/tab-strip.ts', recipe: 'tabStrip.tab', property: 'marginBottom', value: '-1px', count: 1 },
   // The working words' sweep (owner, 2026-12-16: no spinner): a token gradient clipped to the text and three times
   // its width, so the light can travel across it; WebKit still needs the prefixed clip.
   {
@@ -572,10 +574,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The pill recipes ported from the design: a 7 px side pad between the 4 px and 8 px steps.
   { file: '../../plugins/instructions/src/ui/instructions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  // The memory review view: its tab underline reaches a hairline below the tab strip's 1 px border (as Team's does),
-  // the folded proposal clamps at three lines with Safari's prefixed box, the folded rows keep a fixed 20 px line box,
+  // The memory review view: the folded proposal clamps at three lines with Safari's prefixed box, the folded rows keep a fixed 20 px line box,
   // and a changed word tints the line's own hue with a color-mix no token spells.
-  { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.tab', property: 'marginBottom', value: '-1px', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.folding', property: 'WebkitLineClamp', value: '3', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.folding', property: 'WebkitBoxOrient', value: 'vertical', count: 1 },
   { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'styles.fate', property: 'lineHeight', value: '20px', count: 1 },
