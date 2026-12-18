@@ -25,7 +25,7 @@ main_conf() {
   local dir rel common root
   dir=$(dirname "$self") rel=tooling/land-queue/landq.conf
   common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -f "${common%/.git}/$rel" ] && { echo "${common%/.git}/$rel"; return; }
-  root=$(cd "$dir" && jj workspace root --name default 2>/dev/null) && [ -f "$root/$rel" ] && echo "$root/$rel"
+  root=$(cd "$dir" && jj --no-pager --color=never workspace root --name default 2>/dev/null) && [ -f "$root/$rel" ] && echo "$root/$rel"
 }
 [ -n "${LANDQ_CONFIG:-}" ] || [ -f "$CONF" ] || CONF=$(main_conf) || CONF=$(dirname "$self")/landq.conf
 [ -f "$CONF" ] || {
