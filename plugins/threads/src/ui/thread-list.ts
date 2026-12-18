@@ -3276,13 +3276,19 @@ const makeThreadList = (compact: boolean) =>
           })
         return Menu(h, {
           key: 'list-filters',
+          // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters (owner,
+          // 2026-12-18). It hangs off the toolbar, not the button: New and Add project sit right of View, and a menu beside
+          // the button would land on the rows. A phone has no room beside it and draws it as a bottom sheet (`filtersPopup`).
           props: {
             open: model.filtersOpen,
             id: 'thread-filters-menu',
             items,
-            side: 'bottom',
+            anchor: 'thread-list-toolbar',
+            triggerId: 'thread-filters',
+            side: 'inline-end',
             align: 'start',
-            sideOffset: 4,
+            sideOffset: 16,
+            collisionAvoidance: { fallbackAxisSide: 'end' },
           },
           onEmit: {
             ...events,
@@ -4553,16 +4559,19 @@ const makeThreadList = (compact: boolean) =>
           // The head (the design's): View, Project and New, then the search under them. The compact landing leaves the
           // View menu and Add project to the dock's own list: the rows are what it is for.
           !model.compact &&
-            h.div.class(styles.toolbar).children(
-              viewMenu(),
-              ...(headNamesProject ? [] : [addProject()]),
-              !!model.startsThreads &&
-                Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-                  .attr('id', 'new-thread')
-                  .attr('data-tip', 'New thread')
-                  .class(classes(styles.headButton, styles.newThread))
-                  .children('New'),
-            ),
+            h.div
+              .attr('id', 'thread-list-toolbar')
+              .class(styles.toolbar)
+              .children(
+                viewMenu(),
+                ...(headNamesProject ? [] : [addProject()]),
+                !!model.startsThreads &&
+                  Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+                    .attr('id', 'new-thread')
+                    .attr('data-tip', 'New thread')
+                    .class(classes(styles.headButton, styles.newThread))
+                    .children('New'),
+              ),
           h.div.class(styles.searchBox).children(
             h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
             h.input

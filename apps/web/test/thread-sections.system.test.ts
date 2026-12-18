@@ -130,16 +130,17 @@ describe('web: the thread list sections', () => {
           yield* seeText(page, '[data-list-option="filter:working"]', 'Working1')
           yield* seeText(page, '[data-list-option="filter:all"]', 'All threads4')
           yield* filtersPlaced(page)
-          // It drops below its button, its left edge on the button's.
+          // DSH opens it outside the sidebar, on its right, top-aligned with the button: the list stays in view.
           const placement = yield* Effect.promise(() =>
             page.evaluate(() => {
               const popup = document.getElementById('thread-filters-menu')?.getBoundingClientRect()
+              const sidebar = document.getElementById('thread-list')?.closest('[data-wb-dock]')?.getBoundingClientRect()
               const button = document.getElementById('thread-filters')?.getBoundingClientRect()
-              return { left: popup?.left ?? -1, top: popup?.top ?? 0, buttonLeft: button?.left ?? 0, buttonBottom: button?.bottom ?? Infinity }
+              return { popupLeft: popup?.left ?? 0, popupTop: popup?.top ?? 0, sidebarRight: sidebar?.right ?? Infinity, buttonTop: button?.top ?? 0 }
             }),
           )
-          assert.isAtLeast(placement.top, placement.buttonBottom, 'the View menu opens below its button')
-          assert.approximately(placement.left, placement.buttonLeft, 1, 'its left edge lines up with the button')
+          assert.isAtLeast(placement.popupLeft, placement.sidebarRight, 'the View menu opens right of the sidebar')
+          assert.approximately(placement.popupTop, placement.buttonTop, 1, 'its top lines up with the button')
           yield* paths.shoot(page, 'thread-list/filters-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           // A phone keeps it below its button, inside the screen.
