@@ -281,6 +281,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "a team’s row offers View and Comment, never Prompt agents; a person’s keeps every role"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/invites/test/scenes.test.ts",
           "test": "the team scene decodes as orgs.list, with each team’s member count"
         },

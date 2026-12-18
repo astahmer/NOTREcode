@@ -363,6 +363,16 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "removing a rule keeps the grants it already gave, and stops sharing the threads that come after"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a team grant never reaches a guest, even one named like a member of the team"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/members/test/project-rules-cli.test.ts",
           "test": "a rule is set after a confirmation that names new threads only, shares a new thread of its project, and Keep private takes it back: one recorded session"
         },
