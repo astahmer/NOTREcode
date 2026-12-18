@@ -601,7 +601,7 @@ describe('the View and Display menus', () => {
   it.effect('scene: each menu carries a sheet head with its name and Done', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
-      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-sheet-done', 'View'))).toHaveText('Done')
+      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-sheet-done', 'Filter'))).toHaveText('Done')
       s.expect(Locator.inside(Locator.attr('id', 'thread-display-menu'), Locator.attr('data-sheet-done', 'Display'))).toHaveText('Done')
     }),
   )
@@ -644,6 +644,8 @@ describe('the thread list saved views', () => {
       const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
       // On the default scope Save stays in sight, greyed: there is nothing to keep yet (visual council 2).
       s.expect(Locator.attr('data-list-option', 'saved:save')).toHaveAttribute('aria-disabled', 'true')
+      // Its why sits under it too, for a phone where the tip cannot be reached (visual council 3).
+      s.expect(Locator.attr('data-menu-note', 'saved:save')).toHaveText('Pick a state, a project or an order first')
       listOption(s, 'filter:unread')
       listOption(s, 'sort:title')
       listOption(s, 'saved:save')

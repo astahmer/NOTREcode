@@ -1835,10 +1835,32 @@ const styles = {
   // The attribute raises it over the card's own 220 px, which a plain class tie loses to.
   statesPopup: css.class({ '&[id]': { minWidth: '150px' } }),
   /** A picked option keeps a tint while the pointer is elsewhere, so a combined filter reads at a glance (visual council 2). */
-  menuPick: css.class({ '&[data-checked]:not([data-highlighted])': { backgroundColor: 'bg-active' } }),
+  // The accent tint, not the hover grey: a picked row and the row under the pointer read apart (visual council 3).
+  menuPick: css.class({
+    '&[data-checked]': { backgroundColor: 'accent-subtle' },
+    '&[data-checked][data-highlighted]': { backgroundColor: 'accent-subtle', $raw: { boxShadow: 'inset 0 0 0 1px var(--notre-color-accent)' } },
+  }),
   /** Sort's row: the order to pick, then the arrow that reverses it. */
   sortRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, '& > :first-child': { flex: 1, minWidth: 0 } }),
-  sortFlip: css.class({ flex: 'none', justifyContent: 'center', width: '32px', paddingInline: 0, color: 'fg-muted', phone: { width: '44px' } }),
+  // A bordered button, not a bare arrow beside Sort's chevron (visual council 3); Group's row keeps the same gap so both
+  // values end on one edge.
+  // The attribute lifts it over the row's own padding, which a plain class tie loses to.
+  sortFlip: css.class({
+    '&[data-list-option]': {
+      flex: 'none',
+      justifyContent: 'center',
+      boxSizing: 'border-box',
+      width: '28px',
+      minHeight: '28px',
+      paddingInline: 0,
+      borderWidth: '1px',
+      borderStyle: 'solid',
+      borderColor: 'border',
+      color: 'fg-muted',
+      phone: { width: '44px', minHeight: '40px' },
+    },
+  }),
+  sortSpacer: css.class({ flex: 'none', width: '28px', phone: { width: '44px' } }),
   sortArrow: css.class({ transition: 'transform 120ms ease', '[data-ascending="true"] > &': { transform: 'rotate(180deg)' } }),
   sheetHead: css.class({
     display: 'none',
@@ -1921,6 +1943,8 @@ const styles = {
   }),
   /** A menu action that is not a pick (Save this view): quieter than the options around it. */
   menuMuted: css.class({ color: 'fg-muted', '&[data-disabled]': { opacity: 0.55, cursor: 'default' } }),
+  /** Why a greyed action is greyed, under it on a phone, where its tip cannot be reached (visual council 3). */
+  menuNote: css.class({ display: 'none', phone: { display: 'block', paddingInline: 1.25, paddingBottom: 1, color: 'fg-muted', fontSize: 'sm' } }),
   menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
@@ -1989,7 +2013,8 @@ const styles = {
     userSelect: 'none',
     outline: 'none',
     '&[data-highlighted]': { backgroundColor: 'bg-hover' },
-    phone: { minHeight: '44px' },
+    // Phone rows read at 15 px, not desktop's 13 (visual council 3).
+    phone: { minHeight: '44px', $raw: { fontSize: '15px' } },
   }),
   menuLabel: css.class({ flex: 1, minWidth: 0 }),
   /** The folder that tells two projects of the same name apart, muted after the name (VS Code's `index.ts · src/a`). */
@@ -3711,7 +3736,7 @@ const makeThreadList = (compact: boolean) =>
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'View')
                   .children(
-                    sheetHead('View', ThreadListMessage.ToggledFilters({ open: false })),
+                    sheetHead('Filter', ThreadListMessage.ToggledFilters({ open: false })),
                     h.div.class(styles.menuHead).children(
                       h.span.children('Show'),
                       // Only when there is something to clear: an always-there Reset was one more thing to read.
@@ -3793,6 +3818,11 @@ const makeThreadList = (compact: boolean) =>
                               .attr('data-tip', action.tip)
                               .children(h.span.class(classes(styles.menuLabel, truncate)).children(action.label)),
                           ),
+                          ...viewActions.flatMap(action =>
+                            action.disabled === true && action.tip !== undefined
+                              ? [h.div.class(styles.menuNote).attr('data-menu-note', action.value).children(action.tip)]
+                              : [],
+                          ),
                         ]),
                   ),
               ),
@@ -3854,14 +3884,17 @@ const makeThreadList = (compact: boolean) =>
                         .attr('data-tip', sortDirection.words)
                         .children(h.span.class(classes(iconMasks.arrowDown, styles.sortArrow)).attr('aria-hidden', 'true')),
                     ),
-                    submenu(
-                      menu,
-                      'group',
-                      'Group',
-                      groupWords[model.group],
-                      groups.map(each => ({ value: `group:${each.value}`, label: each.label })),
-                      `group:${model.group}`,
-                      false,
+                    h.div.class(styles.sortRow).children(
+                      submenu(
+                        menu,
+                        'group',
+                        'Group',
+                        groupWords[model.group],
+                        groups.map(each => ({ value: `group:${each.value}`, label: each.label })),
+                        `group:${model.group}`,
+                        false,
+                      ),
+                      h.span.class(styles.sortSpacer).attr('aria-hidden', 'true'),
                     ),
                     ...displays.flatMap(section => [
                       menu.separator(h.div.class(styles.menuSeparator)),
