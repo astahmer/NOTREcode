@@ -11,6 +11,7 @@
     "./settings": "./src/settings.ts",
     "./cli/triggers": "./src/cli/triggers.ts",
     "./tui/triggers": "./src/tui/triggers.ts",
+    "./ui/automations-card": "./src/ui/automations-card.ts",
     "./ui/thread-reminders": "./src/ui/thread-reminders.ts",
     "./ui/trigger-chip": "./src/ui/trigger-chip.ts",
     "./ui/triggers": "./src/ui/triggers.ts"

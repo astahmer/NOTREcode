@@ -90,7 +90,10 @@ describe('the Automations card', () => {
   // Owner 2026-12-17 (g): "we need both" — the folded line and the card, each switchable by `threadAutomations`.
   it('places the automations as the folded line, the card, both or neither', () => {
     const ids = (placement: 'none' | 'banner' | 'card' | 'both') => threadAutomationsEntries(placement).map(entry => entry._tag)
-    assert.deepStrictEqual([ids('both'), ids('banner'), ids('card'), ids('none')], [['SlotItem', 'ContextCard'], ['SlotItem'], ['ContextCard'], []])
+    assert.deepStrictEqual(
+      [ids('both'), ids('banner'), ids('card'), ids('none')],
+      [['SlotItem', 'ContextCard', 'SlotItem'], ['SlotItem'], ['ContextCard', 'SlotItem'], []],
+    )
     assert.strictEqual(threadAutomationsEntries('banner')[0], threadRemindersItem)
   })
 

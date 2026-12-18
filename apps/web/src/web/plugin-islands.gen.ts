@@ -152,6 +152,7 @@ export const pluginIslands = {
   '@notrecode/tools-core/ui/files': () => import('@notrecode/tools-core/ui/files'),
   '@notrecode/tools-core/ui/folder-ask': () => import('@notrecode/tools-core/ui/folder-ask'),
   '@notrecode/tools-core/ui/tool-body': () => import('@notrecode/tools-core/ui/tool-body'),
+  '@notrecode/triggers/ui/automations-card': () => import('@notrecode/triggers/ui/automations-card'),
   '@notrecode/triggers/ui/thread-reminders': () => import('@notrecode/triggers/ui/thread-reminders'),
   '@notrecode/triggers/ui/trigger-chip': () => import('@notrecode/triggers/ui/trigger-chip'),
   '@notrecode/triggers/ui/triggers': () => import('@notrecode/triggers/ui/triggers'),
