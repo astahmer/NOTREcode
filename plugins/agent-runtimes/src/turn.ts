@@ -20,7 +20,6 @@ import {
   threadsCreate,
   threadsGet,
   threadsLink,
-  threadsModel,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
@@ -685,9 +684,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const from =
         known !== undefined
           ? known
-          : yield* kernel.invoke(threadsModel, { thread: input.threadId }).pipe(
+          : yield* ExternalThreadHistory.lastModel(input.threadId).pipe(
               withInvocation(as),
-              Effect.map(report => report.current),
+              Effect.provideService(Kernel, kernel),
               Effect.orElseSucceed(() => null),
             )
       // A CLI that named no model (a warm session's wake turn) did not change it: the thread keeps the one on record. Nor

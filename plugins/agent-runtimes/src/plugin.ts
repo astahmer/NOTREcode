@@ -678,7 +678,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const followUp = (input: { readonly threadId: string; readonly through: number }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const messages = yield* ExternalThreadHistory.messages(input.threadId)
+          const messages = yield* ExternalThreadHistory.newest({
+            threadId: input.threadId,
+            enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id, below: input.through }),
+          })
           const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
           const pending = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
           // Only input that arrived while the turn ran, before its last answer: a message posted after it settled belongs
@@ -694,7 +697,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
           if (Option.isNone(turn)) return false
-          const messages = yield* ExternalThreadHistory.messages(latest.threadId)
+          const messages = yield* ExternalThreadHistory.newest({
+            threadId: latest.threadId,
+            enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
+          })
           const after = Math.max(ExternalThreadHistory.lastOwnSeq(messages, definition.id), turn.value.through)
           if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
@@ -785,7 +791,21 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 return yield* joinRefusal(running.runId, input.execution, running.execution)
               const posted = input.message === undefined ? {} : yield* post(input.message)
               if (running !== null) return { _tag: 'Joined' as const, ...running, posted }
-              const messages = yield* ExternalThreadHistory.messages(thread.id)
+              const resumes = definition.resume !== false
+              // A fresh session with nothing pending resends the latest input, which may sit anywhere back: that rare ask
+              // reads the whole thread. Otherwise the newest messages settle the frontier, the session and its spend.
+              const messages =
+                input.freshSession === true
+                  ? yield* ExternalThreadHistory.messages(thread.id)
+                  : yield* ExternalThreadHistory.newest({
+                      threadId: thread.id,
+                      enough: read => {
+                        if (!ExternalThreadHistory.reachesFrontier(read, { agent: definition.id })) return false
+                        if (!resumes) return true
+                        const session = ExternalThreadHistory.session(read, definition.id)
+                        return session !== null && ExternalThreadHistory.spent(read, definition.id, session.sessionId) !== null
+                      },
+                    })
               const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const pendingThrough = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
               // A fresh session asked for with nothing pending sends the latest input again: the reviewed way out of a turn
@@ -825,7 +845,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                     Option.getOrUndefined(yield* resolveSetting({ key: 'agent-loop.reasoningEffort', threadId: thread.id, schema: ExternalReasoningEffort })))
                   : (route.effort ?? undefined)
 
-              const stored = definition.resume === false || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
+              const stored = !resumes || input.freshSession === true ? null : ExternalThreadHistory.session(messages, definition.id)
               // A CLI that takes a model only when it opens a session (Vibe) keeps running the one that session started
               // with: a different requested model starts a fresh session instead of running the previous model unasked.
               const asked = route?.model ?? input.model ?? selectedModel

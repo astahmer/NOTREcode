@@ -3,7 +3,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
-import { messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
   AgentLoopFailure,
@@ -17,7 +17,6 @@ import {
   TurnRouteMissing,
   turnRunKind,
 } from '../contracts.ts'
-import { threadMessages } from '../context.ts'
 import { Conversation } from '../history.ts'
 import { publishLostRoute } from '../notification.ts'
 import { AgentPresets } from '../presets.ts'
@@ -152,16 +151,25 @@ export class Turns {
     )
 }
 
-const lastOwnSeq = (threadId: string, agent: ResolvedAgent) =>
-  Effect.map(threadMessages(threadId), messages =>
-    messages.reduce(
-      (max, message) =>
-        message.author.kind === 'agent' && message.author.id === agent.participantId && Conversation.markerOf(message) === undefined
-          ? Math.max(max, message.seq)
-          : max,
-      0,
-    ),
-  )
+/** The agent's newest own message, read from the thread's end: a long thread is never loaded whole to find it. */
+const lastOwnSeq = Effect.fn('agent-loop last own seq')(function* (threadId: string, agent: ResolvedAgent) {
+  const kernel = yield* Kernel
+  let cursor: number | undefined
+  let limit = 25
+  while (true) {
+    const page = yield* kernel.invoke(
+      messagesList,
+      cursor === undefined ? { thread: threadId, order: 'desc', limit } : { thread: threadId, order: 'desc', limit, cursor },
+    )
+    const own = page.messages.find(
+      message => message.author.kind === 'agent' && message.author.id === agent.participantId && Conversation.markerOf(message) === undefined,
+    )
+    if (own !== undefined) return own.seq
+    if (page.next === null) return 0
+    cursor = page.next
+    limit = Math.min(500, limit * 4)
+  }
+})
 
 /**
  * The preset and model a new turn of a thread runs with: the caller's model, else the thread's own, else the preset's,

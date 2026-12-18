@@ -1,10 +1,13 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { interruptPartKind, type Message, messagesList, Quotes } from '@notrecode/threads/contracts'
+import { interruptPartKind, type Message, messagesList, ModelChanges, type ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts/ids'
 import { ExternalSpent } from '@notrecode/agent-runtime-contracts/turn'
 
 const Page = 500
+const FirstNewestPage = 25
+/** How far back a turn looks for the thread's model: a thread older than this restates it. */
+const ModelReach = 5000
 const participantIdOf = (agent: string) => `agent:${agent}`
 
 /**
@@ -181,6 +184,46 @@ export class ExternalThreadHistory {
     })
 
   static readonly messages = (threadId: string) => ExternalThreadHistory.since({ threadId })
+
+  /** The thread's newest messages in seq order, read a page at a time from its end until `enough` holds for them. */
+  static readonly newest = (input: { readonly threadId: string; readonly enough: (messages: ReadonlyArray<Message>) => boolean }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const pages: Array<ReadonlyArray<Message>> = []
+      let cursor: number | undefined
+      // The frontier usually sits a few messages from the end: a small first page, growing, reads a long thread's few.
+      let limit = FirstNewestPage
+      while (true) {
+        const page = yield* kernel.invoke(
+          messagesList,
+          cursor === undefined ? { thread: input.threadId, order: 'desc', limit } : { thread: input.threadId, order: 'desc', limit, cursor },
+        )
+        pages.unshift(page.messages.toReversed())
+        const read = pages.flat()
+        if (page.next === null || input.enough(read)) return read
+        cursor = page.next
+        limit = Math.min(Page, limit * 4)
+      }
+    })
+
+  /**
+   * Whether `messages`, the thread's newest, settle the agent's frontier (`lastOwnSeq`) and hold every message past it and
+   * past `below`: an older message answered at most through its own seq, below the frontier already read.
+   */
+  static readonly reachesFrontier = (messages: ReadonlyArray<Message>, input: { readonly agent: string; readonly below?: number }) => {
+    const oldest = messages[0]?.seq
+    return oldest !== undefined && oldest <= Math.min(ExternalThreadHistory.lastOwnSeq(messages, input.agent), input.below ?? Number.POSITIVE_INFINITY)
+  }
+
+  /** The model the thread last recorded a change to, read from its end; null when none is within reach. */
+  static readonly lastModel = (threadId: string) =>
+    Effect.map(
+      ExternalThreadHistory.newest({
+        threadId,
+        enough: messages => messages.length >= ModelReach || messages.some(message => ModelChanges.changeOf(message) !== undefined),
+      }),
+      (messages): ModelRef | null => ModelChanges.changesOf(messages).at(-1)?.to ?? null,
+    )
 
   /**
    * Highest seq the agent answered: everything after it is input this turn has not answered. A turn that failed on its
