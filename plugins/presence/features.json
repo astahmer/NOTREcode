@@ -274,6 +274,11 @@
         }
       ],
       "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/here-now-desktop-01-mate-here.webp", "plugins/presence/artifacts/here-now-phone-01-mate-here.webp"],
+          "recordings": []
+        },
         "cli": {
           "scenes": [],
           "screenshots": [],
@@ -349,7 +354,14 @@
           "desktop": "plugins/presence/artifacts/typing-desktop-01-mate-typing.webp",
           "phone": "plugins/presence/artifacts/typing-phone-01-mate-typing.webp"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/typing-desktop-01-mate-typing.webp", "plugins/presence/artifacts/typing-phone-01-mate-typing.webp"],
+          "recordings": []
+        }
+      }
     },
     {
       "id": "present",
@@ -583,7 +595,14 @@
           "desktop": "plugins/presence/artifacts/marks-desktop-01-mate-reads.webp",
           "phone": "plugins/presence/artifacts/marks-phone-01-mate-reads.webp"
         }
-      ]
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/marks-desktop-01-mate-reads.webp", "plugins/presence/artifacts/marks-phone-01-mate-reads.webp"],
+          "recordings": []
+        }
+      }
     }
   ]
 }
