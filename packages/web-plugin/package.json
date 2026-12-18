@@ -52,6 +52,7 @@
     "./composer-route": "./src/composer-route.ts",
     "./settings-fix": "./src/settings-fix.ts",
     "./switch": "./src/switch.ts",
+    "./choice-mark": "./src/choice-mark.ts",
     "./turn-list": "./src/turn-list.ts",
     "./toast": "./src/toast.ts",
     "./transient": "./src/transient.ts",
