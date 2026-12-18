@@ -140,3 +140,19 @@ export const presentCommand = {
     { label: 'Stop presenting', icon: 'close', keywords: 'present presenting spotlight stop', input: { on: false }, onQuery: true },
   ],
 } satisfies UiContribution
+
+/**
+ * Present's bar (M12): a 32 px line under the thread's header, never over the composer; it shrinks to a chip in the
+ * header after 8 s. The thread's watching chip says what it draws. It sits in the conversation's own row under the header
+ * (`thread.rail`'s region, before the rail: the one region there that does not scroll), so neither a long transcript
+ * scrolls it away nor a short one, which sits at the composer, takes it down there; an open find row stays above it.
+ */
+export const presentBar = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'thread.rail',
+  id: 'presence.present-bar',
+  title: 'Presenting',
+  before: ['core:rail'],
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/present-bar' },
+} satisfies UiContribution

@@ -21,7 +21,7 @@ import {
 } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
 import { PageReads } from './page-reads.ts'
-import { PresentPage } from './present.ts'
+import { BarPress, PresentPage, type PresentBarState } from './present.ts'
 
 const { agentToneOf, fillOf, initials, isAgent, isPersonColor, labelOf } = Avatar
 
@@ -43,8 +43,8 @@ export const narrowQuery = '(max-width: 767px)'
 export const WatchingMessage = UiSchema.TaggedEnum({
   ListOpened: {},
   ListClosed: {},
-  /** A heartbeat answered: the view, and who the viewer is. */
-  Seen: { answer: WatchAnswer },
+  /** A heartbeat answered: the view, and who the viewer is; `sent` is whether it said this page presents. */
+  Seen: { answer: WatchAnswer, sent: Schema.Boolean },
   /** `presence.changed` (or a follow announced at once) sent a new view. */
   Changed: { view: PresenceView },
   Failed: { error: Schema.String },
@@ -70,6 +70,12 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   PressedIgnore: { participant: Schema.String },
   /** This tab's place changed and its scroll rested (`PageReads.placeSettles`): told now, not at the next heartbeat. */
   PlaceSettled: {},
+  /** A beat told at once answered (a follow, Present or Stop, a take over): as `Seen`, and schedules nothing. */
+  Announced: { answer: WatchAnswer, sent: Schema.Boolean, takeOver: Schema.Boolean },
+  /** The bar under the header shrank to the header's chip (`key`: whose banner; `''`: none is shrunk). */
+  Collapsed: { key: Schema.String },
+  /** A press on this thread's bar (`present-bar.ts`), or on the header's chip once it shrank. */
+  PressedBar: { press: BarPress },
 })
 export type WatchingMessage = typeof WatchingMessage.Type
 
@@ -92,6 +98,40 @@ const viewOf = (answer: WatchAnswer): PresenceView => ({
   ttlMillis: answer.ttlMillis,
 })
 
+/**
+ * One `presence.watch` now: where this tab is, whom it follows and whether the page presents, read as it is sent, so the
+ * answer is read against what it was told.
+ */
+const beat = (
+  input: {
+    readonly client: KernelClient['Service']
+    readonly thread: string
+    readonly session: string
+    readonly following: string
+    readonly takeOver: boolean
+  },
+  toMessage: (answer: WatchAnswer, sent: boolean) => WatchingMessage,
+) =>
+  Effect.suspend(() => {
+    const presenting = PresentPage.now()
+    return input.client
+      .invoke(presenceWatch, {
+        thread: input.thread,
+        via: 'web',
+        session: input.session,
+        focus: PageReads.focusNow(),
+        following: input.following === '' ? null : input.following,
+        presenting,
+        ...(input.takeOver && presenting ? { takeOver: true } : {}),
+      })
+      .pipe(
+        Effect.match({
+          onSuccess: answer => toMessage(answer, presenting),
+          onFailure: error => WatchingMessage.Failed({ error: failure(error, 'Presence could not be read') }),
+        }),
+      )
+  })
+
 /** One heartbeat after `delayMillis`, carrying where this tab is and whom it follows ("Bea is following you"). */
 export class Watch extends Command.Service<Watch>()('presence-watching/Watch', {
   args: { session: Schema.String, delayMillis: Schema.Number, following: Schema.String },
@@ -106,22 +146,7 @@ export class Watch extends Command.Service<Watch>()('presence-watching/Watch', {
 
       return ({ session, delayMillis, following }) =>
         Effect.sleep(Duration.millis(delayMillis)).pipe(
-          Effect.andThen(
-            Effect.suspend(() =>
-              client.invoke(presenceWatch, {
-                thread,
-                via: 'web',
-                session,
-                focus: PageReads.focusNow(),
-                following: following === '' ? null : following,
-                presenting: PresentPage.now(),
-              }),
-            ),
-          ),
-          Effect.match({
-            onSuccess: answer => WatchingMessage.Seen({ answer }),
-            onFailure: error => WatchingMessage.Failed({ error: failure(error, 'Presence could not be read') }),
-          }),
+          Effect.andThen(beat({ client, thread, session, following, takeOver: false }, (answer, sent) => WatchingMessage.Seen({ answer, sent }))),
         )
     }),
   )
@@ -139,21 +164,24 @@ export class Announce extends Command.Service<Announce>()('presence-watching/Ann
       const thread = yield* threadOf
 
       return ({ session, following }) =>
-        Effect.suspend(() =>
-          client.invoke(presenceWatch, {
-            thread,
-            via: 'web',
-            session,
-            focus: PageReads.focusNow(),
-            following: following === '' ? null : following,
-            presenting: PresentPage.now(),
-          }),
-        ).pipe(
-          Effect.match({
-            onSuccess: answer => WatchingMessage.Changed({ view: viewOf(answer) }),
-            onFailure: error => WatchingMessage.Failed({ error: failure(error, 'Presence could not be read') }),
-          }),
-        )
+        beat({ client, thread, session, following, takeOver: false }, (answer, sent) => WatchingMessage.Announced({ answer, sent, takeOver: false }))
+    }),
+  )
+}
+
+/** "Take over from Sam?" answered yes: one beat that ends Sam's presentation and starts this page's (M12). */
+export class TakeOver extends Command.Service<TakeOver>()('presence-watching/TakeOver', {
+  args: { session: Schema.String, following: Schema.String },
+  success: WatchingMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const thread = yield* threadOf
+
+      return ({ session, following }) =>
+        beat({ client, thread, session, following, takeOver: true }, (answer, sent) => WatchingMessage.Announced({ answer, sent, takeOver: true }))
     }),
   )
 }
@@ -254,6 +282,14 @@ const WatchingModel = Schema.Struct({
   presenting: Schema.Boolean,
   /** Presenters whose banner this tab dismissed; one that stops presenting leaves, so its next presentation asks again. */
   ignored: Schema.Array(Schema.String),
+  /** Whether the server said this page's presentation is the thread's one (M12: one presenter per thread). */
+  confirmed: Schema.Boolean,
+  /** The presenter a Present here would take over from, while "Take over from Sam?" waits for an answer. */
+  asking: Schema.NullOr(Schema.String),
+  /** "Take over" was pressed: the next beat that says this page presents ends the other presentation. */
+  takeOver: Schema.Boolean,
+  /** The banner (`presenter`, `viewer:<participant>`) that shrank from the bar to the header's chip; `''`: none. */
+  collapsed: Schema.String,
 })
 type WatchingModel = typeof WatchingModel.Type
 
@@ -290,6 +326,96 @@ const stillIgnored = (ignored: ReadonlyArray<string>, view: PresenceView) => {
   const listed = new Set(view.watchers.map(watcher => watcher.participant))
   return ignored.filter(participant => presenters.has(participant) || !listed.has(participant))
 }
+
+/** Participants other than `self` presenting in a view: the presentation a Present here would take over. */
+const presentersElse = (view: PresenceView, self: string) => [...presentersOf(view)].filter(participant => participant !== self)
+
+/**
+ * What a beat's answer means for this page's presentation (M12). The server keeps one presenter per thread, and never
+ * lets a guest, or a person hiding where they are (in this tab or another one), present:
+ * - granted: the presentation is the thread's, and any question is settled;
+ * - refused while someone else presents, before it was ever granted: ask "Take over from Sam?" (a beat that raced the
+ *   take over is not an answer);
+ * - refused otherwise (it was granted and someone took over, the person hid where in another tab, a guest): the page stops.
+ */
+const verdictOf = (model: WatchingModel, answer: WatchAnswer, sent: boolean, tookOver: boolean) => {
+  const kept = { confirmed: model.confirmed, asking: model.asking, takeOver: model.takeOver, stop: false }
+  if (!sent || !model.presenting) return kept
+  if (answer.self.presenting) return { confirmed: true, asking: null, takeOver: false, stop: false }
+  const others = presentersElse(viewOf(answer), answer.self.participant)
+  if (others.length > 0 && !model.confirmed && !tookOver) return model.takeOver ? kept : { ...kept, asking: model.asking ?? others[0] ?? null }
+  return { confirmed: false, asking: null, takeOver: false, stop: true }
+}
+
+/**
+ * When the presenter stops, the people following them stop too (Figma's spotlight): the followed one was presenting and
+ * is still listed, no longer presenting. One no longer listed only stepped away (a hidden tab, a lapsed lease, another
+ * thread it took its followers to).
+ */
+const presenterStopped = (before: PresenceView | null, after: PresenceView, following: string) => {
+  if (before === null || following === '') return false
+  const was = before.watchers.some(watcher => watcher.participant === following && watcher.presenting)
+  const listed = after.watchers.some(watcher => watcher.participant === following)
+
+  return was && listed && !after.watchers.some(watcher => watcher.participant === following && watcher.presenting)
+}
+
+/** This tab's own lease says it no longer presents (taken over, hidden where in another tab): ask the server at once. */
+const ownLeaseDropped = (model: WatchingModel, view: PresenceView) => {
+  const own = view.watchers.filter(watcher => watcher.session === model.session)
+  return model.presenting && model.confirmed && own.length > 0 && !own.some(watcher => watcher.presenting)
+}
+
+/** Whom the page follows: a person by participant, so a follow of anything else never matches a presenter. */
+const unfollowIf = (stopped: boolean) => (stopped ? [IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} })] : [])
+
+/**
+ * The spotlight this thread shows (M12): a question to take over, this page presenting, or another person presenting
+ * that this page neither ignored nor follows. `key` names the banner, so it shrinks once (after 8 s) per presentation.
+ */
+const spotOf = (model: WatchingModel) => {
+  if (model.view === null || model.self === null) return null
+  const self = model.self
+  const view = model.view
+  const others = othersOf(view, self)
+  const followersOf = (participant: string) =>
+    distinct(view.watchers.filter(watcher => watcher.following === participant && watcher.participant !== participant)).length
+  const nameOf = (participant: string) => {
+    const watcher = others.find(each => each.participant === participant)
+    return watcher === undefined ? participant : labelOf(watcher)
+  }
+  if (model.asking !== null)
+    return {
+      key: 'ask',
+      participant: model.asking,
+      bar: { role: 'ask', who: nameOf(model.asking), color: model.colors[model.asking] ?? '', following: 0 },
+    } as const
+  if (model.presenting)
+    return { key: 'presenter', participant: self, bar: { role: 'presenter', who: '', color: model.colors[self] ?? '', following: followersOf(self) } } as const
+  const presenter = others.find(watcher => watcher.presenting && !model.ignored.includes(watcher.participant) && model.following !== followIdOf(watcher))
+  if (presenter === undefined) return null
+  return {
+    key: `viewer:${presenter.participant}`,
+    participant: presenter.participant,
+    bar: { role: 'viewer', who: labelOf(presenter), color: model.colors[presenter.participant] ?? '', following: followersOf(presenter.participant) },
+  } as const
+}
+
+/** The bar under the header, until it shrinks to the header's chip; a question to take over never shrinks. */
+const barOf = (model: WatchingModel): PresentBarState | null => {
+  const spot = spotOf(model)
+  return spot === null || (spot.key !== 'ask' && model.collapsed === spot.key) ? null : spot.bar
+}
+
+/** `presence.follow`'s input: the follow frame wears the followed one's colour when it has one. */
+const followInput = (participant: string, name: string, color: string | undefined) =>
+  color === undefined ? { participant, name } : { participant, name, color }
+
+/** "N following", the presenter's count. */
+const followingOf = (bar: PresentBarState) => `${String(bar.following)} following`
+
+/** Shrinks the bar after `collapseMillis` (owner round: a banner that stays is noise; the chip keeps Stop and Follow). */
+const collapseMillis = 8_000
 
 /** Where a watcher is, as words: `message 3` in the thread panel, `<panel> · <anchor>` anywhere else. */
 const whereOf = (watcher: Watcher) => {
@@ -414,31 +540,38 @@ const styles = {
     whiteSpace: 'nowrap',
   }),
   followedByNarrow: css.class({ maxWidth: '120px' }),
-  /** Present (M12): the banner and the presenter's own "Presenting · Stop", a pill in the presenter's colour. */
+  /** Present (M12): the bar, shrunk to the header after 8 s: a flat chip outlined in the presenter's colour. */
   presenting: css.class({
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 0.5,
-    marginRight: 0.75,
-    paddingInline: 0.75,
     height: '24px',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'full',
-    color: 'fg',
+    borderRadius: 'sm',
     fontSize: '2xs',
     whiteSpace: 'nowrap',
   }),
+  /** One colour class per chip (an atomic class does not override another): the presenter's, the page's own, or none. */
+  presentPlain: css.class({ borderColor: 'border', color: 'fg' }),
   presentTone: {
     cobalt: css.class({ borderColor: 'accent', color: 'accent' }),
     green: css.class({ borderColor: 'success', color: 'success' }),
     ink: css.class({ borderColor: 'fg', color: 'fg' }),
   },
   presentWho: css.class({ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis' }),
-  /** At phone width the header also holds the title and the avatars: the name gives way, Follow and Ignore stay. */
-  presentWhoNarrow: css.class({ maxWidth: '96px' }),
+  /**
+   * At phone width the header holds the title, this chip and the avatars on one line beside the title's 160 px floor
+   * (`header-measures.ts`, threads), with each press 44 px wide: the words give way and the outline carries the colour,
+   * so Follow and Ignore (or the count and Stop) fit with the avatars in 150 px of a 390 px phone.
+   */
+  presentingWide: css.class({ gap: 0.75, marginRight: 0.75, paddingInline: 0.75 }),
+  presentingNarrow: css.class({ gap: 0.25, marginRight: 0.5, paddingInline: 0.25 }),
+  presentDot: css.class({ display: 'inline-block', flex: 'none', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'currentColor' }),
+  /** The presenter's own chip is in the page's accent, as its bar is. */
+  presentSelf: css.class({ borderColor: 'accent', color: 'accent' }),
+  presentMuted: css.class({ color: 'fg-muted' }),
   presentButton: css.class({
+    position: 'relative',
     padding: 0,
     borderWidth: 0,
     backgroundColor: 'transparent',
@@ -448,6 +581,10 @@ const styles = {
     fontWeight: 'medium',
     textDecoration: 'underline',
     cursor: 'pointer',
+  }),
+  /** At phone width each press is 44 px tall and at least as wide, the chip still 24 px. */
+  presentButtonNarrow: css.class({
+    _before: { content: '""', position: 'absolute', top: '50%', left: '50%', width: 'max(100%, 44px)', height: '44px', transform: 'translate(-50%, -50%)' },
   }),
 }
 
@@ -487,6 +624,10 @@ export const WatchingNoDeps = WatchingDef.make({
       narrow: false,
       presenting: PresentPage.now(),
       ignored: [],
+      confirmed: false,
+      asking: null,
+      takeOver: false,
+      collapsed: '',
     }).run(Watch.make({ session, delayMillis: 0, following }))
   },
   update: {
@@ -501,19 +642,35 @@ export const WatchingNoDeps = WatchingDef.make({
       $.evolve({ shareWhere, error: null }).run(...(!shareWhere && $.model.presenting ? [PublishPresent.make({ on: false })] : [])),
     VisibilityFailed: ($, { error }) => $.evolve({ error }),
     // A heartbeat that landed after the tab was hidden renewed the lease: leave again, schedule nothing.
-    Seen: ($, { answer }) => {
+    Seen: ($, { answer, sent }) => {
       if ($.model.hidden) return $.run(Leave.make({ session: $.model.session }))
-      const next = { ...$.model, view: viewOf(answer), self: answer.self.participant, error: null, ignored: stillIgnored($.model.ignored, viewOf(answer)) }
+      const view = viewOf(answer)
+      const { stop, ...verdict } = verdictOf($.model, answer, sent, false)
+      const next = { ...$.model, ...verdict, view, self: answer.self.participant, error: null, ignored: stillIgnored($.model.ignored, view) }
       const colors = askColors(next)
       const beat = Watch.make({ session: $.model.session, delayMillis: answer.heartbeatMillis, following: $.model.following })
-      return $.set({ ...next, asked: colors.asked }).run(beat, ...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
+      return $.set({ ...next, asked: colors.asked })
+        .run(beat, ...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]), ...(stop ? [PublishPresent.make({ on: false })] : []))
+        .emit(...unfollowIf(presenterStopped($.model.view, view, $.model.following)))
+    },
+    Announced: ($, { answer, sent, takeOver }) => {
+      if ($.model.hidden) return $
+      const view = viewOf(answer)
+      const { stop, ...verdict } = verdictOf($.model, answer, sent, takeOver)
+      const next = { ...$.model, ...verdict, view, self: answer.self.participant, error: null, ignored: stillIgnored($.model.ignored, view) }
+      const colors = askColors(next)
+      return $.set({ ...next, asked: colors.asked })
+        .run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]), ...(stop ? [PublishPresent.make({ on: false })] : []))
+        .emit(...unfollowIf(presenterStopped($.model.view, view, $.model.following)))
     },
     Changed: ($, { view }) => {
       if ($.model.hidden) return $
       const colors = askColors({ ...$.model, view })
-      return $.evolve({ view, asked: colors.asked, ignored: stillIgnored($.model.ignored, view) }).run(
-        ...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]),
-      )
+      // Taken over, or hidden where in another tab: this tab's own lease says so first; the server's answer decides.
+      const verify = ownLeaseDropped($.model, view) ? [Announce.make({ session: $.model.session, following: $.model.following })] : []
+      return $.evolve({ view, asked: colors.asked, ignored: stillIgnored($.model.ignored, view) })
+        .run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]), ...verify)
+        .emit(...unfollowIf(presenterStopped($.model.view, view, $.model.following)))
     },
     Failed: ($, { error }) => $.evolve({ error }),
     Hidden: $ => ($.model.hidden ? $ : $.evolve({ hidden: true, open: false }).run(Leave.make({ session: $.model.session }))),
@@ -526,85 +683,181 @@ export const WatchingNoDeps = WatchingDef.make({
         ? $.evolve({ following: participant })
         : $.evolve({ following: participant }).run(Announce.make({ session: $.model.session, following: participant })),
     WidthChanged: ($, { narrow }) => $.evolve({ narrow, open: false }),
-    PressedPresent: ($, { on }) => $.evolve({ open: false }).run(PublishPresent.make({ on })),
+    // One presenter per thread: a Present while someone else presents asks first ("Take over from Sam?").
+    PressedPresent: ($, { on }) => {
+      const closed = $.evolve({ open: false })
+      const others = on && !$.model.presenting && $.model.view !== null && $.model.self !== null ? presentersElse($.model.view, $.model.self) : []
+      const other = others[0]
+      return other === undefined ? closed.run(PublishPresent.make({ on })) : closed.evolve({ asking: other, takeOver: false })
+    },
     // The lease says so at once (a hidden tab says it when shown again), so everyone else's banner comes or goes now.
     // A person hiding where cannot present (the palette's Present included): the page stops rather than claim it does.
     PresentingChanged: ($, { on }) => {
       if ($.model.presenting === on) return $
       if (on && $.model.shareWhere === false) return $.run(PublishPresent.make({ on: false }))
-      const turned = $.evolve({ presenting: on })
-      const read = on && $.model.shareWhere === null ? [ReadVisibility.make()] : []
-      return $.model.hidden ? turned.run(...read) : turned.run(Announce.make({ session: $.model.session, following: $.model.following }), ...read)
+      if (!on) {
+        const ended = $.evolve({ presenting: false, confirmed: false, asking: null, takeOver: false })
+        return $.model.hidden ? ended : ended.run(Announce.make({ session: $.model.session, following: $.model.following }))
+      }
+      // The palette's Present while someone else presents asks too; a Present after "Take over" takes over.
+      const others = $.model.view !== null && $.model.self !== null ? presentersElse($.model.view, $.model.self) : []
+      const turned = $.evolve({ presenting: true, confirmed: false, asking: $.model.takeOver ? null : ($.model.asking ?? others[0] ?? null) })
+      const read = $.model.shareWhere === null ? [ReadVisibility.make()] : []
+      const tell = $.model.takeOver ? TakeOver : Announce
+      return $.model.hidden ? turned.run(...read) : turned.run(tell.make({ session: $.model.session, following: $.model.following }), ...read)
+    },
+    Collapsed: ($, { key }) => $.evolve({ collapsed: key }),
+    // The bar's presses, and the header chip's once it shrank: the same moves as the people list's.
+    PressedBar: ($, { press }) => {
+      const spot = spotOf($.model)
+      switch (press) {
+        case 'stop':
+          return $.model.presenting ? $.run(PublishPresent.make({ on: false })) : $
+        case 'follow':
+          return spot === null || spot.bar.role !== 'viewer'
+            ? $
+            : $.emit(
+                IslandEvents.RunCommand({ command: 'presence.follow', input: followInput(spot.participant, spot.bar.who, $.model.colors[spot.participant]) }),
+              )
+        case 'ignore':
+          return spot === null || spot.bar.role !== 'viewer' ? $ : $.evolve({ ignored: [...$.model.ignored, spot.participant] })
+        case 'take-over':
+          if ($.model.asking === null) return $
+          return $.model.presenting
+            ? $.evolve({ asking: null, takeOver: true }).run(TakeOver.make({ session: $.model.session, following: $.model.following }))
+            : $.evolve({ asking: null, takeOver: true }).run(PublishPresent.make({ on: true }))
+        case 'cancel':
+          return $.model.presenting ? $.evolve({ asking: null }).run(PublishPresent.make({ on: false })) : $.evolve({ asking: null })
+      }
     },
     PressedIgnore: ($, { participant }) => $.evolve({ ignored: [...$.model.ignored, participant] }),
     // The followed one's press stops; any other follows them, in their colour for the frame.
     PressedFollow: ($, { participant, name }) => {
       const closed = $.evolve({ open: false })
       if ($.model.following === participant) return closed.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
-      const color = $.model.colors[participant]
-      return closed.emit(
-        IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? { participant, name } : { participant, name, color } }),
-      )
+      return closed.emit(IslandEvents.RunCommand({ command: 'presence.follow', input: followInput(participant, name, $.model.colors[participant]) }))
     },
     // The reading marks (M19) move with the reader about 700 ms after a scroll rests; a hidden tab tells nothing.
     PlaceSettled: $ => ($.model.hidden ? $ : $.run(Announce.make({ session: $.model.session, following: $.model.following }))),
   },
-  subscriptions: ({ model }) => [
-    // Who the page follows marks an avatar and turns its press into a stop (owner round 40).
-    Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => WatchingMessage.FollowingChanged({ participant })))),
-    Subscription.make('visibility', PageReads.tabVisibility.pipe(Stream.map(hidden => (hidden ? WatchingMessage.Hidden() : WatchingMessage.Shown())))),
-    HtmlSubscription.onMediaQuery(narrowQuery, narrow => WatchingMessage.WidthChanged({ narrow })),
-    // Present (M12): the page's presenting, from any chip or the palette; Escape is listened to only while presenting.
-    Subscription.make('presenting', PresentPage.changes.pipe(Stream.map(on => WatchingMessage.PresentingChanged({ on })))),
-    model.presenting && Subscription.make('present-escape', PresentPage.escapes.pipe(Stream.map(() => WatchingMessage.PressedPresent({ on: false })))),
-    // A page that cannot follow `presence.changed` ends it quietly: the heartbeat still answers every `heartbeatMillis`.
-    !model.hidden &&
-      Subscription.make(
-        'presence-changes',
-        Stream.unwrap(
-          Effect.gen(function* () {
-            const client = yield* KernelClient
-            const thread = yield* threadOf
+  subscriptions: ({ model }) => {
+    const spot = spotOf(model)
+    const bar = barOf(model)
 
-            // Replayed, so the timeline's reading marks share this one server stream instead of opening their own (M19):
-            // each view is the whole of it, so a row drawn late gets the last one only, however long the page is open.
-            return client.stream(presenceChanged, { thread }, { replay: 'latest' })
-          }),
-        ).pipe(
-          Stream.map(view => WatchingMessage.Changed({ view })),
-          Stream.catchCause(() => Stream.empty),
+    return [
+      // Who the page follows marks an avatar and turns its press into a stop (owner round 40).
+      Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => WatchingMessage.FollowingChanged({ participant })))),
+      Subscription.make('visibility', PageReads.tabVisibility.pipe(Stream.map(hidden => (hidden ? WatchingMessage.Hidden() : WatchingMessage.Shown())))),
+      HtmlSubscription.onMediaQuery(narrowQuery, narrow => WatchingMessage.WidthChanged({ narrow })),
+      // Present (M12): the page's presenting, from any chip or the palette; Escape is listened to only while presenting.
+      Subscription.make('presenting', PresentPage.changes.pipe(Stream.map(on => WatchingMessage.PresentingChanged({ on })))),
+      model.presenting && Subscription.make('present-escape', PresentPage.escapes.pipe(Stream.map(() => WatchingMessage.PressedPresent({ on: false })))),
+      // The bar under the header (`present-bar.ts`) draws what this chip says, and hands its presses back.
+      Subscription.make('present-bar', [JSON.stringify(bar)] as const, () =>
+        Stream.unwrap(threadOf.pipe(Effect.map(thread => PresentPage.barShown(thread, bar)))),
+      ),
+      Subscription.make(
+        'present-bar-presses',
+        Stream.unwrap(threadOf.pipe(Effect.map(thread => Stream.merge(PresentPage.barPresses(thread), PresentPage.barHeld(thread))))).pipe(
+          Stream.map(press => WatchingMessage.PressedBar({ press })),
         ),
       ),
-    !model.hidden && Subscription.make('place-settles', PageReads.placeSettles.pipe(Stream.map(() => WatchingMessage.PlaceSettled()))),
-  ],
+      // After 8 s the bar shrinks to the header's chip, once per presentation; a question to take over waits for an answer.
+      spot !== null &&
+        spot.key !== 'ask' &&
+        model.collapsed !== spot.key &&
+        Subscription.make('present-collapse', [spot.key] as const, ([key]) =>
+          Stream.fromEffect(Effect.sleep(Duration.millis(collapseMillis)).pipe(Effect.as(WatchingMessage.Collapsed({ key })))),
+        ),
+      spot === null && model.collapsed !== '' && Subscription.make('present-uncollapse', Stream.succeed(WatchingMessage.Collapsed({ key: '' }))),
+      // A page that cannot follow `presence.changed` ends it quietly: the heartbeat still answers every `heartbeatMillis`.
+      !model.hidden &&
+        Subscription.make(
+          'presence-changes',
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const client = yield* KernelClient
+              const thread = yield* threadOf
+
+              // Replayed, so the timeline's reading marks share this one server stream instead of opening their own (M19):
+              // each view is the whole of it, so a row drawn late gets the last one only, however long the page is open.
+              return client.stream(presenceChanged, { thread }, { replay: 'latest' })
+            }),
+          ).pipe(
+            Stream.map(view => WatchingMessage.Changed({ view })),
+            Stream.catchCause(() => Stream.empty),
+          ),
+        ),
+      !model.hidden && Subscription.make('place-settles', PageReads.placeSettles.pipe(Stream.map(() => WatchingMessage.PlaceSettled()))),
+    ]
+  },
   view: (h, model) => {
     if (model.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', model.error)
     // Until the first heartbeat answers nobody is known, not nobody watching (golden rule 19).
     if (model.view === null || model.self === null) return h.span.attr('data-presence', 'reading')
     const self = model.self
     const others = othersOf(model.view, self)
-    // The presenter's own header (M12): "Presenting · Stop"; Stop is a follow control, and Escape ends it too.
-    const presentingSelf = model.presenting
-      ? [
-          h.span
-            .attr('data-presence', 'presenting-self')
-            .attr('role', 'status')
-            .class(styles.presenting)
-            .children(
-              h.span.attr('data-part', 'present-label').children('Presenting'),
-              h.span.attr('aria-hidden', 'true').children('·'),
-              h.button
-                .attr('type', 'button')
-                .attr('data-part', 'present-stop')
-                .attr('data-follow-control', '')
-                .attr('aria-label', 'Stop presenting')
-                .class(styles.presentButton)
-                .on('click', WatchingMessage.PressedPresent({ on: false }))
-                .children('Stop'),
-            ),
-        ]
-      : []
-    if (others.length === 0) return h.span.attr('data-presence', 'alone').children(...presentingSelf)
+    // Present (M12): once the bar under the header shrank (after 8 s), the header keeps a chip in the presenter's colour
+    // with the same moves: Follow and Ignore for everyone else, "N following" and Stop for the presenter.
+    const spot = spotOf(model)
+    const shrunk = spot !== null && spot.key !== 'ask' && model.collapsed === spot.key ? spot : null
+    const chipButton = (part: string, label: string, text: string, press: BarPress, followControl: boolean) =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', part)
+        .attr('data-follow-control', followControl ? '' : undefined)
+        .attr('aria-label', label)
+        .class(classes(styles.presentButton, model.narrow && styles.presentButtonNarrow))
+        .on('click', WatchingMessage.PressedBar({ press }))
+        .children(text)
+    const compact =
+      shrunk === null
+        ? []
+        : [
+            h.span
+              .attr('data-presence', 'present-chip')
+              .attr('data-role', shrunk.bar.role)
+              .attr('data-color', shrunk.bar.color)
+              .attr('role', 'status')
+              // A phone's header fits its pinned chips beside the title or folds them into the ⋯ (`FitHeader`): there the
+              // chip keeps its presses in the presenter's colour (the presenter's, a dot and the count) and names the rest
+              // for a screen reader.
+              .attr(
+                'aria-label',
+                model.narrow ? (shrunk.bar.role === 'presenter' ? `Presenting, ${followingOf(shrunk.bar)}` : `${shrunk.bar.who} is presenting`) : undefined,
+              )
+              .attr('data-tip', model.narrow && shrunk.bar.role !== 'presenter' ? `${shrunk.bar.who} is presenting` : undefined)
+              .class(
+                classes(
+                  styles.presenting,
+                  model.narrow ? styles.presentingNarrow : styles.presentingWide,
+                  shrunk.bar.role === 'presenter'
+                    ? styles.presentSelf
+                    : isPersonColor(shrunk.bar.color)
+                      ? styles.presentTone[shrunk.bar.color]
+                      : styles.presentPlain,
+                ),
+              )
+              .children(
+                ...(model.narrow && shrunk.bar.role === 'presenter' ? [h.span.attr('aria-hidden', 'true').class(styles.presentDot)] : []),
+                ...(shrunk.bar.role === 'presenter'
+                  ? [
+                      ...(model.narrow ? [] : [h.span.attr('data-part', 'present-label').children('Presenting')]),
+                      h.span
+                        .attr('data-part', 'present-count')
+                        .attr('aria-hidden', model.narrow ? 'true' : undefined)
+                        .class(styles.presentMuted)
+                        .children(model.narrow ? String(shrunk.bar.following) : followingOf(shrunk.bar)),
+                      chipButton('present-stop', 'Stop presenting', 'Stop', 'stop', true),
+                    ]
+                  : [
+                      ...(model.narrow ? [] : [h.span.attr('data-part', 'present-who').class(styles.presentWho).children(shrunk.bar.who)]),
+                      chipButton('present-follow', `Follow ${shrunk.bar.who}`, 'Follow', 'follow', true),
+                      chipButton('present-ignore', `Ignore ${shrunk.bar.who}’s presentation`, '×', 'ignore', false),
+                    ]),
+              ),
+          ]
+    if (others.length === 0) return h.span.attr('data-presence', 'alone').children(...compact)
     const people = distinct(others)
     const count = `${String(model.view.watching)} watching`
     const named = (watcher: Watcher) => withOrigin(labelOf(watcher), watcher)
@@ -721,51 +974,15 @@ export const WatchingNoDeps = WatchingDef.make({
       h.ul
         .attr('aria-label', 'Watching this thread')
         .class(styles.rows)
-        .children(...others.map(row), presentRow, ...visibilityRow),
+        // A guest can follow a presentation but not present (the server refuses it too).
+        .children(...others.map(row), ...(self.startsWith('guest:') ? [] : [presentRow]), ...visibilityRow),
     )
-    // Everyone else is offered the presenter's view, never made to follow (D7): Follow is the people list's follow, Ignore
-    // dismisses this presentation. A page that already follows the presenter is not asked. Any of the presenter's tabs may
-    // be the one presenting: read every session, not one per person.
-    const presenter = others.find(watcher => watcher.presenting && !model.ignored.includes(watcher.participant) && !followed(watcher))
-    const presenterColor = presenter === undefined ? undefined : model.colors[presenter.participant]
-    const banner =
-      presenter === undefined
-        ? []
-        : [
-            h.span
-              .attr('data-presence', 'presenting')
-              .attr('role', 'status')
-              .attr('data-color', presenterColor ?? '')
-              .class(classes(styles.presenting, isPersonColor(presenterColor) && styles.presentTone[presenterColor]))
-              .children(
-                h.span
-                  .attr('data-part', 'present-who')
-                  .class(classes(styles.presentWho, model.narrow && styles.presentWhoNarrow))
-                  .children(`${named(presenter)} is presenting`),
-                h.span.attr('aria-hidden', 'true').children('·'),
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-part', 'present-follow')
-                  .attr('data-follow-control', '')
-                  .attr('aria-label', `Follow ${named(presenter)}`)
-                  .class(styles.presentButton)
-                  .on('click', WatchingMessage.PressedFollow({ participant: followIdOf(presenter), name: named(presenter) }))
-                  .children('Follow'),
-                h.span.attr('aria-hidden', 'true').children('/'),
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-part', 'present-ignore')
-                  .attr('aria-label', `Ignore ${named(presenter)}’s presentation`)
-                  .class(styles.presentButton)
-                  .on('click', WatchingMessage.PressedIgnore({ participant: presenter.participant }))
-                  .children('Ignore'),
-              ),
-          ]
     // Figma tells the person followed; so does the header, beside the avatars. Any of a person's tabs may be the one
     // following: read every session, then name each person once.
     const followers = distinct(others.filter(watcher => watcher.following === self))
+    // While presenting, the bar (or its chip) says "N following" instead.
     const followedBy =
-      followers.length === 0
+      followers.length === 0 || model.presenting
         ? []
         : [
             h.span
@@ -778,8 +995,7 @@ export const WatchingNoDeps = WatchingDef.make({
       .attr('data-presence', 'watching')
       .class(styles.wrap)
       .children(
-        ...presentingSelf,
-        ...banner,
+        ...compact,
         ...followedBy,
         // The kit's Popover, the page's one popover contract (golden rule 15): a press on the stack, outside it or Escape
         // asks to close, and the focus goes back to the stack.
@@ -836,9 +1052,12 @@ export const WatchingNoDeps = WatchingDef.make({
 })
 
 export const Watching = WatchingNoDeps.pipe(
-  Component.provide([Watch.layer, Announce.layer, Leave.layer, ReadVisibility.layer, SetVisibility.layer, ResolveColors.layer, PublishPresent.layer], {
-    local: true,
-  }),
+  Component.provide(
+    [Watch.layer, Announce.layer, Leave.layer, ReadVisibility.layer, SetVisibility.layer, ResolveColors.layer, PublishPresent.layer, TakeOver.layer],
+    {
+      local: true,
+    },
+  ),
 )
 
 export default { component: Watching, events: IslandEvents } satisfies IslandModule

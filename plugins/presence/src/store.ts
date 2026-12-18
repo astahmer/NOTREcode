@@ -108,6 +108,7 @@ const LeaseRow = Schema.Struct({
 })
 export type LeaseRow = typeof LeaseRow.Type
 const decodeLeases = Schema.decodeUnknownEffect(Schema.Array(LeaseRow))
+const decodeParticipants = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String })))
 const decodeFocus = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -310,6 +311,26 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
+  /**
+   * Who else presents on a thread now (M12): one presenter per thread at a time, so a second Present asks to take over. A
+   * lapsed lease does not count, a stale one still does (its presenter only stepped away).
+   */
+  const presentersElse = (options: { readonly thread: string; readonly participant: string; readonly now: number }) =>
+    run(
+      Effect.map(
+        Effect.flatMap(
+          sql`SELECT DISTINCT participant FROM presence_leases
+            WHERE thread = ${options.thread} AND participant != ${options.participant} AND presenting = 1 AND expires_at > ${options.now}`,
+          decodeParticipants,
+        ),
+        rows => rows.map(row => row.participant),
+      ),
+    )
+
+  /** A take over (M12): every other presentation on the thread ends, so the caller is its one presenter. */
+  const handOver = (options: { readonly thread: string; readonly participant: string }) =>
+    run(sql`UPDATE presence_leases SET presenting = 0 WHERE thread = ${options.thread} AND participant != ${options.participant} AND presenting = 1`)
+
   const leave = (options: { readonly thread: string; readonly participant: string; readonly session: string }) =>
     run(
       Effect.map(
@@ -367,7 +388,24 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  return { expire, sweep, beat, live, moves, everywhere, leave, hidden, sharesWhere, setSharesWhere, startTyping, stopTyping, typists, stopPresenting }
+  return {
+    expire,
+    sweep,
+    beat,
+    live,
+    moves,
+    everywhere,
+    leave,
+    hidden,
+    sharesWhere,
+    setSharesWhere,
+    startTyping,
+    stopTyping,
+    typists,
+    stopPresenting,
+    presentersElse,
+    handOver,
+  }
 })
 
 export type LeaseStore = Effect.Success<ReturnType<typeof makeLeaseStore>>

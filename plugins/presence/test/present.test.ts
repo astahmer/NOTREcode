@@ -152,4 +152,54 @@ describe('presence present: who presents (M12)', () => {
       assert.strictEqual(yield* Queue.take(seen), 't2', 'lee, following sam, is taken to the second thread')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
+
+  it.effect('one presenter per thread: a second Present is refused unless it takes over, which ends the first', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const started = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'sam-tab', presenting: true }).pipe(withInvocation(sam))
+      assert.isTrue(started.self.presenting, 'the presenter’s answer says its own tab presents')
+
+      const second = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'lee-tab', presenting: true }).pipe(withInvocation(lee))
+      assert.isFalse(second.self.presenting, 'refused: sam presents here')
+      assert.deepStrictEqual(presentingIn(second.watchers, 'sam'), [true])
+      assert.deepStrictEqual(presentingIn(second.watchers, 'lee'), [false])
+
+      // Another thread is free: one presenter per thread, not per server.
+      const elsewhere = yield* kernel.invoke(presenceWatch, { thread: 't2', via: 'web', session: 'lee-2', presenting: true }).pipe(withInvocation(lee))
+      assert.isTrue(elsewhere.self.presenting)
+
+      const took = yield* kernel
+        .invoke(presenceWatch, { thread: 't1', via: 'web', session: 'lee-tab', presenting: true, takeOver: true })
+        .pipe(withInvocation(lee))
+      assert.isTrue(took.self.presenting)
+      assert.deepStrictEqual(presentingIn(took.watchers, 'sam'), [false], 'the take over ended sam’s presentation')
+      // Sam's next heartbeat, still asking to present, is refused and reads that it lost it.
+      const lost = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'sam-tab', presenting: true }).pipe(withInvocation(sam))
+      assert.isFalse(lost.self.presenting)
+      assert.deepStrictEqual(presentingIn(lost.watchers, 'lee'), [true])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('a guest follows but never presents', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const answer = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'g', presenting: true }).pipe(withInvocation(as('guest:ann')))
+      assert.isFalse(answer.self.presenting)
+      assert.deepStrictEqual(presentingIn(answer.watchers, 'guest:ann'), [false])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('hiding where in one tab ends the other tab’s presentation: its next heartbeat reads that it no longer presents', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-a', presenting: true }).pipe(withInvocation(sam))
+      yield* kernel.invoke(presenceWatch, { thread: 't2', via: 'web', session: 'tab-b' }).pipe(withInvocation(sam))
+      yield* kernel.invoke(presenceSetVisibility, { where: false }).pipe(withInvocation(sam))
+      const next = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-a', presenting: true }).pipe(withInvocation(sam))
+      assert.isFalse(next.self.presenting)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
 })
