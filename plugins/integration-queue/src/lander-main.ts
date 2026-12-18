@@ -12,6 +12,7 @@ import { LanderMapAge } from './lander-map-age.ts'
 import { LanderRebase } from './lander-rebase.ts'
 import { LanderRedLine } from './lander-red-line.ts'
 import { LanderRefusal } from './lander-refusal.ts'
+import { LanderSelection } from './lander-selection.ts'
 import { LanderStaticShadow } from './lander-static-shadow.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { LanderTriage } from './lander-triage.ts'
@@ -479,6 +480,45 @@ const redLine = Effect.fn('lander red line')(function* (input: { readonly gate: 
   })
 })
 
+const existing = Effect.fn('lander existing files')(function* (files: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+
+  return yield* Effect.filter(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
+})
+
+/** A selection's files with the guards and re-gate files that exist, and the note the verdict carries; a refused one fails. */
+const selectFiles = Effect.fn('lander select files')(function* (input: {
+  readonly gates: string
+  readonly fileMax: string
+  readonly treeGuards: string
+  readonly regate: ReadonlyArray<string>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const selection = LanderSelection.decode(yield* readLog(`${input.gates}/select.json`))
+  if (selection._tag === 'None' || selection.value._tag === 'Full') {
+    return yield* new LanderRefused({ gate: 'select', hint: 'The selector refused: select-reason names why.' })
+  }
+  const files = LanderSelection.files({
+    files: selection.value.files,
+    added: selection.value.added,
+    treeGuards: yield* existing(yield* readLines(input.treeGuards)),
+    regate: yield* existing(input.regate),
+  })
+  yield* fs.writeFileString(
+    `${input.gates}/select.note`,
+    `${LanderSelection.note({
+      count: files.length,
+      fileMax: input.fileMax,
+      added: selection.value.added,
+      bounded: selection.value.bounded,
+      deferred: selection.value.deferred,
+      fallbacks: selection.value.fallbacks,
+    })}\n`,
+  )
+
+  return files
+})
+
 const printLines = (lines: ReadonlyArray<string>) => (lines.length === 0 ? Effect.void : Console.log(lines.join('\n')))
 
 const program = Effect.gen(function* () {
@@ -573,6 +613,18 @@ const program = Effect.gen(function* () {
   if (command === 'derived-commit') return yield* Console.log(yield* derivedCommit({ work: '.', start: Number(first) }))
   if (command === 'derived-rerun-files')
     return yield* printLines(LanderDerived.rerunFiles(yield* readLines(yield* gateFile({ gates: first, name: 'tests.new' }))))
+  if (command === 'select-files') return yield* printLines(yield* selectFiles({ gates: first, fileMax: second, treeGuards: third, regate: rest }))
+  if (command === 'select-reason') return yield* Console.log(LanderSelection.reason(LanderSelection.decode(yield* readLog(`${first}/select.json`))))
+  if (command === 'shard-work') {
+    return yield* Console.log(LanderSelection.work({ durations: LanderBudget.durationsOf(yield* readLog(first)), files: logs.slice(2), speed: Number(second) }))
+  }
+  if (command === 'cache-hits') return yield* Console.log(LanderSelection.cacheHits(yield* readLog(first)))
+  if (command === 'listed-files') {
+    const files = LanderSelection.listedFiles({ json: yield* readLog(first), root: second })
+    if (files.length === 0) return yield* new LanderRefused({ gate: 'list', hint: 'vitest listed no file: the gate runs the floor only.' })
+
+    return yield* printLines(files)
+  }
   if (command === 'record-answer') {
     const [gates = '', ...files] = rest
 
@@ -615,7 +667,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-commit, derived-rerun-files, record-answer, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

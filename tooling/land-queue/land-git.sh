@@ -348,23 +348,12 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   sel=$(node tooling/test-select/main.ts --base "$selbase" --json ${budget[@]+"${budget[@]}"} 2>"$G/select.err")
   if [ -z "$sel" ]; then sel='{"_tag":"Full","reason":"selector-failed","paths":[]}'; fi
   echo "$sel" >"$G/select.json"
-  if node -e 'process.exit(JSON.parse(process.argv[1])._tag==="Selected"?0:1)' "$sel"; then
-    files=$(node -e 'console.log(JSON.parse(process.argv[1]).files.join(" "))' "$sel")
-    # A tree without checks.select's tree guards (main before they landed): add the copy main-check keeps beside the map.
-    node -e 'process.exit((JSON.parse(process.argv[1]).added??[]).includes("tree-guards")?0:1)' "$sel" \
-      || files="$files $(while read -r f; do [ -f "$f" ] && echo "$f"; done <"$LANDER_TEST_MAP/tree-guards.txt" 2>/dev/null | tr '\n' ' ')"
-    # A re-gate reruns the unit files its refusal saw fail, whatever the fix selects.
-    [ "${REGATE_MODE:-full}" != full ] && for t in ${REGATE_TEST_FILES:-}; do case $t in *.system.test.ts) ;; *) [ -f "$t" ] && files="$files $t" ;; esac; done
-    files=$(echo $files | tr ' ' '\n' | sort -u | tr '\n' ' ')
-    SELECTNOTE="selected $(echo $files | wc -w | tr -d ' ') ($(node -e 'const s=JSON.parse(process.argv[1]);console.log((s.bounded?[`bounded ${s.bounded.reason} ${s.bounded.paths.slice(0,2).join(",")}`]:[]).concat(s.added??[]).join("+")||"record")' "$sel"))"
-    local deferred; deferred=$(node -e '
-      const d = JSON.parse(process.argv[1]).deferred; if (!d) process.exit(0)
-      const slow = d.slow.length ? `; slow over ${process.argv[2]}s, main-check only: ${d.slow.slice(0, 3).join(",")}` : ""
-      console.log(`; deferred ${d.files.length} (${d.seconds}s recorded) to main-check over the ${d.budgetSeconds}s budget${slow}`)' "$sel" "$FILE_MAX")
-    SELECTNOTE="$SELECTNOTE$deferred"
-    local fb; fb=$(node -e 'console.log((JSON.parse(process.argv[1]).fallbacks??[]).slice(0,5).join(","))' "$sel")
-    [ -n "$fb" ] && SELECTNOTE="$SELECTNOTE; fallback: $fb"
-    echo "$SELECTNOTE" >"$G/select.note"
+  local regate=(); [ "${REGATE_MODE:-full}" != full ] && regate=(${REGATE_TEST_FILES:-})
+  # A tree without checks.select's tree guards (main before they landed) takes the copy main-check keeps beside the map;
+  # a re-gate reruns the unit files its refusal saw fail, whatever the fix selects. lander-main writes select.note.
+  if files=$(lander select-files "$G" "$FILE_MAX" "$LANDER_TEST_MAP/tree-guards.txt" ${regate[@]+"${regate[@]}"}); then
+    files=$(echo $files)
+    SELECTNOTE=$(cat "$G/select.note")
     [ -z "${files// /}" ] && { echo "nothing to run" >"$G/tests.log"; : >"$G/selected.files"; return 0; }
     # Ask the cache before sizing anything: only what moved decides the budget, and an all-served selection runs nothing.
     local misses; misses=$(planned $files | tr '\n' ' '); misses=$(echo $misses)
@@ -373,10 +362,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       served "$(echo $files | wc -w | tr -d ' ')"; return 0
     fi
     [ "$(echo $misses | wc -w | tr -d ' ')" != "$(echo $files | wc -w | tr -d ' ')" ] && SELECTNOTE="$SELECTNOTE; $(echo $files | wc -w | tr -d ' ') selected, $(echo $misses | wc -w | tr -d ' ') need a run"
-    local work; work=$(node -e '
-      const fs = require("fs"); let known = {}; try { known = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).projects.unit.files } catch {}
-      const ms = process.argv.slice(3).reduce((sum, f) => sum + (known[f]?.duration ?? 3000), 0);
-      console.log(Math.round(ms / 1000 / Number(process.argv[2])))' "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
+    local work; work=$(lander shard-work "$LANDER_TEST_MAP/results.json" "$SHARD_SPEED" $misses)
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
@@ -400,7 +386,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
     unit_run tests $(cat "$G/extra.files"); extra_done $?; return
   fi
-  local reason; reason=$(node -e 'const s=JSON.parse(process.argv[1]);console.log(s.reason+" "+(s.paths??[]).slice(0,3).join(","))' "$sel")
+  local reason; reason=$(lander select-reason "$G")
   # The selector refused, so it could not name the readers. The gate still never runs the whole unit project (owner target,
   # 2026-12-13): the line's own test files and the tree guards always run, then the shortest fill up to LAND_FULL_BUDGET
   # recorded seconds and LAND_FULL_MAX files (budget_full), and the rest are `untested N`, main-check's. The list runs here,
@@ -425,13 +411,13 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     SELECTNOTE="bounded: every file served from the result cache (selection refused: $reason)"; echo "$SELECTNOTE" >"$G/select.note"
     served; return 0
   fi
-  local fullnote=""; [ -n "$misses" ] && fullnote="; cache serves $(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json") file(s)"
+  local fullnote=""; [ -n "$misses" ] && fullnote="; cache serves $(lander cache-hits "$G/cache-plan.json") file(s)"
   # A cache that cannot plan (no `--plan` in the gated tree, no cache env on this host) leaves `misses` empty without
   # writing cache-plan.json: take the project's own list, bounded the same way (2026-12-08: a missing selected.files made
   # every such gate refuse in 45 s as "shard plan failed").
   if [ -z "${misses// /}" ]; then
     ( cd "$W" && timeout 300 pnpm exec vitest list --filesOnly --project unit --json="$G/selected.list.json" >/dev/null 2>"$G/selected.list.err" ) \
-      && node -e 'const fs=require("fs"),[f,root]=process.argv.slice(1);const files=JSON.parse(fs.readFileSync(f,"utf8")).map((e)=>e.file.startsWith(root+"/")?e.file.slice(root.length+1):e.file);if(!files.length)process.exit(1);console.log(files.join("\n"))' "$G/selected.list.json" "$W" >"$G/selected.list" \
+      && lander listed-files "$G/selected.list.json" "$W" >"$G/selected.list" \
       && misses=$(budget_full $(drop_slow $(cat "$G/selected.list")) | tr '\n' ' ') && misses=$(echo $misses) \
       && budgetnote=$(full_budget_note) \
       || { misses=$(git ls-files '*.test.ts' | grep -v '\.system\.test\.ts$' | tr '\n' ' '); floor_only=1
@@ -996,8 +982,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   verdict_notes
   HITS=$(cat "$G"/*.cache.json 2>/dev/null | grep -c '"hit":"')
   # Per-file test hits are a count in the vitest report, not a `hit` line: a gate that serves unchanged files says so.
-  THITS=$(node -e 'try{const l=require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop();console.log(JSON.parse(l).hits)}catch{console.log(0)}' "$G/tests.cache.json" 2>/dev/null || echo 0)
-  [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").pop()).hits)}catch{console.log(0)}' "$G/cache-plan.json" 2>/dev/null || echo 0)
+  THITS=$(lander cache-hits "$G/tests.cache.json" 2>/dev/null || echo 0)
+  [ -s "$G/cache-plan.json" ] && [ ! -s "$G/tests.cache.json" ] && THITS=$(lander cache-hits "$G/cache-plan.json" 2>/dev/null || echo 0)
   HITS=$((HITS + THITS))
   GATETIME="gate $(secs $(($(date +%s) - GATESTART))) (install $(cat "$G/install.secs") $(for n in typecheck lint fmt regen map features tests system; do printf '%s %s ' $n "$(cat "$G/$n.secs" 2>/dev/null)"; done)s; cache hits $HITS; unit $SELECTNOTE$BUDGETNOTE$LOADNOTE$DERIVEDNOTE$STOPNOTE$UNTESTEDNOTE$MAPNOTE${REGATENOTE:-}${STEPSNOTE:-}$(cat "$G/system.plan-note" 2>/dev/null))"
   # Every red step is named in one refusal (2026-12-13, land-10x): naming the first one only cost l-comp-w2 eight queue

@@ -341,6 +341,16 @@ map-age-note <clone> <test map dir> <stale commits>
                        the verdict's note on a test map with no sha, a sha the clone lacks, or one more than the stale count behind origin/main
 record-answer <test map dir> <base> <clone> <gates dir> <file>...
                        one `<green|red|unknown> <file>` line per red file from main-check's record; the tree's own guards go to `own-guards.txt`
+select-files <gates dir> <file max seconds> <tree guards list> [<re-gate test file>...]
+                       the files a `Selected` select.json runs, with the tree guards it did not add and the re-gate's unit files; writes select.note; exit 1 when the selector refused
+select-reason <gates dir>
+                       why the selector refused: its reason and first three paths, `selector-failed` for an answer it could not read
+shard-work <results.json> <speed> <file>...
+                       the recorded seconds the files cost one host (3 s for a file with none), over its speed
+cache-hits <cache plan>
+                       the hits of the plan's last line, 0 for one it cannot read
+listed-files <vitest list json> <root>
+                       the listed files relative to the root; exit 1 when it lists none
 carry-change-ids <base> <original tip>
                        in the rebased clone: give each commit base..HEAD its original's jj change id, print the tip to stage
 rebase-resolve <classify.ts> <merge-tool.ts> <budget file>...
