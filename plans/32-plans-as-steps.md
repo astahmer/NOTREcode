@@ -241,14 +241,14 @@ comes before that guard compiles; the guard is then `reads: [{ as: 'prs', op: 'g
 
 ### 6.5 Slices
 
-| #   | Slice                                                                                                              | Status |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ------ |
-| C0  | The falsifier (§6.6), run before any code                                                                          | `OPEN` |
-| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `OPEN` |
-| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `OPEN` |
-| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN` |
-| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `OPEN` |
-| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN` |
+| #   | Slice                                                                                                              | Status               |
+| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------- |
+| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed, §6.7 |
+| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `OPEN`               |
+| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `OPEN`               |
+| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN`               |
+| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `OPEN`               |
+| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN`               |
 
 ### 6.6 Riskiest assumption and its falsifier
 
@@ -258,4 +258,75 @@ O1 by hand-prompted model, label adversarial snapshots (boundary items, truncate
 Kill line, written before running: fewer than 24 of 30 compile faithfully, a median review over 60 s, or **any** guard
 that declares `met` falsely. Then O2 (CEL) replaces the extended clauses as G2, and the rest of §6.4 stands.
 
-Resume here: C0. No code has landed for §6.
+### 6.7 C0 results (2026-12-18)
+
+30 objectives taken from asks, goals, plans and skills, compiled in one turn of Claude Opus 5.5 that could read the
+repository and the 432 query contracts. Every guard was graded against its operation's output contract. Guards 4 and 6
+were also run through a scratch tri-state evaluator, with met, boundary and truncated snapshots.
+
+| Outcome       | n   | What                                                                                                                                                                                                                    |
+| ------------- | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Faithful      | 11  | Disk headroom, quota left, budgets, leftovers, health, pending reviews, toolchain floors, heavy processes, landed-not-closed asks and others                                                                            |
+| Weakened      | 7   | A page of 200 rows standing in for "every"; `updatedAt` standing in for "last event" or "became ready"; a file-name glob standing in for "has panel code"; "has a linked thread" standing in for "a thread works on it" |
+| No operation  | 6   | Open PRs on a repository; the checks each landing ran; a thread's 22 named revisions; main-check runs; unused exports (knip); per-test-file gate durations                                                              |
+| Inexpressible | 5   | Median of 10 gate times; one read per installed plugin; fleet targets joined with host versions; subagents joined with their parent's archive time; a trigger's cron period compared with its last fire                 |
+| **False met** | 1   | "No queue entry of mine is red" compiled as `status in [queued, running, refused]`. `landing.queue` also has `host-failed`, and the evaluator answers `met` for a host-failed entry. The compiler counted it faithful   |
+
+**Kill line tripped on both counts:** 11 faithful, below the 24 needed, and 1 false met, where 0 were allowed. Review
+time was not measured. By the rule written before the run, O2 (CEL) replaces G2.
+
+The numbers also show what CEL does not fix:
+
+- CEL recovers at most the aggregation and arithmetic cases, 2–3 of 5.
+- The fan-out and the joins need reads that depend on other reads.
+- The 6 no-operation cases and most weakened ones need data that no read returns.
+- The false met was a misreading the grammar could have expressed correctly.
+
+So CEL lifts O1 to about 14 of 30 at best. The gap is in the reads (§6.8), not in the expression language.
+
+### 6.8 Escape hatch: does a guard need code or a fetch? (council, 2026-12-18)
+
+The owner's pushback, rephrased for the seats: most checks are one-off ("is there an open PR on this repo" had no
+operation). If every new fact needs a typed operation first, guards have a gap each time. Should guards get an escape
+hatch, which one, and when?
+
+How the reference systems handle it:
+
+- GitHub Actions: a `run:` step writes outputs; `if:` tests them.
+- Argo Rollouts: `web` and `job` providers, then `successCondition`.
+- Argo Workflows: a script step's outputs, then `when`.
+- Temporal: activities do the I/O; `condition(fn)` stays pure.
+- Zapier and n8n: Code and HTTP steps, then a Filter.
+- XState: actors fill the context; named guards stay pure.
+
+Every one of them puts the hatch in the **data-producing step** and keeps the predicate pure. The one exception is
+Kubernetes admission webhooks, and Kubernetes added CEL to move away from them.
+
+The seats were Claude Opus 5.5, GPT 6.3 Astra (medium) and DeepSeek 4.1 Flash, scoring 7, 9 and 7 (median 7). Their
+ranking was unanimous except for Flash's position for E3.
+
+| Option                                                                                     | Verdict                                                                                                                      |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| E2 fetch read: an allowlisted CLI read (`gh … --json`) or HTTP GET as a read source        | `ADOPT NOW`. It replaces "no shell `command` read in v1" in G1                                                               |
+| E5 promote a fetch read used repeatedly (3+ guards, or over a week) into a typed operation | `ADOPT`, as E2's graduation path                                                                                             |
+| E1 judge fallback while a read is missing                                                  | `KEEP` as the fallback, with each fallback counted                                                                           |
+| E3 sandboxed TS predicate                                                                  | `DEFER` until more than 5–10% of the next 50–100 objectives remain inexpressible after E2 and the read additions. G10 stands |
+| E4 XState machine per objective                                                            | `REJECTED` again: an objective is a predicate over state, not a process                                                      |
+
+Trust model for E2:
+
+- The person approves the exact command or URL once, shown as a diff, and it is pinned. Any change needs approval again.
+- It runs with read-only credentials, network access only to the declared host, a timeout and an output-size cap, and
+  no shell interpolation of data.
+- The output schema is sampled and pinned at compile time. A failure, schema drift or truncated output gives
+  `unknown`, never `met`.
+
+Findings still open (Opus and Astra):
+
+- Dependent reads (`forEach` over another read's rows) for the fan-out and the joins.
+- Reads that declare whether they are complete, so a page of rows gives `unknown`.
+- An **enum-exhaustiveness check** at compile time: a clause on an enum field must place every value in the contract
+  on the met side or the unmet side. This would have caught `host-failed`. No escape hatch fixes a misread intent.
+
+Resume here: owner to confirm G2 (CEL by the kill line, or keep O1 and add the §6.8 read additions, since CEL alone
+reaches about 14 of 30). Then re-run C0 on the same 30 with E2 reads and the enum check, against the same kill line.
