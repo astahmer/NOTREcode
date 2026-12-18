@@ -2273,6 +2273,8 @@ const ThreadListDef = Html.component({
     expandSubagents: Schema.Boolean,
     /** A parent open only because it runs draws its running subagents alone; one the person opened draws them all. */
     runningSubagentsOnly: Schema.Boolean,
+    /** Who started a row, beside its title, when it was not you or an agent (`mcp:claude-code`, a teammate). */
+    creators: Schema.Boolean,
     /** Each project's own icon by path (`projects.icons`): absent while unread, `null` when it has none. */
     icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
@@ -2396,6 +2398,7 @@ const makeThreadList = (compact: boolean) =>
         modelNames: readListDisplay().modelNames,
         expandSubagents: readListDisplay().expandSubagents,
         runningSubagentsOnly: readListDisplay().runningSubagentsOnly,
+        creators: readListDisplay().creators,
         icons: {},
         projects: [...ListScope.projects(ListUrl.read().project)].sort(),
         known: [],
@@ -2705,6 +2708,7 @@ const makeThreadList = (compact: boolean) =>
           modelNames: $.model.modelNames,
           expandSubagents: $.model.expandSubagents,
           runningSubagentsOnly: $.model.runningSubagentsOnly,
+          creators: $.model.creators,
           [option]: !$.model[option],
         }
         // A new default for every parent: the rows opened or folded against the old one follow it again.
@@ -3340,6 +3344,7 @@ const makeThreadList = (compact: boolean) =>
           { value: 'modelNames', label: 'Model names', on: model.modelNames },
           { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
           { value: 'runningSubagentsOnly', label: 'Only running subagents', on: model.runningSubagentsOnly },
+          { value: 'creators', label: 'Who started it', on: model.creators },
         ] as const
         const selectable = !ListScope.onlyArchived(model.filter) && model.threads.length > 0
         // Saved views lead the menu; the scope drawn now is saved, or removed when it is one of them. Nothing to offer
@@ -3851,7 +3856,10 @@ const makeThreadList = (compact: boolean) =>
         // A paired server's thread was started by the owner there, under that machine's own participant id: naming it
         // would only crowd the title, and the machine chip already says where it lives.
         // An agent that started the row wears its maker's logo in the trail: its id beside the title would say it twice.
-        const creator = ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent' ? ThreadRow.creator(thread, viewer.participant) : Option.none()
+        const creator =
+          model.creators && ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent'
+            ? ThreadRow.creator(thread, viewer.participant)
+            : Option.none()
         return [
           h.button
             .attr('id', `select-${thread.id}`)

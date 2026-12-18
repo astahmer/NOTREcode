@@ -774,6 +774,21 @@ describe('the thread list row names its model', () => {
       s.expect(Locator.inside(Locator.attr('data-thread', 'mine'), Locator.attr('data-part', 'row-model'))).toBeAbsent()
     }),
   )
+
+  it.effect('scene: Who started it hides the creator beside a row’s title', () =>
+    Effect.gen(function* () {
+      const bridged: Thread = { ...thread('mcp', 2), createdBy: { id: 'mcp:claude-code', kind: 'mcp', installation: 'laptop' } }
+      const s = yield* loadedScene([bridged])
+      s.expect(Locator.attr('data-creator', 'mcp:claude-code')).toExist()
+      listOption(s, 'display:creators')
+      s.expectExact(
+        RememberListDisplay.make({
+          display: { dense: true, modelLogos: true, modelNames: false, expandSubagents: true, runningSubagentsOnly: true, creators: false },
+        }),
+      ).resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-creator')).toBeAbsent()
+    }),
+  )
 })
 
 describe('the row hover card', () => {
