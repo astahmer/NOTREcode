@@ -117,20 +117,28 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
   const applyRules = (thread: Thread) =>
     Effect.gen(function* () {
       const facts = options.access.learn(thread)
-      if (facts.project === null) return
-      const snapshot = yield* options.access.current
-      const rules = (snapshot.rules ?? []).filter(
-        rule => rule.project === facts.project && rule.setAt <= thread.createdAt && snapshot.orgs.some(org => org.id === rule.org),
-      )
-      if (rules.length === 0 || snapshot.threads.get(thread.id)?.rules !== undefined) return
-      const at = yield* options.now
       const project = facts.project
+      if (project === null) return
+      const applicable = (snapshot: Snapshot) =>
+        snapshot.threads.get(thread.id)?.rules !== undefined
+          ? []
+          : (snapshot.rules ?? []).filter(
+              rule => rule.project === project && rule.setAt <= thread.createdAt && snapshot.orgs.some(org => org.id === rule.org),
+            )
+      // The cached read keeps a project without rules free; the decision itself is taken again inside the write, on a
+      // fresh read, so a rule removed (or a Keep private pressed) a moment ago is never applied from a stale cache.
+      if (applicable(yield* options.access.current).length === 0) return
       yield* options.write(
-        options.store.applyRules({
-          thread: thread.id,
-          project,
-          at,
-          grants: rules.map((rule): ThreadGrant => ({ participant: `org:${rule.org}`, rights: [...ruleRights[rule.role]], grantedBy: rule.setBy, at })),
+        Effect.gen(function* () {
+          const rules = applicable(yield* options.fresh)
+          if (rules.length === 0) return
+          const at = yield* options.now
+          yield* options.store.applyRules({
+            thread: thread.id,
+            project,
+            at,
+            grants: rules.map((rule): ThreadGrant => ({ participant: `org:${rule.org}`, rights: [...ruleRights[rule.role]], grantedBy: rule.setBy, at })),
+          })
         }),
       )
     }).pipe(Effect.catchCause(cause => Effect.logWarning('the project rules of a new thread were not applied; it stays unshared', { cause })))
