@@ -113,10 +113,10 @@ describe('WorkstreamFilters', () => {
 
   it('needs-you keeps what the person owes, and the groups put it first without repeating a row', () => {
     const all = compute({ needsYou: true })
-    assert.deepStrictEqual(ids(all.rows), ['ak000004', 'ak000009'], 'only the close and the decision wait for the person')
+    assert.deepStrictEqual(ids(all.rows), ['ak000009'], 'only the decision waits for the person; a landed ask is done for them')
     assert.deepStrictEqual(
       all.groups.map(group => [group.id, ids(group.rows)]),
-      [['needs-you', ['ak000004', 'ak000009']]],
+      [['needs-you', ['ak000009']]],
       'the narrow answer is one needs-you group',
     )
     const board = compute()
@@ -127,18 +127,16 @@ describe('WorkstreamFilters', () => {
     )
     const flattened = board.groups.flatMap(group => ids(group.rows))
     assert.deepStrictEqual([...flattened].sort(), [...ids(board.rows)].sort(), 'every row is in exactly one group')
-    assert.deepStrictEqual(ids(board.groups.find(group => group.id === 'needs-you')?.rows ?? []), ['ak000004', 'ak000009'])
+    assert.deepStrictEqual(ids(board.groups.find(group => group.id === 'needs-you')?.rows ?? []), ['ak000009'])
     assert.deepStrictEqual(ids(board.groups.find(group => group.id === 'built')?.rows ?? []), ['tm000002', 'ak000003'])
   })
 
   it('names the next action and the command that does it', () => {
     const rows = compute().rows
-    const close = rows.find(row => row.id === 'ak000004')
+    const landed = rows.find(row => row.id === 'ak000004')
     const decide = rows.find(row => row.id === 'ak000009')
-    assert.strictEqual(close?.next, 'close')
+    assert.isNull(landed?.next, 'a landed ask owes the person nothing')
     assert.strictEqual(decide?.next, 'decide')
-    assert.match(close?.command ?? '', /^notre workstream asks close ak000004 --words/u)
-    assert.match(close?.command ?? '', /--apply$/u)
     assert.match(decide?.command ?? '', /^notre workstream asks decide ak000009 --words/u)
     assert.isNull(rows.find(row => row.id === 'tm000004')?.next, 'an item that waits on nobody owes the person nothing')
     assert.isNull(rows.find(row => row.id === 'tm000004')?.command)

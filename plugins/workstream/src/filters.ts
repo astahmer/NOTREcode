@@ -17,7 +17,7 @@ const Words = (description: string) => Schema.Trimmed.check(Schema.isNonEmpty(),
 
 export const FilterFields = {
   stage: Schema.optionalKey(Schema.Array(Schema.Literals(stages)).annotate({ description: 'Only these stages; repeat the flag for several.' })),
-  needsYou: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Only the rows waiting for the person: a close or a decision.' })),
+  needsYou: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Only the rows waiting for the person: a decision they owe.' })),
   kind: Schema.optionalKey(Schema.Literals(['item', 'ask']).annotate({ description: 'Only items, or only asks.' })),
   workstream: Schema.optionalKey(Words('Only a workstream, by id or title.')),
   plan: Schema.optionalKey(Words('Only a plan, by id or title.')),
