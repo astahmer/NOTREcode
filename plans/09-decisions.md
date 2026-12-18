@@ -281,3 +281,4 @@ Earlier positions a later decision replaced are in [dropped/superseded-positions
 13. Reference hardware for the performance budgets.
 14. Which capabilities need first-class contracts now versus later plugins. Decided so far: `agent.run` (several runtimes), `instructions.resolve`, `checkpoints.*`.
 15. Co-editing shared drafts with a CRDT where it matters (T:1151, T:1549, T:2695): `MUST` (user ruling 2026-11-25, provided it works and is smooth), built as the `drafts` plugin; the design must not preclude it.
+16. One home backend instead of `notre serve` plus the shared terminal daemon, and how a server outside your terminal is stopped: recommended (2026-12-18, not decided) no Docker-style web/backend split, `serve status|stop` now, a merge gated on a falsifier spike, `notre server` canonical with `serve` kept as an alias ([research/serve-backend-split-2026-12-18.md](../research/serve-backend-split-2026-12-18.md)).
