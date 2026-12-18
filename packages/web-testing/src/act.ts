@@ -105,7 +105,16 @@ export const openPhonePanel = (page: Page, viewport: Viewport, name: string) =>
 /** The thread list: a phone shows it from its bottom bar's Threads; a wide screen docks it on the left already. */
 export const openThreads = (page: Page, viewport: Viewport) => openPhonePanel(page, viewport, 'Threads')
 /** The app's controls (Board, Settings, theme): a phone's More sheet, a wide screen's rail foot (nothing to open). */
-export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? Effect.promise(() => page.locator('#open-sidebar').click()) : Effect.void)
+export const openMenu = (page: Page, viewport: Viewport) =>
+  isPhone(viewport)
+    ? Effect.promise(async () => {
+        // The bottom bar steps aside while a thread field holds the caret (the software keyboard's room): a person taps
+        // away from the draft first, so the bar comes back.
+        const caret = page.locator('#thread-view :focus')
+        if ((await caret.count()) > 0) await caret.first().blur()
+        await page.locator('#open-sidebar').click()
+      })
+    : Effect.void
 
 /**
  * Opens a thread row's menu as a person does on this viewport: its `⋯` on a wide page, a finger held on the row on a phone
