@@ -288,19 +288,27 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       /**
        * The calling agent turn: an agent's tool call carries its run id as the correlation id. The kinds `agent.run` starts
        * cover the native loop (`agent.turn`) and every CLI runtime (`agent.external.<agent>`), never a background run.
+       * A CLI runtime's MCP gateway names only its thread under a warm session (its run id would be stale on the next
+       * turn), so such a call is the thread's running turn: without it the child had no model and refused to start.
        */
       const callerRun = Effect.gen(function* () {
         const kernel = yield* Kernel
         const invocation = yield* CurrentInvocation
-        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
-        if (Option.isNone(run)) return Option.none()
         const turnKinds = yield* kernel.invoke(runsKinds, {}).pipe(
           Effect.map(kinds => new Set(kinds.filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind))),
           Effect.orElseSucceed(() => new Set<string>(['agent.turn'])),
         )
         if (turnKinds.size === 0) turnKinds.add('agent.turn')
+        const run = yield* Effect.option(kernel.invoke(runsGet, { runId: invocation.correlationId }))
+        if (Option.isSome(run)) return turnKinds.has(run.value.kind) ? run : Option.none()
+        const thread = invocation.scope.thread
+        if (invocation.participant.kind !== 'mcp' || thread === undefined) return Option.none()
+        const running = (yield* kernel.invoke(runsList, { threadId: thread }).pipe(Effect.orElseSucceed(() => []))).find(
+          summary => turnKinds.has(summary.kind) && !RunStates.isTerminal(summary.state),
+        )
+        if (running === undefined) return Option.none()
 
-        return turnKinds.has(run.value.kind) ? run : Option.none()
+        return yield* Effect.option(kernel.invoke(runsGet, { runId: running.runId }))
       })
 
       const lastResult = (threadId: string) =>
