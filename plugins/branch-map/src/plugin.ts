@@ -1,18 +1,18 @@
 import { questionsList } from '@notrecode/agent-loop/questions'
-import { integrationsList } from '@notrecode/integration-queue/contracts'
+import { type LandingQueueEntry, landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { runsList } from '@notrecode/runs/contracts'
 import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { vcsLog } from '@notrecode/workspace/contracts'
-import { Clock, Effect } from 'effect'
-import { type BranchSource, BranchMapUnavailable, branchMapRead } from './contracts.ts'
-import { deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
-import { branchMapPanel } from './ui-metadata.ts'
+import { Clock, Effect, Fiber } from 'effect'
+import { type BranchMapCounts, type BranchSource, BranchMapUnavailable, branchMapCounts, branchMapRead, type TrunkSync } from './contracts.ts'
+import { countsOf, deriveBranches, type ThreadFacts, withinWindow } from './model.ts'
+import { branchMapCard, branchMapPanel } from './ui-metadata.ts'
 
 export interface BranchMapOptions {
   /** Parked branches untouched for longer leave the map. Default 14 days. */
@@ -23,10 +23,59 @@ const defaultWindowDays = 14
 /** The most revisions one read lists: a busy repository's whole fleet of agents, bounded. */
 const revisionLimit = 1_000
 const day = 86_400_000
+/** How long the card's counts answer from the last read before it reads again behind them. */
+const countsFresh = 30_000
+
+/** The ledger writes its own local `YYYY-MM-DD HH:MM:SS`; a line it never saw counts as queued now. */
+const ledgerTime = (since: string | null, now: number) => {
+  const at = since === null ? Number.NaN : new Date(since.replace(' ', 'T')).getTime()
+  return Number.isNaN(at) ? now : at
+}
+
+/** A queue line still in flight reads as landing; a pushed one as landed when it settled; a refused or cancelled one says nothing. */
+const landingFact = (
+  entry: LandingQueueEntry,
+  now: number,
+): ReadonlyArray<readonly [string, { readonly status: 'queued' | 'landed'; readonly at: number }]> => {
+  if (entry.status === 'queued' || entry.status === 'held' || entry.status === 'running')
+    return [[entry.bookmark, { status: 'queued', at: ledgerTime(entry.since, now) }]]
+  if (entry.status === 'pushed') return [[entry.bookmark, { status: 'landed', at: ledgerTime(entry.since, now) }]]
+  return []
+}
+
+/** The most revisions one side of the trunk count lists; a trunk further apart than that reads as this many. */
+const syncLimit = 500
+
+/** Local main against its remote, from two `vcs.log` ranges; no remote trunk, or a range that fails, leaves it unknown. */
+const syncOf = (kernel: KernelShape, log: typeof vcsLog.output.Type): Effect.Effect<TrunkSync | null> => {
+  const local = log.landmarks.find(landmark => landmark.id === 'trunk')
+  const remote = log.landmarks.find(landmark => landmark.id === 'trunk-remote')
+  const localId = local?.changeId
+  const remoteId = remote?.changeId
+  if (local === undefined || remote === undefined || localId == null || remoteId == null) return Effect.succeed(null)
+  const timeOf = (changeId: string, range: ReadonlyArray<{ readonly timestamp: number }> = []) =>
+    log.revisions.find(revision => revision.changeId === changeId)?.timestamp ??
+    (range.length === 0 ? null : Math.max(...range.map(revision => revision.timestamp)))
+  if (localId === remoteId) {
+    const at = timeOf(localId)
+    return Effect.succeed({ remote: remote.label, ahead: 0, behind: 0, at, remoteAt: at })
+  }
+  const range = (revset: string) => kernel.invoke(vcsLog, { root: log.root, revset, limit: syncLimit }).pipe(Effect.map(read => read.revisions))
+  return Effect.all([range(`${remote.label}..${local.label}`), range(`${local.label}..${remote.label}`)], { concurrency: 2 }).pipe(
+    Effect.map(([ahead, behind]) => ({
+      remote: remote.label,
+      ahead: ahead.length,
+      behind: behind.length,
+      at: timeOf(localId, ahead),
+      remoteAt: timeOf(remoteId, behind),
+    })),
+    Effect.orElseSucceed(() => null),
+  )
+}
 
 /**
- * The branch map's one read. `vcs.log` draws the graph; `runs.list`, `questions.list` and `integrations.list` say which
- * thread works, waits on the person or lands. Each of those three is optional: a plugin that is off, failed, or a read
+ * The branch map's one read. `vcs.log` draws the graph; `runs.list` and `questions.list` say which thread works or waits
+ * on the person, `landing.queue` which bookmark lands. Each of those three is optional: a plugin that is off, failed, or a read
  * the caller's grant does not cover leaves its states unknown and is reported, and the map still draws.
  */
 /** `notre branch-map`: one line per branch with its state and thread, then each source and whether it answered. */
@@ -50,7 +99,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
   definePlugin({
     id: 'branch-map',
     version: '0.1.0',
-    operations: [branchMapRead],
+    operations: [branchMapRead, branchMapCounts],
     setup: Effect.sync(() => {
       const read = Effect.fn('branch-map read')(function* (input: typeof branchMapRead.input.Type) {
         const kernel = yield* Kernel
@@ -96,11 +145,11 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
           })
         sources.push({ source: 'vcs', state: 'ok', message: null })
 
-        const [runs, questions, integrations] = yield* Effect.all(
+        const [runs, questions, queue] = yield* Effect.all(
           [
             optional('runs', 'runs.list', kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 })),
             optional('questions', 'questions.list', kernel.invoke(questionsList, { status: 'open', limit: 200 })),
-            optional('integrations', 'integrations.list', kernel.invoke(integrationsList, { limit: 500 })),
+            optional('landing', 'landing.queue', kernel.invoke(landingQueue, {})),
           ],
           { concurrency: 'unbounded' },
         )
@@ -114,29 +163,63 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
                     [question.threadId, question.relayThreadId].flatMap(thread => (thread == null ? [] : [[thread, question.question] as const])),
                   ),
                 ),
-          landing:
-            integrations === undefined
-              ? null
-              : new Map(
-                  integrations.flatMap((entry): ReadonlyArray<readonly [string, { readonly status: 'queued' | 'landed'; readonly at: number }]> =>
-                    entry.status === 'queued' || entry.status === 'running'
-                      ? [[entry.thread, { status: 'queued', at: entry.enqueuedAt }]]
-                      : entry.status === 'landed'
-                        ? [[entry.thread, { status: 'landed', at: entry.settledAt ?? entry.enqueuedAt }]]
-                        : [],
-                  ),
-                ),
+          landing: queue === undefined ? null : new Map(queue.flatMap(entry => landingFact(entry, now))),
         }
         const branches = withinWindow(deriveBranches({ revisions: log.revisions, facts }), now - windowDays * day)
         const trunk = log.landmarks.find(landmark => landmark.id === 'trunk')?.label ?? 'main'
+        const trunkSync = yield* syncOf(kernel, log)
 
-        return { root: log.root, trunk, branches, sources, truncated: log.truncated, windowDays, readAt: now }
+        return { root: log.root, trunk, trunkSync, branches, sources, truncated: log.truncated, windowDays, readAt: now }
+      })
+
+      const cached = new Map<string, BranchMapCounts>()
+      const reading = new Map<string, Fiber.Fiber<BranchMapCounts, BranchMapUnavailable>>()
+      /** One read per repository at a time, detached so a card that stops waiting still leaves the next answer warm. */
+      const readCounts = Effect.fn('branch-map read counts')(function* (key: string, input: typeof branchMapCounts.input.Type) {
+        const running = reading.get(key)
+        if (running !== undefined) return running
+        const fiber = yield* read(input).pipe(
+          Effect.map(countsOf),
+          Effect.tap(counts => Effect.sync(() => cached.set(key, counts))),
+          Effect.ensuring(Effect.sync(() => reading.delete(key))),
+          Effect.forkDetach,
+        )
+        reading.set(key, fiber)
+
+        return fiber
+      })
+      /**
+       * A whole read lists a thousand revisions and takes longer than a card waits, so the owner's counts answer from the
+       * last read while it is fresh, and from the stale one while the next runs. A caller under a grant reads its own.
+       */
+      const counts = Effect.fn('branch-map counts')(function* (input: typeof branchMapCounts.input.Type) {
+        if ((yield* CallerGrant) !== undefined) return countsOf(yield* read(input))
+        const key = `${input.thread ?? ''}\n${input.root ?? ''}`
+        const now = yield* Clock.currentTimeMillis
+        const last = cached.get(key)
+        if (last !== undefined && now - last.readAt < countsFresh) return last
+        const fiber = yield* readCounts(key, input)
+        if (last !== undefined) return last
+        return yield* Fiber.join(fiber)
       })
 
       return [
-        contributeUi({ plugin: 'branch-map', entries: [branchMapPanel] }),
+        contributeUi({ plugin: 'branch-map', entries: [branchMapPanel, branchMapCard] }),
         contribute(branchMapRead).impl({ name: 'jj', strength: 'default', run: read }),
-        whenLoaded(exposeTools({ name: 'branch-map', entries: [branchMapExposure] })),
+        contribute(branchMapCounts).impl({ name: 'jj', strength: 'default', run: counts }),
+        whenLoaded(
+          exposeTools({
+            name: 'branch-map',
+            entries: [
+              branchMapExposure,
+              {
+                _tag: 'Internal',
+                operation: branchMapCounts.id,
+                reason: "the Branch map context card's feed; branchMap.read is the exposed read with every branch's state",
+              },
+            ],
+          }),
+        ),
       ]
     }),
   })

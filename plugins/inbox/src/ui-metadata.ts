@@ -47,10 +47,12 @@ export const notificationsPanel = {
   plugin: 'inbox',
   id: 'notification-inbox',
   title: 'Notifications',
+  category: 'work',
   description: 'Notices and questions that wait for you.',
   icon: 'bell',
   multiple: false,
-  badge: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch' },
+  // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one.
+  badge: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch', dangerField: 'needsAction' },
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 

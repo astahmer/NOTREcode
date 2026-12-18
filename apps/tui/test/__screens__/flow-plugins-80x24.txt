@@ -5,19 +5,19 @@
 │ │   ○ inbox                   builtin · no version · 3 ops                 │ │
 │ │   ● notification-routing    builtin · 0.1.0 · 7 ops                      │ │
 │ │   ● mcp                     builtin · 1.0.0+811c9dc5 · 23 ops            │ │
-│ │   ● usage                   builtin · 1.0.0 · 7 ops                      │ │
+│ │   ● usage                   builtin · 1.0.0 · 8 ops                      │ │
 │ │   ● Decision log            builtin · 1.0.0 · 1 op                       │ │
 │ │   ○ tracing                 builtin · no version · 3 ops                 │ │
 │ │   ● health                  builtin · 1.0.0 · 3 ops                      │ │
 │ │   ○ budgets                 builtin · no version · 0 ops                 │ │
 │ │   ● triggers                builtin · 0.1.0 · 14 ops                     │ │
-│ │   ● delegation              builtin · 0.1.0 · 10 ops                     │ │
+│ │   ● delegation              builtin · 0.1.0 · 11 ops                     │ │
 │ │   ● goals                   builtin · 0.1.0 · 12 ops                     │ │
 │ │   ● models                  builtin · 1.0.0 · 14 ops                     │ │
 │ │   ● decide                  builtin · 0.1.0 · 2 ops                      │ │
 │ │   ● plans                   builtin · 0.1.0 · 12 ops                     │ │
 │ │   ● handoff                 builtin · 0.1.0 · 3 ops                      │ │
-│ │   ● Open in editor          builtin · 0.1.0 · 3 ops                      │─┘
+│ │   ● Open in editor          builtin · 0.1.0 · 4 ops                      │─┘
 │ │ [i] Info  [e] Enable twice  [x] Disable twice  [c] Config  [esc] close   │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘

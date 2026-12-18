@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Schedule } from 'effect'
 import { Socket } from 'effect/socket'
+import { WebServerFailure } from '../src/contracts.ts'
 import { makeServerLinks } from '../src/server-links.ts'
 
 /**
@@ -62,6 +63,27 @@ describe('server links', () => {
         Effect.timeoutOption('2 seconds'),
       )
       assert.deepStrictEqual(status._tag === 'Some' ? status.value : 'still online after 2 s', 'connecting')
+    }).pipe(Effect.scoped),
+  )
+
+  it.live('a token that cannot be read is read once per retry window and keeps its re-pair hint', () =>
+    Effect.gen(function* () {
+      let reads = 0
+      const links = yield* makeServerLinks({
+        servers: [buildBox],
+        tokenOf: () =>
+          Effect.suspend(() => {
+            reads += 1
+            return Effect.fail(new WebServerFailure({ message: 'the token build-box was paired with cannot be read', hint: 'Pair it again.' }))
+          }),
+        webSocket: silentAfterWelcome(() => false),
+      })
+      const failures = yield* Effect.forEach([1, 2, 3], () => Effect.flip(links.client(buildBox)))
+      assert.strictEqual(reads, 1)
+      assert.deepStrictEqual(
+        failures.map(failure => failure.hint),
+        ['Pair it again.', 'Pair it again.', 'Pair it again.'],
+      )
     }).pipe(Effect.scoped),
   )
 })

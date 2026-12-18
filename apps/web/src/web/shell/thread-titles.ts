@@ -33,7 +33,7 @@ const sameTitles = (left: ReadonlyArray<Listed>, right: ReadonlyArray<Listed>) =
  * turn ran; now an event that changes no title or order sends nothing.
  */
 export const threadListChanges: Stream.Stream<ShellMessage, never, KernelClient> = Stream.unwrap(
-  KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {}))),
+  KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, { limit: kept }))),
 ).pipe(
   Stream.mapAccum(
     (): ReadonlyArray<Listed> => [],

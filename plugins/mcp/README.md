@@ -125,8 +125,11 @@ leaves it to the other guards), `http: { enabled, path }` (off; `/mcp`): the Str
 
 ## Tool surface: what a client's context pays
 
-Measured in [plans/26](../../plans/26-tool-context.md): the flat `tools/list` of the `full` profile is 305 tools, ~60k
-tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, from the same exposure marks:
+Measured 2026-11-25 (`o200k_base` via js-tiktoken, fresh `NOTRECODE_HOME`): the flat `tools/list` was 259 tools,
+51 805 tokens with the `minimal` profile and 302 tools, 60 411 tokens with `full` (~30 % of a 200k window before the
+first question); WebMCP `getTools` cost the same. Declaring every tool to code mode instead would be 89 054 tokens, and a
+static per-channel allowlist would silently drop a new plugin's tools, so neither was taken (decision in
+[plans/09](../../plans/09-decisions.md)). `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, from the same exposure marks:
 
 1. `surface.mode`: `auto` (default) lists every tool while they fit `maxTools` (40) and `maxTokens` (10 000, 4
    characters per token), past that the **progressive** surface: `tools.search`, `tools.describe`, `tools.call`, then
@@ -138,7 +141,11 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
    `tools.call` is served by the named tool's own handler (same caller, guards and elicited approval).
 3. Configure under `plugins.builtin.mcp.config.surface` (`notre config set plugins.builtin.mcp.config.surface.mode flat`);
    WebMCP has its own `webmcp.surface`. With the `full` profile a client without tool search now gets 11 tools, ~1.9k
-   tokens ([apps/cli/artifacts/tool-context-mcp.txt](../../apps/cli/artifacts/tool-context-mcp.txt)).
+   tokens ([apps/cli/artifacts/tool-context-mcp.txt](../../apps/cli/artifacts/tool-context-mcp.txt)); the WebMCP thread
+   view 21 operations, 4 373 tokens ([tool-context-webmcp.txt](../../apps/cli/artifacts/tool-context-webmcp.txt)). The
+   agent loop (25 offered tools, 5 021 tokens) and code mode (7 168) were already small and are unchanged; the agent
+   loop's own threshold (`deferThreshold`, 8 tools / 2 000 tokens) is lower on purpose, since an agent pays it every step
+   and a connection pays once.
 
 ## Design
 

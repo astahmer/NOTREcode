@@ -637,7 +637,8 @@ const registerContributions = <R>(options: {
     // A status item ships no code: its chip is the page's one generic island, built from the item's data and loaded with
     // the first item a status bar draws.
     if (entry._tag === 'StatusItem') {
-      const { _tag, query: _query, label: _label, tone: _tone, command: _command, id, ...carried } = entry
+      if (entry.drawnBy !== undefined) return []
+      const { _tag, query: _query, label: _label, tone: _tone, command: _command, drawnBy: _drawnBy, id, ...carried } = entry
       return [
         options.registry.registerSlotItem({
           ...carried,

@@ -615,14 +615,18 @@ const styles = {
     '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' },
   }),
   // The directory gives way first: a narrow head cuts it, never the file's name.
-  headPath: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap' }),
-  headDir: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted' }),
-  headName: css.class({ flex: 'none', color: 'fg', fontWeight: 'semibold' }),
+  // The path keeps to its box: a name longer than the room left is cut with an ellipsis (the folder first, then the
+  // name), never drawn on over the open button beside it, as it was on a 390 px phone.
+  headPath: css.class({ display: 'flex', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', fontFamily: 'mono', fontSize: 'xs', whiteSpace: 'nowrap' }),
+  headDir: css.class({ flex: '0 100 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted' }),
+  headName: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', fontWeight: 'semibold' }),
   headCounts: css.class({
     display: 'inline-flex',
     flex: 'none',
     alignItems: 'center',
     gap: 0.75,
+    // A phone keeps the +/− counts and leaves the five squares to the summary bar: the name needs the room.
+    phone: { '& > [data-blocks]': { display: 'none' } },
   }),
   viewed: css.class(viewedBase),
   viewedOn: css.class(viewedBase, { backgroundColor: 'bg-muted', color: 'fg' }),

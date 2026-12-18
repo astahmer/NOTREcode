@@ -38,7 +38,7 @@ const restrictedHint = (binary: string) =>
   `This host restricts unprivileged user namespaces (Ubuntu 23.10 and later ship kernel.apparmor_restrict_unprivileged_userns=1). ` +
   `Either let them in system-wide: \`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\`, kept across boots by a file in /etc/sysctl.d; ` +
   `or give ${binary} an AppArmor profile that grants userns (/etc/apparmor.d/${binary.replaceAll('/', '.')} with \`userns,\` in its rules, then \`sudo apparmor_parser -r\` on it). ` +
-  `To keep isolating plugins meanwhile: grant them the network (notre plugins enable <id> --grant net), point plugins.isolationNetwork.denyWrapper at a prefix that denies the network another way, or set plugins.isolationNetwork.allowUnenforced to true to run them with the network anyway.`
+  `To keep isolating plugins meanwhile: grant them the network (notre plugins enable <id> --grant net), run them in-process instead (notre plugins enable <id> --grant trusted), point plugins.isolationNetwork.denyWrapper at a prefix that denies the network another way, or set plugins.isolationNetwork.allowUnenforced to true to run them with the network anyway.`
 
 /**
  * Verdicts already reached, keyed by prefix, `None` meaning the wrapper ran: the probe starts a process, so a host that

@@ -147,7 +147,7 @@ export const entryStyles = {
     fontFamily: 'mono',
     fontSize: 'xs',
   }),
-  form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, flex: '1 1 100%' }),
+  form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, flex: '1 1 100%', gridColumn: '1 / -1' }),
   field: css.class({
     boxSizing: 'border-box',
     minWidth: 0,

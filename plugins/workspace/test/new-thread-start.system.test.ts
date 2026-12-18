@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { runChild } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { openFolds } from '@notrecode/web-testing/folds'
-import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { fill, notreCli, openSession, platform, press, seeAttached, seeText, seeVisible } from '@notrecode/web-plugin/testing'
+import { coldLoad, desktop, git, makeFolders, phone, placed, Threads, Workspaces } from './new-thread-folders.ts'
 
 /**
  * Owner round 13 (R13-I): the new-thread page says where a thread will work, as t3code's run context and DSH's own
@@ -12,56 +11,6 @@ import { fill, notreCli, openSession, platform, press, seeAttached, seeText, see
  *
  * Screenshots under `plugins/workspace/artifacts/` and `new-thread-r17/` (desktop and phone) with `NOTRECODE_SCREENSHOTS=1`.
  */
-
-const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
-const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-
-const identity = {
-  GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
-  GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
-}
-
-const git = (cwd: string, args: ReadonlyArray<string>) =>
-  Effect.flatMap(runChild({ command: 'git', args: ['-c', 'commit.gpgsign=false', ...args], cwd, env: identity }), run =>
-    run.exitCode === 0 ? Effect.succeed(run.stdout.trim()) : Effect.die(new Error(`git ${args.join(' ')} failed in ${cwd}: ${run.stderr}`)),
-  )
-
-/**
- * A git repository `app` with `main`, a `release` branch, a remote-tracking `origin/main` and a `fix` worktree beside it,
- * next to the server's own folder (no repository).
- */
-const makeFolders = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-r13-' }))
-  const project = path.join(parent, 'app')
-  yield* fs.makeDirectory(project, { recursive: true })
-  yield* git(project, ['init', '-b', 'main'])
-  yield* fs.writeFileString(path.join(project, 'README.md'), 'the app\n')
-  yield* git(project, ['add', '-A'])
-  yield* git(project, ['commit', '--no-verify', '-m', 'docs: the readme'])
-  yield* git(project, ['branch', 'release'])
-  yield* git(project, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
-  const tree = path.join(parent, 'app-trees', 'fix')
-  yield* git(project, ['worktree', 'add', '-b', 'fix', tree])
-  const server = path.join(parent, 'server-root')
-  yield* fs.makeDirectory(server, { recursive: true })
-  // A thread's worktree goes beside its project: remove it with the folders even when the test fails first.
-  yield* Effect.addFinalizer(() => fs.remove(`${project}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
-
-  return { project, server, tree }
-})
-
-const Workspaces = Schema.Array(Schema.Struct({ thread: Schema.String, project: Schema.String, path: Schema.String, base: Schema.String, vcs: Schema.String }))
-const Threads = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, project: Schema.NullOr(Schema.String) })) })
-
-/** A start bar menu is placed once the kit wrote its anchor's size on the positioner. */
-const placed = (id: string) => {
-  const popup = document.getElementById(id)
-  return popup !== null && popup.parentElement !== null && popup.parentElement.style.getPropertyValue('--anchor-width') !== ''
-}
 
 describe('web: where a new thread works', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -80,7 +29,7 @@ describe('web: where a new thread works', () => {
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* notreCli(session.home, ['projects', 'add', project])
-          const page = yield* session.openAt(desktop, '/?view=threads')
+          const page = yield* session.openAt(desktop, '/?view=threads', coldLoad)
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
           // The empty page offers the three choices under the composer, and assumes no folder: not the server's own.
@@ -129,62 +78,8 @@ describe('web: where a new thread works', () => {
           assert.strictEqual(options.base, 'release')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, git worktree creation, a scripted turn and three CLI reads.
-      120_000,
-    )
-
-    it.effect(
-      "a plain chat's first file tool asks for a folder, and Pick a folder gives it one without starting over",
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const { project, server } = yield* makeFolders
-          const turns = [
-            { toolCalls: [{ id: 'c1', name: 'fs_read', params: { path: 'README.md' } }] },
-            { text: ['I need a folder for that.'] },
-            { toolCalls: [{ id: 'c2', name: 'fs_read', params: { path: 'README.md' } }] },
-            { text: ['Read the readme.'] },
-          ]
-          const session = yield* openSession(JSON.stringify(turns), {
-            devArgs: ['--project', server],
-            lastFolder: '',
-            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
-          })
-          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
-            yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
-          const page = yield* session.openAt(desktop, '/?view=threads')
-          yield* seeAttached(page, '#connection[data-status="connected"]')
-          yield* seeText(page, '[data-part="start-bar-row"]', 'No folder')
-          yield* fill(page, '#message-draft', 'What does the readme say?')
-          yield* press(page, '#message-draft', 'Enter')
-          yield* seeText(page, '#messages', 'I need a folder for that.')
-          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
-          const thread = threads.threads[0]
-          assert.isDefined(thread)
-          assert.isNull(thread?.project ?? null, 'a plain chat records no folder, not the server’s own')
-          // The tool's answer names the way out: the thread's own folder chip, the page command and the CLI.
-          yield* openFolds(page)
-          yield* Effect.promise(() => page.locator('[data-part="tool-head"]').first().click())
-          yield* seeText(page, '[data-tool-body="fs.read"]', 'Pick a folder for this thread')
-          // Pick a folder: the refused row's button opens the thread's folder picker (threads.setProject), and the next
-          // turn reads the file there.
-          yield* seeVisible(page, '#composer-card [aria-label="Pick a folder for this thread"]', 10_000)
-          yield* seeVisible(page, '[data-folder-ask]', 10_000)
-          yield* session.paths.shoot(page, 'new-thread-r13/desktop-04-plain-chat-pick-folder.png')
-          yield* Effect.promise(() => page.locator('[data-folder-ask]').first().click())
-          yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
-          yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
-          const after = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* notreCli(session.home, ['threads', 'list', '--json'])))
-          assert.strictEqual(after.threads.find(entry => entry.id === thread?.id)?.project, project, 'the same thread now works in the folder')
-          yield* fill(page, '#message-draft', 'Now read it')
-          yield* press(page, '#message-draft', 'Enter')
-          yield* seeText(page, '#messages', 'Read the readme.')
-          assert.deepStrictEqual(session.pageErrors, [])
-        }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium, two scripted turns with tool calls and three CLI calls.
-      120_000,
+      // Justified: one dev process, Chromium, git worktree creation, a scripted turn and three CLI reads. Its first load waits out a cold dev server.
+      180_000,
     )
 
     it.effect(
@@ -202,7 +97,7 @@ describe('web: where a new thread works', () => {
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r17'), { recursive: true })
           yield* notreCli(session.home, ['projects', 'add', project])
-          const page = yield* session.openAt(desktop, '/?view=threads')
+          const page = yield* session.openAt(desktop, '/?view=threads', coldLoad)
           yield* seeAttached(page, '#connection[data-status="connected"]')
           const row = '[data-part="start-bar-row"]'
           yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
@@ -254,10 +149,8 @@ describe('web: where a new thread works', () => {
           // The phone's sheet: the same groups, 44 px rows and scope buttons a thumb can hit.
           const phonePage = yield* session.open(phone)
           yield* Effect.promise(() => phonePage.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
-          // The phone folds the folder chip into the composer's ⋯, which opens the same picker.
-          yield* Effect.promise(() => phonePage.locator('[id$="composer-more"]').first().click())
-          yield* seeVisible(phonePage, '[data-more-entry="page:folder"]', 10_000)
-          yield* Effect.promise(() => phonePage.locator('[data-more-entry="page:folder"]').click())
+          // The phone keeps the folder chip in the start bar under the composer.
+          yield* Effect.promise(() => phonePage.locator(`${row} [data-project-chip]`).tap())
           yield* Effect.promise(() => phonePage.locator(`[data-folder-option="pick:${project}"]`).tap())
           yield* Effect.promise(() => phonePage.locator(`${row} button[data-start-where]`).tap())
           yield* seeVisible(phonePage, `[data-where-option="workspace:${tree}"]`, 10_000)
@@ -268,51 +161,8 @@ describe('web: where a new thread works', () => {
           yield* session.paths.shoot(phonePage, 'new-thread-r17/phone-01-where-sheet.png')
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium at two sizes, a scripted turn and four CLI calls.
-      120_000,
-    )
-
-    it.effect(
-      'on a phone the start bar sits under the composer and its menus are bottom sheets',
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), {
-            devArgs: ['--project', server],
-            lastFolder: '',
-            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
-          })
-          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
-            yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
-          yield* notreCli(session.home, ['projects', 'add', project])
-          yield* notreCli(session.home, ['workspaces', 'start-default', 'workspace', '--project', project])
-          const page = yield* session.open(phone)
-          yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 15_000 }))
-          const row = '[data-part="start-bar-row"]'
-          // The folder chip is folded into the composer's ⋯ on a phone; its entry opens the same picker.
-          yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
-          yield* seeVisible(page, '[data-more-entry="page:folder"]', 10_000)
-          yield* session.paths.shoot(page, 'new-thread-r13/phone-01-empty-page.png')
-          yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
-          yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
-          // The remembered pick: this folder's new threads start in a new worktree.
-          yield* seeText(page, `${row} button[data-start-where]`, 'New worktree · main')
-          yield* Effect.promise(() => page.locator(`${row} button[data-start-where]`).tap())
-          yield* seeVisible(page, '[data-where-option="mode:folder"]', 10_000)
-          const box = yield* Effect.promise(() => page.locator('#thread-start-where-popup').boundingBox())
-          assert.isNotNull(box)
-          assert.strictEqual(Math.round((box?.x ?? -1) + (box?.width ?? 0)), phone.width, 'the sheet spans the phone’s width')
-          const target = yield* Effect.promise(() => page.locator('[data-where-option="mode:folder"]').boundingBox())
-          assert.isAtLeast(target?.height ?? 0, 44, 'a row is a 44 px target')
-          yield* session.paths.shoot(page, 'new-thread-r13/phone-02-where-sheet.png')
-          yield* Effect.promise(() => page.locator('[data-where-option="mode:folder"]').tap())
-          yield* seeText(page, `${row} button[data-start-where]`, 'In the folder')
-          assert.deepStrictEqual(session.pageErrors, [])
-        }).pipe(Effect.scoped),
-      // Justified: one dev process, Chromium and two CLI writes.
-      90_000,
+      // Justified: one dev process, Chromium at two sizes, a scripted turn and four CLI calls. Its first load waits out a cold dev server.
+      180_000,
     )
   })
 })

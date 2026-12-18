@@ -158,11 +158,12 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
 
             // The conversation is typed, sent and approved with keys: Enter posts the draft, and the demo tool's guard
             // asks for the approval that Enter on the focused Allow once answers.
-            // A phone shows one panel at a time: the walk starts its own thread from the switcher's Threads panel.
-            if (phone(viewport)) {
-              yield* openThreads(page, viewport)
-              yield* Effect.promise(() => page.locator('#new-thread').click())
-            }
+            // A phone shows one panel at a time: the walk starts its own thread from the Threads list's New.
+            if (phone(viewport))
+              yield* Effect.promise(async () => {
+                await page.locator('#phone-nav-threads').click()
+                await page.locator('#phone-nav-new').click()
+              })
             yield* seeVisible(page, '#message-draft', 15_000)
             yield* fill(page, '#message-draft', `Say hi (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')

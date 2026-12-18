@@ -147,7 +147,7 @@ const paneStyleBaseline = {
   // The header's run dot still uses an animation shorthand with a literal duration. The remaining viewport
   // conditions belong to the header and the composer; the title's phone shape, the conversation padding and the rail
   // follow the pane, and the switcher room the dock counts.
-  '../../plugins/threads/src/ui/thread-panel-part.ts': row(0, 8),
+  '../../plugins/threads/src/ui/thread-panel-part.ts': row(0, 7),
   '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }

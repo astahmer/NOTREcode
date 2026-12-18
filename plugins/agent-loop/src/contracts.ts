@@ -544,3 +544,9 @@ export const operations = [
   agentContextInject,
   agentThreadRoute,
 ] as const
+
+/**
+ * How a turn's failure reason starts when the process carrying the turn was lost (its CLI, its keeper or its server), not
+ * when the turn itself failed: the thread's queue sends its next message after such a turn as after a completed one.
+ */
+export const deliveryUncertain = 'delivery uncertain'

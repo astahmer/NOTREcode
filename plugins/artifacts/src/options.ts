@@ -80,6 +80,12 @@ const NamedMediaOptions = Schema.Struct({
    * folders where screenshots land. Default `/tmp`, `/var/tmp` and macOS's `/var/folders`.
    */
   extraRoots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /**
+   * Also copy from any other folder the server's user reads, hidden folders and files and `.env` files excepted: an agent
+   * already reads them with its own tools, and a screenshot it saved under its notes folder otherwise shows as a path.
+   * Default false: an agent's message only copies from its workspace, `tools.readRoots` and the temp folders.
+   */
+  anyFolder: Schema.optionalKey(Schema.Boolean),
 })
 type NamedMediaOptions = typeof NamedMediaOptions.Type
 
@@ -164,7 +170,7 @@ export const ArtifactsOptions = Schema.Struct({
    */
   namedMedia: Schema.optionalKey(NamedMediaOptions).annotate({
     description:
-      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a link to a video, a `file://` URL) into the store as it is posted, so a browser on another machine sees them and they outlive the file. Default on, files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots` and the temp folders (`extraRoots`); hidden folders at the top of home and .env files stay closed.",
+      "Copy the pictures and videos an agent's message names (`![](/tmp/shot.png)`, a link to a video, a `file://` URL) into the store as it is posted, so a browser on another machine sees them and they outlive the file. Default on, files up to 50 MiB, 20 per message, from the thread's workspace, `tools.readRoots`, the temp folders (`extraRoots`), and with `anyFolder: true` (off by default) any other folder the server's user reads; a bare name sits under the folder the message names before it; hidden folders and files and .env files stay closed.",
   }),
   cards: Schema.optionalKey(Schema.Boolean).annotate({
     description:
@@ -205,10 +211,16 @@ export type ResolvedOptions = { readonly [K in keyof typeof defaults]: number } 
   readonly materializeUploads: boolean
   readonly allowHosts: ReadonlyArray<string>
   readonly toolAttachments: ReadonlyArray<string>
-  readonly namedMedia: { readonly enabled: boolean; readonly maxBytes: number; readonly maxPerMessage: number; readonly extraRoots: ReadonlyArray<string> }
+  readonly namedMedia: {
+    readonly enabled: boolean
+    readonly maxBytes: number
+    readonly maxPerMessage: number
+    readonly extraRoots: ReadonlyArray<string>
+    readonly anyFolder: boolean
+  }
 }
 
-const namedMediaDefaults = { enabled: true, maxBytes: 50 * MiB, maxPerMessage: 20, extraRoots: ['/tmp', '/var/tmp', '/var/folders'] } as const
+const namedMediaDefaults = { enabled: true, maxBytes: 50 * MiB, maxPerMessage: 20, extraRoots: ['/tmp', '/var/tmp', '/var/folders'], anyFolder: false } as const
 const defaultToolAttachments = ['artifacts.put', 'artifacts.get', 'artifacts.list', 'tweets.context', 'animations.frames'] as const
 
 /**
@@ -234,5 +246,6 @@ export const resolveOptions = (options: ArtifactsOptions, named: NamedMediaOptio
     maxBytes: named?.maxBytes ?? namedMediaDefaults.maxBytes,
     maxPerMessage: named?.maxPerMessage ?? namedMediaDefaults.maxPerMessage,
     extraRoots: named?.extraRoots ?? namedMediaDefaults.extraRoots,
+    anyFolder: named?.anyFolder ?? namedMediaDefaults.anyFolder,
   },
 })

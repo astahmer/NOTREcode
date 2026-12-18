@@ -3,7 +3,7 @@ import type { EventBus } from '@notrecode/events-bus'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import type { AnyOperation } from '@notrecode/kernel/operation'
 import type { Plugin } from '@notrecode/kernel/plugin'
-import type { NotificationInstallation } from '@notrecode/runtime-contracts/notifications'
+import type { NotificationInstallation, ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { DecisionRing, UsageStore } from '@notrecode/observability'
 import { Effect, type FileSystem, type Path, Record, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -111,6 +111,11 @@ export interface BuiltinPlugin {
    * enrolling workers and `notre fleet …` clients call. Each resolves only while the entry's plugin is loaded.
    */
   readonly exposes?: ReadonlyArray<string>
+  /**
+   * The notification kinds the entry's plugin produces, each with the one owner the center accepts it from. Read whether
+   * or not the entry is enabled, so the package declares them and the runtime names no plugin package.
+   */
+  readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
 }
 
 /** A runtime profile, as `BuiltinPlugin.profiles` names it. */

@@ -1,6 +1,6 @@
 import type { TrackerFailure, TrackerSource } from '@notrecode/backlog/contracts'
 import { makeGithubGh } from '@notrecode/backlog/trackers/github'
-import type { PullPage, RemoteEntity, WriteRequest, Written } from '@notrecode/sync/contracts'
+import type { PullPage, RemoteEntity, WriteRequest, Written } from '@notrecode/outside-sync/contracts'
 import { WorkstreamFailure } from '@notrecode/workstream/contracts'
 import { Effect, Schema } from 'effect'
 

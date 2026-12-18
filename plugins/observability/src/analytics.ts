@@ -26,6 +26,10 @@ const OperationStats = Schema.Struct({
   failureRate: Schema.Number,
   p50Ms: Schema.Number,
   p95Ms: Schema.Number,
+  /** JSON bytes its answers sent in the window, nearest rank per call; `null` when no call in it was measured. */
+  bytesOut: Schema.NullOr(Count),
+  p50Bytes: Schema.NullOr(Count),
+  p95Bytes: Schema.NullOr(Count),
 })
 
 const AnalyticsQuery = Schema.Struct({
@@ -43,7 +47,7 @@ export const analyticsOperations = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Latency and failure rate per operation for the calls the local trace store kept, busiest first: calls, failures, failure rate, p50 and p95 duration, and the plugin that serves each one today. Bounded to the 200 busiest operations and never reads a payload. Needs the tracing plugin with its store.',
+    'Latency, failure rate and answer size per operation for the calls the local trace store kept, busiest first: calls, failures, failure rate, p50 and p95 duration, JSON bytes out (total, p50, p95), and the plugin that serves each one today. Bounded to the 200 busiest operations and never reads a payload. Needs the tracing plugin with its store.',
   input: AnalyticsQuery,
   output: Schema.Struct({ operations: Schema.Array(OperationStats) }),
   error: TraceStoreError,
@@ -78,6 +82,9 @@ const TotalsRow = Schema.Struct({
   failures: Schema.Number,
   p50Us: Schema.Number,
   p95Us: Schema.Number,
+  bytesOut: Schema.NullOr(Schema.Number),
+  p50Bytes: Schema.NullOr(Schema.Number),
+  p95Bytes: Schema.NullOr(Schema.Number),
 })
 
 /**
@@ -92,12 +99,13 @@ export const operationAnalytics =
       Request: TotalsRequest,
       Result: TotalsRow,
       execute: query => sql`WITH spans AS (
-          SELECT operation_id, status, MAX(0, end_us - start_us) AS duration_us
+          SELECT operation_id, status, MAX(0, end_us - start_us) AS duration_us,
+            CAST(json_extract(attributes, '$."output.bytes"') AS INTEGER) AS bytes
           FROM trace_spans
           WHERE operation_id IS NOT NULL AND (${query.sinceUs} IS NULL OR start_us >= ${query.sinceUs})
         ),
         tallies AS (
-          SELECT operation_id, COUNT(*) AS calls, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS failures
+          SELECT operation_id, COUNT(*) AS calls, SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS failures, SUM(bytes) AS bytes_out
           FROM spans GROUP BY operation_id
         ),
         ranked AS (
@@ -105,8 +113,16 @@ export const operationAnalytics =
             ROW_NUMBER() OVER (PARTITION BY operation_id ORDER BY duration_us) AS position,
             COUNT(*) OVER (PARTITION BY operation_id) AS total
           FROM spans
+        ),
+        sized AS (
+          SELECT operation_id, bytes,
+            ROW_NUMBER() OVER (PARTITION BY operation_id ORDER BY bytes) AS position,
+            COUNT(*) OVER (PARTITION BY operation_id) AS total
+          FROM spans WHERE bytes IS NOT NULL
         )
-        SELECT tallies.operation_id AS "operationId", tallies.calls, tallies.failures,
+        SELECT tallies.operation_id AS "operationId", tallies.calls, tallies.failures, tallies.bytes_out AS "bytesOut",
+          (SELECT bytes FROM sized WHERE sized.operation_id = tallies.operation_id AND sized.position = (sized.total + 1) / 2) AS "p50Bytes",
+          (SELECT bytes FROM sized WHERE sized.operation_id = tallies.operation_id AND sized.position = (95 * sized.total + 99) / 100) AS "p95Bytes",
           (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (ranked.total + 1) / 2) AS "p50Us",
           (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (95 * ranked.total + 99) / 100) AS "p95Us"
         FROM tallies ORDER BY calls DESC, operation_id ASC LIMIT ${query.rows}`,
@@ -126,6 +142,9 @@ export const operationAnalytics =
           failureRate: row.calls === 0 ? 0 : row.failures / row.calls,
           p50Ms: toMs(row.p50Us),
           p95Ms: toMs(row.p95Us),
+          bytesOut: row.bytesOut,
+          p50Bytes: row.p50Bytes,
+          p95Bytes: row.p95Bytes,
         })),
       )
 

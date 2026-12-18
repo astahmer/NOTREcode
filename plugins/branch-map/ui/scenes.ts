@@ -46,6 +46,7 @@ const branch = (
 const morning = {
   root: '/Users/me/dev/notrecode',
   trunk: 'main',
+  trunkSync: { remote: 'main@origin', ahead: 0, behind: 2, at: now - 5 * hour, remoteAt: now - 2 * hour },
   windowDays: 14,
   truncated: false,
   readAt: now,
@@ -53,7 +54,7 @@ const morning = {
     { source: 'vcs' as const, state: 'ok' as const, message: null },
     { source: 'runs' as const, state: 'ok' as const, message: null },
     { source: 'questions' as const, state: 'ok' as const, message: null },
-    { source: 'integrations' as const, state: 'ok' as const, message: null },
+    { source: 'landing' as const, state: 'ok' as const, message: null },
   ],
   branches: [
     branch('kq', 'palette-scope-chip', null, 'question', 30, 1, {

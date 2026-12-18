@@ -107,7 +107,6 @@ const Host = Html.component({ name: 'SlowImageHost', model: ThreadPanelModel, me
       context: () => null,
       contextColumn: 'column',
       contextWidth: 320,
-      lead: () => h.span.attr('data-lead', ''),
       popover: () => null,
       headerSlot: () => null,
       headerLead: () => null,

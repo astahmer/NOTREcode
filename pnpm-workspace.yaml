@@ -95,3 +95,6 @@ minimumReleaseAgeExclude:
   - xstate@6.0.0-beta.5
   - psychoscript@0.12.0
   - yumcss@0.2.2
+
+patchedDependencies:
+  '@effect/ui': patches/@effect__ui@0.0.0.patch

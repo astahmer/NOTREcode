@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { FieldPath, fieldOf } from './status-items.ts'
 import { TextKit } from './text.ts'
 
@@ -15,9 +15,9 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
 type JsonObject = typeof JsonObject.Type
 
 /**
- * Templates over a JSON answer (`{run.summary}`, `{count} running`): the first whose every field fills is drawn. A path
- * may carry `|plural:one|many` (`{counts.waiting|plural:question waits|questions wait}`), which writes the number and
- * the form that agrees with it.
+ * Templates over a JSON answer (`{run.summary}`, `{count} running`, `{0.status}` for a list's first entry): the first whose
+ * every field fills is drawn. A path may carry `|plural:one|many` (`{counts.waiting|plural:question waits|questions wait}`),
+ * which writes the number and the form that agrees with it.
  */
 const Templates = Schema.NonEmptyArray(Schema.NonEmptyString)
 
@@ -247,7 +247,7 @@ const passes = (check: Check | undefined, answer: Schema.Json): boolean => {
 
 const textOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
 
-const templateToken = /\{([A-Za-z_][A-Za-z0-9_.]*)(?:\|plural:([^|{}]+)\|([^|{}]+))?\}/gu
+const templateToken = /\{([A-Za-z0-9_][A-Za-z0-9_.]*)(?:\|plural:([^|{}]+)\|([^|{}]+))?\}/gu
 
 /** The first template whose every `{field}` fills from `values`, or null. */
 const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Json, count: number): string | null => {
@@ -264,7 +264,7 @@ const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Jso
   return null
 }
 
-const whole = /^\{([A-Za-z_][A-Za-z0-9_.]*)\}$/u
+const whole = /^\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}$/u
 
 /** A command input whose string values `{field}`, at any depth, are fields of `values` (left out when missing), the rest kept. */
 const inputOf = (template: Schema.Json, values: Schema.Json): JsonObject => {
@@ -432,14 +432,17 @@ const rowOf = (rows: ContextCard['rows'], row: Schema.Json, threadId: string, vi
   ]
 }
 
-/** What a card shows when its query runs past the read budget: it keeps its place in the column with a quiet marker. */
+/**
+ * What a card shows when its query runs past the read budget: its place in the column and its title, no words. A busy
+ * server is transient, so the card says nothing until a read answers (owner 2026-12-17: "Could not read now" read as broken).
+ */
 const unavailable = (card: ContextCard): ContextCardView => ({
   id: `${card.plugin}.${card.id}`,
   plugin: card.plugin,
   title: card.title,
   icon: card.icon ?? null,
   needs: null,
-  summary: 'Could not read now',
+  summary: null,
   unread: true,
   delta: null,
   deltaTip: null,
@@ -469,9 +472,9 @@ const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<ContextCard> => entr
  * card's query. A card whose query fails is left out: the column is never worth an error. A query that *dies* is left out
  * too — a thread without a workspace is a normal state (`workspace.root` refuses it with a recovery hint), and a decorative
  * column must never banner the screen it sits under. A card whose query runs past the budget keeps its place with the
- * quiet "Could not read now" line, so a slow query never makes the card set change from one read to the next.
+ * quiet `unread` marker, so a slow query never makes the card set change from one read to the next.
  */
-/** How long one card's query may take before the card says "Could not read now": a hung plugin never holds the column. */
+/** How long one card's query may take before the card is marked `unread`: a hung plugin never holds the column. */
 const defaultCardTimeoutMillis = 5_000
 
 const read = <E>(
@@ -500,8 +503,28 @@ const read = <E>(
     Effect.catchCause(() => Effect.succeed([])),
   )
 
+/** Each card's declared watch, read with its query's input: the card's id once per event; a watch that fails ends quietly. */
+const changes = <E>(
+  stream: (operation: string, input: Schema.Json) => Stream.Stream<unknown, E>,
+  cards: ReadonlyArray<ContextCard>,
+  threadId: string,
+): Stream.Stream<{ readonly card: string }> =>
+  Stream.mergeAll({ concurrency: 'unbounded' })(
+    cards.flatMap(card => {
+      const watch = card.query.watch
+      if (watch === undefined) return []
+      return [
+        stream(watch, input({ card, threadId, since: null })).pipe(
+          Stream.map(() => ({ card: `${card.plugin}.${card.id}` })),
+          Stream.catchCause(() => Stream.empty),
+        ),
+      ]
+    }),
+  )
+
 /** How every client reads a `ContextCard`: its query's input, its view from the answer, and all of a thread's now. */
 export class ContextCards {
+  static readonly changes = changes
   static readonly input = input
   static readonly view = view
   static readonly of = of

@@ -6,6 +6,7 @@ export const checkpointsPanel = {
   plugin: 'checkpoints',
   id: 'checkpoints',
   title: 'Checkpoints',
+  category: 'code',
   icon: 'history',
   multiple: true,
   params: ['threadId'],

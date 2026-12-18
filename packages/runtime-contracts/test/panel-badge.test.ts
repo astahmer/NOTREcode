@@ -36,4 +36,15 @@ describe('PanelBadge', () => {
     assert.strictEqual(PanelBadges.countOf({ unread: 1.5 }, 'unread'), 0)
     assert.strictEqual(PanelBadges.countOf([1, 2], 'length'), 0, 'a list has no fields to walk into')
   })
+
+  // Owner 2026-12-17: the Update rail item counted only revisions to fetch, never the ones a restart would run.
+  it('draws its own count in its tone, and only at 0 the otherwise count in the otherwise tone', () => {
+    const update = { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' } } as const
+    assert.deepStrictEqual(PanelBadges.pillOf({ behind: 2, restart: 3 }, update), { count: 2, tone: 'accent' })
+    assert.deepStrictEqual(PanelBadges.pillOf({ behind: 0, restart: 3 }, update), { count: 3, tone: 'success' })
+    assert.deepStrictEqual(PanelBadges.pillOf({ behind: 0, restart: 0 }, update), { count: 0, tone: 'success' })
+    assert.deepStrictEqual(PanelBadges.pillOf({ behind: 0, restart: 3 }, { operation: 'installation.updates', field: 'behind' }), { count: 0, tone: 'accent' })
+    assert.strictEqual(decode({ ...notifications, badge: { ...notifications.badge, otherwise: { field: 'restart', tone: 'success' } } })._tag, 'Success')
+    assert.strictEqual(decode({ ...notifications, badge: { ...notifications.badge, otherwise: { field: 'restart' } } })._tag, 'Failure')
+  })
 })

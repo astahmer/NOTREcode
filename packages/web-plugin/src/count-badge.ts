@@ -24,6 +24,7 @@ const pill = css.class({
   fontVariantNumeric: 'tabular-nums',
   pointerEvents: 'none',
   '&[data-tone="danger"]': { backgroundColor: 'danger' },
+  '&[data-tone="success"]': { backgroundColor: 'success' },
   // Several views counting at once (a rail folder): a neutral pill, their tones as the stacked dots before the total.
   '&[data-mixed]': { gap: 0.25, backgroundColor: 'fg', color: 'bg' },
 })
@@ -41,6 +42,7 @@ const dot = css.class({
   outlineColor: 'currentColor',
   '&:last-of-type': { marginInlineEnd: 0 },
   '&[data-wb-badge-dot="danger"]': { backgroundColor: 'danger' },
+  '&[data-wb-badge-dot="success"]': { backgroundColor: 'success' },
 })
 
 /** The dots and the total a mixed pill holds; three dots at most, so the pill stays inside a 60 px rail item. */

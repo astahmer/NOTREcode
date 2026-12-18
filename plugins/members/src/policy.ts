@@ -307,16 +307,22 @@ const threadRights = (options: Omit<DecideOptions, 'operation' | 'right' | 'proj
     ),
   )
 
-/** The thread's approval policy (D48): what `threads.approvals.set` stored, else `everyone` (D39). */
-const approvalPolicyOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ApprovalPolicy =>
-  settingOf(options).approvals ?? defaultApprovalPolicy
+/** The thread's approval policy (D48): what `threads.approvals.set` stored, else the installation's default (D39). */
+const approvalPolicyOf = (options: {
+  readonly snapshot: Snapshot
+  readonly thread: ThreadFacts
+  readonly defaultVisibility: Visibility
+  readonly defaultApprovals?: ApprovalPolicy
+}): ApprovalPolicy => settingOf(options).approvals ?? options.defaultApprovals ?? defaultApprovalPolicy
 
 /**
  * Whether an agent's workspace change in a turn `subject` started must be approved first (D48). The sharer — the
  * installation owner or the thread's creator — never is: they keep the access they have locally. Everyone else follows
  * the thread's policy; under `by-role` a person who may approve on the thread is not asked to approve their own turn.
  */
-const asksApproval = (options: Omit<DecideOptions, 'operation' | 'right' | 'project'> & { readonly thread: ThreadFacts }): boolean => {
+const asksApproval = (
+  options: Omit<DecideOptions, 'operation' | 'right' | 'project'> & { readonly thread: ThreadFacts; readonly defaultApprovals?: ApprovalPolicy },
+): boolean => {
   if (options.installationOwners.has(options.subject) || options.thread.createdBy === options.subject) return false
   const policy = approvalPolicyOf(options)
   if (policy === 'nobody') return false

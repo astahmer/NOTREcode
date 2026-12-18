@@ -9,6 +9,7 @@ import { Host, silenceWarnings } from '@notrecode/host'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Scope, Stdio, Stream, Terminal } from 'effect'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
+import { BuildLease } from './build-lease.ts'
 import { runMain } from './cli.ts'
 import { errorCodes } from './errors.ts'
 import { stdioOutput } from './output.ts'
@@ -84,6 +85,8 @@ const main = Effect.fn('cli main')(function* (onBootFailure: (error: unknown) =>
   const booted = yield* Effect.exit(BootTrace.phase('cli boot', boot))
   if (Exit.isFailure(booted)) return onBootFailure(Cause.squash(booted.cause))
   const command = yield* runMain(booted.value.args, { environment: booted.value.environment }).pipe(Effect.forkChild)
+  // A process still running after a rebuild keeps importing its own build's chunks; the lease keeps them on disk.
+  yield* BuildLease.hold({ build: globalThis.NOTRE_BUILD_ID, moduleUrl: import.meta.url, after: '10 seconds' }).pipe(Effect.forkScoped)
   // A service stop reaches the command as an interrupt either way; `stopsOnSignal` then reports it as success.
   const stops = stopsOnSignal(booted.value.args)
   yield* interruptOnSignal(command, { quiet: stops }).pipe(Effect.forkChild({ startImmediately: true }))
@@ -94,7 +97,7 @@ const main = Effect.fn('cli main')(function* (onBootFailure: (error: unknown) =>
   if (Cause.hasInterruptsOnly(exit.cause)) return yield* finish(stops ? 0 : errorCodes.cancelled)
   yield* Console.error(`error: ${Cause.pretty(exit.cause)}`)
   yield* finish(1)
-})
+}, Effect.scoped)
 
 // Compose against the same platform interfaces without evaluating process or terminal code for a non-interactive read.
 const childProcesses = Layer.effect(

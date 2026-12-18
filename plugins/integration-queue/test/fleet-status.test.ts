@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LedgerFormat } from '../src/landing-ledger.ts'
-import { LandingStatusView, makeLandingStatus } from '../src/landing-status.ts'
+import { makeLandingStatus } from '../src/landing-status.ts'
 
 /**
  * `landq.sh status` and `unlock` from TypeScript (integration-queue-step2 S3b): the shell stub's consumer-lock checks
@@ -23,7 +23,7 @@ const fixture = (live: ReadonlySet<string>) =>
       directory,
       landers: 'm1 cachyos local',
       lanes: 2,
-      limits: { heartbeatStaleSeconds: 300, maxSelectedSeconds: 900, maxFullSeconds: 1200 },
+      limits: { heartbeatStaleSeconds: 300, maxSelectedSeconds: 900 },
       probes: { localHost: 'queue', alive: (host, pid) => Effect.succeed(live.has(`${host}:${pid}`)) },
     })
     const write = (file: string, text: string) => fs.writeFileString(path.join(directory, file), text)
@@ -72,7 +72,7 @@ describe('fleet status', () => {
       assert.match(yield* status.text(false), /alive \(pid 42/u)
       yield* write(
         'ledger.tsv',
-        `1\t${at(1300)}\ta\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n2\t${at(1300)}\tb\trunning\tbatch of 1 on m1 (lane 1) mode=full\n`,
+        `1\t${at(1300)}\ta\trunning\tbatch of 1 on m1 (lane 1) mode=selected\n2\t${at(1300)}\tb\trunning\tbatch of 1 on m1 (lane 1) mode=alone (heavy: toolchain files)\n`,
       )
       assert.match(yield* status.text(false), /DEAD — 0 lines pending|idle \(no pending lines; a stale lock/u)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -88,6 +88,24 @@ describe('fleet status', () => {
       yield* lock('999', 'queue', now)
       assert.deepStrictEqual(yield* status.unlock(), { _tag: 'Unlocked' })
       assert.isFalse(yield* fs.exists(path.join(directory, 'consumer.lock')))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('prints a fleet line naming each lander behind the probated notre, and none before the first push', () =>
+    Effect.gen(function* () {
+      const { status, write } = yield* fixture(new Set())
+      yield* write('lander', 'm1\n')
+      assert.notInclude(yield* status.text(false), 'fleet:')
+      yield* write(
+        'fleet-versions.tsv',
+        `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncachyos\t${'b'.repeat(40)}\tt\tok\ncachyos\t${'a'.repeat(40)}\tt\tfailed install\n`,
+      )
+      const line = 'fleet: notre aaaaaaaaaaaa probated; behind: cachyos (notre bbbbbbbbbbbb behind aaaaaaaaaaaa; last push failed install)'
+      assert.strictEqual((yield* status.text(false)).split('\n')[2], line)
+      // SAFETY: status.json writes this exact shape with JSON.stringify in landing-status.ts.
+      assert.strictEqual((JSON.parse(yield* status.json(false)) as { fleet: string | null }).fleet, line)
+      yield* write('fleet-versions.tsv', `probated\t${'a'.repeat(40)}\tt\tok\nm1\t${'a'.repeat(40)}\tt\tok\ncachyos\t${'a'.repeat(40)}\tt\tok\n`)
+      assert.strictEqual((yield* status.text(false)).split('\n')[2], 'fleet: every lander on notre aaaaaaaaaaaa')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -111,10 +129,6 @@ describe('fleet status', () => {
       // SAFETY: status.json writes this exact shape with JSON.stringify a few lines up in landing-status.ts.
       const json = JSON.parse(yield* status.json(true)) as { pending: number; lander: string; entries: ReadonlyArray<{ seq: number }> }
       assert.deepStrictEqual([json.pending, json.lander, json.entries.length], [0, 'm1', 12])
-      assert.strictEqual(
-        LandingStatusView.budgetOf('x mode=full (heavy: toolchain files)', { heartbeatStaleSeconds: 1, maxSelectedSeconds: 2, maxFullSeconds: 3 }),
-        3,
-      )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

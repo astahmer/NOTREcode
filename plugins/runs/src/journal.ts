@@ -614,6 +614,20 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         ),
       ),
 
+    /** The events of a thread's runs and of the runs they started (its subagents), in `(after, upto]`. */
+    threadEvents: (filter: { readonly threadId: string; readonly after: number; readonly upto: number; readonly limit: number }) =>
+      query('threadEvents')(
+        Effect.flatMap(
+          sql`SELECT e.seq, e.run_id, e.at, e.body FROM run_events e
+              JOIN runs r ON r.run_id = e.run_id
+              LEFT JOIN runs parent ON parent.run_id = r.parent_run_id
+              WHERE e.seq > ${filter.after} AND e.seq <= ${filter.upto}
+                AND (r.thread_id = ${filter.threadId} OR parent.thread_id = ${filter.threadId})
+              ORDER BY e.seq LIMIT ${filter.limit}`,
+          decodeEvents,
+        ),
+      ),
+
     latestSeq: query('latestSeq')(Effect.map(Effect.flatMap(sql`SELECT COALESCE(MAX(seq), 0) AS due FROM run_events`, decodeDue), rows => rows[0]?.due ?? 0)),
 
     /** At-least-once delivery collapses here: a signal id is recorded once. */

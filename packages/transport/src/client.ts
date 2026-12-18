@@ -64,6 +64,11 @@ export interface RequestOptions {
    * contract. Identical calls in flight then share one request, and the call does not end other joins as a write does.
    */
   readonly readOnly?: boolean
+  /**
+   * `invokeById` with `readOnly` only: keep the answer for `remembered`, so a view mounted again (a tab or panel switch)
+   * draws what it last read at once while it reads again. Kept for the page's life, the newest 128 calls.
+   */
+  readonly remember?: boolean
 }
 
 /** The server ended a stream because its consumer fell behind; the client resubscribes after `cursor`. */
@@ -102,6 +107,12 @@ export interface TransportClient {
    * as for every call.
    */
   readonly invokeById: (operation: string, input: Schema.Json, options?: RequestOptions) => Effect.Effect<Schema.Json, WireError | ClientError>
+  /**
+   * The last answer an `invokeById` call with `remember` got for this operation and input, or `undefined`. It may be
+   * stale, a write included: a view draws it while it reads again, never instead of reading. Absent on a client that
+   * remembers nothing (a scene, a playback).
+   */
+  readonly remembered?: (operation: string, input: Schema.Json) => Schema.Json | undefined
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -181,6 +192,8 @@ interface Subscription {
   queued: number
   /** Elements consumed since the last `Credit`. */
   consumed: number
+  /** One element the consumer took is still being processed; its credit is paid only when the next one is asked for. */
+  pendingCredit: boolean
   /** Ended by a lag; resubscribes when the consumer reaches the marker. */
   lagged: boolean
 }
@@ -197,6 +210,8 @@ interface Shared {
 }
 
 const shareHistory = 128
+/** Answers kept for `remembered`: enough for every view of a page, never the whole session. */
+const rememberedAnswers = 128
 
 const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input)}`
 
@@ -345,6 +360,7 @@ export const connect = Effect.fn('client connect')(function* (
       if (subscription.done || subscription.lagged || subscription.sentOn === connection) return Effect.void
       subscription.sentOn = connection
       subscription.consumed = 0
+      subscription.pendingCredit = false
       return checkContract(connection, subscription.operation).pipe(
         Effect.matchEffect({
           onFailure: refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused)))),
@@ -395,9 +411,9 @@ export const connect = Effect.fn('client connect')(function* (
     return quietly(connection.send({ _tag: 'Cancel', id: subscription.id }))
   }
 
-  const consumed = (subscription: Subscription): Effect.Effect<void> =>
+  /** The previous element was fully processed: count it and return credit once a batch is ready. */
+  const creditPrevious = (subscription: Subscription): Effect.Effect<void> =>
     Effect.suspend(() => {
-      subscription.queued -= 1
       const connection = subscription.sentOn
       if (connection === undefined || connection !== current || connection.version < flowControlVersion) return Effect.void
       subscription.consumed += 1
@@ -654,6 +670,14 @@ export const connect = Effect.fn('client connect')(function* (
   // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own.
   const queries = new Map<string, Shared>()
   const feeds = new Map<string, Shared>()
+  // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
+  const answers = new Map<string, Schema.Json>()
+  const remember = (key: string, answer: Schema.Json) => {
+    answers.delete(key)
+    answers.set(key, answer)
+    const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
+    if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
+  }
 
   const pump = (requests: Map<string, Shared>, key: string, shared: Shared, source: Stream.Stream<unknown, SharedError>) =>
     source.pipe(
@@ -682,13 +706,18 @@ export const connect = Effect.fn('client connect')(function* (
     readonly key: string
     readonly source: Stream.Stream<unknown, SharedError>
     readonly replay: boolean
+    /**
+     * A feed hands an element over only when its consumer asks for it, so a stalled reader keeps its credit; a query's
+     * answer is buffered for its `runHead`, whose subscription may end before the pump offers it.
+     */
+    readonly rendezvous: boolean
   }): Stream.Stream<unknown, SharedError> =>
     Stream.unwrap(
       Effect.uninterruptible(
         Effect.gen(function* () {
           const requests = options.requests
           const key = options.key
-          const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(window)
+          const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(options.rendezvous ? 0 : window)
           const existing = requests.get(key)
           const shared: Shared = existing ?? { history: [], replayable: options.replay ? shareHistory : 0, listeners: new Set(), fiber: undefined }
           const missed = Array.from(shared.history ?? [])
@@ -727,9 +756,9 @@ export const connect = Effect.fn('client connect')(function* (
       if (operation.kind !== 'query') queries.clear()
       const output =
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
-          ? yield* Stream.runHead(join({ requests: queries, key: sharingKey(operation.id, encoded), source: Stream.fromEffect(run), replay: true })).pipe(
-              Effect.map(Option.getOrUndefined),
-            )
+          ? yield* Stream.runHead(
+              join({ requests: queries, key: sharingKey(operation.id, encoded), source: Stream.fromEffect(run), replay: true, rendezvous: false }),
+            ).pipe(Effect.map(Option.getOrUndefined))
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
@@ -746,13 +775,18 @@ export const connect = Effect.fn('client connect')(function* (
       })
       if (requestOptions?.readOnly !== true) queries.clear()
       if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
+      const key = sharingKey(operation, input)
+      const keep = requestOptions.remember === true
       // The wire carries JSON and this call has no contract to decode with, so the shared answer is one already (`frame.output` above).
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
       // the assertion only names that fact for a call whose contract cannot.
-      return Stream.runHead(join({ requests: queries, key: sharingKey(operation, input), source: Stream.fromEffect(run), replay: true })).pipe(
+      return Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(run), replay: true, rendezvous: false })).pipe(
         Effect.map(answer => Option.getOrNull(answer) as Schema.Json),
+        Effect.tap(answer => Effect.sync(() => (keep ? remember(key, answer) : undefined))),
       )
     })
+
+  const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))
 
   /** One `Stream` request, resubscribed across reconnects and lags; elements are the server's encoded output. */
   const subscribe = (
@@ -776,6 +810,7 @@ export const connect = Effect.fn('client connect')(function* (
           done: false,
           queued: 0,
           consumed: 0,
+          pendingCredit: false,
           lagged: false,
         }
         subscriptions.set(subscription.id, subscription)
@@ -800,7 +835,14 @@ export const connect = Effect.fn('client connect')(function* (
             }),
           )
         const deliver = (delivery: Delivery): Effect.Effect<ReadonlyArray<unknown>> =>
-          delivery._tag === 'Lagged' ? Effect.as(resume({ cursor: delivery.cursor }), []) : Effect.as(consumed(subscription), [delivery.output])
+          delivery._tag === 'Lagged'
+            ? Effect.as(resume({ cursor: delivery.cursor }), [])
+            : Effect.suspend(() => {
+                subscription.queued -= 1
+                const pay = subscription.pendingCredit ? creditPrevious(subscription) : Effect.void
+                subscription.pendingCredit = true
+                return Effect.as(pay, [delivery.output])
+              })
         return Stream.fromQueue(queue).pipe(Stream.mapEffect(deliver), Stream.flattenIterable)
       }),
     )
@@ -820,7 +862,7 @@ export const connect = Effect.fn('client connect')(function* (
         const replay = requestOptions?.replay === true
         // A replaying stream and one that does not never share: the key says which.
         const key = `${replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
-        return (shareable ? join({ requests: feeds, key, source, replay }) : source).pipe(
+        return (shareable ? join({ requests: feeds, key, source, replay, rendezvous: true }) : source).pipe(
           Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))),
         )
       }),
@@ -830,6 +872,7 @@ export const connect = Effect.fn('client connect')(function* (
     participant: welcome.participant,
     invoke,
     invokeById,
+    remembered,
     stream,
     generations: SubscriptionRef.changes(generation).pipe(Stream.filter(Predicate.isNotUndefined)),
     status: SubscriptionRef.changes(status),

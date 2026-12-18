@@ -20,6 +20,7 @@ describe('the Backlog scenes', () => {
       'backlog-error',
       'backlog-feed',
       'backlog-feed-phone',
+      'backlog-item-phone',
       'backlog-loading',
       'backlog-phone',
       'backlog-populated',

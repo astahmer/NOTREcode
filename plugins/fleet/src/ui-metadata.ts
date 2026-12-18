@@ -9,6 +9,7 @@ export const fleetHostsPanel = {
   plugin: 'fleet',
   id: 'fleet.hosts',
   title: 'Fleet',
+  category: 'system',
   description: 'The machines this server runs work on: status, resources, weight, pauses and notes.',
   icon: 'monitor',
   multiple: true,

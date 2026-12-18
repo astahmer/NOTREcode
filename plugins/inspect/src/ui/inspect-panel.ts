@@ -1,5 +1,5 @@
-import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
-import { Html, HtmlCommand } from '@effect/ui/html'
+import { Command, Component, UiSchema, type View } from '@effect/ui'
+import { Html, HtmlCommand, HtmlSubscription } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -7,7 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { inspectHide, ItemProvenance, uiProvenance } from '../contracts.ts'
 import { SlotNode, type SlotTree, SlotTrees } from '../slot-tree.ts'
 import { PageSlots, Rect } from './page-slots.ts'
@@ -20,7 +20,7 @@ import { PageSlots, Rect } from './page-slots.ts'
  * Actions. The regions only the shell fills (its drawer, scrim, notices) stay out of the tree until "Show shell regions".
  *
  * It only reads `ui.provenance` and acts through operations and page commands: `inspect.hide` (with Undo),
- * `plugins.disable` (Settings › Plugins: its impact dialog, notice and Undo), `settings.section` and `inspect.mode`.
+ * `plugins.disable` (Settings › Plugins: its impact dialog, notice and Undo), `settings.section` and `page.inspect.mode`.
  */
 
 /** `operations.explain`'s answer, only the steps the panel lists. */
@@ -194,7 +194,15 @@ class HideItem extends Command.Service<HideItem>()('inspect-panel/Hide', {
   )
 }
 
-const mode = PageSlots.modeChanges.pipe(Stream.map(outlines => PanelMessage.ModeRead({ outlines })))
+const modeHeard = HtmlSubscription.onCustomEvent(PageSlots.modeEvent, ({ detail }) =>
+  Option.getOrUndefined(Option.map(PageSlots.decodeMode(detail), mode => PanelMessage.ModeRead({ outlines: mode.on }))),
+)
+
+const ReadMode = Command.make('inspect-panel/ReadMode', { args: {} }, () => Effect.sync(() => PanelMessage.ModeRead({ outlines: PageSlots.modeOn() })))
+
+const PublishMode = Command.make('inspect-panel/PublishMode', { args: { on: Schema.Boolean } }, ({ on }) =>
+  PageSlots.publishMode(on).pipe(Effect.as(Component.noop)),
+)
 
 const styles = {
   panel: css.class({
@@ -562,11 +570,9 @@ const selection = (pinned: Pinned, id: number) => {
   }
 }
 
-const modeCommand = (on: boolean) => IslandEvents.RunCommand({ command: 'inspect.mode', input: { on } })
-
 export const InspectPanelNoDeps = Def.make({
-  init: $ => $.set({ outlines: false, owners: {}, shell: false, pinned: null, state: 'reading' }).run(ReadPage.make(), LoadOwners.make()),
-  subscriptions: () => [Subscription.make('mode', mode)],
+  init: $ => $.set({ outlines: false, owners: {}, shell: false, pinned: null, state: 'reading' }).run(ReadPage.make(), LoadOwners.make(), ReadMode.make()),
+  subscriptions: () => [modeHeard],
   update: {
     ModeRead: ($, { outlines }) => $.evolve({ outlines }),
     OwnersRead: ($, { owners }) => $.evolve({ owners }),
@@ -593,7 +599,7 @@ export const InspectPanelNoDeps = Def.make({
     Measured: ($, { id, rect }) => ($.model.pinned === null || $.model.pinned.selected !== id ? $ : $.evolve({ pinned: { ...$.model.pinned, rect } })),
     Focused: $ => $,
     ToggledShell: $ => $.evolve({ shell: !$.model.shell }),
-    PressedPicker: $ => $.emit(modeCommand(!$.model.outlines)),
+    PressedPicker: $ => $.evolve({ outlines: !$.model.outlines }).run(PublishMode.make({ on: !$.model.outlines })),
     Loaded: ($, { id, item }) => {
       const pinned = $.model.pinned
       return pinned === null || pinned.selected !== id ? $ : $.evolve({ pinned: { ...pinned, item, loading: false } })

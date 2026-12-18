@@ -15,6 +15,7 @@ export const toolkitPanel = {
   plugin: 'agent-toolkit',
   id: 'agent-toolkit',
   title: 'Agent toolkit',
+  category: 'agents',
   description: 'The tools, plugins, MCP servers, skills and memory a thread’s agent can use.',
   // A name from the page's own outline set (`@notrecode/web-plugin/icons`).
   icon: 'wrench',

@@ -68,6 +68,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       ChildProcess.make(globalThis.process.execPath, [options.bundle, 'serve'], {
         cwd: options.outside,
         env: {
+          NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '',
           ...options.env,
           PATH: globalThis.process.env['PATH'] ?? '',
           HOME: options.home,

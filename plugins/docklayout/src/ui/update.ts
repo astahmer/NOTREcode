@@ -311,6 +311,21 @@ const mediaChanges = (query: string) =>
     return () => list.removeEventListener('change', listener)
   })
 
+/**
+ * A press anywhere in an unfocused group focuses it (VS Code's editor groups), from the document's capture phase: Effect UI
+ * hands a press only to the innermost element with a handler, so a group's own `pointerdown` never hears a press on a
+ * body that has one (a thread's timeline), and the page kept following the thread focused before.
+ */
+const groupPresses = callbackStream<string>(emit => {
+  const listener = (event: PointerEvent) => {
+    const group = event.target instanceof Element ? event.target.closest('[data-wb-group][data-active-group="false"]') : null
+    const id = group?.getAttribute('data-wb-group')
+    if (typeof id === 'string' && id !== '') emit(id)
+  }
+  document.addEventListener('pointerdown', listener, true)
+  return () => document.removeEventListener('pointerdown', listener, true)
+})
+
 const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
@@ -624,14 +639,43 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return key === undefined ? undefined : `${panel.kind}/${key}`
   }
 
-  /** A layout from storage, a preset or an older build can hold a second instance of a single-instance kind or key: later copies close. */
-  const singleInstances = (layout: Layout): Layout => {
+  /** The kind an alias (an older id a kind still answers to) stands for, so one view is never stored under two ids. */
+  const canonicalKind = (kind: string): string => registry.kind(kind)?.id ?? kind
+
+  /** A rail shows one icon per view, also of a kind that allows several: its kind and instance key; a copy none. */
+  const railIdentity = (panel: Pick<Panel, 'kind' | 'params' | 'copy'>): string | undefined =>
+    panel.copy === true ? undefined : `${canonicalKind(panel.kind)}/${Bodies.instanceKeyOf(registry.kind(panel.kind), panel.params) ?? ''}`
+
+  const railGroups = (layout: Layout): ReadonlyArray<string> =>
+    Object.values(Layouts.docksOf(layout)).flatMap(dock => (dock.group === null ? [] : [dock.group]))
+
+  /** The panel of this view the dock on `side` already holds. */
+  const onDock = (layout: Layout, side: 'left' | 'right', panel: Pick<Panel, 'kind' | 'params' | 'copy'>): Panel | undefined => {
+    const key = railIdentity(panel)
+    const group = Layouts.docksOf(layout)[side].group
+    if (key === undefined || group === null) return undefined
+    return (layout.groups[group]?.panels ?? []).map(id => layout.panels[id]).find(other => other !== undefined && railIdentity(other) === key)
+  }
+
+  /**
+   * A layout from storage, a preset or an older build can hold a second instance of a single-instance kind or key, or a
+   * rail can hold one view twice (once under an alias): aliases read as their kind and later copies close.
+   */
+  const singleInstances = (stored: Layout): Layout => {
+    const aliased = Object.values(stored.panels).filter(panel => canonicalKind(panel.kind) !== panel.kind)
+    const layout =
+      aliased.length === 0
+        ? stored
+        : { ...stored, panels: { ...stored.panels, ...Object.fromEntries(aliased.map(panel => [panel.id, { ...panel, kind: canonicalKind(panel.kind) }])) } }
     const seen = new Set<string>()
+    const rails = new Set(railGroups(layout))
     return Layouts.panelOrder(layout).reduce((next, panel) => {
-      const id = identity(panel)
+      const group = Layouts.groupOf(next, panel.id)?.id
+      const id = identity(panel) ?? (group !== undefined && rails.has(group) ? railIdentity(panel) : undefined)
       if (id === undefined) return next
-      if (seen.has(id)) return Layouts.closePanel(next, { panel: panel.id })
-      seen.add(id)
+      const scoped = identity(panel) === undefined ? `${group}:${id}` : id
+      if (seen.has(scoped)) return Layouts.closePanel(next, { panel: panel.id })
+      seen.add(scoped)
       return next
     }, layout)
   }
@@ -743,11 +787,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    * an existing preview tab of the kind takes the instance, a `replace` target of the kind becomes the preview tab, else
    * a new preview tab opens. A phone has one tab visible, so it keeps its replace behaviour and opens no preview.
    */
-  const open = (opened: LayoutModel, message: Opened): LayoutStep => {
+  const open = (opened: LayoutModel, asked: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
     const model = opened.menu === null ? opened : { ...opened, menu: null }
+    const message = canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) }
     const key = identity(message)
-    const existing = key === undefined ? undefined : Object.values(model.layout.panels).find(panel => identity(panel) === key)
+    const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
+    const existing = key === undefined ? docked : Object.values(model.layout.panels).find(panel => identity(panel) === key)
     const moved =
       existing === undefined || message.to === undefined || message.move !== true
         ? model.layout
@@ -1179,7 +1225,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const menuPoint = next === null || at === undefined || (at.x === 0 && at.y === 0) ? null : { menu: next, x: at.x, y: at.y }
         const opened = { ...model, menu: next, menuPoint, presetName: '' }
         // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
-        if (next?.startsWith('menu:') === true || next === layoutsMenu) return step({ ...opened, presetForm: null }, [LoadPresets.make()])
+        if (next?.startsWith('menu:') === true || next === layoutsMenu) return step({ ...opened, presetForm: null, menuText: '' }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
@@ -1230,11 +1276,16 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return step(mode, shown === undefined ? [] : [RevealSelector.make({ selector: tabSelector(shown.id, mode.phone) })])
       },
       // A plugin reload registers its bodies again: a drawn one stays drawn while its next body loads
-      // (make-before-break); an unregistered one is forgotten, so its placeholder asks for the code again.
+      // (make-before-break); an unregistered one is forgotten, so its placeholder asks for the code again. The
+      // layout's own chunks (`docklayout:…`, the rail popovers, the close prompt) are no plugin's and stay loaded: a
+      // placeholder that already fetched one is never asked again (the phone's More sheet stayed on its spinner).
       ChangedKinds: message => {
-        const loaded = model.loaded.filter(key => registry.loaded(key) !== undefined)
+        const loaded = model.loaded.filter(key => key.startsWith('docklayout:') || registry.loaded(key) !== undefined)
+        // A kind registered after the restore can make an alias or a rail's second icon known only now.
+        const layout = model.restored ? singleInstances(model.layout) : model.layout
+        const revision = layout === model.layout ? model.revision : model.revision + 1
         return step(
-          { ...model, kinds: message.version, loaded },
+          { ...model, kinds: message.version, loaded, layout, revision },
           loaded.filter(key => registry.stale(key)).map(key => LoadBody.make({ key })),
         )
       },
@@ -1352,6 +1403,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       ),
       Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
+      Subscription.make('docklayout-group-focus', groupPresses.pipe(Stream.map(group => wrap(LayoutMessage.FocusedGroup({ group }))))),
       // A press that becomes a drag keeps its listeners: a restart would drop the moves still waiting on the first load.
       Subscription.make(
         'docklayout-gesture',

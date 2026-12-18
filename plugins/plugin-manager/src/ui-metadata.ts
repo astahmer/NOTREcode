@@ -10,6 +10,7 @@ export const packsPanel = {
   plugin: 'plugin-manager',
   id: 'packs',
   title: 'Packs',
+  category: 'system',
   description: 'Plugin packs to install in one step.',
   icon: 'install',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/packs' },
@@ -25,6 +26,7 @@ export const discoverPanel = {
   plugin: 'plugin-manager',
   id: 'discover',
   title: 'Discover',
+  category: 'system',
   description: 'Every plugin this installation has and every plugin its catalogs list, to read about and switch on.',
   icon: 'search',
   multiple: true,
@@ -75,6 +77,7 @@ export const whatsNewPanel = {
   plugin: 'plugin-manager',
   id: 'whats-new',
   title: "What's new",
+  category: 'system',
   icon: 'bell',
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/whats-new' },
 } satisfies UiContribution
@@ -89,6 +92,7 @@ export const pluginPanel = {
   plugin: 'plugin-manager',
   id: 'plugin',
   title: 'Plugin',
+  category: 'system',
   icon: 'install',
   description: 'One plugin: what it is, its settings, what it adds, what it needs and what it may do.',
   params: ['plugin'],
@@ -99,17 +103,19 @@ export const pluginPanel = {
 /**
  * Update NOTREcode (owner round 9, dshfiles' Settings › Update DSH): the revisions the checkout notrecode runs from is
  * behind, Check for updates and Update…, read through `installation.updates`. Its rail item counts those revisions, as
- * the inbox's counts its rows: one declaration, the badges every rail item, tab and launcher row already draw.
+ * the inbox's counts its rows: one declaration, the badges every rail item, tab and launcher row already draw. With none
+ * to fetch, it counts in green the revisions the checkout holds that the server does not run yet: a restart runs them.
  */
 export const updatePanel = {
   _tag: 'PanelKind',
   plugin: 'plugin-manager',
   id: 'notrecode-update',
   title: 'Update NOTREcode',
+  category: 'system',
   icon: 'download',
   multiple: false,
   description: 'The revisions the NOTREcode checkout is behind its remote branch, Check for updates and Update.',
-  badge: { operation: 'installation.updates', field: 'behind' },
+  badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' } },
   source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
 } satisfies UiContribution
 

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport, openRowMenu } from '@notrecode/web-testing'
 
 /**
  * The thread list's Archived view on the real app: the filter the sidebar has always offered used to draw nothing,
@@ -143,7 +143,7 @@ describe('the thread list archived view', () => {
           yield* seeVisible(mobile, '#thread-filters')
           yield* filterTo(mobile, 'archived')
           yield* seeText(mobile, '#threads [data-thread]', 'Kept thread')
-          yield* Effect.promise(() => rowOf(mobile, 'Kept thread').locator('[data-row-actions]').click())
+          yield* openRowMenu(mobile, rowOf(mobile, 'Kept thread'))
           yield* Effect.promise(() => menuItem(mobile, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
           yield* paths.shoot(mobile, 'thread-list-archived-phone.png')
 

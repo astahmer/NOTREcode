@@ -174,6 +174,31 @@ const drawn = {
         yield* mountIsland({ component: harnesses.default.component, events: harnesses.default.events, props: {}, element, layer, onEvent: () => {} })
       }),
   },
+  // The Triggers panel, a thread's automations for the `-reminders` scenes and a message's trigger chip for `triggers-chip` (`plugins/triggers/ui/scenes.ts`).
+  triggers: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        if (scene === 'triggers-chip') {
+          const chip = yield* loading(() => import('@notrecode/triggers/ui/trigger-chip'))
+          const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { value: 'trg_ae18f58e', scheme: 'id' }))
+          return yield* mountIsland({ component: chip.default.component, events: chip.default.events, props: {}, element, layer, onEvent: () => {} })
+        }
+        if (scene.startsWith('triggers-reminders')) {
+          const reminders = yield* loading(() => import('@notrecode/triggers/ui/thread-reminders'))
+          const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread }))
+          return yield* mountIsland({ component: reminders.default.component, events: reminders.default.events, props: {}, element, layer, onEvent: () => {} })
+        }
+        const panel = yield* loading(() => import('@notrecode/triggers/ui/triggers'))
+        yield* mountIsland({
+          component: panel.default.component,
+          events: panel.default.events,
+          props: {},
+          element,
+          layer: kernelLayer(client),
+          onEvent: () => {},
+        })
+      }),
+  },
   budgets: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
@@ -591,21 +616,6 @@ const drawn = {
         })
         // A read in flight or refused draws no button, as on the page; every other state opens the sheet.
         if (state !== 'loading' && state !== 'error') yield* pressWhenDrawn(box, '[data-share="open"]')
-      }),
-  },
-  members: {
-    draw: ({ element, client, state }: SceneDraw) =>
-      Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/members/ui/approvals'))
-        yield* mountIsland({
-          component: module.default.component,
-          events: module.default.events,
-          props: {},
-          element: panelBox(element, state === 'phone' ? '100dvh' : '520px'),
-          // Who needs approval reads its thread from the panel's params.
-          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread })),
-          onEvent: () => {},
-        })
       }),
   },
   'tools-core': {

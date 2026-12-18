@@ -1,15 +1,22 @@
 // @vitest-environment happy-dom
-import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { HtmlLocator, HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story, TestHost } from '@effect/ui/testing'
+import { afterEach, assert, describe, it } from '@effect/vitest'
 import type { OnboardingReport, OnboardingStepStatus } from '../src/contracts.ts'
 import { themeCatalog } from '@notrecode/themes'
-import { Effect } from 'effect'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { PageThemeHost } from '@notrecode/web-plugin/page-theme'
+import { type InvokeError, ResolutionError } from '@notrecode/kernel/errors'
+import { Deferred, Effect, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import {
+  KeepSetupProject,
   LeaveSetup,
   LoadOnboarding,
+  Onboarding,
   OnboardingMessage,
   OnboardingNoDeps,
+  PaintSetupTheme,
   PlaceSetupScreen,
   ResumeSetup,
   RunOnboardingAction,
@@ -17,6 +24,7 @@ import {
   SkipOnboardingStep,
 } from '../src/ui/onboarding.ts'
 import { ThemeCards } from '@notrecode/themes/theme-cards'
+import { readStart, writeStart } from '@notrecode/threads/web/start-memory'
 
 /**
  * The full-page setup flow (`?setup`, owner round 34 item 12; Raycast's and Linear's first run): the first-run card's
@@ -89,6 +97,11 @@ const page = Locator.attr('id', 'setup-page')
 
 const opened = (screen: string) => HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given), page: true, screen })
 
+const told = (screen: string) => Story.make(OnboardingNoDeps, { report: JSON.stringify(given), page: true, screen })
+
+// The folder is this browser's own memory: each test starts as a browser that chose none.
+afterEach(() => globalThis.localStorage.clear())
+
 describe('the setup page', () => {
   it.effect('scene: the step body scrolls and the footer stays outside it, so Back and Continue are always reachable (r84)', () =>
     Effect.gen(function* () {
@@ -137,8 +150,9 @@ describe('the setup page', () => {
       const s = yield* opened('theme')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .click(button(/^Dark/u))
-        .expectExact(SaveSetupTheme.make({ mode: 'dark' }))
-        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved({ mode: 'dark' }))
+        .expectExact(PaintSetupTheme.make({ mode: 'dark' }), SaveSetupTheme.make({ mode: 'dark' }))
+        .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
+        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved())
         .expect(button(/^Dark/u))
         .toHaveAttribute('aria-pressed', 'true')
     }),
@@ -155,8 +169,9 @@ describe('the setup page', () => {
         .expect(Locator.attr('data-theme-animated'))
         .toExist()
         .click(Locator.attr('data-theme-name', 'koi-pond'))
-        .expectExact(SaveSetupTheme.make({ name: 'koi-pond' }))
-        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved({ mode: 'system' }))
+        .expectExact(PaintSetupTheme.make({ name: 'koi-pond' }), SaveSetupTheme.make({ name: 'koi-pond' }))
+        .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
+        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved())
         .expect(Locator.attr('data-theme-name', 'koi-pond'))
         .toHaveAttribute('aria-checked', 'true')
     }),
@@ -298,6 +313,9 @@ describe('the setup page', () => {
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
         .click(button('Finish later'))
         .expectExact(LeaveSetup.make({ thread: '', screen: 'theme' }))
+        // Leaving writes to the installation first: the button says so, and takes no second press.
+        .expect(button('Saving…'))
+        .toBeDisabled()
         .resolve(LeaveSetup, OnboardingMessage.Placed())
     }),
   )
@@ -353,6 +371,134 @@ describe('the setup page', () => {
         .click(button('Open NOTREcode'))
         .expectExact(LeaveSetup.make({ thread: '', screen: '' }))
         .resolve(LeaveSetup, OnboardingMessage.Placed())
+    }),
+  )
+
+  it.effect('theme picks save one at a time, and the last one picked is saved last (#38)', () =>
+    Effect.gen(function* () {
+      const s = yield* told('theme')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .send(OnboardingMessage.ThemeNamePicked({ name: 'koi-pond' }))
+        .expectExact(PaintSetupTheme.make({ name: 'koi-pond' }), SaveSetupTheme.make({ name: 'koi-pond' }))
+        .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
+        // Both picks paint at once; neither starts a second save beside the one in flight.
+        .keepPending(SaveSetupTheme)
+        .send(OnboardingMessage.ThemeNamePicked({ name: 'snow-pines' }))
+        .expectExact(SaveSetupTheme.make({ name: 'koi-pond' }), PaintSetupTheme.make({ name: 'snow-pines' }))
+        .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
+        .keepPending(SaveSetupTheme)
+        .send(OnboardingMessage.ThemePicked({ mode: 'dark' }))
+        .expectExact(SaveSetupTheme.make({ name: 'koi-pond' }), PaintSetupTheme.make({ mode: 'dark', name: 'snow-pines' }))
+        .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
+        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved())
+        .expectExact(SaveSetupTheme.make({ mode: 'dark', name: 'snow-pines' }))
+        .resolve(SaveSetupTheme, OnboardingMessage.ThemeSaved())
+        .expectExact()
+    }),
+  )
+
+  it.effect('leaving waits for the theme being saved, and a refused save still leaves (#38)', () =>
+    Effect.gen(function* () {
+      for (const answer of [OnboardingMessage.ThemeSaved(), OnboardingMessage.ThemeSaveFailed({ message: 'refused' })]) {
+        const s = yield* told('theme')
+        s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+          .send(OnboardingMessage.ThemeNamePicked({ name: 'moss' }))
+          .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
+          .keepPending(SaveSetupTheme)
+          .send(OnboardingMessage.Left())
+          .expectExact(SaveSetupTheme.make({ name: 'moss' }))
+          .resolve(SaveSetupTheme, answer)
+          .expectExact(LeaveSetup.make({ thread: '', screen: 'theme' }))
+          .resolve(LeaveSetup, OnboardingMessage.Placed())
+      }
+    }),
+  )
+
+  it.effect('a picked or cloned folder is kept for the new-thread page; closing the clone form keeps the one there was (#38)', () =>
+    Effect.gen(function* () {
+      const s = yield* told('project')
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .send(OnboardingMessage.ProjectPicked({ project: '/work/acme' }))
+        .expectExact(KeepSetupProject.make({ project: '/work/acme' }))
+        .resolve(KeepSetupProject, OnboardingMessage.ProjectKept())
+        .send(OnboardingMessage.CloneClosed({ path: '' }))
+        .expectExact()
+        .send(OnboardingMessage.CloneClosed({ path: '/work/cloned' }))
+        .expectExact(KeepSetupProject.make({ project: '/work/cloned' }))
+        .resolve(KeepSetupProject, OnboardingMessage.ProjectKept())
+    }),
+  )
+
+  it.effect('scene: setup opens again on the folder this browser kept, never on one of another machine (#38)', () =>
+    Effect.gen(function* () {
+      writeStart({ project: '/work/acme', host: '' })
+      const kept = yield* opened('thread')
+      kept
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(page)
+        .toHaveText(/The agent reads acme and explains it/u)
+      writeStart({ project: '/work/acme', host: 'build-box' })
+      const remote = yield* opened('thread')
+      remote
+        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .expect(page)
+        .toHaveText(/The agent reads this project and explains it/u)
+      assert.deepStrictEqual(readStart(), { project: '/work/acme', host: 'build-box' }, 'opening setup changes nothing')
+    }),
+  )
+
+  /** What the setup page reads before its theme screen; any other call fails as an unanswered one would. */
+  const answers = new Map<string, unknown>([
+    ['onboarding.status', given],
+    ['onboarding.place', { screen: 'theme', savedAt: 1 }],
+  ])
+  const unanswered = (operationId: string, message: string): InvokeError =>
+    new ResolutionError({ operationId, kind: 'MissingImpl', involved: ['setup-page test'], message, hint: `Answer ${operationId} in this test.` })
+
+  it.effect('a server that never answers a write does not keep the person on Saving… (#38)', () =>
+    Effect.gen(function* () {
+      const writes: Array<string> = []
+      const [saving, settling, placed] = yield* Effect.all([Deferred.make<void>(), Deferred.make<void>(), Deferred.make<void>()])
+      const client = KernelClient.of({
+        participant: { id: 'local', kind: 'human' },
+        invoke: operation => {
+          const answer = Schema.decodeUnknownEffect(operation.output)(answers.get(operation.id)).pipe(
+            Effect.mapError(error => unanswered(operation.id, error.message)),
+          )
+          return operation.id === 'onboarding.place' ? Effect.ensuring(answer, Deferred.succeed(placed, undefined)) : answer
+        },
+        // The setting may well be written: only the answer is missing.
+        invokeById: (operation, input) => {
+          if (operation !== 'config.set') return Effect.fail(unanswered(operation, 'not answered here'))
+          writes.push(JSON.stringify(input))
+          return Deferred.succeed(writes.length === 1 ? saving : settling, undefined).pipe(Effect.andThen(Effect.never))
+        },
+        stream: () => Stream.empty,
+        generations: Stream.empty,
+        status: Stream.empty,
+        nextAttempt: Stream.empty,
+        retryNow: Effect.void,
+        protocol: Effect.succeed(0),
+        backlog: Effect.succeed({ streams: 0, queued: 0 }),
+      })
+      const theme = PageThemeHost.of({
+        stored: () => ({ mode: 'system', name: 'default' }),
+        paint: pick => Effect.succeed({ mode: pick.mode ?? 'system', name: pick.name ?? 'default' }),
+      })
+      const play = yield* HtmlPlay.make(Onboarding, { report: JSON.stringify(given), page: true, screen: 'theme' }).pipe(
+        Effect.provide(TestHost.layer()),
+        Effect.provideService(KernelClient, client),
+        Effect.provideService(PageThemeHost, theme),
+      )
+      yield* play.click(button(/^Dark/u))
+      yield* Deferred.await(saving)
+      yield* play.click(button('Finish later'))
+      yield* play.expect(button('Saving…')).toBeDisabled()
+      yield* TestClock.adjust('15 seconds')
+      yield* Deferred.await(settling)
+      yield* TestClock.adjust('15 seconds')
+      yield* Deferred.await(placed)
+      assert.deepStrictEqual(writes, ['{"key":"web.theme","value":{"mode":"dark","name":"default"}}', '{"key":"web.setupOpens","value":"never"}'])
     }),
   )
 })

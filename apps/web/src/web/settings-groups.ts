@@ -82,7 +82,8 @@ const genericSections = (
   index: SettingsIndex,
   enabled: ReadonlyArray<string> | undefined,
 ): ReadonlyArray<SettingsSection> => {
-  const covered = new Set(sections.map(section => section.plugin))
+  // A row that only opens a panel draws no form, so its plugin's settings still get a page of their own.
+  const covered = new Set(sections.filter(section => (section.opens ?? '') === '').map(section => section.plugin))
   return index.plugins
     .filter(plugin => plugin.settings.length > 0 && !covered.has(plugin.id) && !isOff(plugin, enabled))
     .map(plugin => ({

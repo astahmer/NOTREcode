@@ -14,13 +14,21 @@ export interface LocalParticipantOptions {
    * they write (`runs`' `stoppedBy`) says where the call came from. Absent for work a process does on its own.
    */
   readonly channel?: Channel
+  /**
+   * The agent turn whose shell made this call (`NOTRE_AGENT_ID` and `NOTRE_THREAD_ID`, exported by `@notrecode/tools-core`):
+   * the call then runs as that agent on behalf of `participant`, in that thread, exactly as the turn's own tool calls do,
+   * so a message it posts is the agent's and never the person's.
+   */
+  readonly turn?: { readonly agent: string; readonly thread: string }
 }
 
 /** The invocation a local (in-process) call runs as: the configured participant, scoped to the runtime's project. */
 export const localInvocation = (options: LocalParticipantOptions): Invocation => {
+  const project = options.project === undefined || options.project === null ? {} : { project: options.project }
+  const participant: Participant = options.turn === undefined ? options.participant : { id: options.turn.agent, kind: 'agent', onBehalfOf: options.participant }
   const base = {
-    participant: options.participant,
-    scope: options.project === undefined || options.project === null ? {} : { project: options.project },
+    participant,
+    scope: options.turn === undefined ? project : { ...project, thread: options.turn.thread },
     correlationId: options.correlationId ?? `local:${WallClock.randomId()}`,
   }
   return options.channel === undefined ? base : { ...base, channel: options.channel }

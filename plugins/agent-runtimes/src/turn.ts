@@ -1181,6 +1181,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * directory this attempt owns) or one that runs on an app-server (`runsOnAppServer`). A CLI that asks before a call
      * runs under it too: each answer is written to its stdin through the keeper.
      */
+    /**
+     * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
+     * unbound turn, and only while the account seam still leases that very account (not refused, spent or disabled).
+     * Adopted, the turn runs and is counted on it.
+     */
+    const adoptWarm = (account: string | null) =>
+      Effect.gen(function* () {
+        if (account === null || !accountsLoaded || boundTurn) return false
+        const leased = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), requiredAccount: account }).pipe(withInvocation(as), Effect.option)
+        if (Option.isNone(leased) || leased.value.account !== account) return false
+        yield* Ref.set(currentAccount, account)
+
+        return true
+      })
     const keeperFor = (options: {
       readonly local: boolean
       readonly account: string | null
@@ -1217,6 +1231,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: (at: ExternalWarmTurn) => scope.record(warmStep, { keeperId: at.keeperId, after: at.after, uuids: [...at.uuids] }),
+              adopt: adoptWarm,
             }
       return {
         home: deps.keeperHome,
@@ -1323,7 +1338,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const account = Option.isSome(record) ? record.value.account : null
         yield* Ref.set(currentAccount, account)
         yield* Ref.set(currentHost, 'local')
-        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 14_400_000, maxWarmIdle: 1 }
+        const limits = deps.warmSessions ?? { idleMs: 600_000, backgroundPinMs: 1_800_000, maxWarmIdle: 1 }
         // A steer written into the running turn after it started is in the thread, not in the run's recorded line: this
         // drive waits for its answer too, or the steer's own answer is posted by no run (2026-12-12, a steer across a
         // restart). Only a steer the session actually read counts: a crash between posting it and writing it to the CLI
@@ -1583,6 +1598,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           continue
         }
         const result = ran.result
+        // The account the turn really ran on: the leased one, or the one of the live session it joined.
+        const ranAccount = yield* Ref.get(currentAccount)
         const reported = yield* Ref.get(failure)
         const silent = (yield* Ref.get(produced)) === producedBefore
         const refusal =
@@ -1597,12 +1614,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           })
           continue
         }
-        if (leased.account === null || refusal === null) return { ...result, account: leased.account, failedAccounts: failed }
+        if (ranAccount === null || refusal === null) return { ...result, account: ranAccount, failedAccounts: failed }
         const answer = yield* kernel
           .invoke(agentExternalAccountFailed, {
             agent: input.agent,
             threadId: input.threadId,
-            account: leased.account,
+            account: ranAccount,
             reason: refusal,
             message: (reported ?? result.stderr).slice(0, 500),
           })
@@ -1610,10 +1627,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
-          return { ...result, account: leased.account, failedAccounts: [...failed, leased.account] }
-        failed.push(leased.account)
-        refused = { ...result, account: leased.account, failedAccounts: failed }
-        yield* Effect.annotateCurrentSpan({ 'account.fallback.from': leased.account, 'account.fallback.reason': refusal })
+          return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount] }
+        failed.push(ranAccount)
+        refused = { ...result, account: ranAccount, failedAccounts: failed }
+        yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': refusal })
       }
     })
 
@@ -1729,7 +1746,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * process exists. A drive that finds an intent it did not write is replaying a turn whose CLI may already have run,
      * so it reports that uncertainty instead of starting a second CLI — an absent report, a 502 or a dead pid prove
      * nothing about a side effect that already happened. A fenced intent with no committed launch is proof that nothing
-     * ran, and says so; it still starts nothing here: `runs.retry` starts such a turn again as a new run.
+     * ran: this drive dispatches again under a new intent, as the drive that died (a `notre ops run` that did not wait
+     * exited with it, a restart stopped it) would have.
      */
     let dispatched: ExternalTurnIntent | null = null
     const dispatchRecord = kernel.invoke(runsRecord, { runId }).pipe(
@@ -1753,10 +1771,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return dispatched
         }
         const earlier = yield* dispatchRecord
-        if (Option.isSome(earlier.intent))
-          return yield* ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch })
-            ? ExternalReceipt.lostDispatch(earlier.intent.value)
-            : ExternalReceipt.neverLaunched(earlier.intent.value)
+        if (Option.isSome(earlier.intent) && ExternalReceipt.mayHaveRun({ intent: earlier.intent.value, launch: earlier.launch }))
+          return yield* ExternalReceipt.lostDispatch(earlier.intent.value)
         const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId, fenced: options.fenced })
         yield* scope.record(intentStep, intent)
 
@@ -1769,9 +1785,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * left did not dispatch, so the launch is that dispatch's.
      */
     const authorizeLaunch = Effect.gen(function* () {
-      const intent = dispatched === null ? (yield* dispatchRecord).intent : Option.some(dispatched)
+      const recorded = (yield* dispatchRecord).intent
+      const intent = dispatched === null ? recorded : Option.some(dispatched)
       if (Option.isNone(intent))
         return yield* ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, agent: input.agent, cause: 'no dispatch intent' })
+      // A later drive that dispatched again owns the turn: a drive still alive past its lease never launches beside it.
+      if (!Option.exists(recorded, each => each.nonce === intent.value.nonce)) return yield* ExternalReceipt.lostDispatch(intent.value)
       yield* scope.record(launchStep, { nonce: intent.value.nonce })
       const kept = yield* dispatchRecord
       if (!Option.exists(kept.launch, launch => launch.nonce === intent.value.nonce))

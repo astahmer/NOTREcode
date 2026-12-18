@@ -380,10 +380,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     readonly project?: string | undefined
     readonly projects?: ReadonlyArray<string> | undefined
     readonly includeArchived?: boolean | undefined
+    readonly parent?: string | undefined
   }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
       ...(input.projects === undefined ? [] : [sql`threads.project IN ${sql.in(input.projects)}`]),
+      ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -598,15 +600,18 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         return input.thread
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
-    /** Every thread of a set, most recently updated first; the watch snapshot and unpaginated callers use it. */
-    listThreads: (input: { readonly project?: string; readonly includeArchived?: boolean }) =>
-      threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`),
+    /** The threads of a set, most recently updated first, every one or the newest `limit`; the watch snapshot uses it. */
+    listThreads: (input: { readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number }) =>
+      input.limit === undefined
+        ? threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`)
+        : threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit}`),
 
     /** One keyset page: `next` is the cursor of the following page, null on the last one. */
     listThreadsPage: (input: {
       readonly project?: string | undefined
       readonly projects?: ReadonlyArray<string> | undefined
       readonly includeArchived?: boolean | undefined
+      readonly parent?: string | undefined
       readonly limit: number
       readonly cursor?: string | undefined
     }) =>
@@ -773,6 +778,19 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             WHERE archived_at IS NULL AND updated_at <= ${input.before}
               ${input.project === undefined ? sql`` : sql`AND project = ${input.project}`}
             ORDER BY updated_at ASC, id ASC`,
+      ),
+
+    /**
+     * Unarchived threads nothing was ever sent in, with no write since `before` and pinned by nobody: the "Empty drafts"
+     * the thread list folds away, which the sweep archives long before the idle threshold of a used thread.
+     */
+    emptySince: (input: { readonly before: number }) =>
+      threads(
+        sql`SELECT ${threadFields} FROM threads t
+            WHERE t.archived_at IS NULL AND t.updated_at <= ${input.before}
+              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id)
+              AND NOT EXISTS (SELECT 1 FROM thread_marks k WHERE k.thread_id = t.id AND k.pinned = 1)
+            ORDER BY t.updated_at ASC, t.id ASC`,
       ),
 
     /**

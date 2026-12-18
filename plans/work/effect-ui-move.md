@@ -150,6 +150,13 @@ Caveat ⚠: type errors hide behind each other; expect a second wave after the p
 7. Docs in the same revision: AGENTS.md Effect rule 1 (below), `~/.references/effect-4.2.x` checkout named there,
    [plans/30-effect-ui.md](../30-effect-ui.md) dependency rows (lines 112, 166, 315), `apps/web/README.md`, the comments in
    `apps/web/src/build.ts`, `vite-config.ts`, `bundle-size.ts` that name `@effect/ui*`.
+8. Upstream bugs still open in 4.2.1 (checked 2026-12-18 on `main` `5f985545`):
+   1. Carry the born-trim patch (4b032144) until [Effect-TS/effect#12035](https://github.com/Effect-TS/effect/issues/12035)
+      is fixed upstream: port `patches/@effect__ui@0.0.0.patch` to an `effect@4.2.1` patch of
+      `dist/ui/internal/kernel.js` (`settle`), and keep `apps/web/test/ui-settle-collect.system.test.ts` green.
+   2. Keep the 250 ms resource-watch coalescing (ce8a1c94) until
+      [Effect-TS/effect#12036](https://github.com/Effect-TS/effect/issues/12036) is fixed upstream: the shared McpServer
+      `notificationsQueue` is still unbounded.
 
 Proposed AGENTS.md Effect rule 1 (the owner decides):
 

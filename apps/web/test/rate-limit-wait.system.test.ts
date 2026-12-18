@@ -5,8 +5,8 @@ import { fill, notreCli, openSession, platform, press, seeText, seeVisible, type
 /**
  * A rate limit in the real app (owner round 52, after Claude Code, Codex and t3code): the scripted model refuses twice.
  * The turn does not die with a Retry button: the card above the composer counts down ("Rate limited · retrying in 1 min
- * 30 s · attempt 1 of 2"); Retry now tries at once; the second refusal parks the run as resumable ("paused after 2
- * attempts"); Retry now again and the answer arrives in the same turn.
+ * 30 s · attempt 1 of 2"); Retry now tries at once; the second refusal fails the turn with the provider's reason
+ * (owner 2026-12-17: a run nobody can pay for fails fast instead of waiting with no deadline); Retry answers.
  *
  * Screenshots under `apps/web/artifacts/r52-timeline/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -27,7 +27,7 @@ const script = JSON.stringify(
 describe('web: a rate limit waits with a countdown instead of failing the turn', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'counts down with Retry now and Stop, parks as resumable after its attempts, and answers once resumed',
+      "counts down with Retry now and Stop, fails with the provider's reason after its attempts, and answers on Retry",
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors, home } = yield* openSession(script)
@@ -54,17 +54,18 @@ describe('web: a rate limit waits with a countdown instead of failing the turn',
             yield* shoot('wait')
 
             yield* Effect.promise(() => page.locator('#run-retry-now').click())
-            yield* seeText(page, '#run-wait-line', 'Rate limited · paused after 2 attempts')
+            yield* seeVisible(page, '#run-failure', 30_000)
+            assert.include(yield* Effect.promise(() => page.locator('#run-failure').textContent()), 'gave up after 2 attempts')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#run-wait').count()), 0, 'a failed run shows no countdown')
             yield* shoot('parked')
 
-            yield* Effect.promise(() => page.locator('#run-retry-now').click())
+            yield* Effect.promise(() => page.locator('#retry').click())
             yield* seeText(page, '#messages', 'Back after the rate limit.')
-            yield* Effect.promise(() => page.locator('#run-wait').waitFor({ state: 'detached', timeout: 30_000 }))
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server and Chromium, then per viewport one scripted turn through a wait, a park and an answer.
+      // Boots the dev server and Chromium, then per viewport a scripted turn through a wait and a failure, then one that answers.
       180_000,
     )
   })

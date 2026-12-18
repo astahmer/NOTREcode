@@ -99,6 +99,8 @@ describe('the VCS backend seam', () => {
         yield* repo.jj.text(['new', work.trim()], { cwd: repo.root })
         const changed = yield* backend.changedFiles({ cwd: repo.root, base: 'main' })
         assert.deepStrictEqual(changed.map(file => file.path).toSorted(), ['README.md', 'work.txt'])
+        // Nor are they deletions in its diff (the thread card read +8 −1166 against a base that moved on).
+        assert.notInclude(yield* backend.diff({ cwd: repo.root, base: 'main' }), 'base-only.txt')
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
     60_000,
   )
@@ -122,6 +124,7 @@ describe('the VCS backend seam', () => {
         yield* repo.git.text(['checkout', 'thread-seam'], { cwd: repo.root })
         const changed = yield* gitVcsBackend(repo.git).changedFiles({ cwd: repo.root, base: 'main' })
         assert.deepStrictEqual(changed.map(file => file.path).toSorted(), ['README.md', 'work.txt'])
+        assert.notInclude(yield* gitVcsBackend(repo.git).diff({ cwd: repo.root, base: 'main' }), 'base-only.txt')
 
         // A squash merge lands the same content on main under another commit: the thread's work reached its base.
         yield* repo.git.text(['checkout', 'main'], { cwd: repo.root })

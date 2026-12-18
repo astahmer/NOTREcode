@@ -117,6 +117,22 @@ describe('the inbox bell', () => {
     }),
   )
 
+  it.effect('a day heading reads that day’s unread rows, and only a day with some wears it (owner 2026-12-17)', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted(true)
+      const today = [
+        ...rows.slice(0, 1),
+        { item: item({ id: 'n3', title: 'Run failed', kind: 'failed', updatedAt: now - 60_000, createdAt: now - 60_000 }), threadTitle: null },
+        { item: item({ id: 'n4', status: 'read', updatedAt: now - 120_000, createdAt: now - 120_000 }), threadTitle: null },
+      ]
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows: [...today, ...rows.slice(1)], now }))
+      s.expect(Locator.attr('data-inbox-read-day', 'Yesterday')).toBeAbsent()
+      s.expect(Locator.attr('data-inbox-read-day', 'Today')).toHaveAttribute('aria-label', 'Mark Today read')
+      s.click(Locator.attr('data-inbox-read-day', 'Today'))
+      s.expectExact(Write.make({ write: 'read', ids: ['n1', 'n3'] })).resolve(Write, BellMessage.Done())
+    }),
+  )
+
   it.effect('a row opens its thread and reads it; Open in a tab opens the Notifications panel', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)

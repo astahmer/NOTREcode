@@ -16,11 +16,11 @@ describe('the Work panel scenes', () => {
     ])
   })
 
-  it('every board answer decodes as workstream.board, and the populated one spans the five stages with two asks for the person', () => {
+  it('every board answer decodes as workstream.board, and the populated one spans the five stages with one ask for the person', () => {
     const answers = scenes.scenes.flatMap(scene => scene.fixtures.flatMap(fixture => (fixture.reply.ok ? [fixture.reply.output] : [])))
     const decoded = answers.map(answer => Schema.decodeUnknownSync(BoardView)(answer))
     const populated = decoded.find(board => board.rows.length > 0)
     assert.deepStrictEqual([...new Set(populated?.rows.map(row => row.stage))], ['queued', 'in-progress', 'built', 'landed', 'closed'])
-    assert.strictEqual(populated?.rows.filter(row => row.attention !== null).length, 2)
+    assert.strictEqual(populated?.rows.filter(row => row.attention !== null).length, 1)
   })
 })

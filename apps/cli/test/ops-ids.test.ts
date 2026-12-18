@@ -205,13 +205,16 @@ inbox.snooze
 inbox.threadCounts
 inbox.unarchive
 inbox.watch
+installation.dropLocalChanges
 installation.fetchUpdates
+installation.keepLocalChanges
 installation.update
 installation.updates
 installation.version
 instructions.list
 instructions.resolve
 integrations.cancel
+integrations.dismiss
 integrations.enqueue
 integrations.list
 integrations.move

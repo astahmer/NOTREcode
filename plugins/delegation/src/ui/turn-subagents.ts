@@ -3,7 +3,6 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { runsRetry } from '@notrecode/runs/contracts'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -16,8 +15,9 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
-import { delegationTurnChildren, TurnChild } from '../contracts.ts'
+import { delegationThreadSubagents, delegationTurnChildren, TurnChild } from '../contracts.ts'
 import { SubagentLabels } from './subagent-labels.ts'
+import { threadChanges } from './thread-changes.ts'
 
 /**
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
@@ -35,8 +35,8 @@ import { SubagentLabels } from './subagent-labels.ts'
  *
  * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls,
  * while one still runs or failed; once all succeeded the line drops it, and the footer starts folded to its summary.
- * Every value is `delegation.turnChildren` for the slot's thread and run, read at mount, on each new message of the
- * thread, and every 3 s while one runs.
+ * Every value is `delegation.turnChildren` for the slot's thread and run (with `delegation.threadSubagents`' running
+ * ones on the banner), read at mount, on each new message of the thread, and every 3 s while one runs.
  */
 
 export const TurnSubagentsMessage = UiSchema.TaggedEnum({
@@ -81,12 +81,23 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
       const runId = params['runId'] ?? ''
       // The running turn's line (`timeline.turn.live`) says `turn: running`; its footer says nothing, the turn is over.
       const ended = params['turn'] !== 'running'
+      // The one subagents banner above the composer (owner 2026-12-17): the running turn's line, else the thread's last
+      // footer, also lists the thread's subagents still running from an earlier turn or from outside one.
+      const banner = !ended || params['latest'] === 'true'
+      const turnRows = runId === '' ? Effect.succeed([]) : client.invoke(delegationTurnChildren, { threadId, runId })
+      const threadRunning = banner
+        ? client.invoke(delegationThreadSubagents, { threadId }).pipe(
+            Effect.map(answer => answer.rows),
+            Effect.orElseSucceed(() => []),
+          )
+        : Effect.succeed([])
       return () =>
-        threadId === '' || runId === ''
+        threadId === '' || (runId === '' && !banner)
           ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended }))
-          : Effect.all([client.invoke(delegationTurnChildren, { threadId, runId }), Clock.currentTimeMillis]).pipe(
+          : Effect.all([turnRows, threadRunning, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
               Effect.match({
-                onSuccess: ([rows, now]) => TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended }),
+                onSuccess: ([turn, thread, now]) =>
+                  TurnSubagentsMessage.Loaded({ threadId, runId, rows: TurnSubagentRows.withRunning({ turn, thread }), now, ended }),
                 onFailure: error => TurnSubagentsMessage.Failed({ message: `This turn's subagents could not be read: ${describeError(error)}` }),
               }),
             )
@@ -187,14 +198,11 @@ export class CopyFailure extends Command.Service<CopyFailure>()('turn-subagents/
 }
 
 /** The thread's new messages: a CLI turn posts its `Agent` calls and their answers, a report ends a delegation. */
-const watchThread = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-    Stream.map(() => TurnSubagentsMessage.Refresh()),
-    Stream.catchCause(() => Stream.empty),
-  )
+const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
 const ticks = wallSeconds.pipe(Stream.map(now => TurnSubagentsMessage.Ticked({ now })))
-const polls = Stream.tick('3 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
+/** A subagent no run journals and no message of the thread announces still settles within this. */
+const polls = Stream.tick('30 seconds').pipe(Stream.map(() => TurnSubagentsMessage.Refresh()))
 
 const countWord = { failed: 'failed', running: 'running', finished: 'succeeded' } as const
 const groupWord = { failed: 'Failed', running: 'Running', finished: 'Succeeded' } as const
@@ -225,6 +233,12 @@ const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly stat
 
 /** What the list reads from its rows: the summary and each row's duration. */
 export class TurnSubagentRows {
+  /** The turn's own rows, then the thread's other subagents still running: one banner names every one at work. */
+  static readonly withRunning = (input: { readonly turn: ReadonlyArray<TurnChild>; readonly thread: ReadonlyArray<TurnChild> }): ReadonlyArray<TurnChild> => {
+    const listed = new Set(input.turn.map(row => row.id))
+    return [...input.turn, ...input.thread.filter(row => row.state === 'running' && !listed.has(row.id))]
+  }
+
   /** DSH's run-fold summary: the turn's own total with its noun, then the failed, the running and the succeeded counts. */
   static readonly summary = (rows: ReadonlyArray<TurnChild>): string =>
     [TextKit.plural({ count: turnOwn(rows).length, one: 'subagent' }), ...countsOf(rows).map(count => count.text)].join(' · ')
@@ -926,7 +940,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
 type Step = Component.Step<Model, typeof TurnSubagentsMessage.Type, typeof IslandEvents.Type>
 
 /**
- * One read at a time: every message of the thread and the 3 s poll ask for one, and `turnChildren` takes seconds on a busy
+ * One read at a time: every message and run change of the thread and the poll ask for one, and `turnChildren` takes seconds on a busy
  * server, so cutting the read out for the next one (the page's invoke/cancel churn) never let one answer.
  */
 const read = ($: Step, model: Model) =>

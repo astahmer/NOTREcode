@@ -46,6 +46,8 @@ export interface HotBuiltinsOptions {
   readonly onCoreEdit?: ((file: string) => Effect.Effect<string, { readonly message: string }>) | undefined
   /** Emits when a successor `onCoreEdit` started died and this server serves on: it watches core saves again. */
   readonly servingAgain?: Stream.Stream<void> | undefined
+  /** Runs after each save whose reload served, once per save: the runtime counts it in `runtime.info.uptime`. */
+  readonly onReload?: Effect.Effect<void> | undefined
   /**
    * How many megabytes this server's JS heap may hold over its baseline, through `heapWindow` settled reloads in a row,
    * before it hands the address to a fresh one on the same code (`onCoreEdit`). The heap is what a reload can leak: post-GC
@@ -400,6 +402,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         const took = (yield* Clock.currentTimeMillis) - started
         yield* options.report(`hot: reloaded ${served.map(each => `${each.hot.name}@hot.${each.stamp}`).join(', ')} in ${took} ms, no restart`)
         yield* Effect.forEach(served, each => loaded(each.hot), { discard: true })
+        yield* options.onReload ?? Effect.void
         yield* checkMemory
       })
 

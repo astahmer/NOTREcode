@@ -1,5 +1,13 @@
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry, integrationsWatch } from './contracts.ts'
+import {
+  integrationsCancel,
+  integrationsDismiss,
+  integrationsEnqueue,
+  integrationsList,
+  integrationsMove,
+  integrationsRetry,
+  integrationsWatch,
+} from './contracts.ts'
 import { landingExposureEntries } from './landing-exposures.ts'
 
 const entryLine = '{id|head:8}\t{status}\t{thread}\t{target}[[\t{note|firstLine|head:80}]]'
@@ -31,6 +39,12 @@ export const exposures = exposeTools({
       operation: integrationsMove.id,
       cli: { positional: ['id'] },
       render: { _tag: 'Text', lines: [{ each: '', lines: [entryLine], empty: 'nothing waiting in that line' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: integrationsDismiss.id,
+      cli: { positional: ['thread'] },
+      render: { _tag: 'Text', lines: [{ each: '', lines: [entryLine], empty: 'nothing to dismiss' }] },
     },
     {
       _tag: 'Tool',

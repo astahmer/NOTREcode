@@ -1,3 +1,4 @@
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { UsageGrain } from '../usage-contracts.ts'
 
 /**
@@ -30,6 +31,9 @@ const duration = (ms: number | null): string => {
   if (ms < 1_000) return `${Math.round(ms)} ms`
   return ms < 10_000 ? `${(ms / 1_000).toFixed(1)} s` : `${Math.round(ms / 1_000)} s`
 }
+
+/** `512 B`, `1.5 KiB`; a size nobody measured is the en dash, as an unknown duration is. */
+const bytes = (value: number | null | undefined): string => (value === null || value === undefined ? '–' : TextKit.bytes(value))
 
 /** `88%`; a share under one percent of something is `<1%`, never a misleading `0%`. */
 const percent = (part: number, whole: number): string => {
@@ -93,6 +97,7 @@ export class UsageFormat {
   static readonly tokens = tokens
   static readonly count = count
   static readonly duration = duration
+  static readonly bytes = bytes
   static readonly percent = percent
   static readonly delta = delta
   static readonly bucketLabel = bucketLabel

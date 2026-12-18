@@ -63,6 +63,22 @@ export const shellStyles = {
       // 812-point window; the band under it, where the home indicator sits, belongs to iOS and no box reaches it (a shell
       // pinned to 100lvh was cut at 812). `theme-boot.js` marks that window short: the shell then adds no bottom inset.
       ':root[data-ios-short] &': { paddingBottom: 0 },
+      // The status bar's band is one solid strip, fixed over everything but dialogs (a theme's snowfall, z 25, included).
+      // iOS 26 Safari tints that band from a fixed element touching the top edge and blurs whatever moves under it when
+      // that element is see-through: a theme's full-window overlay (the Christmas snow) read as a blur over the top.
+      '&::before': {
+        content: '""',
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 35,
+        backgroundColor: 'bg',
+        pointerEvents: 'none',
+        $raw: { height: 'env(safe-area-inset-top)' },
+      },
+      // The open drawer's head starts under the band: the band takes the drawer's colour.
+      '&[data-sidebar="open"]::before': { backgroundColor: 'bg-sidebar' },
     },
   }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
@@ -70,9 +86,8 @@ export const shellStyles = {
     display: 'none',
     phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'backdrop' } },
   }),
-  // The phone's app menu, a drawer from the left; the sidebars are docks. Its head and foot stay put and its sections
-  // scroll between them (`drawerBody`); the box is the visible viewport (fixed to both edges), never 100vh, which on iOS
-  // Safari reaches under the toolbar.
+  // The phone's More sheet (the bottom bar's More): a sheet up from the bottom edge over a scrim, as iOS's and
+  // Android's bottom sheets; the sidebars are docks.
   sidebar: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -81,23 +96,145 @@ export const shellStyles = {
     backgroundColor: 'bg-sidebar',
     phone: {
       position: 'fixed',
-      inset: '0 auto 0 0',
+      // A page of its own over the whole screen, as GitHub's Home and iOS Settings are (visual council round 4): no dimmed
+      // strip of the page above it, and one search field at a time.
+      inset: 0,
       zIndex: 20,
-      width: 'min(300px, 85vw)',
-      boxSizing: 'border-box',
-      overflow: 'hidden',
-      // The open drawer's status bar (`statusRow`) is fixed over its bottom: one 44 px line, its 8 px top padding and
-      // hairline, and the home indicator's inset under it. The drawer ends above it, so nothing scrolls under the bar.
-      $raw: { paddingBottom: 'calc(53px + max(8px, env(safe-area-inset-bottom)))' },
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      $raw: { paddingBottom: 'env(safe-area-inset-bottom, 0px)' },
       visibility: 'hidden',
-      transform: 'translateX(-100%)',
-      // Enter on the drawer curve; visibility flips after the slide so the closed drawer leaves the tab order.
+      transform: 'translateY(100%)',
+      // Enter on the drawer curve; visibility flips after the slide so the closed sheet leaves the tab order. 200 ms, not
+      // 280: the rows are already drawn behind it, so the slide is all the wait there is (iOS sheets take about 250).
       transitionProperty: 'transform, visibility',
-      transitionDuration: 'slow',
+      transitionDuration: 'moderate',
       transitionTimingFunction: 'drawer',
       '[data-sidebar="open"] &': { visibility: 'visible', transform: 'none', boxShadow: 'popover' },
+      // One row shape for the layout's rows and the app's (visual council round 1): one icon column, one inset, 48 px.
+      // A plugin's island nests its button under its slot's wrappers, so the app's rows are any button of the App group.
+      // 52 px rows with 16 px labels (visual council round 4), the size iOS Settings reads at.
+      '& :is([role="menuitem"], [role="menuitemcheckbox"], [data-sheet-group] button)': {
+        justifyContent: 'flex-start',
+        gap: 1.5,
+        minHeight: '52px',
+        paddingInline: 1,
+        fontSize: 'field',
+        // No double-tap zoom wait on a row: a tap is a press at once.
+        touchAction: 'manipulation',
+      },
+      // The connection dot is the rail foot's glance; the sheet is no place to glance at, and the page's notices say it.
+      '& #connection': { display: 'none' },
+      // Grouped cards, as iOS Settings and GitHub's Home (visual council round 2): each group on its own raised surface.
+      '& :is([role="menu"], [data-sheet-group])': {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0,
+        paddingBlock: 0.5,
+        paddingInline: 0.5,
+        borderRadius: 'lg',
+        backgroundColor: 'bg-raised',
+      },
+      '& > :last-child, & :is([data-wb-phone-more-sheet], [data-wb-phone-more-views])': { gap: 2 },
+      // The cards sit on the title's 16 px margin, as the thread list's rows do (visual council round 5).
+      '& > :last-child': { paddingInline: 2 },
+      '& [role="menu"] > p': { margin: 0, paddingInline: 1, paddingTop: 0.75, paddingBottom: 0.5, color: 'fg', fontSize: 'lg', fontWeight: 'semibold' },
+      // A list's heading sits over its card, not in it, as iOS's inset groups (visual council round 8): the rows are the
+      // card, rounded at its first and last row.
+      '& [role="menu"]': { paddingBlock: 0, paddingInline: 0, backgroundColor: 'transparent' },
+      '& [role="menu"] > :not(p)': { backgroundColor: 'bg-raised', paddingInline: 0.5 },
+      '& [role="menu"] > :is(:first-child, p + *):not(p)': { borderTopLeftRadius: 'xl', borderTopRightRadius: 'xl', paddingTop: 0.5 },
+      '& [role="menu"] > :last-child:not(p)': { borderBottomLeftRadius: 'xl', borderBottomRightRadius: 'xl', paddingBottom: 0.5 },
+      '& [role="menu"] > p:not(:first-child)': { paddingTop: 2 },
+      // A hairline between a card's rows, inset to the words as iOS's (visual council round 9).
+      '& [role="menu"] > button:not(:last-child)': { position: 'relative' },
+      '& [role="menu"] > button:not(:last-child)::before': {
+        content: '""',
+        position: 'absolute',
+        left: '46px',
+        right: 0,
+        bottom: 0,
+        height: '1px',
+        backgroundColor: 'border',
+      },
+      // The views first, then Organize rail…, then the app's own card, then the status items: Settings at the bottom.
+      '& [data-wb-phone-more-views]': { order: 1 },
+      '& > :last-child > [data-sheet-group]': { order: 2 },
+      '& > :last-child > :last-child': { order: 3 },
+      // A row that goes somewhere ends in a chevron; a row that acts in place (Theme, Copy URL, Pair) does not.
+      '& :is([data-wb-rail-row], [data-wb-rail-add-kind], [data-ui-item="core:settings"] button, [data-ui-item="open-notifications"] button)::after': {
+        // Empty alt text: the chevron is drawn, never read, so a row's accessible name stays its label.
+        content: '"›" / ""',
+        marginLeft: 'auto',
+        paddingLeft: 1,
+        color: 'fg-subtle',
+        fontSize: 'xl',
+        lineHeight: 'none',
+      },
+      // Destinations first, then the actions: Settings closes the destinations. The region and its items
+      // draw as `display: contents`, so the order goes on whatever box the group's column lays out.
+      '& [data-sheet-group] :is([data-ui-item="open-notifications"], [data-ui-item]:has([data-opens-in])) *:not(button *)': { order: -2 },
+      '& [data-sheet-group] > p': { order: -3 },
+      // A row with a count keeps the count by its chevron: the count's own auto margin takes the free space.
+      '& [data-sheet-group] [data-ui-item="open-notifications"] button::after': { marginLeft: 0 },
+      '& [data-sheet-group] #open-settings': { order: -1 },
+      // The panel shown now reads as the current row, not a link.
+      '& [data-wb-tab-list-item][aria-current="true"]': { color: 'fg', fontWeight: 'semibold' },
+      // The bar already holds Threads and the inbox: the sheet does not list them twice (visual council round 3).
+      '& :is([data-wb-rail-row][data-wb-kind="threads"], [data-wb-rail-add-kind="threads"], [data-wb-rail-add-kind="notification-inbox"], [data-ui-item="open-notifications"])':
+        { display: 'none' },
+      // Each row's mark on a tile, as iOS Settings draws them: the eye finds a row by its tile before its words. The
+      // tiles are one neutral tone: tints cycled by position mean nothing (visual council rounds 5–7). An empty first span
+      // is a folder member's indent.
+      '& :is([role="menuitem"], [role="menuitemcheckbox"], [data-sheet-group] button) > span[aria-hidden="true"]:first-child:not(:empty)': {
+        flex: 'none',
+        display: 'grid',
+        placeItems: 'center',
+        width: '30px',
+        height: '30px',
+        borderRadius: 'md',
+        backgroundColor: 'bg-muted',
+        color: 'fg-muted',
+      },
+      // A row whose mark is the mask itself (Theme, Copy URL, Pair a phone): a mask clips its own background, so the
+      // tile is the row's `::before` behind it, and the mark sits centred on it.
+      '& [data-sheet-group] button:has(> span[aria-hidden="true"]:first-child:empty)': { position: 'relative' },
+      '& [data-sheet-group] button:has(> span[aria-hidden="true"]:first-child:empty)::before': {
+        content: '""',
+        position: 'absolute',
+        left: '8px',
+        top: '50%',
+        width: '30px',
+        height: '30px',
+        borderRadius: 'md',
+        backgroundColor: 'bg-muted',
+        transform: 'translateY(-50%)',
+      },
+      '& [data-sheet-group] button > span[aria-hidden="true"]:first-child:empty': { position: 'relative', marginLeft: 0.75, marginRight: 1, color: 'fg-muted' },
+      // The views list repeats neither the bar's places nor the App card's Settings; an emptied list draws no card.
+      '& :is([data-wb-rail-add-kind="settings"], [role="menu"]:not(:has(button)))': { display: 'none' },
+      // A view's tile takes its job's tint, in its job's card and in Pinned, so the tile says which job a view serves
+      // (visual council round 8: one grey for every tile blended them; round 7: tints by position meant nothing).
+      '& [role]:is([data-wb-view-category="agents"], [data-wb-view-category="work"]) > span[aria-hidden="true"]:not(:empty):has(> span)': {
+        backgroundColor: 'accent-subtle',
+        color: 'accent-ink',
+      },
+      '& [role][data-wb-view-category="code"] > span[aria-hidden="true"]:not(:empty):has(> span)': {
+        backgroundColor: 'success-subtle',
+        color: 'success-ink',
+      },
+      '& [role][data-wb-view-category="system"] > span[aria-hidden="true"]:not(:empty):has(> span)': {
+        backgroundColor: 'warning-subtle',
+        color: 'warning-ink',
+      },
+      '& [role][data-wb-view-category="people"] > span[aria-hidden="true"]:not(:empty):has(> span)': {
+        backgroundColor: 'info-subtle',
+        color: 'info-ink',
+      },
     },
   }),
+  /** A heading over a group of the More sheet's rows, as the layout's own headings draw. */
+  sheetHeading: css.class({ margin: 0, paddingInline: 1, paddingTop: 0.75, paddingBottom: 0.5, color: 'fg', fontSize: 'lg', fontWeight: 'semibold' }),
   sidebarHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -110,51 +247,10 @@ export const shellStyles = {
     // viewport-fit=cover draws the drawer under the phone's status bar: its head starts below it.
     phone: { $raw: { paddingTop: 'env(safe-area-inset-top)' } },
   }),
-  brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
+  // The More page's title, large as a page's own (visual council round 4).
+  brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal', phone: { fontSize: 'xl', letterSpacing: 'display' } }),
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
   menuList: css.class({ display: 'flex', flex: 'none', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1, paddingBottom: 0 }),
-  // The drawer's sections (Threads, Projects, Panels): the one part that scrolls, with momentum and without dragging the
-  // page behind the drawer along when it reaches an end.
-  drawerBody: css.class({
-    display: 'flex',
-    flex: '1 1 auto',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    minHeight: 0,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    paddingInline: 1,
-    paddingBottom: 1,
-  }),
-  // A section's heading: a quiet label over its rows, its count at the end.
-  drawerSection: css.class({
-    display: 'flex',
-    flex: 'none',
-    alignItems: 'center',
-    gap: 1,
-    paddingTop: 2,
-    paddingInline: 1.5,
-    paddingBottom: 0.75,
-    color: 'fg-subtle',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    lineHeight: 'none',
-    letterSpacing: 'open',
-  }),
-  drawerSectionCount: css.class({ marginLeft: 'auto', fontFamily: 'mono', fontSize: '3xs' }),
-  drawerRows: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5 }),
-  // The shell's own controls (Settings, the theme), under a hairline at the drawer's foot.
-  drawerFoot: css.class({
-    display: 'flex',
-    flex: 'none',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 0.5,
-    padding: 1,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-  }),
   railButton: css.class({ position: 'relative', justifyContent: 'center' }),
   // A launcher's count (DSH's Inbox pill): over the rail button's top right corner, or at the end of the menu's row.
   railButtonBadge: css.class({ position: 'absolute', top: '-2px', right: '-4px' }),
@@ -229,24 +325,13 @@ export const shellStyles = {
     // A phone drops whole items instead of cutting words ("Keeping awak"): the plugins' items wrap inside one 44 px line
     // whose overflow is hidden, so the last in the person's order (the lowest priority) goes first, and the menu at the
     // bar's end still lists it. VS Code's and Android's status bars hide the items that do not fit, never half of one.
+    // A phone draws the bar on its More sheet: every item shows, wrapping onto as many 44 px lines as it needs.
     phone: {
+      flexWrap: 'wrap',
+      borderTopWidth: '1px',
       '& :is(button, a, [role="button"])': { minWidth: '44px', minHeight: '44px' },
-      '& > [data-ui-region]': { display: 'flex', flexWrap: 'wrap', flex: '1 1 0', minWidth: 0, height: '44px', overflow: 'hidden' },
+      '& > [data-ui-region]': { display: 'flex', flexWrap: 'wrap', flex: '1 1 100%', minWidth: 0 },
       '& > [data-ui-region] > [data-ui-item]': { flexShrink: 0, minHeight: '44px' },
-      // A phone leaves the bar out, unless it carries the WebMCP chip: a page an agent can drive says so on every screen.
-      '&:not([data-webmcp])': { '[data-sidebar="closed"] &': { display: 'none' } },
-      // Its items (AI accounts, Layout, the host) are the open drawer's foot.
-      '[data-sidebar="open"] &': {
-        flexWrap: 'wrap',
-        position: 'fixed',
-        left: 0,
-        bottom: 0,
-        zIndex: 21,
-        boxSizing: 'border-box',
-        width: 'min(300px, 85vw)',
-        paddingTop: 1,
-        $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
-      },
     },
   }),
   // The status bar's items menu (VS Code's status bar menu): a quiet 20 px icon at the bar's end.
@@ -269,28 +354,6 @@ export const shellStyles = {
     '& > span': { width: '12px', height: '12px' },
   }),
   sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
-  // The drawer's threads: rows like its controls, under the Threads heading; the drawer's body scrolls them.
-  drawerThreads: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  drawerThread: css.class({
-    display: 'flex',
-    boxSizing: 'border-box',
-    width: '100%',
-    minHeight: '44px',
-    alignItems: 'center',
-    paddingBlock: 0,
-    paddingInline: 1.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'md',
-    textAlign: 'left',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[data-active="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-  }),
-  drawerEmpty: css.class({ paddingInline: 1.5, paddingBlock: 1 }),
   landing: css.class({ display: 'flex', flexDirection: 'column', minHeight: 0, marginBottom: 2 }),
   /** The open composer popover's island: out of the row's flow, so opening it adds no gap and moves nothing (owner round 17). */
   pickerIsland: css.class({ position: 'absolute', width: 0, height: 0 }),
@@ -470,19 +533,6 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       .attr('aria-hidden', 'true'),
 })
 
-/** The phone's way to the app menu drawer; hidden on a wide screen, where the sidebar is a column. */
-const drawerButton = <M>(h: Html.H<M>, model: ShellModel, options: { readonly id: string; readonly wrap: (message: ShellMessage) => M }) =>
-  shellButton(h, {
-    label: 'Menu',
-    icon: 'panel',
-    variant: 'icon',
-    onClick: options.wrap(ShellMessage.ToggledSidebar()),
-    id: options.id,
-    className: shellStyles.drawerOnly,
-  })
-    .attr('aria-expanded', String(model.sidebarOpen))
-    .attr('aria-controls', 'sidebar')
-
 /** The shell's own controls, drawn by its view, the drawer and the Settings dialog. */
 const topStyles = {
   bar: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, width: '100%' }),
@@ -629,5 +679,4 @@ export class ShellChrome {
   static readonly button = shellButton
   static readonly footControls = footControls
   static readonly commandButton = commandButton
-  static readonly drawerButton = drawerButton
 }

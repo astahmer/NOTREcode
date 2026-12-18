@@ -508,6 +508,23 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  // Owner 2026-12-17: the sticky "N subagents · N running" banner dropped once a new turn ran, while subagents an earlier
+  // turn (or no turn) delegated still worked. The banner lists every running one, the turn's own first, each once.
+  it.effect("the banner adds the thread's other running subagents to the turn's own, never a settled or listed one twice", () =>
+    Effect.gen(function* () {
+      const earlier: TurnChild = { ...delegated, id: 'run-e', name: 'Shell polish', state: 'running', finishedAt: null, result: null, detail: null }
+      const rows = TurnSubagentRows.withRunning({ turn: [cli], thread: [earlier, { ...cli }, crashed] })
+      assert.deepStrictEqual(
+        rows.map(each => each.id),
+        ['toolu_1', 'run-e'],
+      )
+      const s = yield* loaded(rows)
+      s.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '2 subagents · 2 running')
+      const idle = yield* loaded(TurnSubagentRows.withRunning({ turn: [], thread: [earlier] }))
+      idle.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-label', '1 subagent · 1 running')
+    }),
+  )
+
   it.effect('under a finished turn, a list whose subagents all succeeded starts folded to its line, and opens on a press', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated], true)

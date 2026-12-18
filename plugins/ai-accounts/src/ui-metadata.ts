@@ -39,7 +39,8 @@ export const accountsPanel = {
   plugin: 'ai-accounts',
   id: 'ai-accounts',
   title: 'AI accounts',
-  icon: 'users',
+  category: 'people',
+  icon: 'model',
   multiple: true,
   // The route chip opens it on one account; opening it on an account already open focuses that tab.
   params: ['account'],

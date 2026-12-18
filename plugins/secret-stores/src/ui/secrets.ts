@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Redacted, Schema } from 'effect'
 import {
@@ -28,7 +29,7 @@ import {
 } from './secret-entries.ts'
 
 /**
- * Settings › Secrets: dshfiles' secret-catalog table over `secrets.list`. Name (sortable) with the variable, scope and
+ * The Secrets panel (Settings › Secrets links here): dshfiles' secret-catalog table over `secrets.list`. Name (sortable) with the variable, scope and
  * store under it, where it is used and when, a masked value revealed on demand, and copy, edit and delete per row; above
  * it the machine (this one or a paired server), the project folder, the scope (All, Project, Global, Local) and a
  * filter. Reveal and Copy call `secrets.reveal`, which only the owner, as a person, reaches; a revealed value hides
@@ -442,8 +443,8 @@ const styles = {
     fontSize: 'sm',
     fontWeight: 'medium',
   }),
-  // A phone's header keeps only Name: the other columns wrap under it in each row.
-  headerExtra: css.class({ phone: { display: 'none' } }),
+  // A pane too tight for the columns keeps only Name in the header: each row folds to two lines under it.
+  headerExtra: css.class({ phone: { display: 'none' }, paneTable: { display: 'none' } }),
   sort: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -466,11 +467,20 @@ const styles = {
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    // Vercel's and 1Password's narrow lists: name and actions on the first line, where it is used and the value under it.
+    paneTable: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name actions" "used value"', rowGap: 0.25 },
   }),
-  nameColumn: css.class({ flex: '3 1 166px', minWidth: 0 }),
-  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0 }),
-  valueColumn: css.class({ flex: '0 0 136px', minWidth: 0 }),
-  actionsColumn: css.class({ display: 'flex', gap: 0.25, justifyContent: 'flex-end', marginLeft: 'auto', flex: '0 0 auto' }),
+  nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneTable: { gridArea: 'name' } }),
+  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' } }),
+  valueColumn: css.class({ flex: '0 0 136px', minWidth: 0, paneTable: { gridArea: 'value', justifySelf: 'end' } }),
+  actionsColumn: css.class({
+    display: 'flex',
+    gap: 0.25,
+    justifyContent: 'flex-end',
+    marginLeft: 'auto',
+    flex: '0 0 auto',
+    paneTable: { gridArea: 'actions' },
+  }),
   mask: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -498,7 +508,7 @@ const styles = {
     wordBreak: 'break-all',
     userSelect: 'all',
   }),
-  question: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, flex: '1 1 100%' }),
+  question: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, flex: '1 1 100%', gridColumn: '1 / -1' }),
   questionText: css.class({ margin: 0, flex: '1 1 240px', fontSize: 'sm' }),
   empty: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, margin: 0, padding: 1.5, color: 'fg-muted', fontSize: 'sm' }),
   adding: css.class({ paddingBlock: 1, paddingInline: 1.5 }),
@@ -1003,6 +1013,7 @@ export const SecretsSettingsNoDeps = SecretsDef.make({
         return model.revealed !== null ? SecretsMessage.Hidden({ seq: model.revealed.seq }) : undefined
       })
       .children(
+        PanelParts.header(h, { title: 'Secrets', count: entries === null ? undefined : entries.length }),
         toolbar(h, model),
         h.label.class(classes(styles.filter, phoneTargets)).children(
           secretIcon(h, 'search'),

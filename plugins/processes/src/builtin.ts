@@ -8,6 +8,9 @@ export const ProcessesConfig = Schema.Struct({
   spawnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))).annotate({
     description: 'How long starting the supervisor may take, in milliseconds. Default 15 000.',
   }),
+  supervisorIdleExitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 86_400_000 }))).annotate({
+    description: 'How long the supervisor waits with no process running and no request before it stops, in milliseconds. Default 600 000.',
+  }),
   followPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 10_000 }))).annotate({
     description: 'How often `processes logs -f` reads new output, in milliseconds. Default 100.',
   }),

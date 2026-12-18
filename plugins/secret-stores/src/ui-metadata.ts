@@ -1,8 +1,25 @@
 import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
-/** Settings › Secrets: the browser over `secrets.list`, with reveal, copy, store and remove beside each alias. */
-export const secretsSettings = {
+/**
+ * The Secrets panel: the browser over `secrets.list`, with reveal, copy, store and remove beside each alias. One panel
+ * at most: its machine, folder and scope pickers are the whole state, and a second copy would only show the same keys.
+ */
+export const secretsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'secret-stores',
+  id: 'secrets',
+  title: 'Secrets',
+  description: 'Every secret:ALIAS this machine or a paired server holds: reveal, copy, store or remove one.',
+  keywords: 'api keys env variables credentials',
+  icon: 'key',
+  multiple: false,
+  pageColumn: 'lane',
+  source: { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' },
+} satisfies UiContribution
+
+/** Settings › Secrets ↗: a link to the panel (Settings holds configuration only); the store order stays a settings page. */
+export const secretsSettingsLink = {
   _tag: 'SettingsSection',
   plugin: 'secret-stores',
   id: 'secrets.settings',
@@ -11,7 +28,7 @@ export const secretsSettings = {
   category: 'models',
   keywords: 'api keys env variables credentials',
   icon: 'key',
-  source: { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' },
+  opens: 'secrets',
 } satisfies UiContribution
 
 /**

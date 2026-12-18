@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
 import { MainCheckRules, MainSystemRules, makeLandingHostSteps } from '../src/landing-host-steps.ts'
@@ -59,10 +59,11 @@ describe('fleet launcher config', () => {
   })
 
   it('lets a LANDQ_* variable override a key, the candidates and a limit for one run', () => {
-    const config = configOf(conf, { LANDQ_LANDERS: 'cachy wsl-box', LANDQ_DIR: '/tmp/q', LANDQ_LANE_TRY: '0', LANDQ_MAX_FULL: '3600', LANDQ_GUARD: '0' })
+    const config = configOf(conf, { LANDQ_LANDERS: 'cachy wsl-box', LANDQ_DIR: '/tmp/q', LANDQ_LANE_TRY: '0', LANDQ_MAX_SELECTED: '480', LANDQ_GUARD: '0' })
     assert.deepStrictEqual(config.landers, ['cachy', 'wsl-box'])
     assert.deepStrictEqual([config.directory, config.repo], ['/tmp/q', '/srv/fleet/landq/git'])
-    assert.deepStrictEqual([config.limits.laneTry, config.limits.maxFull, config.limits.maxSelected], [0, 3600, 900])
+    assert.deepStrictEqual([config.limits.laneTry, config.limits.maxSelected], [0, 480])
+    assert.strictEqual(configOf(conf).limits.maxSelected, 600)
     assert.isFalse(config.guard.on)
   })
 
@@ -188,6 +189,65 @@ describe('fleet launcher host steps', () => {
         assert.deepStrictEqual(
           (yield* ledger.rows).map(row => row.detail),
           ['lander m1 skipped: down after a failed batch', 'lander cachy skipped: down after a failed batch'],
+        )
+      }),
+    ),
+  )
+})
+
+describe('fleet launcher notre versions', () => {
+  const probated = (fleet: { m1: string; cachy: string }) =>
+    `probated\t${'2'.repeat(40)}\t2026-12-17 23:00:00\tok\nm1\t${fleet.m1}\t2026-12-17 23:01:00\tok\ncachy\t${fleet.cachy}\t2026-12-17 23:02:00\tok\n`
+  const probedOk = (directory: string) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const at = String(Math.floor((yield* Clock.currentTimeMillis) / 1000))
+      yield* fs.makeDirectory(path.join(directory, 'probe'), { recursive: true })
+      yield* Effect.forEach(
+        ['m1', 'cachy'],
+        host =>
+          Effect.andThen(
+            fs.writeFileString(path.join(directory, 'probe', host), `${at}|ok\n`),
+            fs.writeFileString(path.join(directory, 'probe', `${host}.env`), `LANDER_CLONE=/clone/${host}\n`),
+          ),
+        { discard: true },
+      )
+    })
+
+  it.effect('skips a lander whose notre is behind the probated sha, with a ledger row naming both shas', () =>
+    run(
+      Effect.gen(function* () {
+        const { fs, path, config, ledger, steps } = yield* scratch
+        yield* probedOk(config.directory)
+        yield* fs.writeFileString(path.join(config.directory, 'fleet-versions.tsv'), probated({ m1: '1'.repeat(40), cachy: '2'.repeat(40) }))
+        const chosen = yield* steps.ports.chooseFirst(7, 'l-x', Option.none(), [])
+        assert.deepStrictEqual(
+          Option.map(chosen, lane => lane.lander),
+          Option.some('cachy'),
+        )
+        assert.deepStrictEqual(
+          (yield* ledger.rows).map(row => row.detail),
+          ['lander m1 skipped: notre 111111111111 behind 222222222222'],
+        )
+      }),
+    ),
+  )
+
+  it.effect('lands on a behind lander, with a warning, when every lander is behind', () =>
+    run(
+      Effect.gen(function* () {
+        const { fs, path, fleet, config, steps } = yield* scratch
+        yield* probedOk(config.directory)
+        yield* fs.writeFileString(path.join(config.directory, 'fleet-versions.tsv'), probated({ m1: '1'.repeat(40), cachy: '3'.repeat(40) }))
+        const chosen = yield* steps.ports.chooseFirst(7, 'l-x', Option.none(), [])
+        assert.deepStrictEqual(
+          Option.map(chosen, lane => lane.lander),
+          Option.some('m1'),
+        )
+        assert.include(
+          yield* fs.readFileString(path.join(fleet, 'land-queue.log')),
+          'WARNING every lander is behind the probated notre (m1: notre 111111111111 behind 222222222222, cachy: notre 333333333333 behind 222222222222); landing anyway on m1',
         )
       }),
     ),

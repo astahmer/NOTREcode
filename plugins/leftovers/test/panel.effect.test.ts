@@ -146,6 +146,29 @@ describe('the Leftovers panel', () => {
     }),
   )
 
+  it.effect('scene: a section folds to its header and back, and the fold is kept in the address', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-section-toggle', 'safe'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .click(Locator.attr('data-section-toggle', 'safe'))
+        .expectExact(url.writing.make({ texts: { collapsed: 'safe' }, mode: 'replace' }))
+        .resolve(url.writing, undefined)
+        .expect(Locator.attr('data-section-toggle', 'safe'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(Locator.attr('data-leftover', safeCopy.id))
+        .toBeAbsent()
+        // The other sections keep their rows: a fold is per section.
+        .expect(Locator.attr('data-leftover', holdingWork.id))
+        .toExist()
+        .click(Locator.attr('data-section-toggle', 'safe'))
+        .expectExact(url.writing.make({ texts: { collapsed: null }, mode: 'replace' }))
+        .resolve(url.writing, undefined)
+        .expect(Locator.attr('data-leftover', safeCopy.id))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: the reason chips filter, and a copy with no measurement says so', () =>
     Effect.gen(function* () {
       const s = yield* opened([safeCopy, leftover({ id: 'workspace:t9', title: 'unmeasured', path: '/dev/w/t9' })])
@@ -346,6 +369,8 @@ describe('the Leftovers panel', () => {
   it.effect('scene: a row’s own verb previews that copy alone, whatever else is selected', () =>
     Effect.gen(function* () {
       const s = yield* opened()
+      s.expect(Locator.attr('data-row-action', 'land')).toExist()
+      s.expect(Locator.text('keeps a bookmark')).toBeAbsent()
       s.click(Locator.attr('data-select', safeCopy.id))
         .resolve(url.writing, undefined)
         .click(Locator.attr('data-row-action', 'land'))

@@ -26,7 +26,7 @@ import { Config, Effect, Option, Path, Redacted } from 'effect'
 import { defaultBackends } from './backends.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { orderBackends, registerSecretStores } from './register.ts'
-import { secretReferenceControl, secretsSettings } from './ui-metadata.ts'
+import { secretReferenceControl, secretsPanel, secretsSettingsLink } from './ui-metadata.ts'
 
 /** What the plugin factory takes. Tests pass a scratch home, a platform and backends; the builtin passes nothing. */
 export interface SecretStoresPluginOptions {
@@ -437,7 +437,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
             ],
           }),
         ),
-        contributeUi({ plugin: 'secret-stores', entries: [secretsSettings, secretReferenceControl] }),
+        contributeUi({ plugin: 'secret-stores', entries: [secretsPanel, secretsSettingsLink, secretReferenceControl] }),
       ]
     }),
   })

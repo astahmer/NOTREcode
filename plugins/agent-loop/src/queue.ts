@@ -9,7 +9,7 @@ import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { Array, Cause, Clock, Effect, Option, Result, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentRun, agentSteer } from './contracts.ts'
+import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
 import {
   agentQueueAdd,
   agentQueueList,
@@ -372,12 +372,22 @@ export const queueContributions = Effect.gen(function* () {
       return yield* send(claimed.value)
     })
 
-  /** Sends the next row when the thread's last turn is `runId` (or any, when undefined) and it completed. */
+  /**
+   * Sends the next row when the thread's last turn is `runId` (or any, when undefined) and it completed, or failed because
+   * the process carrying it was lost: that post will never be answered, and the queue would otherwise wait on it forever.
+   */
   const sendAfter = (threadId: string, runId: string | undefined) =>
     Effect.gen(function* () {
       // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
       const last = yield* lastTurn(threadId)
-      if (Option.isNone(last) || last.value.state !== 'completed' || (runId !== undefined && last.value.runId !== runId)) return
+      if (Option.isNone(last) || (runId !== undefined && last.value.runId !== runId)) return
+      if (last.value.state === 'failed' && (last.value.reason ?? '').includes(deliveryUncertain)) {
+        yield* sql`DELETE FROM message_queue_awaiting WHERE thread_id = ${threadId}`
+        yield* sendNext(threadId)
+
+        return
+      }
+      if (last.value.state !== 'completed') return
       if (!(yield* lastPostAnswered(threadId, last))) return
       yield* sendNext(threadId)
     })
@@ -514,7 +524,7 @@ export const queueContributions = Effect.gen(function* () {
     const kernel = yield* handle.ready
     // Watch first, then settle what the last server left, so a turn that ends during the recovery is not missed.
     const watching = kernel.stream(runsWatch, { fromNow: true }).pipe(
-      Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+      Stream.filter(event => event.event._tag === 'Lifecycle' && (event.event.state === 'completed' || event.event.state === 'failed')),
       Stream.runForEach(event =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId: event.runId })

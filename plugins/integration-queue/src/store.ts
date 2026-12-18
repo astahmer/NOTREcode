@@ -107,6 +107,11 @@ export const migrations: ReadonlyArray<Migration> = [
      */
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE integration_entries ADD COLUMN queue_order REAL`.pipe(Effect.asVoid)),
   },
+  {
+    id: '009-integration-dismissed',
+    /** When a person dismissed a settled entry from its thread's Landing card (`integrations.dismiss`), null until then. */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE integration_entries ADD COLUMN dismissed_at INTEGER`.pipe(Effect.asVoid)),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -177,6 +182,7 @@ export interface EntryFilter {
   readonly thread?: string | undefined
   readonly target?: string | undefined
   readonly status?: ReadonlyArray<IntegrationStatus> | undefined
+  readonly dismissed?: boolean | undefined
   readonly limit?: number | undefined
 }
 
@@ -234,8 +240,16 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         ...(filter.thread === undefined ? [] : [sql`thread = ${filter.thread}`]),
         ...(filter.target === undefined ? [] : [sql`target = ${filter.target}`]),
         ...(filter.status === undefined ? [] : [sql.in('status', filter.status)]),
+        ...(filter.dismissed === undefined ? [] : [filter.dismissed ? sql`dismissed_at IS NOT NULL` : sql`dismissed_at IS NULL`]),
         sql`1 = 1`,
       ])} ORDER BY coalesce(queue_order, enqueued_at), rowid LIMIT ${filter.limit ?? 100}`,
+    )
+
+  /** Marks every settled entry of `thread` nobody dismissed yet as dismissed at `now`; answers those entries. */
+  const dismiss = (thread: string, now: number) =>
+    read(
+      sql`UPDATE integration_entries SET dismissed_at = ${now}
+        WHERE thread = ${thread} AND dismissed_at IS NULL AND status NOT IN ('queued', 'running') RETURNING *`,
     )
 
   /** The entry a thread still has in flight (`queued` or `running`), if any: enqueue is idempotent on it. */
@@ -429,6 +443,7 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
     get,
     matching,
     list,
+    dismiss,
     active,
     targetsWithQueued,
     running,

@@ -135,10 +135,8 @@ const openFromPalette = (page: Page, query: string) =>
   })
 
 /**
- * Opens the fixture's thread, as a person does on each density. A phone's switcher needs two panels open
- * (`panels.length < 2 && lead === null` draws none) and a shown thread panel carries no lead control, so a fresh phone
- * layout has no switcher at all: its menu drawer (`#open-sidebar`) lists the threads and runs the same
- * `page.thread.open` a list row does, and the pointer reaches it, where the list sits under the drawer's own controls.
+ * Opens the fixture's thread, as a person does on each density: a phone reaches the list from its bottom bar's
+ * Threads (`#phone-nav-threads`).
  */
 const openThread = (page: Page, viewport: Viewport, threadTitle: string) =>
   Effect.gen(function* () {
@@ -147,9 +145,8 @@ const openThread = (page: Page, viewport: Viewport, threadTitle: string) =>
       yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: threadTitle }).first().waitFor({ timeout: 0 }))
       yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click())
     } else {
-      yield* Effect.promise(() => page.locator('#open-sidebar').first().click({ timeout: 15_000 }))
-      yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 15_000 }))
-      yield* Effect.promise(() => page.locator('#drawer-threads [data-drawer-row]', { hasText: threadTitle }).first().click())
+      yield* Effect.promise(() => page.locator('#phone-nav-threads').click({ timeout: 15_000 }))
+      yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: threadTitle }).first().click({ timeout: 15_000 }))
     }
     yield* seeText(page, '#thread-title', threadTitle)
   })
@@ -189,6 +186,34 @@ const seeTouchTarget = (page: Page, selector: string) =>
     assert.isNotNull(box, `${selector} is drawn before it is measured`)
     assert.isAtLeast(box.height, 44, `${selector} keeps a 44 px target on a phone (height ${box.height})`)
   })
+
+/**
+ * What is wrong with the file heads on this screen: a part of the head drawn over another, or the path's text painted
+ * past its own box (at 390 px a long name ran on under the open-file icon beside it). The path is cut with an ellipsis
+ * instead, so what it paints stays inside it.
+ */
+const fileHeadFaults = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('[data-review-file-head]').evaluateAll(heads =>
+      heads.flatMap(head => {
+        const faults: Array<string> = []
+        const file = head.getAttribute('data-review-file-head') ?? ''
+        const parts = [...head.children].filter(node => node.getBoundingClientRect().width > 0)
+        for (const [index, part] of parts.entries()) {
+          const box = part.getBoundingClientRect()
+          for (const other of parts.slice(index + 1)) {
+            const next = other.getBoundingClientRect()
+            if (box.right > next.left + 0.5 && next.right > box.left + 0.5) faults.push(`${file}: ${part.tagName} overlaps ${other.tagName}`)
+          }
+          for (const piece of part.querySelectorAll('span')) {
+            const inner = piece.getBoundingClientRect()
+            if (inner.width > 0 && inner.right > box.right + 0.5) faults.push(`${file}: "${piece.textContent ?? ''}" is drawn past its box`)
+          }
+        }
+        return faults
+      }),
+    ),
+  )
 
 /** `reviews.threadDiff` as the panel reads it: the fixture's change set, decoded by its own contract. */
 /** The person's line comments: annotation drafts that name a file (`annotations.list`), what the Review panel writes. */
@@ -392,6 +417,7 @@ describe('web: review island', () => {
               assert.isBelow((tree?.y ?? 0) + (tree?.height ?? 0), (shownFiles?.y ?? 0) + 1, 'the file tree stacks above the files')
               const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
               assert.isAtMost(overflow, 0, `the panel never scrolls the page sideways (overflows by ${overflow} px)`)
+              assert.deepStrictEqual(yield* fileHeadFaults(page), [], 'every file head keeps its name off the icons beside it at 390 px')
             }
 
             // Viewed (GitHub's checkbox): the mark is stored for the version shown, counted, and the next file becomes current.

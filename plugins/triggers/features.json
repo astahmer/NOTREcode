@@ -78,7 +78,7 @@
     {
       "id": "wake-me",
       "title": "Wake me when…",
-      "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers. Above the composer, the triggers plugin's dock item is one folded line: how many triggers are armed for the thread and the one that fires next; a press unfolds each by what it will do (its prompt or title) and when it next fires, with how often each fired, Run now and Cancel, and + Remind (30 minutes, 2 hours, tomorrow) arms another. It is the thread's one place for its automations. A thread with nothing armed shows nothing.",
+      "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers. Above the composer, the triggers plugin's dock item is one folded line: how many triggers are armed for the thread and the one that fires next; a press unfolds each by what it will do (its prompt or title) and when it next fires, with how often each fired, Run now and Cancel, and + Remind (30 minutes, 2 hours, tomorrow) arms another. The thread's context column draws the same automations as a card with the same Run now and Cancel; `threadAutomations` in the plugin's settings picks the line, the card, both (the default) or neither. A thread with nothing armed shows nothing.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["wake.me", "triggers.list", "triggers.fire", "triggers.disable"],
       "proof": [
@@ -101,6 +101,11 @@
           "kind": "unit",
           "file": "plugins/triggers/test/automations-commands.test.ts",
           "test": "decode as UI contributions and run triggers.fire and triggers.disable"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/automations-card.test.ts",
+          "test": "places the automations as the folded line, the card, both or neither"
         },
         {
           "kind": "unit",
@@ -193,6 +198,38 @@
           "kind": "unit",
           "file": "plugins/triggers/test/triggers.test.ts",
           "test": "webhook: the GitHub preset verifies X-Hub-Signature-256 and filters by event name"
+        }
+      ]
+    },
+    {
+      "id": "trigger-chips",
+      "title": "A trigger id in a message is a chip",
+      "summary": "A trigger id a message names (`trg_ae18f58e`, bare or as inline code) is drawn as a chip with the trigger's name and whether it is on; a click opens the Triggers panel on its history. An id no trigger answers stays text.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": ["triggers-chip"],
+          "screenshots": ["plugins/triggers/artifacts/desktop-trigger-chip-01-message.webp", "plugins/triggers/artifacts/phone-trigger-chip-01-message.webp"],
+          "recordings": []
+        }
+      },
+      "operations": ["triggers.get"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/trigger-chip.effect.test.ts",
+          "test": "draws the trigger's name and opens it in the Triggers panel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/trigger-chip.effect.test.ts",
+          "test": "the Triggers panel opened on a trigger opens its history"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/triggers/artifacts/desktop-trigger-chip-01-message.webp",
+          "phone": "plugins/triggers/artifacts/phone-trigger-chip-01-message.webp"
         }
       ]
     }

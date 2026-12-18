@@ -20,6 +20,11 @@ export const ThreadsConfig = Schema.Struct({
     description: 'How often the sweep looks for settled threads. Default 60.',
     default: 60,
   }),
+  archiveEmptyAfterMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 525_600 }))).annotate({
+    description:
+      "Minutes without a write before a thread nothing was ever sent in (the list's Empty drafts) is archived; 0 waits for archiveAfterDays like any thread. Default 60.",
+    default: 60,
+  }),
   respectHolds: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Never auto-archive a thread that still holds unfinished work (an open goal, a failed last turn, a pending question, unlanded revisions). Default true.',
@@ -49,6 +54,7 @@ export const threadsOptionsOf = (config: ThreadsConfig) => {
           settleAfter,
           archiveAfter: Duration.days(config.archiveAfterDays ?? 7),
           sweepEvery: Duration.minutes(config.sweepEveryMinutes ?? 60),
+          ...((config.archiveEmptyAfterMinutes ?? 60) === 0 ? {} : { archiveEmptyAfter: Duration.minutes(config.archiveEmptyAfterMinutes ?? 60) }),
           respectHolds: config.respectHolds !== false,
           keep: (thread: string) =>
             resolveSetting({ key: 'threads.autoArchive', threadId: thread, schema: Schema.Boolean }).pipe(

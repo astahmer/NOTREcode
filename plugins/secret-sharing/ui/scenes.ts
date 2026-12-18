@@ -58,13 +58,13 @@ const grants = {
   },
 }
 
-/** What the share form's picker lists: the peer build-box by key, and a fleet worker that never advertised one. */
+/** What the share form's picker lists: the peer build-box by key, and fleet workers by their fleet id. */
 const machines = {
   ok: true as const,
   output: [
-    { did: buildBox, name: 'build-box', kind: 'peer', online: null },
-    { did: null, name: 'mini', kind: 'worker', online: true },
-    { did: null, name: 'old-mac', kind: 'worker', online: false },
+    { id: buildBox, name: 'build-box', kind: 'peer', online: null },
+    { id: 'fleet:mini', name: 'mini', kind: 'worker', online: true },
+    { id: 'fleet:old-mac', name: 'old-mac', kind: 'worker', online: false },
   ],
 }
 

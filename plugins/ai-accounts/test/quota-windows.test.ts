@@ -77,4 +77,26 @@ describe('recorded quota windows at selection time', () => {
       assert.strictEqual(picked.account.id, 'weekly-reset')
     }),
   )
+
+  // Owner 2026-12-18: a session window read after the weekly ones (its last reset dropped it) was drawn under them.
+  it.effect('lists the shortest window first, whatever order the provider named them in', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+      yield* kernel.invoke(accountsAdd, { id: 'late-session', kind: 'claude' })
+      yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'late-session',
+        windows: [{ id: 'seven_day', usedPercent: 20, resetsAt: 600 * minute, status: 'allowed' }],
+      })
+      yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'late-session',
+        windows: [{ id: 'five_hour', usedPercent: 40, resetsAt: 120 * minute, status: 'allowed' }],
+      })
+      const views = yield* kernel.invoke(accountsList, {})
+      const windows = views.find(entry => entry.account.id === 'late-session')?.quota?.windows ?? []
+      assert.deepStrictEqual(
+        windows.map(window => window.id),
+        ['five_hour', 'seven_day'],
+      )
+    }),
+  )
 })

@@ -251,6 +251,30 @@ describe('questions (ask the user)', () => {
     ),
   )
 
+  it.live('wait: false returns at once with the questions open, and their answer is posted to the asking thread', () =>
+    withQuestions({ pollMillis: 10 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel)
+        const asked = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Turn on isolatedDeclarations?', options: [{ label: 'yes' }, { label: 'no' }] }], wait: false })
+          .pipe(withInvocation(agentIn(thread.id, 'run-detached')))
+        assert.strictEqual(asked.status, 'open')
+        const listed = yield* kernel.invoke(questionsList, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          listed.map(question => [question.id, question.status]),
+          [[asked.questionId, 'open']],
+        )
+
+        const answered = yield* kernel.invoke(questionsAnswer, { id: asked.questionId, selected: ['yes'] }).pipe(withInvocation(alice))
+        assert.deepStrictEqual([answered.status, answered.answer?.selected], ['answered', ['yes']])
+        const posted = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 }).pipe(withInvocation(alice))).messages
+        const text = posted.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n')
+        assert.include(text, 'Turn on isolatedDeclarations?')
+        assert.include(text, 'yes')
+      }),
+    ),
+  )
+
   it.live('a pending question holds its thread out of auto-archive until it is answered', () =>
     withQuestions({ pollMillis: 10 }, kernel =>
       Effect.gen(function* () {

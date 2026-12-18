@@ -42,16 +42,17 @@ const hostWith = (name: string, seed: (model: ThreadPanelModel) => ThreadPanelMo
     subscriptions: $ => ThreadPanelPart.subscriptions($.model, message => HostMessage.Panel({ message }), panel),
     view: (h, model) =>
       ThreadPanelPart.view(h, model, {
-        trail: () => h.span.attr('data-trail', ''),
+        trail: () =>
+          h.span.attr('data-trail', '').children(
+            h.button
+              .attr('id', 'show-other')
+              .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
+              .children('Other'),
+          ),
         launchers: () => null,
         context: part => h.span.attr('data-context-part', part),
         contextColumn: 'column',
         contextWidth: 320,
-        lead: () =>
-          h.button
-            .attr('id', 'show-other')
-            .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
-            .children('Other'),
         popover: () => null,
         headerSlot: () => null,
         headerLead: () => null,

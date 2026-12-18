@@ -301,7 +301,14 @@ const pureCalls = [
 // 39 760 → 39 980 on 2026-12-17 for a thread view that follows the focused thread: `panelBody` hands a view with no
 // `threadId` the focused one, or draws No thread is focused. The fleet measured 40 055 B gz with the offers module
 // imported and 39 876 B with the check inlined (cachyos); ~100 B over that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 39_980 } as const
+// 39 980 → 40 470 on 2026-12-17: main@origin itself measured 40 365 B gz on the lander (gate 1514 main rerun), so every
+// gate went red on a budget main already exceeded; ~100 B over that for the lander's next host.
+// 40 470 → 40 570 on 2026-12-17 for a phone's More sheet: a host that draws its own phone navigation turns the switcher
+// off (`phoneSwitcher`), and the layout's own lazy chunks stay loaded across a plugin reload; the PR measured +100 B gz on its base.
+// 40 570 → 40 890 on 2026-12-18 for one icon per view on a rail: a rail's second icon of a view (also under an alias)
+// closes on restore and an open on a rail focuses the one there. Measured on the M4: main 40 5xx (passing), +the rail
+// dedupe 40 790 B gz, +the rail's own scroller for its views 40 831 B; ~60 B over that for the lander's next host.
+export const layoutBudgets = { eagerGzipBytes: 40_890 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

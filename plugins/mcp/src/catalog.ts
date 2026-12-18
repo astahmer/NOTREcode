@@ -85,7 +85,16 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
     read: 'threads.list',
     watch: 'threads.watch',
   },
-  { _tag: 'Resource', uri: 'notrecode://runs', name: 'runs', description: 'Durable runs and their states.', read: 'runs.list', watch: 'runs.watch' },
+  {
+    _tag: 'Resource',
+    uri: 'notrecode://runs',
+    name: 'runs',
+    description: 'Durable runs and their states.',
+    read: 'runs.list',
+    watch: 'runs.watch',
+    // Without it the watch replays the whole run journal (hundreds of thousands of events) on every serve start.
+    watchInput: { fromNow: true },
+  },
   {
     _tag: 'Resource',
     uri: 'notrecode://inbox',

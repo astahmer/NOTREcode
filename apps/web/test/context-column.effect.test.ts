@@ -241,6 +241,34 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-17: Changes, Where, Workstream and Questions said "Could not read now" while the server was busy.
+  it.effect('a card the server had no time for shows no words and is read again soon, quietly', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([card('workspace.changes', { title: 'Changes', summary: null, unread: true })])
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'workspace.changes'), Locator.attr('data-part', 'context-card-summary'))).toBeAbsent()
+      assert.include([...scene.subscriptions], Subscription.keyOf('unread'))
+      scene.subscription(Subscription.keyOf('unread'), ContextColumnMessage.Refresh())
+      scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [] }))
+    }),
+  )
+
+  it.effect('a re-mounted column gets back the view a card last answered, not a later read that ran out of time', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([subagents])
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(
+        LoadCards,
+        ContextColumnMessage.Loaded({ threadId: 't1', cards: [card('delegation.subagents', { title: 'Subagents', summary: null, unread: true })] }),
+      )
+      const remembered = [...rememberedCards.values()].flatMap(entry => entry.cards)
+      assert.deepStrictEqual(
+        remembered.map(kept => [kept.id, kept.summary, kept.unread ?? false]),
+        [['delegation.subagents', subagents.summary, subagents.unread ?? false]],
+      )
+    }),
+  )
+
   it.effect('a card that ran out of time before it ever answered leaves its plugin-drawn body to speak for itself', () =>
     Effect.gen(function* () {
       const before = slotSource()
@@ -320,11 +348,29 @@ describe('the context column', () => {
       scene.expect(Locator.attr('data-card', 'host-open.where')).toExist()
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
       scene.fire(Locator.attr('data-card', 'delegation.subagents'), 'mouseenter')
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+      scene.subscription(Subscription.keyOf('peek-rest', 'delegation.subagents'), ContextColumnMessage.RestedOnStrip({ card: 'delegation.subagents' }))
       scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
       scene
         .click(Locator.attr('data-card', 'delegation.subagents'))
         .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false } }))
         .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+      scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-17: the thread list's row card stays up while the pointer moves between rows; the strip shares it.
+  it.effect('folded, a floating card lingers past its icon and follows the pointer to the next icon at once', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { open: false })
+      scene.fire(Locator.attr('data-card', 'delegation.subagents'), 'mouseenter')
+      scene.subscription(Subscription.keyOf('peek-rest', 'delegation.subagents'), ContextColumnMessage.RestedOnStrip({ card: 'delegation.subagents' }))
+      scene.fire(Locator.attr('data-strip-slot', 'delegation.subagents'), 'mouseleave')
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
+      scene.fire(Locator.attr('data-card', 'host-open.where'), 'mouseenter')
+      scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'host-open.where'))).toExist()
+      scene.fire(Locator.attr('data-strip-slot', 'host-open.where'), 'mouseleave')
+      scene.subscription(Subscription.keyOf('peek-linger', 'host-open.where'), ContextColumnMessage.ClosedPeek())
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
     }),
   )

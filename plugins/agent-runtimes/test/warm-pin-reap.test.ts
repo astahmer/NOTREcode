@@ -1,0 +1,95 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path, Ref, Stream } from 'effect'
+import { ClaudeSessions } from '../src/claude-session.ts'
+import { makeBackgroundTasks } from '../src/keeper/background-tasks.ts'
+import { decodeClientFrame, encodeKeeperFrame, encodeKeeperRecord, socketLines } from '../src/keeper/wire.ts'
+
+/**
+ * Over the warm-idle cap, a new session makes room by stopping a session whose CLI only waits on a poll (`landq wait`, an
+ * `until … sleep` loop) before an idle one, and keeps one whose background task does real work.
+ */
+
+const bash = (id: string, command: string) =>
+  JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command, run_in_background: true } }] } })
+const started = (taskId: string, toolUseId: string, taskType = 'local_bash') =>
+  JSON.stringify({ type: 'system', subtype: 'task_started', task_id: taskId, tool_use_id: toolUseId, task_type: taskType })
+const notified = (taskId: string) => JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: taskId, status: 'completed' })
+
+describe('a warm session pinned by a background task', () => {
+  it('tells a pure poll from real work', () => {
+    const tasks = makeBackgroundTasks()
+    tasks.observe(bash('tool-1', 'until landq wait l-x; do sleep 30; done'))
+    tasks.observe(started('task-1', 'tool-1'))
+    assert.deepStrictEqual(tasks.summary(), { tasks: 1, polls: 1 })
+    tasks.observe(started('task-2', 'tool-agent', 'local_agent'))
+    assert.deepStrictEqual(tasks.summary(), { tasks: 2, polls: 1 })
+    tasks.observe(notified('task-2'))
+    tasks.observe(bash('tool-3', 'node --run test:remote -- unit a.test.ts'))
+    tasks.observe(started('task-3', 'tool-3'))
+    assert.deepStrictEqual(tasks.summary(), { tasks: 2, polls: 1 })
+    tasks.observe(notified('task-1'))
+    tasks.observe(notified('task-3'))
+    assert.deepStrictEqual(tasks.summary(), { tasks: 0, polls: 0 })
+  })
+
+  it.effect('makes room by stopping the poll-pinned session first and keeps the working one', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'warm-pin-reap-' })
+      const directory = path.join(home, 'agent-runtimes', 'keepers')
+      yield* fs.makeDirectory(directory, { recursive: true })
+      const reaped = yield* Ref.make<ReadonlyArray<string>>([])
+      const keeper = Effect.fn(function* (input: {
+        readonly id: string
+        readonly usedAt: number
+        readonly background?: { readonly tasks: number; readonly polls: number }
+      }) {
+        const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+        yield* Effect.forkScoped(
+          server.run(socket =>
+            Effect.gen(function* () {
+              const conn = yield* socketLines(socket)
+              yield* conn.lines.pipe(
+                Stream.map(line => decodeClientFrame(line)),
+                Stream.runForEach(frame =>
+                  frame._tag === 'Some' && frame.value._tag === 'EndInput'
+                    ? Effect.andThen(
+                        Ref.update(reaped, ids => [...ids, input.id]),
+                        conn.write(encodeKeeperFrame({ _tag: 'Exit', lines: 0, exitCode: 0, signal: null, stderr: [] })),
+                      )
+                    : Effect.void,
+                ),
+              )
+            }).pipe(Effect.scoped, Effect.ignore),
+          ),
+        )
+        const port = server.address._tag === 'UnixPathAddress' ? 0 : server.address.port
+        yield* fs.writeFileString(
+          path.join(directory, `${input.id}.json`),
+          encodeKeeperRecord({
+            runId: input.id,
+            pid: process.pid,
+            port,
+            token: 'token',
+            childPid: null,
+            owner: { home, pid: process.pid },
+            account: null,
+            ...(input.background === undefined ? {} : { background: input.background }),
+          }),
+        )
+        ClaudeSessions.end(input.id, input.usedAt)
+      })
+      yield* keeper({ id: 'session-working', usedAt: 1, background: { tasks: 1, polls: 0 } })
+      yield* keeper({ id: 'session-idle', usedAt: 2 })
+      yield* keeper({ id: 'session-polling', usedAt: 3, background: { tasks: 1, polls: 1 } })
+
+      const stopped = yield* ClaudeSessions.makeRoom({ home, cap: 2 })
+
+      assert.strictEqual(stopped, 2)
+      assert.deepStrictEqual(yield* Ref.get(reaped), ['session-polling', 'session-idle'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

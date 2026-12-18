@@ -247,6 +247,28 @@ const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (
   return output.trim()
 })
 
+/** A line's `^id` when it has one, so a line whose state changed since the revision still finds its time; else its text. */
+const lineKeyOf = (line: string) => line.split(/\s+/u).find(word => word.length > 1 && word.startsWith('^')) ?? line
+
+/**
+ * When each line of a work file was last written at `revision`, in ms, keyed by `lineKeyOf`: what dates an ask that
+ * names no commit, thread or stall. A file the revision does not hold reads as empty.
+ */
+const lineTimes = Effect.fn('workstream line times read')(function* (input: { readonly root: string; readonly revision: string; readonly path: string }) {
+  const template = `commit.committer().timestamp().format("%s") ++ "\\x1f" ++ content`
+  const output = yield* jj({ root: input.root, args: ['file', 'annotate', '-r', input.revision, '-T', template, input.path] }).pipe(
+    Effect.orElseSucceed(() => ''),
+  )
+  const times = new Map<string, number>()
+  for (const line of output.split('\n')) {
+    const [seconds = '', ...content] = line.split(fieldSeparator)
+    const key = lineKeyOf(content.join(fieldSeparator))
+    if (content.length > 0 && !times.has(key)) times.set(key, Number(seconds) * 1000)
+  }
+
+  return times
+})
+
 /** The trunk commits since `since` that touched the work files, newest first and at most `limit`, with their authors. */
 const workCommits = Effect.fn('workstream work commits read')(function* (input: {
   readonly root: string
@@ -356,6 +378,8 @@ export const WorkstreamRepo = {
   boardRevisions,
   boardBounded,
   boardTrunkHead,
+  lineKeyOf,
+  lineTimes,
   workCommits,
   workDiffs,
 }

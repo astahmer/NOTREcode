@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import { ApprovalPolicy } from './contracts.ts'
 
 /** `plugins.builtin.members.config`: decoded once at boot, read by `makeMembersPlugin`. */
 export const MembersOptions = Schema.Struct({
@@ -14,6 +15,11 @@ export const MembersOptions = Schema.Struct({
   /** What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`. */
   defaultVisibility: Schema.optionalKey(Schema.Literals(['shared', 'private'])).annotate({
     description: 'What a new thread is when nobody shared or unshared it: `shared` (default, every member of its organization by role) or `private`.',
+  }),
+  /** Who needs approval in a thread nobody chose for (D39): `everyone` (default), `by-role` or `nobody`. Share sets one thread's. */
+  defaultApprovals: Schema.optionalKey(ApprovalPolicy).annotate({
+    description:
+      "Whose agent changes wait for the owner in a thread nobody chose for: `everyone` (default: anyone else's turn asks), `by-role` (it asks unless that person may approve) or `nobody`. A thread's own choice is set from its Share dialog.",
   }),
   /** How long the membership snapshot a guard decides on is trusted before it is read again (changes made in this process apply at once). Default 1000. */
   cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))).annotate({

@@ -5,6 +5,7 @@ consumer, an owned lock and one state per entry. Nobody waits to enqueue.
 
 ```sh
 landq.sh enqueue <branch>... [--by <who>]   # prints QUEUED <seq> <branch>; starts the consumer if none runs
+landq.sh stage <tip-commit> <bookmark>      # rebase, resolve, push and enqueue one line (tooling/land-line)
 landq.sh status [--json] [--all]            # entries, the consumer, the lander it picked and the ones it skipped
 landq.sh cancel <seq|branch>                # a queued entry; a running one finishes its gate first
 landq.sh wait <seq> [--timeout <s>]         # block until pushed, refused or cancelled
@@ -20,19 +21,18 @@ verdict or sat in its own wait.
 
 1. **Ledger.** `$LANDQ_DIR/ledger.tsv` is append-only, one event per line: `<seq> <time> <branch> <state> <detail>`
    (tab-separated). An entry's state is its last event: `queued`, `running`, `pushed`, `refused` (with the lander's
-   reason), `host-failed` (requeued, at most twice; a timeout requeues the line alone and refuses it the second time),
+   reason), `host-failed` (requeued, at most twice; a timeout halves a batch and refuses a lone line at once),
    `cancelled`. Re-enqueueing a queued or running branch returns its
    seq.
 2. **One consumer, a heartbeat, budgets.** `consumer.lock/owner` holds `<pid> <host> <start epoch> landq run` and
    `consumer.lock/heartbeat` is rewritten every 60 s beside the landing. The lock is taken over at once when its pid is
    gone or its host does not answer, and after 5 min without a heartbeat. However a consumer takes the lock, takeover or
-   a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. A running batch has its own budget: 10 min while the lander runs a test selection, 60 min
-   (`LANDQ_MAX_FULL`) for a heavy line gated alone, 25 min (`LANDQ_MAX_BATCH_FULL`) for a batch the lander's
-   `select.note` turns FULL. Past it the consumer ends the land-git process group it started (the pid the lander's lock
+   a free lock dir, every entry still `running` was left by one that is gone and is requeued with the reason written down. Every gate has one budget, 10 min (`LANDQ_MAX_SELECTED`, 600 s), alone or
+   in a batch, sharded or not: there is no full-gate fallback (owner, 2026-12-17, after 1518, 1525 and 1526 failed the
+   host at 900 s on cachyos). Past it the consumer ends the land-git process group it started (the pid the lander's lock
    names, never a pattern; a local lander runs in its own group, so the consumer never ends itself) and every line of
-   the batch is `host-failed` and requeued alone; a line's second timeout is `refused` with "too big for the gate: split
-   it or verify with test:remote and direct-push" (2026-12-13: l-research-fold and l-web-testing each ran past the gate
-   alone, then again inside a batch, 50 min and four small lines lost).
+   the batch is `host-failed` with the step it timed out at (`timed out at step tests 540s`, read from the lander's
+   step files).
    The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
    still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
    cannot take the first batch at all, or when it loses its lease to another consumer.
@@ -47,9 +47,10 @@ verdict or sat in its own wait.
    than `LANDQ_HEAVY_CHANGED` files (150, about the p99 of a main commit), an earlier gate of it selected more than
    `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
    2026-12-13) or the whole project. A gate past its budget is slow, not red: every line of that batch requeues with
-   half the batch as its cap (bors-ng's split, Zuul's halved window), stays selected, and only a third lone timeout
-   refuses it, as a fleet problem. Its gate passes `LAND_SHARD_ABOVE=0`, so land-git shards
-   every unit file it selects over the fleet (`tooling/land-shard/shard-unit.ts`).
+   half the batch as its cap (bors-ng's split, Zuul's halved window) and the same selection; a lone line requeues once,
+   and its second timeout refuses it with the step it timed out at, to split or speed up. A heavy line's gate passes
+   `LAND_SHARD_ABOVE=0`, so land-git shards every unit file it selects over the fleet
+   (`tooling/land-shard/shard-unit.ts`).
    _How a batch is priced:_ a line the records name costs its own last gate (`gateSeconds` in `gates.jsonl`); a fresh
    line costs `120 + 2 x changed files` seconds (the selector reaches roughly two test files per changed file through
    importers), or the fit `gateSeconds = intercept + slope x changed files` once that fit shows a real size effect (a
@@ -88,7 +89,12 @@ verdict or sat in its own wait.
    `LANDQ_PROBE_TTL` seconds (600), so a batch does not re-ssh every host. A batch that fails on its lander forgets that
    host at once, and an expired entry is reprobed; `landq.sh landers` prints the current answers. A batch whose ssh died
    marks its lander down for `LANDQ_DOWN_TTL` seconds (300); then the mark is cleared and the probe decides.
-8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
+8. **Landers run the probated notre.** `$LANDQ_DIR/fleet-versions.tsv` holds `<host> <sha> <time> <ok | failed <step>>`
+   rows; the `probated` row is the sha the queue host's serve kept through its probation. A lander whose last `ok` row is
+   another sha is skipped (`lander m1 skipped: notre <a> behind <b>`) and `landq.sh status` prints a `fleet:` line naming
+   it; when every lander is behind, the batch lands on one anyway with a warning in `land-queue.log`. With no `probated`
+   row the check is off.
+9. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
 ## Publishing main: one conditional publisher
@@ -117,7 +123,7 @@ publish with the same guarantee.
 
 ## Captures
 
-A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
+A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `landq.sh stage`) take main's
 side of a conflicted picture or capture stamp, a deletion included, and put every stamp that commit changed back to
 main's (`tooling/land-line/classify.ts` `capture`), so the group reads stale instead of trusted. After each push the
 queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> node tooling/land-queue/retake-main.ts`:
@@ -128,6 +134,11 @@ retake is a retake on the new main instead of a push on a stale base. A retake
 that fails is named in `retake-main.log` and skipped for `RETAKE_MAIN_BACKOFF` seconds. Run it on the machine the
 committed pictures came from: font rendering differs per OS. A batch gating while it pushes finds main moved and
 re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main.system.test.ts` prove both halves.
+
+A landed commit keeps its jj change id. `stage()` fast-forwards a line cut from the staged tip and rebases any other;
+`git rebase` drops jj's `change-id` header, so `carry_change_ids` writes it back on each replayed commit (matched to its
+original by author, date and message). jj then reads the landed commit as the same change as the workspace's original
+instead of a stranger beside it. `test/change-id-carry-stub.sh` proves it.
 
 ## Configuration
 
@@ -281,7 +292,7 @@ gate that never lands records nothing as pushed. The verdict carries `SLOW <n>x 
 the gate took over 1.5 times the median of the previous seven days' gates in the same mode (at least five of them). The
 consumer mirrors the file to `$LANDQ_DIR/gates.jsonl` after each batch.
 
-A refusal names every red step at once (`gate=<first red step> reds=<step>,<step> first=<line> | also red <step>: <line>`): `gate=` stays the first one, which the ledger and the stats read, the repro reruns each red step and the kept tail shows each under a `== <step>` header (2026-12-13: one line was refused eight times in an hour, once per cheap step the same gate had already seen red; `test/all-reds-stub.sh`). A single line keeps its test run when a cheap step is red (`LAND_FAIL_FAST=batch`, the default; `always` ends the slow steps for every gate as before), so its test reds join the same refusal; a features red beside a generator red is repaired with it (`derived_fix` checks features again).
+A refusal names every red step at once (`gate=<first red step> reds=<step>,<step> first=<line> | also red <step>: <line>`): `gate=` stays the first one, which the ledger and the stats read, the repro reruns each red step and the kept tail shows each under a `== <step>` header (2026-12-13: one line was refused eight times in an hour, once per cheap step the same gate had already seen red; `test/all-reds-stub.sh`). A single line keeps its test run when a cheap step is red (`LAND_FAIL_FAST=batch`, the default; `always` ends the slow steps for every gate as before), so its test reds join the same refusal; a features red beside a generator red is repaired with it (`derived_fix` checks features again). When typecheck or lint is red, those test reds are not rerun, neither alone nor on main: no repair clears either step, so the line is refused anyway. main-check's record and `flakes.txt` still sort them, and the note says `<n> red(s) not rerun alone, <step> refuses the line anyway` (2026-12-17: 9 of the last 15 gates that reran reds were refused at typecheck or lint, 1 166 s of reruns; `LAND_TRIAGE_SKIP=off` reruns every time; `test/triage-skip-stub.sh`).
 
 The scoped re-gate (land-10x R5, `LAND_REGATE=1`, off by default; owner 2026-12-13: a refused line must never pay for a full re-gate): a refused batch of one leaves a record beside the gate folder (`<gates>-regate/<branch>.json`: the refused tip, the steps that were red, ended early or untested, the failing test files). The next gate of that branch on the same host asks `plugins/integration-queue/src/landing-regate-main.ts plan` for the fix (the refused tip merged onto today's main, against the tree staged now) and runs the red steps plus the steps whose declared inputs the fix touches; the rest are reused and count green. A green lint the fix touched runs oxlint on the changed files, knip, and `plans:check` when a plan moved; a green fmt checks the changed files; the unit selection reads the fix instead of the whole stack, plus the files that failed. A requeue that only rebased reruns the red steps alone; a fix through the toolchain (`package.json`, the lockfile, a tsconfig) and anything the planner cannot read get a full gate. The verdict says `regate <mode>: ran … reused …`. `test/regate-stub.sh` proves the gate side, `plugins/integration-queue/test/fleet-regate.test.ts` the planner.
 
@@ -384,6 +395,42 @@ printed the known split exactly — 290 refusals, 340 pushes, 46.0 % — and the
 interventions per landed line** with a 1h29m median repair, and 150 of 418 original submissions needing an intervention.
 The 25 reds a snapshot carries with no refusal in the window are named; the incidents without a snapshot are `two-lines`
 and their first red sha stays unknown.
+
+## A static step runs only when the batch reaches it
+
+Before the steps start, `land-git.sh` hands the batch's changed and deleted paths (`git diff --no-renames $BASE HEAD`)
+to `gate-steps-main.ts` (planner: `gate-steps.ts`):
+
+1. A static step (typecheck, fmt, regen, map, features) whose declared paths in `tooling/land/gates.ts` no changed path
+   touches is skipped: rc 0, 0 s, named in the gate note (`steps: skipped …`).
+2. A lint that runs runs only the `lint-all` steps a changed path reads (`--steps`), and oxlint reads only the changed
+   files (`--oxlint-files`); a change to `.oxlintrc.json` or `tooling/antislop/` lints the whole tree, and a deleted file
+   runs every whole-tree step. `lint-all` prints each step's seconds (`lint steps: …`).
+3. The system step drops its always files (the CLI bundle smoke) when the batch changes only unit tests, plans, skills,
+   CI or root notes; with no reached system file either, the step is skipped.
+4. A toolchain path (a manifest, the lockfile, the workspace file, the Node pin, a root tsconfig) runs everything, and so
+   do a regate, `LAND_STEP_SELECT=0` and a planner that cannot answer. Main's CI runs every step after the push.
+
+The typecheck narrows itself to the changed packages and their dependents (`tooling/typecheck/affected.ts`) and regen to
+the generators whose inputs moved, so neither needs a second rule here. Measured on the last 10 gates (2026-12-17): every
+one touched `plugins/` or `apps/`, so all six steps still ran; lint dropped 2-4 of its 7 steps on 8 of them and oxlint
+read 2-39 files instead of the tree. The static steps run beside the tests (134-283 s) at nice 10, so the gain is lander
+CPU for the unit shard, not gate wall time.
+
+## The system step fits its wall and stops at its deadline
+
+`tooling/land-queue/system-plan.ts` picks the system files a gate runs: the always files (the CLI bundle smoke) and the
+system files the line itself changed run whatever the wall; every other reached file is packed longest first over
+`LAND_SYSTEM_LANES` (4) workers inside `LAND_SYSTEM_WALL` (300 s) and the rest goes to main-system, named in the gate
+note. A file costs its slowest of the last three runs the lander's book (`$HOME/fleet/system-durations.tsv`) keeps,
+times `LAND_SYSTEM_CONTENTION` (1.4: the unit and static steps share the host); a file the book never timed costs the
+book's 75th percentile.
+
+The step runs its floor (always + own files) to completion, then the rest; `LAND_SYSTEM_DEADLINE` (default
+`LAND_GATE_DEADLINE`, 300 s) after the step started, or when the queue writes `landq.deadline`, the rest is stopped and
+the gate lands with `untested N system file(s)`, which main-system runs. A red floor still refuses. 2026-12-18, PR #36:
+before this, a plan priced at 300 s ran 432 s and every chunk lost three gates to the queue's 600 s kill.
+`test/system-deadline-stub.sh [<land-git.sh>]` proves the cut against the real `gates()`.
 
 ## A static step refuses only on a new diagnostic (M3)
 

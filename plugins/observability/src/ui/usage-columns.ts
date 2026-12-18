@@ -23,7 +23,7 @@ export const requestsColumns: ReadonlyArray<SortColumn<UsageEntry>> = [
   { key: 'status', label: 'Status', first: 'asc', value: entry => entry.outcome },
 ]
 
-/** The operations the tracing plugin recorded: its calls, failures and latency percentiles. */
+/** The operations the tracing plugin recorded: its calls, failures, latency and answer size percentiles. */
 export const toolsColumns: ReadonlyArray<SortColumn<OperationRow>> = [
   { key: 'operation', label: 'Operation', first: 'asc', value: row => row.operationId },
   { key: 'plugin', label: 'Plugin', first: 'asc', value: row => row.plugin },
@@ -31,6 +31,9 @@ export const toolsColumns: ReadonlyArray<SortColumn<OperationRow>> = [
   { key: 'failures', label: 'Failures', first: 'desc', value: row => row.failures },
   { key: 'p50', label: 'p50', first: 'desc', value: row => row.p50Ms },
   { key: 'p95', label: 'p95', first: 'desc', value: row => row.p95Ms },
+  { key: 'bytes', label: 'Bytes out', first: 'desc', value: row => row.bytesOut ?? null },
+  { key: 'bytes-p50', label: 'Out p50', first: 'desc', value: row => row.p50Bytes ?? null },
+  { key: 'bytes-p95', label: 'Out p95', first: 'desc', value: row => row.p95Bytes ?? null },
 ]
 
 /** A quota card as the list orders it: its account, how full its fullest window is, and what it spent in the window. */

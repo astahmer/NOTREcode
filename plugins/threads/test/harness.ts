@@ -51,7 +51,7 @@ export const watchMessages = (
   as: Invocation = alice,
 ) => open<MessagesEvent>(kernel.stream(messagesWatch, input), as)
 
-export const watchThreads = (kernel: KernelShape, input: { readonly project?: string; readonly includeArchived?: boolean }) =>
+export const watchThreads = (kernel: KernelShape, input: { readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number }) =>
   open<ThreadsEvent>(kernel.stream(threadsWatch, input), alice)
 
 export const seqs = (event: MessagesEvent) => (event._tag === 'Snapshot' ? event.messages.map(message => message.seq) : [event.message.seq])

@@ -26,7 +26,7 @@ const partStyles = {
   cardTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   cardNote: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
   twoUp: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 2 }),
-  named: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  named: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, maxWidth: '100%' }),
   nameText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   number: css.class({ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'right' }),
   muted: css.class({ color: 'fg-muted' }),

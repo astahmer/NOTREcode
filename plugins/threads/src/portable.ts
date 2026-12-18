@@ -602,6 +602,7 @@ export const makePortableThreadsPlugin = (
                 project: input.project,
                 projects: input.projects,
                 includeArchived: input.includeArchived,
+                parent: input.parent,
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,
               })
@@ -790,7 +791,7 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
-        contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: ThreadModels.report }),
+        contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: input => ThreadModels.report(store, input) }),
         contribute(threadsReplay).impl({ name: 'messages', strength: 'default', run: ReplayIndex.read }),
         replayApprovals,
         contribute(threadsDiff).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.diff(store, input) }),
@@ -1036,11 +1037,19 @@ export const makePortableThreadsPlugin = (
                   ),
                   Stream.map((message): MessagesEvent => ({ _tag: 'Delta', message, cursor: message.seq })),
                 )
-                const snapshot: MessagesEvent =
+                // Handed over once and forgotten: a watch lives as long as its page, and a whole-thread snapshot held by
+                // the stream that sent it kept 74 MB of one coordinator's messages per open watch.
+                let snapshot: MessagesEvent | undefined =
                   page.earlier === undefined
                     ? { _tag: 'Snapshot', thread: input.thread, messages, cursor }
                     : { _tag: 'Snapshot', thread: input.thread, messages, cursor, earlier: page.earlier }
-                return Stream.concat(Stream.succeed(snapshot), deltas)
+                const first = Stream.suspend(() => {
+                  // oxlint-disable-next-line antislop/no-passthrough-variable -- takes the snapshot before clearing the only other reference
+                  const sent = snapshot
+                  snapshot = undefined
+                  return sent === undefined ? Stream.empty : Stream.succeed(sent)
+                })
+                return Stream.concat(first, deltas)
               }),
             ),
         }),

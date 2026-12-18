@@ -126,6 +126,23 @@ const sources = [
       open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
     },
   },
+  {
+    _tag: 'MentionSource',
+    plugin: 'agent-mail',
+    id: 'agent-mail.mails',
+    kind: 'mail',
+    title: 'Agent messages',
+    icon: 'mail',
+    rank: 80,
+    operation: 'agents.read',
+    input: {},
+    target: 'id',
+    chip: {
+      read: { operation: 'agents.mail', input: { id: '{target}' } },
+      label: ['{body}'],
+      open: { command: 'page.thread.open', input: { threadId: '{thread}', newTab: true } },
+    },
+  },
 ]
 
 describe("the composer's editor keeps the draft's text and draws its references", () => {
@@ -321,6 +338,150 @@ describe('a bare backlog ref reads as the backlog chip (owner: "b:kj24 renders a
       s.expect(Locator.attr('data-mention-chip', 'b')).toHaveAttribute('data-card', 'b:kj24 · Doing')
       s.expect(Locator.attr('data-mention-chip', 'b')).toHaveAttribute('data-open-input', '{"kind":"backlog.board","params":{"item":"kj24"}}')
       s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^Work on backlog item Migrate the dshfiles memories: migrate, after b:zz99 and b:qq77/u)
+    }),
+  )
+})
+
+const mailText = (input: { readonly id: string; readonly replyTo?: string; readonly body: string }) =>
+  [
+    `Message ${input.id} from local${input.replyTo === undefined ? '' : ` (reply to ${input.replyTo})`}:`,
+    '',
+    input.body,
+    '',
+    `Answer it with agents_send { "replyTo": "${input.id}", "body": "…" }.`,
+  ].join('\n')
+
+const mails = (texts: ReadonlyArray<string>): TimelineFacts => ({
+  ...facts(''),
+  items: texts.map((text, index) => ({
+    _tag: 'User' as const,
+    key: `m${String(index)}:0`,
+    messageId: `m${String(index)}`,
+    author: undefined,
+    authorName: undefined,
+    text,
+    steer: undefined,
+    files: [],
+    quotes: [],
+    at: index,
+  })),
+  drawn: texts.length,
+})
+
+describe("another agent's mail reads as a mail card (owner plan item 35)", () => {
+  it.effect('the sender and the mail it answers head the body, and the line telling the model how to answer is left out', () =>
+    Effect.gen(function* () {
+      const body = 'Landed.\n\n**FEEDBACK NEEDED**\n\n1. First\n   1. Nested'
+      timelineChannels.of('t-mail').publish(mails([mailText({ id: 'mail-2', replyTo: 'mail-1', body })]))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-mail' })
+      s.expectMount(MentionCards({}))
+      s.subscription(
+        'mention-labels::mail::mail-1',
+        TimelineMessage.LabeledMentions({
+          labels: {
+            'mail:mail-1': label({
+              label: 'Owner additions (timeline rendering)',
+              icon: 'mail',
+              open: { command: 'page.thread.open', input: { threadId: 'th-9', newTab: true } },
+            }),
+          },
+        }),
+      )
+      s.expect(Locator.attr('data-part', 'mail-from')).toHaveText('local')
+      s.expect(Locator.attr('data-mention-chip', 'mail')).toHaveText('Owner additions (timeline rendering)')
+      s.expect(Locator.attr('data-mention-chip', 'mail')).toHaveAttribute('data-open-input', '{"threadId":"th-9","newTab":true}')
+      // Owner 2026-12-17: the body is Markdown, as the sender's own thread draws it, bold and nested lists kept.
+      s.expect(Locator.inside(Locator.attr('data-part', 'message-text'), Locator.tag('strong'))).toHaveText('FEEDBACK NEEDED')
+      s.expect(Locator.inside(Locator.attr('data-part', 'message-text'), Locator.inside(Locator.tag('li'), Locator.tag('ol')))).toHaveText('Nested')
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^(?!.*Answer it with)(?!.*Message mail-2)/su)
+      // Owner 2026-12-18: a mail steers the thread but is not the person's words, so it never takes the person's bubble.
+      s.expect(Locator.inside(Locator.attr('data-part', 'mail-card'), Locator.attr('data-part', 'mail-head'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-part', 'mail-card'), Locator.attr('data-part', 'mail-body'))).toExist()
+      s.expect(Locator.attr('data-part', 'message-bubble')).toBeAbsent()
+    }),
+  )
+
+  it.effect('consecutive mails with one sender and one body fold into one card that counts them', () =>
+    Effect.gen(function* () {
+      const body = 'Ack, on it.'
+      const sent = [
+        mailText({ id: 'mail-1', body }),
+        mailText({ id: 'mail-2', body }),
+        mailText({ id: 'mail-3', body }),
+        mailText({ id: 'mail-4', body: 'Done.' }),
+      ]
+      timelineChannels.of('t-mails').publish(mails(sent))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-mails' })
+      s.expectMount(MentionCards({}))
+      s.expect(Locator.attr('data-mail', 'mail-1')).toExist()
+      s.expect(Locator.attr('data-mail', 'mail-2')).toBeAbsent()
+      s.expect(Locator.attr('data-mail', 'mail-3')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-mail', 'mail-1'), Locator.attr('data-part', 'mail-count'))).toHaveText('×3')
+      s.expect(Locator.inside(Locator.attr('data-mail', 'mail-4'), Locator.attr('data-part', 'mail-count'))).toBeAbsent()
+    }),
+  )
+
+  it.effect("a chip's click opens what its read resolved to: a mail's thread, not the mail id", () =>
+    Effect.gen(function* () {
+      const scene = yield* SceneKernel.make({
+        scene: 'mail-refs',
+        // The page reads the sources once for its life: the list every test here answers declares the mail source too.
+        fixtures: [{ operation: 'ui.contributions', reply: { ok: true, output: sources } }],
+        call: operation => (operation === 'agents.mail' ? { ok: true, output: { id: 'mail-7', thread: 'th-9', body: 'Owner additions' } } : undefined),
+      })
+      const client = Layer.succeed(KernelClient, KernelClient.of(scene.client))
+      const labels = yield* MentionLabelReads.resolve([{ kind: 'mail', target: 'mail-7' }]).pipe(Effect.provide(client))
+      const open = { command: 'page.thread.open', input: { threadId: 'th-9', newTab: true } }
+      assert.deepInclude(labels['mail:mail-7'], { found: true, label: 'Owner additions', open })
+    }),
+  )
+})
+
+describe('a short id in a message reads as its thread (owner: "67cd6304 should render as a ref")', () => {
+  it.effect('a bare short id or `t:<id>` a read found is the thread chip with its state; one nothing found, or no id, stays text', () =>
+    Effect.gen(function* () {
+      const full = '67cd6304-1111-4222-8333-444455556666'
+      timelineChannels.of('t-short').publish(facts('Ask 67cd6304 and t:15ab0c2c, not 12345678, deadbeef or 9f3a2b1c'))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-short' })
+      s.expectMount(MentionCards({}))
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toBeAbsent()
+      s.subscription(
+        'mention-labels::t::15ab0c2c thread::67cd6304 thread::9f3a2b1c',
+        TimelineMessage.LabeledMentions({
+          labels: {
+            'thread:67cd6304': label({
+              label: 'Fix the takeover',
+              icon: 'chat',
+              card: ['Updated 2m'],
+              open: { command: 'page.thread.open', input: { threadId: full, newTab: true } },
+            }),
+            't:15ab0c2c': label({ label: 'Land the queue', icon: 'chat' }),
+            'thread:9f3a2b1c': label({ found: false }),
+          },
+        }),
+      )
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveText('Fix the takeover')
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-open-input', `{"threadId":"${full}","newTab":true}`)
+      s.expect(Locator.attr('data-mention-chip', 't')).toHaveText('Land the queue')
+      s.subscription(`thread-states::${full}`, TimelineMessage.ReadThreadStates({ states: { [full]: 'working' } }))
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-thread-state', 'working')
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-card', 'Working\nUpdated 2m')
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/not 12345678, deadbeef or 9f3a2b1c/u)
+    }),
+  )
+
+  it.effect('`thread:<id>` written without its `@` is asked like a mention and reads as the thread chip its read found', () =>
+    Effect.gen(function* () {
+      const full = '67cd6304-1111-4222-8333-444455556666'
+      timelineChannels.of('t-bare-thread').publish(facts(`Asked by thread:${full}.`))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-bare-thread' })
+      s.expectMount(MentionCards({}))
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toBeAbsent()
+      s.subscription(
+        `mention-labels::thread::${full}`,
+        TimelineMessage.LabeledMentions({ labels: { [`thread:${full}`]: label({ label: 'Fix the takeover', icon: 'chat' }) } }),
+      )
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveText('Fix the takeover')
     }),
   )
 })

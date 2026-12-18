@@ -935,6 +935,7 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
     return [
       call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), copy: run.field, ...correlation(call) } }),
     ]
+  if (run._tag === 'PageEvent') return [call.m.PaletteRan({ action: { _tag: 'PageEvent', event: run.event, input: filled(run.input, values) } })]
   const kind = registry.kind(run.kind)
   if (kind === undefined) return `${command.title} opens the ${run.kind} panel, which no plugin registers now: turn its plugin on in Settings › Plugins.`
   return openPanel(call, kind, filled(run.params ?? {}, values))
@@ -989,8 +990,11 @@ const entriesOf = (rows: NonNullable<PageCommand['rows']>, answer: Schema.Json):
   })
 }
 
-/** The state a contributed command's run moves: the layout, the kernel, or the clipboard. */
-const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard' } satisfies Record.ReadonlyRecord<PageCommand['run']['_tag'], string>
+/** The state a contributed command's run moves: the layout, the kernel, the clipboard, or the page alone. */
+const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard', PageEvent: 'page' } satisfies Record.ReadonlyRecord<
+  PageCommand['run']['_tag'],
+  string
+>
 
 /**
  * A plugin's `PageCommand` as a shell action: `page.<plugin>.<name>` with its own input Schema, authority, palette rows
@@ -3186,11 +3190,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     affects: ['connection'],
     paletteless: 'the connection card has its own Retry now, and shows only while the page is not connected',
     webmcpLocal: true,
-    title: 'Reconnect now',
+    title: 'Reconnect or reload',
     description:
-      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up, reloads the page, as its Reload does. Nothing is sent.',
+      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up, or once a newer build waits, reloads the page, as the card’s Reload does. Nothing is sent.',
     input: noInput,
-    run: call => (call.model.status === 'connected' ? 'The page is connected: there is nothing to retry.' : [call.m.RetriedConnection()]),
+    run: call =>
+      call.model.status === 'connected' && !call.model.updateReady
+        ? 'The page is connected and runs the served build: there is nothing to retry or reload.'
+        : [call.m.RetriedConnection()],
   }),
   action({
     name: 'connection.later',

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { composerValue, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { composerValue, fill, openSession, platform, pressKey, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -35,6 +35,19 @@ const printedHints = (page: Page) =>
     }, '[data-part="composer-bar"]'),
   )
 
+/** Whether the draft overflows its field, and whether the caret at the draft's end still shows inside it. */
+const caretInView = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const field = document.querySelector('#message-draft')
+      if (field === null || !('caretRect' in field) || typeof field.caretRect !== 'function' || !('value' in field) || typeof field.value !== 'string')
+        return { scrolls: false, caretShows: false }
+      const caret: DOMRect = field.caretRect(field.value.length)
+      const box = field.getBoundingClientRect()
+      return { scrolls: field.scrollHeight > field.clientHeight, caretShows: caret.top >= box.top - 1 && caret.bottom <= box.bottom + 1 }
+    }),
+  )
+
 describe('web: the composer is an Effect UI body the thread view hosts', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -63,6 +76,17 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
             assert.strictEqual(yield* draft(page), '', 'a sent draft leaves the field')
             yield* shoot('02-sent')
 
+            if (viewport.name === 'desktop') {
+              yield* Effect.promise(() => page.locator('#message-draft').click())
+              for (const line of Array.from({ length: 12 }, (_, index) => String(index + 1))) {
+                yield* Effect.promise(() => page.keyboard.type(line))
+                yield* pressKey(page, 'Shift+Enter')
+              }
+              // No typing after the last line break: a typed key scrolls the caret into view on its own and would hide the bug.
+              assert.deepStrictEqual(yield* caretInView(page), { scrolls: true, caretShows: true }, 'a line break in a long draft keeps the caret in view')
+              yield* fill(page, '#message-draft', '')
+            }
+
             yield* Effect.promise(() => page.locator('#message-draft').focus())
             // `/` is typed, and the card's slash menu offers DSH's commands (a fresh home has no skills).
             yield* pressKey(page, '/')
@@ -73,8 +97,8 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Boots the dev server (Vite + runtime) and Chromium, then one turn per viewport.
-      60_000,
+      // Boots the dev server (Vite + runtime) and Chromium, then one turn per viewport; the boot alone passed 60 s on a fleet host under load.
+      120_000,
     )
   })
 })

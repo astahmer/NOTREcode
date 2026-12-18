@@ -9,8 +9,8 @@
  * (`@notrecode/runtime-contracts/mention-tokens`), and `selectionStart`, `selectionEnd` and `setSelectionRange` count in
  * that text, where a reference is as long as its token and a caret is never inside one. The drafts store, the shared
  * draft's CRDT, the other people's carets, the `@` list and the agent loop read and write that string as they read a
- * textarea's. The browser keeps what an editor owes a person: the caret, selection, IME composition, Undo of typing, a
- * phone's keyboard and its autocorrect. A paste inserts plain text.
+ * textarea's. The browser keeps what an editor owes a person: the caret, selection, IME composition, a phone's
+ * keyboard and its autocorrect. Undo and Redo are the editor's own (`#step`). A paste inserts plain text.
  *
  * The element is defined with the composer's own chunk, so the field types at once; it draws no reference until the
  * `@` completion's chunk hands it `references` (how a token reads, or `null` for one that stays text). A token the
@@ -111,6 +111,22 @@ const apart = (value: string, start: number, token: string): { readonly left: bo
   return null
 }
 
+/** One state of the draft the editor's Undo and Redo step between. */
+interface DraftState {
+  readonly value: string
+  readonly selection: readonly [number, number]
+}
+
+const historyLimit = 200
+
+/** The history step a key asks for: Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, and Ctrl+Y as Windows has it. */
+const historyKey = (event: KeyboardEvent): 'undo' | 'redo' | null => {
+  if (event.altKey || event.isComposing || !(event.metaKey || event.ctrlKey)) return null
+  const key = event.key.toLowerCase()
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
+  return key === 'y' && event.ctrlKey && !event.shiftKey ? 'redo' : null
+}
+
 const plainKey = (event: KeyboardEvent) => !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing
 
 export class ComposerEditor extends HTMLElement {
@@ -134,6 +150,17 @@ export class ComposerEditor extends HTMLElement {
   #pressed = false
   /** The reference an arrow picked: Enter or Space opens its card, Escape goes back to the text. */
   #picked: HTMLElement | null = null
+  /**
+   * The editor's own Undo history: the field redraws its references by rebuilding its DOM, which the browser's Undo
+   * cannot step over, so a chip Backspace removed never came back (owner 2026-12-18).
+   */
+  #undo: Array<DraftState> = []
+  #redo: Array<DraftState> = []
+  #current: DraftState = { value: '', selection: [0, 0] }
+  /** The last step recorded is a word being typed: the next letter joins it, as a browser's Undo groups typing. */
+  #typingWord = false
+  /** The selection when the edit under way began: where Undo puts the caret back. */
+  #before: readonly [number, number] | null = null
 
   connectedCallback() {
     // A value the page wrote before the element was defined is an own property that hides the accessor below.
@@ -185,12 +212,19 @@ export class ComposerEditor extends HTMLElement {
     return text
   }
 
-  /** Puts a draft in the field; the caret goes to its end while the field has focus, as a textarea's does. */
+  /**
+   * Puts a draft in the field; the caret goes to its end while the field has focus, and the Undo history starts again,
+   * as a textarea's do.
+   */
   set value(next: string) {
     if (next === this.value) return
     this.#render(next)
     const end = next.length
     this.#selection = [end, end]
+    this.#undo = []
+    this.#redo = []
+    this.#typingWord = false
+    this.#current = { value: next, selection: [end, end] }
     if (this.#focused()) this.setSelectionRange(end, end)
   }
 
@@ -355,7 +389,7 @@ export class ComposerEditor extends HTMLElement {
 
   /**
    * The references the DOM holds, as `offset:token`: what the browser left after an edit. A reference it deleted whole
-   * is simply gone, so its Undo stays the browser's.
+   * is simply gone.
    */
   #drawn(): ReadonlyArray<string> {
     const drawn: Array<string> = []
@@ -500,6 +534,13 @@ export class ComposerEditor extends HTMLElement {
 
   readonly #onKey = (event: KeyboardEvent) => {
     if (event.target !== this) return
+    const step = historyKey(event)
+    if (step !== null) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      this.#step(step)
+      return
+    }
     const picked = this.#picked
     if (picked === null) {
       const step = this.#recallStep(event)
@@ -576,6 +617,12 @@ export class ComposerEditor extends HTMLElement {
 
   /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */
   readonly #onBeforeInput = (event: InputEvent) => {
+    if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+      event.preventDefault()
+      this.#step(event.inputType === 'historyUndo' ? 'undo' : 'redo')
+      return
+    }
+    this.#before ??= this.#readSelection()
     if (this.#atCaretStop(event)) return
     const joined = this.#joinedBy(event.inputType)
     if (joined !== null) {
@@ -691,29 +738,76 @@ export class ComposerEditor extends HTMLElement {
   }
 
   /**
-   * Inserts text at the selection as typing does: the browser's own insertion, so Undo takes it back, and its one
+   * Inserts text at the selection as typing does: the browser's own insertion, with its caret and its one
    * `input` event, so every listener reads the draft it made. A line break, which browsers insert as markup of their
    * own, and a browser with no `insertText`, get the draft rebuilt and an `input` event of ours.
    */
   #insert(text: string) {
     const [start, end] = this.#readSelection()
     const before = this.value
-    // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that keeps the browser's Undo stack
+    // oxlint-disable-next-line typescript/no-deprecated -- the one editing call that inserts as typing does
     const inserted = !text.includes('\n') && globalThis.document.execCommand?.('insertText', false, text)
     if (!inserted || this.value === before) {
       const next = `${before.slice(0, start)}${text}${before.slice(end)}`
       this.#render(next)
       this.setSelectionRange(start + text.length, start + text.length)
       this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }))
+      this.#revealCaret(start + text.length)
     }
   }
 
-  readonly #onInput = () => {
+  /** A rebuilt draft gets no scroll from the browser, so the field scrolls itself until the caret at `index` shows. */
+  #revealCaret(index: number) {
+    if (this.scrollHeight <= this.clientHeight) return
+    const caret = this.caretRect(index)
+    const box = this.getBoundingClientRect()
+    if (caret.bottom > box.bottom) this.scrollTop += caret.bottom - box.bottom
+    else if (caret.top < box.top) this.scrollTop -= box.top - caret.top
+  }
+
+  readonly #onInput = (event?: Event) => {
     this.#release()
     this.#markEmpty()
     if (this.#composing) return
     this.#normalize()
+    this.#record(event instanceof InputEvent ? event : null)
     this.dispatchEvent(new CustomEvent(ComposerEditor.drafted, { detail: { value: this.value } }))
+  }
+
+  /** Records the draft an edit left as one Undo step; a letter typed right after another joins the word's step. */
+  #record(event: InputEvent | null) {
+    const value = this.value
+    const selection = this.#readSelection()
+    const before = this.#before ?? this.#current.selection
+    this.#before = null
+    if (value === this.#current.value) {
+      this.#current = { value, selection }
+      return
+    }
+    const word = event?.inputType === 'insertText' && event.data !== null && !/\s/u.test(event.data)
+    if (!(word && this.#typingWord)) {
+      this.#undo.push({ value: this.#current.value, selection: before })
+      if (this.#undo.length > historyLimit) this.#undo.shift()
+    }
+    this.#redo = []
+    this.#typingWord = word
+    this.#current = { value, selection }
+  }
+
+  /** Puts back the draft one step back or forward, and reports it as an `input`, as the browser's own Undo does. */
+  #step(direction: 'undo' | 'redo') {
+    if (this.#composing) return
+    const [from, to] = direction === 'undo' ? [this.#undo, this.#redo] : [this.#redo, this.#undo]
+    const state = from.pop()
+    if (state === undefined) return
+    to.push(this.#current)
+    this.#typingWord = false
+    this.#current = state
+    this.#render(state.value)
+    const [start, end] = state.selection
+    this.setSelectionRange(start, end)
+    this.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: direction === 'undo' ? 'historyUndo' : 'historyRedo' }))
+    this.#revealCaret(end)
   }
 
   #normalize() {

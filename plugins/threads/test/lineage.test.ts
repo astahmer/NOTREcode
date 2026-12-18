@@ -1,7 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect } from 'effect'
+import { Effect, Tracer } from 'effect'
 import { threadsArchive, threadsDiff, threadsExport, threadsFork, threadsImport, threadsLink, threadsTree } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { agent, alice, createThread, database, send } from './harness.ts'
@@ -76,6 +76,30 @@ describe('threads.tree', () => {
       const capped = yield* kernel.invoke(threadsTree, { threadId: root.id, limit: 2 })
       assert.strictEqual(capped.nodes.length, 2)
       assert.isTrue(capped.truncated)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('writes the same spans for a tree of two forks and a tree of eight', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const spansOfTree = (forks: number) =>
+        Effect.gen(function* () {
+          const root = yield* createThread(kernel, { title: `Root of ${forks}` })
+          yield* Effect.forEach(Array.from({ length: forks }), () => kernel.invoke(threadsFork, { threadId: root.id }))
+          const names: Array<string> = []
+          const tracer = Tracer.make({
+            span: options => {
+              if (!options.name.startsWith('sql')) names.push(options.name)
+              return new Tracer.NativeSpan(options)
+            },
+          })
+          const tree = yield* kernel.invoke(threadsTree, { threadId: root.id }).pipe(Effect.withTracer(tracer))
+          assert.lengthOf(tree.nodes, forks + 1)
+
+          return names.length
+        })
+
+      assert.strictEqual(yield* spansOfTree(8), yield* spansOfTree(2), 'no span per node')
     }).pipe(Effect.provide(database)),
   )
 

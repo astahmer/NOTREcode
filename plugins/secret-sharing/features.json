@@ -123,7 +123,7 @@
     {
       "id": "machine-picker",
       "title": "Pick the machine to share with",
-      "summary": "The share form lists the fleet's workers and the federation peers that shared something here, each with an online dot (hollow when unknown) and its kind; a peer carries its key, a worker asks for the key it never advertised, and Other… keeps a pasted key. This installation itself is never offered. `notre secrets machines` prints the same list.",
+      "summary": "The share form lists the fleet's workers and the federation peers that shared something here, each with an online dot (hollow when unknown) and its kind; a peer carries its key, a worker its fleet id (`fleet:<worker>`, vouched for by its join credential), and Other… keeps a pasted key. This installation itself is never offered. `notre secrets machines` prints the same list.",
       "surfaces": ["web", "agent"],
       "operations": ["secrets.machines"],
       "proof": [
@@ -135,17 +135,17 @@
         {
           "kind": "unit",
           "file": "plugins/fleet/test/host-roster.test.ts",
-          "test": "lists each host in secret sharing's machine picker as a worker, online while connected, without a key it never advertised"
+          "test": "lists each host in secret sharing's machine picker as a worker, online while connected, by the fleet id its join credential vouches for"
         },
         {
           "kind": "unit",
           "file": "plugins/secret-sharing/test/ui.effect.test.ts",
-          "test": "scene: Share picks a peer or a worker from the list, and a worker asks for the key it never advertised"
+          "test": "scene: Share picks a peer or a worker from the list, and a worker is shared by its fleet id with no key to paste"
         },
         {
           "kind": "system",
           "file": "apps/web/test/secret-share-picker.system.test.ts",
-          "test": "the share form lists the fleet host to pick and Other…, and a picked worker asks for its key, at 1280 and 390 px"
+          "test": "the share form lists the fleet host to pick and Other…, and a picked worker needs no key, at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
@@ -160,6 +160,26 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "owner-machine-store",
+      "title": "A service reads its token from the owner machine",
+      "summary": "`secret-sharing.ownerMachine` adds a read-only `owner-machine` store to this machine's `secret:ALIAS` chain for the listed aliases: each read is sealed to a key made for it, needs an approved grant under scope `bridge`, and keeps the value nowhere.",
+      "surfaces": ["server"],
+      "operations": ["secrets.backend.get", "secrets.share.resolve"],
+      "settings": ["secret-sharing.ownerMachine"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/owner-backend.test.ts",
+          "test": "a granted bridge token resolves through the chain from the owner, audited under the bridge scope and cached nowhere"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/secret-sharing/test/owner-backend.test.ts",
+          "test": "a revoked grant fails the next read with the owner refusal: no value was kept from the first one"
+        }
+      ]
     }
   ]
 }

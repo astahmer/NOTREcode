@@ -66,6 +66,10 @@ const xOfTime = (input: { readonly anchors: ReadonlyArray<Anchor>; readonly now:
   return last.x + ((at - last.at) / (now - last.at)) * (end - last.x)
 }
 
+/** Where on main a moment sits, in world x: how the map places main's and its remote's heads. */
+export const xOnMain = (input: { readonly layout: Layout; readonly now: number; readonly at: number }): number =>
+  xOfTime({ anchors: anchorsOf(input.layout), now: input.now, end: input.layout.now, at: input.at })
+
 /**
  * Each local day's world x span, newest first (`daysAgo: 0` is today: from its midnight to `now`), back until a day
  * starts left of `floor`, plus the midnight (big) and noon (small) ticks that fall inside that range, left to right.

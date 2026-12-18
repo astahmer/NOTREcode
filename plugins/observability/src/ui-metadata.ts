@@ -9,6 +9,7 @@ export const usagePanel = {
   plugin: 'usage',
   id: 'usage',
   title: 'Usage',
+  category: 'system',
   icon: 'chart',
   multiple: false,
   rail: true,
@@ -33,8 +34,8 @@ export const usageCommand = {
   terminal: { _tag: 'Operation', operation: 'usage.report', input: { groupBy: 'participant' } },
 } satisfies UiContribution
 
-/** Settings › Usage: the same view as the panel. Listed while usage is on. */
-export const usageSettingsSection = {
+/** Settings › Usage ↗: a link to the panel (Settings holds configuration only). Listed while usage is on. */
+export const usageSettingsLink = {
   _tag: 'SettingsSection',
   plugin: 'usage',
   id: 'usage',
@@ -44,7 +45,7 @@ export const usageSettingsSection = {
   icon: 'chart',
   keywords: 'tokens cost spend model account project thread chart quota requests latency cache',
   description: 'Cost, tokens, requests and limits by model, account and project.',
-  source: { _tag: 'Island', module: '@notrecode/observability/ui/usage' },
+  opens: 'usage',
 } satisfies UiContribution
 
 /**
@@ -80,6 +81,7 @@ export const tracesPanel = {
   plugin: 'tracing',
   id: 'traces',
   title: 'Traces',
+  category: 'system',
   icon: 'gantt',
   multiple: false,
   rail: true,
@@ -88,8 +90,8 @@ export const tracesPanel = {
   source: { _tag: 'Island', module: '@notrecode/observability/ui/traces' },
 } satisfies UiContribution
 
-/** Settings › Traces: the same view as the panel. Listed while tracing is on. */
-export const tracesSettingsSection = {
+/** Settings › Traces ↗: a link to the panel (Settings holds configuration only). Listed while tracing is on. */
+export const tracesSettingsLink = {
   _tag: 'SettingsSection',
   plugin: 'tracing',
   id: 'traces',
@@ -99,5 +101,5 @@ export const tracesSettingsSection = {
   icon: 'gantt',
   keywords: 'spans slow errors runs operations',
   description: 'Spans of turns, tool calls and operations, newest first.',
-  source: { _tag: 'Island', module: '@notrecode/observability/ui/traces' },
+  opens: 'traces',
 } satisfies UiContribution

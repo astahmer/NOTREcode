@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun, agentsList } from '@notrecode/agent-loop'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { delegationChain } from '@notrecode/kernel/delegation'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
@@ -25,9 +25,9 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
-import { runsCancel, runsList, runsWatch } from '@notrecode/runs'
+import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -65,6 +65,16 @@ const router = (request: ModelRequest) => {
   if (text.includes('Nest one level')) {
     if (request.messages.at(-1)?.role === 'tool' || text.includes('Subagent result')) return { text: ['Nested delegation done.'] }
     return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: go one level deeper', agent: 'nested', title: 'outer' }] } }] }
+  }
+  // BACKGROUNDER leaves work running past its turn, as a Claude Code turn ending with a background task does.
+  if (request.system?.includes('BACKGROUNDER') === true)
+    return request.messages.at(-1)?.role === 'tool'
+      ? { text: ['Waiting on the background job; its end wakes me.'] }
+      : { toolCalls: [{ name: 'fixture_background', params: {} }] }
+  if (text.includes('Run it in the background')) {
+    if (request.messages.at(-1)?.role === 'tool' || text.includes('Subagent result') || text.includes('Subagent stalled'))
+      return { text: ['Background delegated.'] }
+    return { toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Task: start the job', agent: 'backgrounder', title: 'bg' }] } }] }
   }
   if (request.system?.includes('AUDITOR') === true)
     return request.messages.at(-1)?.role === 'tool' ? { text: ['checked'] } : { toolCalls: [{ name: 'fixture_whoami', params: {} }] }
@@ -143,6 +153,7 @@ const session = <A, E>(
             { id: 'holder', model: 'scripted/default', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
             { id: 'lead', model: 'scripted/default', systemPrompt: 'LEAD: delegate, then hold.', tools: ['agent.delegate', 'fixture.hold'] },
             { id: 'nested', model: 'scripted/default', systemPrompt: 'NESTED: delegate to a worker, then answer.', tools: ['agent.delegate'] },
+            { id: 'backgrounder', model: 'scripted/default', systemPrompt: 'BACKGROUNDER: start the job, then end.', tools: ['fixture.background'] },
           ],
         }),
       ],
@@ -201,6 +212,53 @@ const holdFixture = (released: Deferred.Deferred<void>) =>
       contribute(hold).impl({ name: 'fixture', strength: 'default', run: () => Deferred.await(released).pipe(Effect.as({ released: true })) }),
     ]),
   })
+
+const background = defineOperation({
+  id: 'fixture.background',
+  kind: 'mutation',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ runId: Schema.String }),
+})
+
+/** A tool call that leaves a run of its own on the caller's thread, waiting until the test signals `done`. */
+const backgroundFixture = definePlugin({
+  id: 'fixture.background',
+  version: '1.0.0',
+  operations: [background],
+  setup: Effect.succeed([
+    ...runKind({
+      kind: 'fixture.background',
+      description: 'Work that outlives the turn that started it.',
+      input: Schema.Struct({}),
+      output: WaitOutcome,
+      startOperation: null,
+      run: () => awaitEvent('done', { key: 'background' }),
+    }),
+    contribute(background).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const thread = invocation.scope.thread
+          // Started by the runtime, as a CLI's background run is, not by the agent's own grant.
+          yield* kernel
+            .invoke(runsStart, { kind: 'fixture.background', runId: 'fixture-background', input: {}, ...(thread === undefined ? {} : { threadId: thread }) })
+            .pipe(
+              withInvocation({
+                participant: { id: 'automation:fixture', kind: 'automation' },
+                scope: invocation.scope,
+                correlationId: invocation.correlationId,
+              }),
+              Effect.orDie,
+            )
+
+          return { runId: 'fixture-background' }
+        }),
+    }),
+  ]),
+})
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -704,6 +762,29 @@ describe('the subagents of each running turn', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
+        const reads = yield* Ref.make({ messages: 0, runs: 0 })
+        const counter = definePlugin({
+          id: 'fixture.fact-reads',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(messagesList).around({
+              name: 'count-messages-list',
+              wrap: next => input =>
+                Effect.andThen(
+                  Ref.update(reads, count => ({ ...count, messages: count.messages + 1 })),
+                  next(input),
+                ),
+            }),
+            contribute(runsGet).around({
+              name: 'count-runs-get',
+              wrap: next => input =>
+                Effect.andThen(
+                  Ref.update(reads, count => ({ ...count, runs: count.runs + 1 })),
+                  next(input),
+                ),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -754,7 +835,16 @@ describe('the subagents of each running turn', () => {
             assert.strictEqual(cli?.turnRunId, turn.runId, 'each row names the turn that started it, so it can open on its own')
 
             // Owner 2026-12-13: the context column's card lists them, each opening its own tab.
-            const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            const spans: Array<string> = []
+            const recording = Tracer.make({
+              span: options => {
+                spans.push(options.name)
+                return new Tracer.NativeSpan(options)
+              },
+            })
+            const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id }).pipe(Effect.provideService(Tracer.Tracer, recording))
+            // Owner 2026-12-17: threads.model per child read the coordinator's 10k messages each refresh and melted serve.
+            assert.notInclude(spans, 'op threads.model')
             assert.deepStrictEqual(
               column.rows.map(row => [row.name, row.mark, row.openKind, row.modelName]),
               [
@@ -833,7 +923,15 @@ describe('the subagents of each running turn', () => {
                 { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
               ],
             })
+            yield* Ref.set(reads, { messages: 0, runs: 0 })
             const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
+            // Owner 2026-12-18: the page's facts poll read the parent's messages and runs once per recent turn (≈90
+            // messages.list of 500 rows every 15 s) and grew serve past 1.5 GB. Two recent turns here: one read serves both.
+            assert.deepStrictEqual(
+              yield* Ref.get(reads),
+              { messages: 1, runs: 0 },
+              'a mirrored row reads its parent transcript once, whatever its recent turns',
+            )
             assert.deepInclude(working, { parent: thread.id, state: 'working', endedAt: null })
             assert.isNumber(working?.startedAt, 'a running subagent says since when')
             yield* kernel.invoke(messagesSend, {
@@ -847,7 +945,7 @@ describe('the subagents of each running turn', () => {
             assert.deepInclude(ended, { state: 'idle', startedAt: working?.startedAt ?? -1 })
             assert.isNumber(ended?.endedAt, 'a settled subagent says when it ended')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released)],
+          [holdFixture(released), counter],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held lead turn and one held subagent turn.
@@ -923,6 +1021,29 @@ describe('the Subagents card of a thread', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-card-' })
         const released = yield* Deferred.make<void>()
+        const runReads = yield* Ref.make<ReadonlyArray<string>>([])
+        const readGate = yield* Ref.make(Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>())
+        const countReads = definePlugin({
+          id: 'fixture.count-run-reads',
+          version: '1.0.0',
+          operations: [],
+          setup: Effect.succeed([
+            contribute(runsGet).around({
+              name: 'count',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  yield* Ref.update(runReads, ids => [...ids, input.runId])
+                  // Holds the first read open so concurrent callers arrive while it runs, as they do over the network.
+                  const held = yield* Ref.getAndSet(readGate, Option.none())
+                  if (Option.isSome(held)) {
+                    yield* Deferred.succeed(held.value.entered, undefined)
+                    yield* Deferred.await(held.value.release)
+                  }
+                  return yield* next(input)
+                }),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -963,9 +1084,32 @@ describe('the Subagents card of a thread', () => {
               card?.rows.map(row => row.label),
               ['held', 'quick'],
             )
+
+            // 2026-12-18: the card, its list and ui.contextCards re-read a busy coordinator every few seconds, each read
+            // asking runs.get of every child it ever had: serve spent its heap re-reading children that ended long ago.
+            yield* Ref.set(runReads, [])
+            const again = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.deepStrictEqual(again.rows, read.rows)
+            assert.deepStrictEqual(yield* Ref.get(runReads), [held.runId], 'a finished child is not read again: only the running one')
+            yield* Ref.set(runReads, [])
+            const entered = yield* Deferred.make<void>()
+            const release = yield* Deferred.make<void>()
+            yield* Ref.set(readGate, Option.some({ entered, release }))
+            const callers = yield* Effect.forkChild(
+              Effect.all(
+                Array.from({ length: 5 }, () => kernel.invoke(delegationThreadSubagents, { threadId: thread.id })),
+                { concurrency: 'unbounded' },
+              ),
+            )
+            yield* Deferred.await(entered)
+            yield* Effect.yieldNow
+            yield* Deferred.succeed(release, undefined)
+            const together = yield* Fiber.join(callers)
+            for (const answer of together) assert.deepStrictEqual(answer.rows, read.rows)
+            assert.deepStrictEqual(yield* Ref.get(runReads), [held.runId], 'five concurrent callers share one read')
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released)],
+          [holdFixture(released), countReads],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
@@ -1176,5 +1320,107 @@ describe('a delegated model picks its runtime', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
     15_000,
+  )
+})
+
+describe('a child whose turn ends while its work still runs', () => {
+  // 2026-12-17: Claude Code executors ended their turn with "Waiting on remote run …; its completion notice wakes me" while
+  // a background task ran, and the coordinator was told they completed.
+  it.live(
+    'is reported once as waiting on that work, then as completed when the work ends',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // The trigger supervisor runs only while its stream is read.
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'background child' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const reportWith = (heading: string) =>
+              kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => textOf(message).includes(heading)),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+                Effect.timeout('10 seconds'),
+              )
+            const resultsOf = (message: Message) =>
+              message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'delegation.results' ? [part.data] : []))
+
+            const waiting = yield* reportWith('### bg — waiting')
+            assert.include(textOf(waiting), 'Waiting on the background job')
+            assert.include(JSON.stringify(resultsOf(waiting)), '"state":"waiting"')
+            const [child] = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+            assert.deepInclude(child, { runId: 'fixture-background', reported: false }, 'the child follows the work that still runs')
+
+            yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
+            const done = yield* reportWith('### bg — completed')
+            assert.include(JSON.stringify(resultsOf(done)), '"state":"completed"')
+            const reports = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.filter(message => resultsOf(message).length > 0)
+            assert.lengthOf(reports, 2, 'told once that it waits, once that it finished')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [backgroundFixture],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
+})
+
+describe('a child nothing will wake', () => {
+  it.live(
+    'is reported once as stalled after the idle bound and wakes its coordinator; its later end still reports',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'stalled child' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const reportWith = (heading: string) =>
+              kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => textOf(message).includes(heading)),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+                Effect.timeout('10 seconds'),
+              )
+
+            // The work the child left waits on an event with no deadline: nothing is due to wake it.
+            const stalled = yield* reportWith('### bg — stalled (fixture.background waiting')
+            assert.include(JSON.stringify(stalled.parts.flatMap(part => (part._tag === 'Extension' ? [part.data] : []))), '"state":"stalled"')
+            // The woken turn answers like the first one did: its reply is the signal the wake ran.
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes('Background delegated.')),
+              Stream.take(2),
+              Stream.runDrain,
+              Effect.timeout('10 seconds'),
+            )
+            assert.lengthOf(yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id }), 2, 'the stall woke the coordinator once')
+            const stalls = (yield* kernel.invoke(messagesList, { thread: thread.id, limit: 50 })).messages.filter(message =>
+              textOf(message).includes('— stalled'),
+            )
+            assert.lengthOf(stalls, 1, 'a stall is reported once, however many sweeps see it')
+
+            yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
+            yield* reportWith('### bg — completed')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [backgroundFixture],
+          { stalledMinutes: 0.002 },
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
   )
 })

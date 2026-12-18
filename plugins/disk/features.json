@@ -39,7 +39,7 @@
     {
       "id": "panel",
       "title": "Storage panel",
-      "summary": "The volume bar with its warning floor, the threads ranked by what reclaiming them would free with a unique/shared bar, the shared stores, the unattributed folders and the receipt before a reclaim; each panel keeps its own sort and expanded row.",
+      "summary": "The volume bar with its warning floor, the threads ranked by what reclaiming them would free with a unique/shared bar, the shared stores, the unattributed folders and the receipt before a reclaim, one Reclaim all safe that confirms the total disk.preview deems safe; one breakdown toggle opens every row, and each panel keeps its own sort and toggle.",
       "surfaces": ["web"],
       "operations": ["disk.usage", "disk.preview", "disk.reclaim"],
       "settings": ["disk.liveWriteMs", "disk.staleAfterMs"],
@@ -53,7 +53,12 @@
         {
           "kind": "unit",
           "file": "plugins/disk/test/panel.effect.test.ts",
-          "test": "two panels keep their own sort and expanded row: changing one leaves the other alone"
+          "test": "two panels keep their own sort and breakdown toggle: changing one leaves the other alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/disk/test/panel.effect.test.ts",
+          "test": "reclaim all safe previews every shared store, confirms with the total, then reclaims only what the preview listed"
         },
         {
           "kind": "unit",

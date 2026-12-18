@@ -203,23 +203,92 @@ export interface Viewport {
   readonly height: number
 }
 
+/** A person's pick, or `auto`: portrait in a panel taller than it is wide (a sidebar, a phone), landscape otherwise. */
+export type OrientationChoice = 'auto' | Orientation
+export const resolveOrientation = (choice: OrientationChoice, viewport: Viewport): Orientation => {
+  if (choice !== 'auto') return choice
+  return viewport.height > viewport.width ? 'portrait' : 'landscape'
+}
+
 /** The camera that puts a world point at a fraction of the viewport. */
 export const centerOn = (orientation: Orientation, viewport: Viewport, point: Point, k: number, at: Point = [0.5, 0.5]): Camera => {
   const [ox, oy] = orient(orientation, point)
   return { k: clampZoom(k), x: viewport.width * at[0] - ox * k, y: viewport.height * at[1] - oy * k }
 }
 
-/** The camera that frames a world rectangle, leaving room for the labels past the newest tips. */
-export const frame = (orientation: Orientation, viewport: Viewport, bounds: Bounds, pad = 40, padEnd = 220): Camera => {
+/** Screen room, in pixels, kept between the map and each edge of the viewport. */
+export interface Margins {
+  readonly left: number
+  readonly right: number
+  readonly top: number
+  readonly bottom: number
+}
+
+const pad = 40
+/** The day ruler's band: the top 28 px in landscape, the left 124 px in portrait. */
+const rulerBand = { landscape: 28, portrait: 124 } as const
+/** Fit never magnifies past this: a map of one short branch reads at its natural size with main around it, not blown up. */
+export const fitCap = 1
+
+/**
+ * The margins Fit and the pan limits keep: room for the widest branch name on every side a name runs to, and the day
+ * ruler's band. Landscape names run along their ray, right and up or down; portrait names run level, left of a live tip
+ * and right of a parked one. For Fit one side never takes more than a third of the viewport; the pan limits take the
+ * whole name (`share: 1`), so a narrow panel too can be dragged until the outermost name shows.
+ */
+export const mapMargins = (input: {
+  readonly orientation: Orientation
+  readonly viewport: Viewport
+  readonly labelRoom: number
+  readonly share?: number
+}): Margins => {
+  const share = input.share ?? 1 / 3
+  const across = Math.min(input.labelRoom, input.viewport.width * share)
+  if (input.orientation === 'portrait') return { left: Math.max(across, rulerBand.portrait + 16), right: Math.max(pad, across), top: 60, bottom: pad }
+  const rise = Math.max(pad, Math.min(input.labelRoom * k45, input.viewport.height * share))
+  return { left: pad, right: Math.max(pad, across), top: Math.max(rise, rulerBand.landscape + 16), bottom: rise }
+}
+
+const marginsOf = (orientation: Orientation, viewport: Viewport) => mapMargins({ orientation, viewport, labelRoom: 220 })
+
+const screenBox = (orientation: Orientation, bounds: Bounds) => {
   const a = orient(orientation, [bounds.left, bounds.top])
   const b = orient(orientation, [bounds.right, bounds.bottom])
-  const [ox0, ox1, oy0, oy1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])]
-  const [padRight, padTop] = orientation === 'portrait' ? [pad, padEnd] : [padEnd, pad]
-  const k = clampZoom(Math.min((viewport.width - pad - padRight) / (ox1 - ox0 || 1), (viewport.height - padTop - pad) / (oy1 - oy0 || 1)))
+  return { x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y0: Math.min(a[1], b[1]), y1: Math.max(a[1], b[1]) }
+}
+
+/** The camera that frames a world rectangle inside the margins, centred, at no more than `fitCap`. */
+export const frame = (orientation: Orientation, viewport: Viewport, bounds: Bounds, margins: Margins = marginsOf(orientation, viewport)): Camera => {
+  const box = screenBox(orientation, bounds)
+  const [room, depth] = [viewport.width - margins.left - margins.right, viewport.height - margins.top - margins.bottom]
+  const k = clampZoom(Math.min(fitCap, room / (box.x1 - box.x0 || 1), depth / (box.y1 - box.y0 || 1)))
   return {
     k,
-    x: pad + (viewport.width - pad - padRight - (ox1 - ox0) * k) / 2 - ox0 * k,
-    y: padTop + (viewport.height - padTop - pad - (oy1 - oy0) * k) / 2 - oy0 * k,
+    x: margins.left + (room - (box.x1 - box.x0) * k) / 2 - box.x0 * k,
+    y: margins.top + (depth - (box.y1 - box.y0) * k) / 2 - box.y0 * k,
+  }
+}
+
+/**
+ * The camera held to the map: never zoomed out past Fit, and never panned so far that the map leaves the viewport. On
+ * an axis where the map fits, it stays inside the `reach` margins; on an axis where it overflows, it reaches them, so the
+ * outermost names still show. Fit's zoom comes from `margins`.
+ */
+export const clampCamera = (
+  orientation: Orientation,
+  viewport: Viewport,
+  bounds: Bounds,
+  camera: Camera,
+  margins: Margins = marginsOf(orientation, viewport),
+  reach: Margins = margins,
+): Camera => {
+  const box = screenBox(orientation, bounds)
+  const k = Math.max(camera.k, frame(orientation, viewport, bounds, margins).k)
+  const within = (value: number, one: number, other: number) => Math.min(Math.max(one, other), Math.max(Math.min(one, other), value))
+  return {
+    k,
+    x: within(camera.x, reach.left - box.x0 * k, viewport.width - reach.right - box.x1 * k),
+    y: within(camera.y, reach.top - box.y0 * k, viewport.height - reach.bottom - box.y1 * k),
   }
 }
 

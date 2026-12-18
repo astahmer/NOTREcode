@@ -1,21 +1,19 @@
 # land-line
 
-The lead's landing helper, versioned: it takes one finished line (a helper's stack, named by its tip **commit id**),
+The resolvers behind line staging. `landq.sh stage` ([`landing-staging.ts`](../../plugins/integration-queue/src/landing-staging.ts)) takes one finished line (a helper's stack, named by its tip **commit id**),
 puts it on today's `main@origin`, resolves the conflicts every line has, and hands it to the fleet lander.
 
 ```sh
-bash "$MAIN_CHECKOUT/tooling/land-line/land-line.sh" "$tip" "$bookmark"
+bash "$NOTRECODE_FLEET_DIR/landq.sh" stage "$tip" "$bookmark" [--repo <landing workspace>] [--forget-workspace <name>]
 ```
 
-Set `MAIN_CHECKOUT` to a stable checkout of main, `LAND_LINE_REPO` to the prepared landing workspace and
-`NOTRECODE_FLEET_DIR` to the queue folder. A personal wrapper sets these and any hooks, not a second copy of this
-script. Keep the script and its siblings together: `jj new` changes the landing workspace while they run. Update
-process probes to match `tooling/land-line/land-line.sh` before switching wrappers, between batches only.
+`--repo` (or `LAND_LINE_REPO`) names the prepared landing workspace; it defaults to the current folder. The scripts in
+this folder run from that workspace's own `tooling/land-line`: `jj new` changes the landing workspace while they run.
 
 ## What it does, in order
 
 1. **Refuses a bookmark as the tip.** Bookmarks move under you (editor extensions, other workspaces, a fixer's push);
-   a missing commit gets two retries for concurrent ref writes. The commit you named is pinned by a private `land-line-<bookmark>` bookmark that only this script's rewrites move, never followed by change id (a fixer's git rebase keeps jj's change-id header, so its copy of the line looks like the line's newest version).
+   a missing commit gets two retries for concurrent ref writes. The commit you named is pinned by a private `land-line-<bookmark>` bookmark that only staging's own rewrites move, never followed by change id (a fixer's git rebase keeps jj's change-id header, so its copy of the line looks like the line's newest version).
 2. **Forgets the helper's workspace only on request** (`--forget-workspace`), and only when its `@` is empty and no
    process has its folder as working directory (`lsof`). A helper that may still be resumed keeps its workspace
    (plan-and-delegate §10.3).
@@ -46,26 +44,12 @@ process probes to match `tooling/land-line/land-line.sh` before switching wrappe
    [`retake-main.sh`](../land-queue/retake-main.sh), which retakes every group `node --run captures:check` calls stale
    on main and pushes the pictures and stamps as one `test(web): retake … on main` commit.
 8. **Pushes** the tip as `<bookmark>` and **enqueues** it (`landq.sh enqueue`, [tooling/land-queue](../land-queue/README.md)),
-   then returns: it never waits on the lander. A detached follower waits for the entry's verdict, writes it to
-   `$NOTRECODE_FLEET_DIR/landq/follow-<seq>-<bookmark>.log` and runs `LAND_LINE_AFTER_LAND` or `LAND_LINE_ON_REFUSAL`. On
-   a refusal it also prints the size of main's **known reds** (`$NOTRECODE_FLEET_DIR/known-reds.txt`, see the
-   plan-and-delegate skill §11) so you can tell main's reds from the line's. `LAND_LINE_WAIT=1` blocks until the verdict.
+   through the same ledger intake as `landq.sh enqueue`, then returns: it never waits on the lander. `landq.sh wait <seq>`
+   blocks until the verdict.
 
-## Environment
+## Exit codes
 
-| Variable               | Meaning                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| `NOTRECODE_FLEET_DIR`  | required: the folder holding `landq.sh`, its `landq/` state and `land-queue.log`          |
-| `LAND_LINE_QUEUE`      | the queue script; defaults to `$NOTRECODE_FLEET_DIR/landq.sh`                             |
-| `LAND_LINE_WAIT`       | `1`: wait for the verdict instead of returning after the enqueue                          |
-| `LAND_LINE_REPO`       | the jj workspace to work in; defaults to the current one (`jj workspace root`)            |
-| `LAND_LINE_AFTER_LAND` | a shell command run after a `PUSHED` verdict (e.g. restart a live server on the new main) |
-| `LAND_LINE_ON_REFUSAL` | a shell command run after any other verdict, with `$B` set (e.g. fetch the gate logs)     |
-
-Machine names, addresses and paths live in those variables, never in this directory.
-
-Exit codes: 0 queued (or landed with `LAND_LINE_WAIT=1`), 1 bad tip, 2 conflicts left, 4 push refused or
-not enqueued, 5 the lander refused (`LAND_LINE_WAIT=1`), 64 usage.
+0 queued, 1 bad tip, 2 conflicts left, 4 push refused, 64 usage.
 
 ## One resolver, both sides
 
@@ -80,7 +64,7 @@ jj resolve --tool 'land-line' --config 'merge-tools.land-line.program="node"' \
   --config 'merge-tools.land-line.merge-args=["tooling/land-line/merge-tool.ts", "$base", "$left", "$right", "$output", "$path"]'
 ```
 
-Callers: intake (`land-line.sh` step 4 → [`resolve.ts`](resolve.ts), no manual resolve step), the lander's git rebase
+Callers: intake (`landq.sh stage` step 4 → [`resolve.ts`](resolve.ts), no manual resolve step), the lander's git rebase
 (`tooling/land-queue/land-git.sh` → [`merge-tool.ts`](merge-tool.ts)), and any person's rebase. `merge-tool.ts` keeps
 its argv and delegates, so the deployed lander copy keeps working.
 

@@ -1,6 +1,6 @@
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { connect, type ConnectionStatus, type TransportClient } from '@notrecode/transport/client'
-import { Clock, Duration, Effect, Exit, Layer, Scope, Stream, SynchronizedRef } from 'effect'
+import { type Cause, Clock, Duration, Effect, Exit, Layer, Scope, Stream, SynchronizedRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { type LinkStatus, WebServerFailure } from './contracts.ts'
 
@@ -9,8 +9,10 @@ interface LinkState {
   /** The client's own scope: closing it closes its socket. */
   readonly scope: Scope.Closeable | undefined
   readonly status: LinkStatus
-  /** When the last dial failed; a call inside `retryAfter` of it answers offline without dialing again. */
+  /** When the last dial or token read failed; a call inside `retryAfter` of it answers offline without trying again. */
   readonly failedAt: number | undefined
+  /** The token read that failed at `failedAt`, answered again inside the window so its re-pair hint is not lost. */
+  readonly tokenFailure: Cause.Cause<WebServerFailure> | undefined
   readonly lastSeenAt: number | null
 }
 
@@ -66,6 +68,7 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
           scope: undefined,
           status: 'unknown',
           failedAt: undefined,
+          tokenFailure: undefined,
           lastSeenAt: options.lastAnswered?.get(server.name) ?? null,
         }),
         state => [server.name, state] as const,
@@ -98,9 +101,14 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
       Effect.gen(function* () {
         if (current.client !== undefined && current.status !== 'offline') return [Exit.succeed(current.client), current] as const
         const now = yield* Clock.currentTimeMillis
-        if (current.failedAt !== undefined && now - current.failedAt < retryAfter) return [Exit.fail(offline(server, 'its last dial failed')), current] as const
+        if (current.failedAt !== undefined && now - current.failedAt < retryAfter)
+          return [
+            current.tokenFailure === undefined ? Exit.fail(offline(server, 'its last dial failed')) : Exit.failCause(current.tokenFailure),
+            current,
+          ] as const
         const token = yield* Effect.exit(options.tokenOf(server))
-        if (Exit.isFailure(token)) return [Exit.failCause(token.cause), current] as const
+        // A token that cannot be read stays unreadable until the server is paired again: leave it alone like a silent server.
+        if (Exit.isFailure(token)) return [Exit.failCause(token.cause), { ...current, failedAt: now, tokenFailure: token.cause }] as const
         // A client the server ended (a refused token) is replaced: its socket and status follower go with its scope.
         if (current.scope !== undefined) yield* Scope.close(current.scope, Exit.void)
         const child = yield* Scope.fork(scope)
@@ -113,12 +121,15 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
           yield* Scope.close(child, Exit.void)
           return [
             Exit.fail(offline(server, 'it did not answer')),
-            { client: undefined, scope: undefined, status: 'offline', failedAt: now, lastSeenAt: current.lastSeenAt },
+            { client: undefined, scope: undefined, status: 'offline', failedAt: now, tokenFailure: undefined, lastSeenAt: current.lastSeenAt },
           ] as const
         }
         yield* follow(state, dialed.value, child)
 
-        return [Exit.succeed(dialed.value), { client: dialed.value, scope: child, status: 'online', failedAt: undefined, lastSeenAt: now }] as const
+        return [
+          Exit.succeed(dialed.value),
+          { client: dialed.value, scope: child, status: 'online', failedAt: undefined, tokenFailure: undefined, lastSeenAt: now },
+        ] as const
       }),
     ).pipe(Effect.flatten)
 

@@ -8,11 +8,20 @@ import { ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host'
 import { editorById, editorLabels, EditorId } from './editors.ts'
 import { detectEditors, detectionKey, type FoundEditor } from './detect.ts'
-import { EditorNotFound, hostEditors, hostOpen, hostWhere, OpenRefused } from './contracts.ts'
-import { launchEditor } from './open.ts'
+import { EditorNotFound, hostEditors, hostOpen, hostOpenUrl, hostWhere, OpenRefused } from './contracts.ts'
+import { launchBrowser, launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
 import { folderName } from './folder-name.ts'
-import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener, whereCard, copyFolderCommand } from './ui-metadata.ts'
+import {
+  linksInDefaultBrowser,
+  openFileMenuItem,
+  openInEditorCommand,
+  openInEditorPicker,
+  openPathCommand,
+  openPathOpener,
+  whereCard,
+  copyFolderCommand,
+} from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -66,7 +75,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
   definePlugin({
     id: 'host-open',
     version: '0.1.0',
-    operations: [hostEditors, hostOpen, hostWhere],
+    operations: [hostEditors, hostOpen, hostOpenUrl, hostWhere],
     setup: Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -80,6 +89,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
         PATH: Option.getOrUndefined(yield* Config.option(Config.String('PATH'))),
         HOME: Option.getOrUndefined(yield* Config.option(Config.String('HOME'))),
       }
+      const browser = Option.getOrUndefined(yield* Config.option(Config.String('BROWSER')))
       const cacheMillis = options.cacheMillis ?? defaultCacheMillis
       const launchTimeoutMillis = options.launchTimeoutMillis ?? defaultLaunchTimeoutMillis
       const cache = yield* Ref.make<DetectionCache | undefined>(undefined)
@@ -176,6 +186,30 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
               return { editor: chosen, target: target.absolute }
             }).pipe(Effect.withSpan('editor open')),
         }),
+        contribute(hostOpenUrl).impl({
+          name: 'host-open-url',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const caller = (yield* CurrentInvocation).participant
+              if (!(yield* callerRootedAtOwner))
+                return yield* new OpenRefused({
+                  reason: 'remote-caller',
+                  message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no browser opens for it`,
+                  hint: 'Open the address in the browser of the machine you are reading this on.',
+                })
+              // An address can carry data out, and this browser holds the person's sessions: an agent has its own (`browser.*`).
+              if (caller.kind !== 'human')
+                return yield* new OpenRefused({
+                  reason: 'not-a-person',
+                  message: `${caller.kind} caller ${caller.id} may not open an address in the person's own browser`,
+                  hint: 'Give the person the address as a link, or open it in the thread browser (`browser.navigate`).',
+                })
+              const url = yield* launchBrowser({ spawner, url: input.url, platform, browser, timeoutMillis: launchTimeoutMillis })
+
+              return { url }
+            }).pipe(Effect.withSpan('url open')),
+        }),
         contribute(hostWhere).impl({
           name: 'host-where',
           strength: 'default',
@@ -197,7 +231,16 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
         }),
         contributeUi({
           plugin: 'host-open',
-          entries: [openInEditorPicker, openInEditorCommand, openPathCommand, openPathOpener, openFileMenuItem, whereCard, copyFolderCommand],
+          entries: [
+            openInEditorPicker,
+            openInEditorCommand,
+            openPathCommand,
+            openPathOpener,
+            openFileMenuItem,
+            whereCard,
+            copyFolderCommand,
+            ...(options.linksInDefaultBrowser === false ? [] : [linksInDefaultBrowser]),
+          ],
         }),
       ]
     }),

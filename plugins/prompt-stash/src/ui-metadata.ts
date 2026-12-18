@@ -15,6 +15,7 @@ export const promptsPanel = {
   plugin: 'prompt-stash',
   id: 'prompts',
   title: 'Prompts',
+  category: 'agents',
   description: 'Prompts you saved to send again.',
   // A name from the page's own outline set (`@notrecode/web-plugin/icons`); an unknown one draws no glyph.
   // The bookmark its own "Saved prompts…" command draws, so the library reads as the saved prompts it holds.

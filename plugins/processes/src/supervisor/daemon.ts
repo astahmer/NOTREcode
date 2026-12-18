@@ -231,7 +231,7 @@ const sweepControl = Effect.fn('sweep control')(function* (fs: FileSystem.FileSy
   )
 })
 
-const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: ReturnType<typeof supervisorControl>) =>
+const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: ReturnType<typeof supervisorControl>, idleExitMs: number) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -243,6 +243,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const shutdown = yield* Deferred.make<void>()
     const lastSweep = yield* Ref.make(0)
     const startedAt = yield* Clock.currentTimeMillis
+    const lastActivity = yield* Ref.make(startedAt)
     const log = (line: string) => appendLine(fs, paths.daemonLog, line)
     /**
      * A record the supervisor could not write is still something the caller has to know about, and the supervisor has no
@@ -560,6 +561,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     const handleFile = (entry: string) =>
       Effect.gen(function* () {
         const id = entry.slice(0, -'.req'.length)
+        yield* Ref.set(lastActivity, yield* Clock.currentTimeMillis)
         const text = yield* fs.readFileString(paths.request(id)).pipe(Effect.orElseSucceed((): string | undefined => undefined))
         if (text === undefined) return
         const decoded = yield* Effect.exit(decodeInput(WireRequest, text))
@@ -596,6 +598,18 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
       return []
     })
 
+    /**
+     * Nothing outlives its owner. The supervisor cannot tell a serve that stopped from one that restarts (a handover keeps
+     * it on purpose), but one that keeps nothing running and hears from nobody has no owner left: a caller spawns a new one.
+     */
+    const stopWhenIdle = (at: number) =>
+      Effect.gen(function* () {
+        const running = yield* registry.countRunning().pipe(Effect.orElseSucceed(() => 1))
+        if (running > 0) return yield* Ref.set(lastActivity, at)
+        yield* log(`idle for ${idleExitMs} ms with nothing running: stopping`).pipe(Effect.ignore)
+        yield* Deferred.succeed(shutdown, undefined)
+      })
+
     const poll: Effect.Effect<void, never, Env> = Effect.gen(function* () {
       const entries = yield* controlEntries
       const requests = entries.filter(entry => entry.endsWith('.req')).sort()
@@ -612,6 +626,7 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           yield* Deferred.succeed(shutdown, undefined)
         }
       }
+      if (at - (yield* Ref.get(lastActivity)) > idleExitMs) yield* stopWhenIdle(at)
       yield* Effect.sleep(Duration.millis(pollMs))
     })
 
@@ -633,15 +648,23 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
     yield* Effect.raceFirst(Effect.forever(poll), Deferred.await(shutdown))
   }).pipe(Effect.withSpan('processes supervise'))
 
-/** The supervisor's only flag: `--home <NOTRECODE_HOME>`. */
-const homeFlag = (argv: ReadonlyArray<string>): string | undefined => {
-  const index = argv.indexOf('--home')
+const flag = (argv: ReadonlyArray<string>, name: string): string | undefined => {
+  const index = argv.indexOf(name)
   return index === -1 ? undefined : argv[index + 1]
+}
+
+const defaultIdleExitMs = 10 * 60 * 1_000
+
+/** `--idle-exit-ms <n>`: how long the supervisor waits with nothing running and no request before it stops. */
+const idleExitFlag = (argv: ReadonlyArray<string>): number => {
+  const value = Number(flag(argv, '--idle-exit-ms'))
+  return Number.isInteger(value) && value > 0 ? value : defaultIdleExitMs
 }
 
 const program = Effect.gen(function* () {
   const base = yield* Layer.build(NodeServices.layer)
-  const home = homeFlag(yield* Context.get(base, Stdio.Stdio).args)
+  const argv = yield* Context.get(base, Stdio.Stdio).args
+  const home = flag(argv, '--home')
   if (home === undefined)
     return yield* Effect.fail(
       new SupervisorStartFailed({
@@ -662,7 +685,7 @@ const program = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => releaseLock(fs, paths, control))
   const sqlite = yield* Layer.build(SqlitePlatform.open({ filename: paths.database }))
   const registry = makeRegistry(Context.get(sqlite, SqlClient.SqlClient))
-  const supervising = supervisorProgram(paths, registry, control).pipe(Effect.provide(base), Effect.provide(sqlite))
+  const supervising = supervisorProgram(paths, registry, control, idleExitFlag(argv)).pipe(Effect.provide(base), Effect.provide(sqlite))
   // A supervisor a test run started goes with that run, even one killed before its finalizers ran (`testOwnerLoss`).
   return yield* Option.match(yield* testOwnerLoss, { onNone: () => supervising, onSome: loss => Effect.raceFirst(supervising, loss) })
 })

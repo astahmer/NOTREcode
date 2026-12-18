@@ -128,3 +128,23 @@ describe('policy', () => {
     )
   })
 })
+
+// Owner 2026-12-18: who needs approval moved out of its own panel; the installation default is a Settings choice
+// (`members.defaultApprovals`) and a thread's own choice, made in Share, still wins.
+describe('who needs approval falls back to the installation default', () => {
+  const thread = { id: 't1', project: null, createdBy: 'ana' }
+  const options = { snapshot, subject: 'ben', installationOwners: new Set(['root']), thread, defaultVisibility: 'shared' as const }
+
+  it('a thread nobody chose for follows members.defaultApprovals', () => {
+    assert.strictEqual(Policy.approvalPolicyOf(options), 'everyone')
+    assert.strictEqual(Policy.approvalPolicyOf({ ...options, defaultApprovals: 'nobody' }), 'nobody')
+    assert.isTrue(Policy.asksApproval(options))
+    assert.isFalse(Policy.asksApproval({ ...options, defaultApprovals: 'nobody' }))
+  })
+
+  it('a thread that chose keeps its choice over the default', () => {
+    const chosen = { ...snapshot, threads: new Map([['t1', { visibility: 'shared' as const, grants: [], approvals: 'everyone' as const }]]) }
+    assert.strictEqual(Policy.approvalPolicyOf({ ...options, snapshot: chosen, defaultApprovals: 'nobody' }), 'everyone')
+    assert.isTrue(Policy.asksApproval({ ...options, snapshot: chosen, defaultApprovals: 'nobody' }))
+  })
+})

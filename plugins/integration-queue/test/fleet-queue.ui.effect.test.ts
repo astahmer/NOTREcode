@@ -105,11 +105,11 @@ const historyRefused: LandingHistoryRow = {
     'NOT_PUSHED gate=tests first=reds new=2; first new: packages/web-plugin/test/panel.system.test.ts > Panel parts > header count is the queue depth, not the history',
 }
 
-const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = []) =>
+const opened = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow> = [], landed: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(LandingFleetNoDeps, { source: 'fleet' })
 
-    return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history], threads: null, now }))
+    return s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [...entries], history: [...history], threads: null, now, landed: [...landed] }))
   })
 
 const row = (bookmark: string) => Locator.attr('data-fleet-row', bookmark)
@@ -485,10 +485,8 @@ describe('Fleet landing queue panel', () => {
       const requeued = entry({ position: 1, id: '', bookmark: 'l-hot-default', status: 'queued' })
       const s = yield* opened([requeued], [hostFailed])
       s.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-verdict'))).toHaveText('#1')
-      assert.deepStrictEqual(
-        s.all(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-attempt'))).map(node => node.attrs?.['data-fleet-attempt']),
-        ['host-failed', 'queued'],
-      )
+      // The machine failure is not an attempt of the branch: the row has one attempt, so no marks.
+      s.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-attempts'))).toBeAbsent()
       const settled = yield* opened([], [hostFailed, historyRefused])
       settled.expect(Locator.inside(row('l-hot-default'), Locator.attr('data-fleet-verdict'))).toHaveText('Machine failed')
       settled.expect(Locator.attr('data-fleet-check', 'l-hot-default')).toHaveText('lander mac-1 answered nothing (ssh 255)')
@@ -498,6 +496,51 @@ describe('Fleet landing queue panel', () => {
       const glyph = (bookmark: string) => settled.get(Locator.inside(row(bookmark), Locator.attr('data-fleet-glyph')))?.attrs?.['class'] ?? ''
       assert.include(glyph('l-hot-default'), panelIcons.box)
       assert.notInclude(glyph('l-hot-default'), panelIcons.xCircle)
+    }),
+  )
+
+  it.effect('scene: a machine failure after a refusal leaves the row refused, with only the real attempts', () =>
+    Effect.gen(function* () {
+      const hostFailed: LandingHistoryRow = {
+        ...historyRefused,
+        n: 9,
+        at: '2026-12-08 22:40:00',
+        verdict: 'host-failed',
+        gate: null,
+        reds: [],
+        firstRed: null,
+        detail: 'ssh 255',
+      }
+      const s = yield* opened([], [hostFailed, historyRefused])
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Refused')
+      s.expect(Locator.attr('data-fleet-check', 'l-r124-delta')).toHaveText(/^tests failed/u)
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-attempts'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a refused line main already holds leaves Needs attention and reads On main', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([], [historyRefused], ['l-r124-delta'])
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
+      s.expect(Locator.attr('data-fleet-group', 'recent')).toHaveText('Recent1')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('On main')
+      s.expect(Locator.attr('data-fleet-check', 'l-r124-delta')).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a section folds shut and opens again, each panel keeping its own folds', () =>
+    Effect.gen(function* () {
+      const s = yield* opened([gamma, alpha, beta], [historyRefused])
+      const other = yield* opened([gamma, alpha, beta], [historyRefused])
+      s.expect(Locator.attr('data-fleet-group-toggle', 'next')).toHaveAttribute('aria-expanded', 'true')
+      s.click(Locator.attr('data-fleet-group-toggle', 'next'))
+      s.expect(Locator.attr('data-fleet-group-toggle', 'next')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-fleet-group', 'next')).toHaveText('Next2')
+      assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-delta'])
+      assert.deepStrictEqual(order(other), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-delta'])
+      s.click(Locator.attr('data-fleet-group-toggle', 'next'))
+      assert.deepStrictEqual(order(s), ['l-r124-alpha', 'l-r124-hmrb56', 'l-r124-boardcli', 'l-r124-delta'])
     }),
   )
 

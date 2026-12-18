@@ -11,7 +11,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { workspacesGet } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry } from '../src/contracts.ts'
+import { integrationsCancel, integrationsDismiss, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 
 const alice = human('alice')
@@ -96,6 +96,36 @@ describe('integrations.move and integrations.retry', () => {
         assert.notStrictEqual(again.id, first.id)
         assert.deepInclude(again, { thread: 't-a', status: 'queued', description: 'Fix the login redirect' })
         assert.deepStrictEqual(yield* lineOf(kernel), ['t-a'])
+      }),
+    ),
+  )
+
+  it.live('dismiss takes a thread’s settled entries off the undismissed list, keeps them listed, and a new enqueue dismisses them too', () =>
+    withQueue(kernel =>
+      Effect.gen(function* () {
+        const undismissed = (thread: string) =>
+          Effect.map(kernel.invoke(integrationsList, { thread, dismissed: false }), entries => entries.map(entry => entry.status))
+        const first = yield* kernel.invoke(integrationsEnqueue, { thread: 't-a' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(yield* kernel.invoke(integrationsDismiss, { thread: 't-a' }).pipe(withInvocation(alice)), [], 'an entry in flight stays')
+        yield* kernel.invoke(integrationsCancel, { id: first.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(yield* undismissed('t-a'), ['cancelled'])
+
+        const dismissed = yield* kernel.invoke(integrationsDismiss, { thread: 't-a' }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          dismissed.map(entry => entry.id),
+          [first.id],
+        )
+        assert.deepStrictEqual(yield* undismissed('t-a'), [])
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(integrationsList, { thread: 't-a' })).map(entry => entry.id),
+          [first.id],
+          'history keeps it',
+        )
+
+        const second = yield* kernel.invoke(integrationsEnqueue, { thread: 't-b' }).pipe(withInvocation(alice))
+        yield* kernel.invoke(integrationsCancel, { id: second.id }).pipe(withInvocation(alice))
+        yield* kernel.invoke(integrationsRetry, { id: second.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(yield* undismissed('t-b'), ['queued'], 'the retry supersedes the cancelled entry')
       }),
     ),
   )

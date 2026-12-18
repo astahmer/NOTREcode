@@ -92,17 +92,16 @@ describe('web: owner round 13, the four small answers', () => {
     )
 
     it.effect(
-      'a pane under 22rem folds the folder chip into ⋯ and keeps the model chip’s icon with a short name',
+      'a new thread keeps its folder chip in the start bar at every width, and a pane under 22rem keeps the model chip’s icon with a short name',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession('[]')
           yield* prepare(paths)
           const wide = yield* open(desktop)
           yield* seeVisible(wide, '[data-project-chip]', 20_000)
-          yield* Effect.promise(() => wide.locator('[id$="composer-more"]').first().click())
-          yield* seeVisible(wide, '[data-composer-more]')
-          assert.strictEqual(yield* Effect.promise(() => wide.locator('[data-more-entry="page:folder"]').count()), 0, 'a wide pane keeps its chip')
-          yield* Effect.promise(() => wide.keyboard.press('Escape'))
+          // A new thread's ⋯ with nothing in it is not drawn (owner, 2026-12-16).
+          yield* Effect.promise(() => wide.locator('[data-project-chip]').first().waitFor({ state: 'visible', timeout: 20_000 }))
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('[id$="composer-more"]').count()), 0, 'no empty ⋯')
 
           for (const [viewport, name] of [
             [tight, 'tight'],
@@ -112,7 +111,9 @@ describe('web: owner round 13, the four small answers', () => {
             yield* seeVisible(page, '[data-part="composer-bar"]', 20_000)
             yield* Effect.promise(() => page.locator('[data-project-chip]').first().waitFor({ state: 'attached', timeout: 20_000 }))
             const folded = !(yield* shown(page, '[data-project-chip]'))
-            assert.strictEqual(folded, viewport === tight, `${name}: the folder chip folds only under 22rem`)
+            assert.isFalse(folded, `${name}: the start bar keeps the folder chip in sight`)
+            // The model chip draws once the models load, after the folder chip: read it only once it is there.
+            yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().waitFor({ state: 'attached', timeout: 20_000 }))
             const label = yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().isVisible())
             assert.strictEqual(label, viewport === tight, `${name}: the short name swaps in only under 22rem`)
             if (viewport === tight) {
@@ -123,9 +124,6 @@ describe('web: owner round 13, the four small answers', () => {
             }
             yield* paths.shoot(page, `small-r13/composer-${name}-01-bar.png`)
             if (viewport !== tight) continue
-            yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
-            yield* seeVisible(page, '[data-more-entry="page:folder"]')
-            yield* paths.shoot(page, `small-r13/composer-${name}-02-menu.png`)
             const short = yield* Effect.promise(() =>
               page
                 .locator('[data-part="chip-short"]')
@@ -133,7 +131,7 @@ describe('web: owner round 13, the four small answers', () => {
                 .evaluate(element => element.scrollWidth <= element.clientWidth),
             )
             assert.isTrue(short, 'the short name is drawn whole beside the plugins’ chips')
-            yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
+            yield* Effect.promise(() => page.locator('[data-part="start-bar-row"] [data-project-chip]').click())
             yield* seeVisible(page, '[data-project-picker="choose"]')
             yield* paths.shoot(page, `small-r13/composer-${name}-03-folder.png`)
           }

@@ -9,7 +9,7 @@ import { openSession, openThreads, platform, seeText, type Viewport } from '@not
  * (eight at most) that take a thread. Fork leads and Archive sits last (council r3: destructive last, never preselected);
  * each opens its own form with the thread
  * filled in, and the form's Run is what writes. Escape goes back one level. ⌘K on the row lists all of them above
- * Everything; a phone's long press opens the same actions as a sheet. Evidence lands under
+ * Everything; a phone's long press on a thread row opens the row's own menu. Evidence lands under
  * `artifacts/poc-2026-12-05/row-action-panel/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
@@ -143,22 +143,18 @@ describe('a row action panel', () => {
           yield* press(page, 'Escape')
           yield* wait(page, '#palette', 'detached')
 
-          // A phone has no Mod+.: a finger resting on the row opens the same actions, as a sheet from the bottom.
+          // A phone has no Mod+.: a finger resting on a thread row opens the row's own menu (Pin, Done, Snooze, then More
+          // with Archive and Fork), hung under the row, since the row draws no ⋯ there.
           const mobile = yield* open(phone)
           yield* openThreads(mobile, phone)
           const title = mobile.locator('#threads [data-thread]').first()
           const box = yield* Effect.promise(() => title.boundingBox())
           const at = { clientX: (box?.x ?? 0) + 40, clientY: (box?.y ?? 0) + 12, pointerType: 'touch', bubbles: true, isPrimary: true }
           yield* Effect.promise(() => title.dispatchEvent('pointerdown', at))
-          yield* wait(mobile, '#palette[data-object="thread"]')
+          yield* wait(mobile, '#thread-row-menu [data-row-menu-item="done"]')
           yield* Effect.promise(() => title.dispatchEvent('pointerup', at))
-          yield* wait(mobile, '[data-value="object:threads.archive"]')
-          const sheet = yield* Effect.promise(() => mobile.locator('#palette').boundingBox())
-          assert.isTrue((sheet?.y ?? 0) + (sheet?.height ?? 0) >= phone.height - 16, 'the sheet sits on the bottom edge')
-          const phoneKeys = yield* optionKeys(mobile)
-          assert.strictEqual(phoneKeys[0], 'object:threads.fork', 'Fork leads on a phone too')
-          assert.strictEqual(phoneKeys.at(-1), 'object:threads.archive', 'and Archive stays last')
-          yield* paths.shoot(mobile, `${shots}/phone-01-long-press-sheet.png`)
+          assert.isFalse(yield* Effect.promise(() => mobile.locator('#palette').isVisible()), 'the row menu, not the sheet of operations')
+          yield* paths.shoot(mobile, `${shots}/phone-01-long-press-menu.png`)
 
           yield* Effect.promise(() => mobile.close())
           yield* Effect.promise(() => page.close())

@@ -100,7 +100,7 @@ describe('the launcher', () => {
       s.expectExact(Refine.make())
       s.expect(Locator.attr('data-launcher-skeleton')).toBeAbsent()
       s.expect(Locator.attr('data-launcher-view', 'vcs-history')).toExist()
-      s.resolve(Refine, LauncherMessage.Refined({ off: ['workspace'], counts: [{ kind: 'usage', count: 4 }] }))
+      s.resolve(Refine, LauncherMessage.Refined({ off: ['workspace'], counts: [{ kind: 'usage', count: 4, tone: 'accent' }] }))
       s.expect(Locator.attr('data-launcher-view', 'vcs-history')).toBeAbsent()
       s.expect(Locator.attr('data-launcher-count', 'usage')).toHaveText('4')
     }),

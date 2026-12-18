@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Clock, Console, Effect, Runtime, Schema, Stream } from 'effect'
+import { Array, Clock, Console, Effect, FileSystem, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -89,19 +89,46 @@ const summaryLine = (outcomes: ReadonlyArray<StepOutcome>): string => {
     : `lint: ${red.length} of ${outcomes.length} steps red: ${red.join(', ')}. Each red step's own findings are above; fix them all before landing.`
 }
 
-export const LintAll = { steps, runAll, summaryLine }
-
 class LintStepsRed extends Schema.TaggedError<LintStepsRed>()('LintStepsRed', { message: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 1
   override readonly [Runtime.errorReported] = false
 }
 
+/**
+ * The landing gate's narrowing (`tooling/land-queue/gate-steps.ts`): `names` keeps only those steps and `files` hands
+ * oxlint those paths instead of the tree. A changed file oxlint ignores reads 0 files and is green, so a scoped oxlint
+ * drops the read-nothing guard. Neither given is every step over the whole tree.
+ */
+const selectSteps = (input: { readonly names: ReadonlyArray<string> | undefined; readonly files: ReadonlyArray<string> }): ReadonlyArray<LintStep> =>
+  steps
+    .filter(step => input.names === undefined || input.names.includes(step.name))
+    .map(step => (step.name === 'oxlint' && input.files.length > 0 ? { ...step, command: [...step.command, ...input.files], mustReadFiles: false } : step))
+
+export const LintAll = { steps, runAll, summaryLine, selectSteps }
+
+/** `--steps <a,b>` and `--oxlint-files <file>` (one path per line). */
+const stepsFromArgs = Effect.fn('lint steps select')(function* (args: ReadonlyArray<string>) {
+  const fs = yield* FileSystem.FileSystem
+  const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+  const listed = value('--oxlint-files')
+  const files = listed === undefined ? [] : (yield* fs.readFileString(listed)).split('\n').filter(file => file.trim() !== '')
+
+  return selectSteps({
+    names: value('--steps')
+      ?.split(',')
+      .filter(name => name !== ''),
+    files,
+  })
+})
+
 const program = Effect.gen(function* () {
-  const outcomes = yield* runAll({ steps, concurrency: 3 })
+  const outcomes = yield* runAll({ steps: yield* stepsFromArgs(yield* (yield* Stdio.Stdio).args), concurrency: 3 })
   for (const outcome of outcomes) {
     if (outcome.stdout.trim() !== '') yield* Console.log(outcome.stdout.trimEnd())
     if (outcome.stderr.trim() !== '') yield* Console.error(outcome.stderr.trimEnd())
   }
+  // Each step's seconds, so a gate log says which step a narrowing would save (tooling/land-queue/gate-steps.ts).
+  yield* Console.log(`lint steps: ${outcomes.map(outcome => `${outcome.name} ${(outcome.millis / 1000).toFixed(1)} s`).join(', ')}`)
   const summary = summaryLine(outcomes)
   if (outcomes.every(outcome => outcome.code === 0)) return yield* Console.log(summary)
   yield* Console.error(summary)

@@ -8,6 +8,7 @@ export const approvalModePanel = {
   plugin: 'tools-core',
   id: 'approval-mode',
   title: 'Approval mode',
+  category: 'people',
   icon: 'check',
   multiple: true,
   params: ['threadId'],
@@ -24,7 +25,9 @@ export const filesPanel = {
   _tag: 'PanelKind',
   plugin: 'tools-core',
   id: 'files',
+  workSurface: true,
   title: 'Files',
+  category: 'code',
   icon: 'folder',
   multiple: true,
   // A viewer and editor: it takes the pane's width so lines and diffs stay whole.

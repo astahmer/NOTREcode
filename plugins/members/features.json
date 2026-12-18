@@ -53,8 +53,8 @@
     {
       "id": "agent-approvals",
       "title": "Who must approve agent changes in a shared thread",
-      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's Who needs approval setting: everyone but the owner (the default, D39), people who cannot approve, or nobody. A person who manages the thread picks it in that thread panel (Share links to it) or with threads.approvals.set; Nobody asks first; an agent never can.",
-      "surfaces": ["web", "agent", "mcp", "server"],
+      "summary": "The person who shares a thread keeps full access, as locally; an agent's file edit or command in a turn someone else started asks first, by the thread's Who needs approval setting: everyone but the owner (the default, D39), people who cannot approve, or nobody. A person who manages the thread picks it in the Share dialog's foot or with threads.approvals.set, and members.defaultApprovals in Settings sets it for threads nobody chose for; Nobody asks first; an agent never can.",
+      "surfaces": ["agent", "mcp", "server"],
       "operations": ["threads.approvals.set"],
       "proof": [
         {
@@ -74,22 +74,15 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/members/test/approvals-panel.effect.test.ts",
-          "test": "a manager sees the default, everyone but the owner, and picks another; Nobody asks first"
+          "file": "plugins/members/test/policy.test.ts",
+          "test": "a thread nobody chose for follows members.defaultApprovals"
         },
         {
           "kind": "screenshot",
           "desktop": "plugins/members/artifacts/desktop-03-nobody.png",
           "phone": "plugins/members/artifacts/phone-02-waiting.png"
         }
-      ],
-      "evidence": {
-        "web": {
-          "scenes": ["members-populated", "members-phone"],
-          "screenshots": ["plugins/members/artifacts/desktop-03-nobody.png", "plugins/members/artifacts/phone-02-waiting.png"],
-          "recordings": []
-        }
-      }
+      ]
     },
     {
       "id": "roles-and-threads",

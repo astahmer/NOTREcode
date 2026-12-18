@@ -7,7 +7,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWatch } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { vibeProtocol } from '../src/index.ts'
@@ -206,6 +206,69 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
 })
 
 describe('a turn whose CLI never started', () => {
+  /**
+   * 2026-12-17, six times on the live server: `notre ops run agent.run` without `wait` returned, its process exited and
+   * took the drive with it between the dispatch and the launch; recovery redrove the run and failed it as "dispatched …
+   * but its CLI never started", leaving the person to Retry by hand.
+   */
+  live('a drive lost between its dispatch and its launch is redriven into a turn that runs, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const runId = WallClock.randomId()
+      const held = yield* Deferred.make<void>()
+      const fired = yield* Ref.make(false)
+      // The lever: the launch reads the run record back first; the first drive stops there once, intent written, no launch.
+      // Both lifetimes load it, so the redrive runs on the plugins the run was pinned to.
+      const holdBeforeLaunch = definePlugin({
+        id: 'fixture-hold-before-launch',
+        version: '1.0.0',
+        operations: [],
+        setup: Effect.succeed([
+          contribute(runsRecord).finalize({
+            name: 'hold-before-launch',
+            map: output =>
+              Effect.gen(function* () {
+                const names = output.entries.map(entry => entry.name)
+                if (!names.includes('external-intent') || names.includes('external-launch') || (yield* Ref.getAndSet(fired, true))) return output
+                yield* Deferred.succeed(held, undefined)
+
+                return yield* Effect.never
+              }),
+          }),
+        ]),
+      })
+
+      const lost = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, plugins: [holdBeforeLaunch] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'lost before launch' })
+          yield* post(thread.id, 'read the readme')
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true, runId }))
+          yield* Deferred.await(held)
+          yield* Fiber.interrupt(drive)
+
+          return { threadId: thread.id }
+        }),
+      )
+
+      const redriven = yield* session(
+        { ...dirs, mode: 'claude', keepers: true, plugins: [holdBeforeLaunch] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsResume, { runId })
+          const done = yield* settled(runId)
+
+          return { done, record: yield* kernel.invoke(runsRecord, { runId }), messages: yield* messagesOf(lost.threadId) }
+        }),
+      )
+      assert.strictEqual(redriven.done.state, 'completed', redriven.done.reason ?? '')
+      const names = redriven.record.entries.map(entry => entry.name)
+      assert.include(names, 'external-launch', 'the redrive launched the CLI')
+      assert.strictEqual(countOf(textOf(redriven.messages), 'prompt:read the readme'), 1, 'the CLI answered the pending message once')
+    }),
+  )
+
   live('Retry starts it again as a new run on the same thread, instead of refusing on its own dispatch', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

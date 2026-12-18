@@ -11,6 +11,7 @@ export const spacesPanel = {
   plugin: 'spaces',
   id: 'spaces',
   title: 'Spaces',
+  category: 'work',
   description: 'Shared pages a team keeps on the host.',
   icon: 'archive',
   multiple: true,

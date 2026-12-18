@@ -2,18 +2,20 @@
 
 Status (user, 2026-11-26; evidence in §1):
 
-| Decision                                                                                 | Tag                                                                 |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| The web UI is Effect UI (`@effect/ui`, `@effect/ui-kit`), as a plugin                    | `DECIDED`                                                           |
-| Migration is strangler-style; an Effect UI view inside a Foldkit page is an island       | `DECIDED` as the transition                                         |
-| End state: the whole web shell is Effect UI, Foldkit removed                             | `DECIDED` (phase 4)                                                 |
-| Plugin UI API: a `Module` body exports an Effect UI component                            | `DECIDED` (phase 2, built)                                          |
-| During phases 2–3 a plugin reload may blank a dock panel body until the next one is live | `DECIDED` (owner, 2026-11-29), make-before-break returns in phase 4 |
-| The TUI keeps our renderer (own cell-grid renderer on `effect/Terminal`)                 | `DECIDED` (2026-11-26, spike)                                       |
-| Effect UI's own terminal target (OpenTUI)                                                | `REJECTED` (2026-11-26, final)                                      |
-| Effect UI components on our own `Canvas` renderer (`Host`)                               | `CANDIDATE`, three gates (§6)                                       |
-| The plugin UI API has one version; no backward compatibility before the first release    | `DECIDED` (owner, 2026-11-30)                                       |
-| Shared components declare kit examples beside them; the `ui-kit` panel lists them        | `DECIDED` 2026-12-06 (owner round 41, plugins/ui-kit/README.md)     |
+| Decision                                                                                                                | Tag                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| The web UI is Effect UI (`@effect/ui`, `@effect/ui-kit`), as a plugin                                                   | `DECIDED`                                                                         |
+| Migration is strangler-style; an Effect UI view inside a Foldkit page is an island                                      | `DECIDED` as the transition                                                       |
+| End state: the whole web shell is Effect UI, Foldkit removed                                                            | `DECIDED` (phase 4)                                                               |
+| Plugin UI API: a `Module` body exports an Effect UI component                                                           | `DECIDED` (phase 2, built)                                                        |
+| During phases 2–3 a plugin reload may blank a dock panel body until the next one is live                                | `DECIDED` (owner, 2026-11-29), make-before-break returns in phase 4               |
+| The TUI keeps our renderer (own cell-grid renderer on `effect/Terminal`)                                                | `DECIDED` (2026-11-26, spike)                                                     |
+| Effect UI's own terminal target (OpenTUI)                                                                               | `REJECTED` (2026-11-26, final)                                                    |
+| Effect UI components on our own `Canvas` renderer (`Host`)                                                              | `CANDIDATE`, three gates (§6)                                                     |
+| The plugin UI API has one version; no backward compatibility before the first release                                   | `DECIDED` (owner, 2026-11-30)                                                     |
+| Shared components declare kit examples beside them; the `ui-kit` panel lists them                                       | `DECIDED` 2026-12-06 (owner round 41, plugins/ui-kit/README.md)                   |
+| Settings holds configuration only; a view you work in is a panel and Settings links to it (`opens`), never draws a copy | `DECIDED` (owner, 2026-12-17): Secrets, Usage, Traces moved; the rest in plans/31 |
+| A table folds into stacked cards below the `paneTable` container width (52rem), not only on a phone                     | `DECIDED` (owner, 2026-12-17): Leftovers and Storage                              |
 
 Islands are transitional, not the destination: each phase moves one view, and phase 4 replaces the shell root, so the
 end state is a full Effect UI shell. The TUI question is settled for now: the 2026-11-26 spike measured both terminals,

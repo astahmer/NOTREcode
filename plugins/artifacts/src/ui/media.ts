@@ -80,6 +80,8 @@ export const MediaMessage = UiSchema.TaggedEnum({
   CopySettled: { copied: Schema.Boolean },
   Scrubbed: { day: Schema.String },
   Thumbs: { read: Schema.Record(Schema.String, Schema.String), failed: Schema.Record(Schema.String, Schema.String) },
+  /** Re-signed read handles the browser has decoded: each tile swaps to its new address with the picture already drawn. */
+  Decoded: { swaps: Schema.Record(Schema.String, Schema.String) },
   Refreshed: {},
   Settled: {},
   /** Take one card out of this panel's list (`thread\nuri`): a file that cannot be read stays out until its link is gone. */
@@ -234,11 +236,48 @@ const inlined = (item: MediaItem) => item.src?.startsWith('data:') === true
  * A stored file's read handle, on a page that reaches the server over HTTP (`viewer.artifactBase`): the browser fetches
  * and caches it like any picture, from any machine. Through the relay, which carries no HTTP, the bytes come as data.
  */
-const servedSrc = (item: MediaItem) =>
+const servedSrc = (item: Pick<MediaItem, 'src'>) =>
   viewer.artifactBase !== null && item.src?.startsWith('/artifacts/') === true ? `${viewer.artifactBase}${item.src}` : undefined
+
+/**
+ * Decodes each re-signed picture off screen before a tile shows its new address (owner 2026-12-17: a thumbnail blinked
+ * whenever its read handle rotated, the `<img>` going blank while the new URL loaded). The decoded URL sits in the
+ * page's list of available images, so the swap draws in the same frame. A picture that fails to decode swaps anyway: its
+ * old handle is about to expire.
+ */
+export const DecodeSwaps = Command.make('media-island/DecodeSwaps', { args: { swaps: Schema.Record(Schema.String, Schema.String) } }, ({ swaps }) =>
+  Effect.promise(() =>
+    Promise.all(
+      Object.values(swaps).map(src => {
+        const url = servedSrc({ src })
+        // Through the relay the tile draws the bytes it read, not this address: nothing to decode.
+        if (url === undefined) return undefined
+        const image = new Image()
+        image.src = url
+        return image.decode().catch(() => undefined)
+      }),
+    ),
+  ).pipe(Effect.as(MediaMessage.Decoded({ swaps }))),
+)
 
 /** An item's place among its message's items: the `<n>` of its `<messageId>:<n>` id. */
 const placeOf = (item: MediaItem) => Number(item.id.slice(item.id.lastIndexOf(':') + 1)) || 0
+
+/**
+ * A refresh's items with each served picture still on the address it drew from: a re-signed handle waits in `swaps`
+ * (item id → new address) until `DecodeSwaps` has the new picture ready.
+ */
+const keepServedSrcs = (before: ReadonlyArray<MediaItem>, after: ReadonlyArray<MediaItem>) => {
+  const drawn = new Map(before.map(item => [item.id, item.src]))
+  const swaps: Record<string, string> = {}
+  const kept = after.map(item => {
+    const old = drawn.get(item.id)
+    if (old === undefined || old === null || item.src === null || old === item.src || !old.startsWith('/artifacts/')) return item
+    swaps[item.id] = item.src
+    return { ...item, src: old }
+  })
+  return { kept, swaps }
+}
 
 /** The items the filters keep, oldest first: the order the grid groups them in. */
 const visibleOf = (model: Model): ReadonlyArray<MediaItem> =>
@@ -714,9 +753,18 @@ export const MediaNoDeps = Def.make({
       )
     },
     Reloaded: ($, { items }) => {
-      const { next, wanted } = withThumbs({ ...$.model, items: [...items] })
-      return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))
+      const { kept, swaps } = keepServedSrcs($.model.items, items)
+      const { next, wanted } = withThumbs({ ...$.model, items: kept })
+      const decode = Object.keys(swaps).length === 0 ? [] : [DecodeSwaps.make({ swaps })]
+      return $.set(next).run(...decode, ...(wanted.length === 0 ? [] : [LoadThumbs.make({ wanted })]))
     },
+    Decoded: ($, { swaps }) =>
+      $.evolve({
+        items: $.model.items.map(item => {
+          const src = swaps[item.id]
+          return src === undefined ? item : { ...item, src }
+        }),
+      }),
     ReadUrl: ($, { values }) => {
       const { next, wanted } = withThumbs({ ...$.model, ...values, removed: removedKeys(values.removed) })
       return wanted.length === 0 ? $.set(next) : $.set(next).run(LoadThumbs.make({ wanted }))

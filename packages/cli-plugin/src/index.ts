@@ -5,7 +5,7 @@ import type { Caller } from './caller.ts'
 import type { Confirm } from './confirm.ts'
 import { failure } from './errors.ts'
 import type { Output } from './output.ts'
-import type { Server } from './server.ts'
+import type { LiveServe, Server } from './server.ts'
 
 export { Caller, type CallerShape } from './caller.ts'
 /**
@@ -22,7 +22,7 @@ export { CliInstallation, type CliInstallationShape, installationOf } from './in
 export { CliKernel, type CliKernelShape, cliKernel } from './kernel.ts'
 export { Output, type OutputShape, render, renderElement } from './output.ts'
 export { projectPath } from './project.ts'
-export { Server, type ServerShape, type ServerTarget } from './server.ts'
+export { LiveServe, Server, type ServeConnection, type ServerShape, type ServerTarget } from './server.ts'
 export { CliSettings, type CliSettingsShape } from './settings.ts'
 export { readTerminalLine } from './terminal.ts'
 export { CliVersion } from './version.ts'
@@ -41,10 +41,11 @@ type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.
 export type CommandServices = Caller | Confirm | Output | Server | PlatformServices | Scope.Scope
 
 /**
- * What a command may use before the profile boots: the platform, the output and its own scope. No caller, no kernel — the
- * consent screen, the audit path and the directory a session keeps are all decided here, and the module says what to boot.
+ * What a command may use before the profile boots: the platform, the output, its own scope and whether this home's
+ * `notre serve` answers. No caller, no kernel — the consent screen, the audit path and the directory a session keeps are
+ * all decided here, and the module says what to boot.
  */
-export type PrepareServices = Output | PlatformServices | Scope.Scope
+export type PrepareServices = LiveServe | Output | PlatformServices | Scope.Scope
 
 /** A command module's flag and argument syntax as JSON Schema, generated into the surface table so `--help` reads it without loading the module. */
 export interface CliSyntax {

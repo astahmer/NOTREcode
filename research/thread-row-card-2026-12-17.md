@@ -26,7 +26,8 @@ Asked for: denser, better structured, running children, last activity, cache sha
 | Fact rows | t3code: glyph + value, no labels | 72 px label column | Copy: 16 px glyph column |
 | First fact | Linear/dshfiles: state first | Model first, turn third | Copy: state and last activity lead |
 | Model | t3code: maker mark + model | Model and Account on two lines | Copy: mark + model · account, one line |
-| Usage | — | Steps, Tokens, Cost on three lines | Adapt: work (turns · steps · cost) and tokens · cache on two |
+| Usage | t3code: one footer under a hairline | Steps, Tokens, Cost on three lines | Adapt: one footer line, turns · steps · cost · tokens · cached share, last |
+| State tone | Linear: status glyph in the status colour | grey glyph | Copy: running accent, waiting warning, failed danger, done success |
 | Children | dshfiles: plugin section in the middle | absent | Adapt: subagents · jobs running line, left out at zero |
 | Where | t3code: project + machine lines | Project, Machine apart | Adapt: one line, project · machine |
 | Hint | none of them | "F2 to rename" | Skip: dropped (F2 stays the row's own tip) |

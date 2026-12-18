@@ -78,6 +78,12 @@ export const ProjectChecksOptions = Schema.Struct({
       description: "Bytes of each check's output kept in the receipt. Default 4000.",
     }),
   ),
+  /** Check runs one server runs at once through `checks.run`; one more is refused with where to run it instead. Default 2. */
+  maxConcurrentRuns: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 })).annotate({
+      description: 'Check runs at once through checks.run; one more is refused and named the fleet runner. Default 2.',
+    }),
+  ),
   /** Receipts kept per thread; older ones are pruned. Default 200. */
   historyLimit: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })).annotate({ description: 'Receipts kept per thread. Default 200.' }),
@@ -243,7 +249,19 @@ export class CheckIsolationUnavailable extends Schema.TaggedError<CheckIsolation
   hint: Schema.String,
 }) {}
 
+/**
+ * `checks.run` refused because `maxConcurrentRuns` runs are already in flight on this server: the orchestrator host stays
+ * usable (owner, 2026-12-16: "stop overloading the m4"). Refused before any command runs.
+ */
+export class ChecksBusy extends Schema.TaggedError<ChecksBusy>()('ChecksBusy', {
+  running: Schema.Int,
+  max: Schema.Int,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const ChecksError = Schema.Union([
+  ChecksBusy,
   NoChecksDeclared,
   CheckRunNotFound,
   CheckRunIdInvalid,

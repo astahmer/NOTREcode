@@ -7,6 +7,9 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
  *
  * A moment in a capture never moves: `ago` reads `lastFiredAt` against the wall clock, and it clamps a stamp in the future
  * to `now`, so the fired trigger names a fixed instant far enough ahead that the row keeps saying `now` on every run.
+ *
+ * The `triggers-chip` scene is the web chip a message draws for a trigger id (`src/ui/trigger-chip.ts`): `triggers.get`
+ * answers the nightly trigger, so the id reads as its name.
  */
 
 /** Fixed provenance: neither `createdAt` nor `updatedAt` reaches a row. */
@@ -42,6 +45,7 @@ const trigger = (input: {
       : { _tag: 'Wake' as const, threadId: 'thr-nightly', message: input.message },
   dedupKey: null,
   rateLimit,
+  onMissed: 'latest' as const,
   once: false,
   enabled: input.enabled,
   origin: input.file === null ? ('api' as const) : ('file' as const),
@@ -79,6 +83,18 @@ const listed = [
     file: '~/.notrecode/triggers.json',
   }),
 ]
+
+/** What `triggers.get` answers for the id a message names: the chip reads its name and whether it is on. */
+const chipTrigger = trigger({
+  id: 'trg_ae18f58e',
+  name: 'nightly sweep',
+  type: 'timer',
+  summary: 'every 60 minutes',
+  enabled: true,
+  fires: 3,
+  lastFiredAt: justNow,
+  file: null,
+})
 
 /** What `triggers.list { threadId, enabled: true }` answers for one thread's automations above its composer. */
 const armed = [
@@ -182,6 +198,13 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'triggers.list', reply: { ok: true, output: armed } }],
+    },
+    {
+      id: 'triggers-chip',
+      label: 'A trigger id in a message, drawn as a chip with its name',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'triggers.get', reply: { ok: true, output: chipTrigger } }],
     },
   ],
 })

@@ -570,6 +570,8 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
         'data:image/png;base64,iVBORw0KGgo=',
       )
       s.expect(Locator.attr('data-part', 'image-preview-name')).toHaveText('picker.png')
+      // The picture sits in the box the read and the reason share, so the card keeps its size and its place as it decodes.
+      s.expect(Locator.inside(Locator.attr('data-part', 'image-preview-frame'), Locator.attr('alt', 'picker.png'))).toExist()
       s.click(ref('shots/picker.png')).emitted(TimelineEvents.OpenedImage({ uri: 'shots/picker.png' }))
     }),
   )
@@ -584,6 +586,7 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
       s.expect(ref('/etc/shot.png')).toHaveText('/etc/shot.png')
       s.focus(ref('/etc/shot.png')).emitted(TimelineEvents.PreviewedImage({ uri: '/etc/shot.png' }))
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
+      s.expect(Locator.attr('data-part', 'image-preview-frame')).toHaveAttribute('role', 'alert')
       s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
     }),
   )
@@ -692,6 +695,23 @@ describe('a picture an answer shows in place', () => {
     }),
   )
 
+  it.effect('a name in prose the server found no file for stays plain words, while a copied one opens', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-ref-unresolved', {
+        items: [
+          shown({
+            text: 'Saved as image.png, before in shots/before.png.',
+            media: { 'shots/before.png': copy },
+            unshown: { 'image.png': 'image.png is not in this thread’s workspace.' },
+          }),
+        ],
+        thumbs: { [copy]: served },
+      })
+      s.expect(Locator.attr('data-image-ref', 'image.png')).toBeAbsent()
+      s.expect(Locator.attr('data-image-ref', 'shots/before.png')).toHaveCount(1)
+    }),
+  )
+
   it.effect('a path that was not copied says why and what to do, and a streaming answer waits for its message', () =>
     Effect.gen(function* () {
       const reason = '/root/x.png is outside this thread’s workspace: ask the agent to save it under /tmp.'
@@ -767,7 +787,7 @@ describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () =
       })
       const text = Locator.attr('data-part', 'message-text')
       s.expect(text).toHaveText('the banner shifts the page, and the error flashes')
-      s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image2'))).toHaveAttribute('aria-label', 'Open Image2 · image.png')
+      s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image2'))).toHaveAttribute('aria-label', 'Open Image2')
       s.expect(Locator.inside(text, Locator.attr('data-image-ref', '@Image1'))).toExist()
       const row = Locator.attr('data-part', 'message-files')
       s.expect(Locator.inside(row, Locator.attr('data-image-ref', '@Image3'))).toExist()

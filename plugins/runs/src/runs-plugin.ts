@@ -326,8 +326,11 @@ interface ProcessDrivers {
    * jumped (a host waking from sleep) wakes the sweep and the watch together.
    */
   readonly awaitingRecovery: Map<string, { readonly settleAfter: number; readonly rearmed: boolean }>
-  /** Recovery passes in flight: a pass that drives long runs reaches a lease after its deadline, and still takes it. */
-  recoveryPasses: number
+  /**
+   * Runs a recovery pass in flight listed and has not reached yet, or still rides: the lapse sweep leaves them to it. A
+   * pass rides each run it adopts to its end (hours, for a CLI turn), so the sweep cannot wait for the whole pass.
+   */
+  readonly recovering: Set<string>
   /**
    * The drive of each run this process drives now, ended by a force stop that took the run from it (`runs.cancel` `force`).
    */
@@ -346,7 +349,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
     handingOver: false,
     bootedAt: undefined,
     awaitingRecovery: new Map(),
-    recoveryPasses: 0,
+    recovering: new Set(),
     forceStops: new Map(),
   }
   driverLocks.set(sql, created)
@@ -1468,23 +1471,33 @@ const makeEngine = (options: {
       })
     })
 
-  const watch = (input: { readonly runId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
+  const watch = (input: { readonly runId?: string; readonly threadId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before the first read, so an event committed in between still wakes the watcher.
         const subscription = yield* PubSub.subscribe(wake)
+        const limit = 256
+        // A thread's watch reads up to the journal's head, so the events of other threads move its cursor too.
+        const read = (after: number) =>
+          input.threadId === undefined || input.runId !== undefined
+            ? Effect.map(journal.events({ runId: input.runId, after, limit }), rows => ({ rows, next: rows.at(-1)?.seq ?? after }))
+            : Effect.gen(function* () {
+                const upto = yield* journal.latestSeq
+                const rows = yield* journal.threadEvents({ threadId: input.threadId ?? '', after, upto, limit })
+
+                return { rows, next: rows.length === limit ? (rows.at(-1)?.seq ?? upto) : upto }
+              })
         const page = (after: number) =>
           Effect.gen(function* () {
-            const rows = yield* journal.events({ runId: input.runId, after, limit: 256 })
-            const last = rows.at(-1)
-            if (last !== undefined) {
+            const { rows, next } = yield* read(after)
+            if (rows.length > 0) {
               const events = rows.map(row => ({ cursor: row.seq, runId: row.run_id, at: row.at, event: row.body }))
-              return [events, Option.some(last.seq)] as const
+              return [events, Option.some(next)] as const
             }
             // Writes from this process wake at once; writes from other processes are picked up by the poll.
             yield* Effect.raceFirst(PubSub.take(subscription), Effect.sleep(pollInterval))
 
-            return [[], Option.some(after)] as const
+            return [[], Option.some(next)] as const
           })
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
 
@@ -1668,20 +1681,31 @@ const makeEngine = (options: {
     }
   })
 
-  const recover = (input: { readonly concurrency?: number }) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => options.drivers.recoveryPasses++),
-      () => recoverPass(input),
-      () => Effect.sync(() => options.drivers.recoveryPasses--),
-    ).pipe(Effect.withSpan('runs recover'))
+  /** A lease the pass left to its owner: the lapse sweep takes the run once it lapses, without waiting for the pass. */
+  const awaitLease = (result: ReturnType<ReturnType<typeof recoveredAs>>) =>
+    Effect.sync(() => {
+      if (result._tag === 'leased')
+        options.drivers.awaitingRecovery.set(result.lease.runId, { settleAfter: result.lease.until + recoveryGraceMillis, rearmed: false })
+    })
 
-  const recoverPass = (input: { readonly concurrency?: number }) =>
+  const recover = (input: { readonly concurrency?: number }) =>
     Effect.gen(function* () {
       const { scope, parked: parkedLegacy } = yield* recoveryScope
       const stranded = yield* journal.listRuns({ states: ['queued', 'running'], scope, limit: 1000 })
+      // A row joins `recovering` when the pass reaches it, not when it is listed: a row still waiting behind runs the
+      // pass rides for hours stays visible to the lapse sweep, so a lease that lapses meanwhile is resumed there.
       const results = yield* Effect.forEach(
         stranded,
-        row => resumeStranded(row).pipe(Effect.map(recoveredAs(row.run_id)), Effect.catch(failedAs(row.run_id))),
+        row =>
+          Effect.suspend(() => {
+            options.drivers.recovering.add(row.run_id)
+            return resumeStranded(row)
+          }).pipe(
+            Effect.map(recoveredAs(row.run_id)),
+            Effect.tap(awaitLease),
+            Effect.catch(failedAs(row.run_id)),
+            Effect.ensuring(Effect.sync(() => options.drivers.recovering.delete(row.run_id))),
+          ),
         { concurrency: input.concurrency ?? 4 },
       )
       // A live approval wait whose drive died with its process (a restart): a new drive asks again, so what asked (a
@@ -1758,9 +1782,8 @@ const makeEngine = (options: {
         parked: [...parkedLegacy],
       }
       for (const run of [...report.resumed, ...report.drifted, ...report.failed]) options.drivers.awaitingRecovery.delete(run.runId)
-      for (const lease of report.leased) options.drivers.awaitingRecovery.set(lease.runId, { settleAfter: lease.until + recoveryGraceMillis, rearmed: false })
       return report
-    })
+    }).pipe(Effect.withSpan('runs recover'))
 
   /**
    * The runs this runtime drives at this instant: a live lease it owns. A project the daemon hosts may be unloaded only
@@ -2003,12 +2026,12 @@ const makeEngine = (options: {
    */
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
-      if (!options.recoversRuns || options.drivers.handingOver || options.drivers.recoveryPasses > 0) return
+      if (!options.recoversRuns || options.drivers.handingOver) return
       const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
       const leftToRecovery = (runId: string) => {
         const awaiting = options.drivers.awaitingRecovery.get(runId)
         if (awaiting === undefined) return false
-        if (options.drivers.recoveryPasses > 0 || now < awaiting.settleAfter) return true
+        if (now < awaiting.settleAfter) return true
         if (!awaiting.rearmed) {
           options.drivers.awaitingRecovery.set(runId, { settleAfter: now + recoveryGraceMillis, rearmed: true })
           return true
@@ -2017,7 +2040,7 @@ const makeEngine = (options: {
         return false
       }
       yield* Effect.forEach(
-        lapsed.filter(row => !leftToRecovery(row.run_id)),
+        lapsed.filter(row => !options.drivers.recovering.has(row.run_id) && !leftToRecovery(row.run_id)),
         row =>
           Effect.forkScoped(
             resumeStranded(row).pipe(
@@ -2545,7 +2568,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsRetry).impl({
           name: 'journal',
-          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'retry', rePin: input.rePin ?? false, steal: true })),
+          run: input => withRunId(input.runId, runId => engine.exclusiveAdvance(runId, { event: 'retry', rePin: input.rePin ?? true, steal: true })),
         }),
         contribute(runsPause).impl({
           name: 'journal',

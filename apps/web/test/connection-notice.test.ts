@@ -49,4 +49,26 @@ describe('the connection card', () => {
     assert.isTrue(ready.updateReady)
     assert.isFalse(through(ready, ShellMessage.DismissedUpdate()).updateReady)
   })
+
+  // Owner 2026-12-18: an agent could not reload the page onto a newer build; only the card's button did.
+  const reloads = (model: ShellModel, message: ShellMessage) =>
+    shell.update(model, message).commands.some(command => command._tag === 'Effect' && command.name === 'ReloadPage')
+
+  it('page.connection.retry reloads onto a waiting build, also while connected', () => {
+    const retry = pageActions().find(each => each.name === 'connection.retry')
+    if (retry === undefined) return assert.fail('page.connection.retry is declared')
+    const ready = through(connected, ShellMessage.ReceivedUpdate())
+    const asked = retry.run({ m: ShellMessage, model: ready, correlationId: '', input: {} })
+    assert.deepStrictEqual(asked, [ShellMessage.RetriedConnection()])
+    assert.isTrue(reloads(ready, ShellMessage.RetriedConnection()))
+    assert.isString(retry.run({ m: ShellMessage, model: connected, correlationId: '', input: {} }), 'nothing waits: a message, no reload')
+  })
+
+  it('web.reloadOnUpdate reloads by itself once a newer build waits; off (the default), the card asks', () => {
+    assert.isFalse(reloads(connected, ShellMessage.ReceivedUpdate()))
+    const on = through(connected, ShellMessage.ReceivedReloadOnUpdate({ on: true }))
+    assert.isTrue(reloads(on, ShellMessage.ReceivedUpdate()))
+    const waiting = through(connected, ShellMessage.ReceivedUpdate())
+    assert.isTrue(reloads(waiting, ShellMessage.ReceivedReloadOnUpdate({ on: true })), 'turned on while a reload waits')
+  })
 })

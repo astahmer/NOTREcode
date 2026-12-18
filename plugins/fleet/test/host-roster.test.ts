@@ -29,7 +29,7 @@ const secretsMachines = defineOperation({
   kind: 'query',
   input: Schema.Struct({}),
   output: Schema.Array(
-    Schema.Struct({ did: Schema.NullOr(Schema.String), name: Schema.String, kind: Schema.Literals(['worker', 'peer']), online: Schema.NullOr(Schema.Boolean) }),
+    Schema.Struct({ id: Schema.String, name: Schema.String, kind: Schema.Literals(['worker', 'peer']), online: Schema.NullOr(Schema.Boolean) }),
   ),
 })
 const machinePicker = definePlugin({
@@ -83,7 +83,7 @@ describe('fleet host roster', () => {
 
   // 20 s: two in-process workers on a real coordinator.
   it.live(
-    "lists each host in secret sharing's machine picker as a worker, online while connected, without a key it never advertised",
+    "lists each host in secret sharing's machine picker as a worker, online while connected, by the fleet id its join credential vouches for",
     () =>
       live(
         Effect.gen(function* () {
@@ -91,9 +91,9 @@ describe('fleet host roster', () => {
           yield* cluster.kernel.invoke(fleetHostSet, { host: 'old-mac', note: 'named before it joined' })
           const machines = yield* cluster.kernel.invoke(secretsMachines, {})
           assert.deepStrictEqual(machines, [
-            { did: null, name: 'worker-1', kind: 'worker', online: true },
-            { did: null, name: 'worker-2', kind: 'worker', online: true },
-            { did: null, name: 'old-mac', kind: 'worker', online: false },
+            { id: 'fleet:worker-1', name: 'worker-1', kind: 'worker', online: true },
+            { id: 'fleet:worker-2', name: 'worker-2', kind: 'worker', online: true },
+            { id: 'fleet:old-mac', name: 'old-mac', kind: 'worker', online: false },
           ])
         }),
       ),

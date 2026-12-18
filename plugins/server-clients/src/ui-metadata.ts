@@ -23,8 +23,9 @@ export const clientsPanel = {
   plugin: 'server-clients',
   id: 'server-clients.clients',
   title: 'Clients',
+  category: 'system',
   description: 'Who is connected to this server, and what each runs.',
-  icon: 'users',
+  icon: 'link',
   multiple: true,
   // A machine this installation never met: the unread inbox notices the server already sends the owner.
   badge: { operation: 'inbox.list', input: { kind: 'server-clients.new', limit: 100 }, field: 'items', watch: 'inbox.watch', tone: 'accent' },

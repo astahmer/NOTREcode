@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
+  openPhonePanel,
   openSession,
   pairedTools,
   platform,
@@ -37,7 +38,13 @@ const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<st
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return yield* spawner.spawn(
       ChildProcess.make(globalThis.process.execPath, options.args, {
-        env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', ...options.env },
+        env: {
+          HOME: options.home,
+          NOTRECODE_HOME: options.home,
+          NOTRECODE_OPEN: '0',
+          ...options.env,
+          NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '',
+        },
         extendEnv: false,
         stdin: 'ignore',
         stdout: 'pipe',
@@ -86,7 +93,7 @@ const shoot = (page: Page, name: string) =>
 describe('web: secret sharing machine picker', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the share form lists the fleet host to pick and Other…, and a picked worker asks for its key, at 1280 and 390 px',
+      'the share form lists the fleet host to pick and Other…, and a picked worker needs no key, at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -122,7 +129,7 @@ describe('web: secret sharing machine picker', () => {
           )
           const serve = yield* Effect.acquireRelease(startServe({ home: serveHome, env: secrets }), ({ child }) => child.kill().pipe(Effect.ignore))
           const port = serve.url.slice(serve.url.lastIndexOf(':') + 1)
-          // A host the fleet knows by name before it ever joined: listed, offline, without a key.
+          // A host the fleet knows by name before it ever joined: listed, offline, by its fleet id.
           yield* call({ home: cliHome, url: serve.url, env: secrets, args: ['ops', 'run', 'fleet.hostSet', '--input', '{"host":"mini","note":"eval box"}'] })
           const { openAt, pageErrors } = yield* openSession(script, {
             browserArgs: [...webmcpBrowser, '--disable-features=LocalNetworkAccessChecks'],
@@ -134,16 +141,17 @@ describe('web: secret sharing machine picker', () => {
             yield* pointAtServer(page, `ws://127.0.0.1:${port}`)
             const tools = yield* pairedTools(page, viewport)
             yield* tools.call('page.layout.open', { kind: 'secrets' })
-            if (viewport.width < 768) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Secrets$/u }).click())
+            yield* openPhonePanel(page, viewport, 'Secrets')
             yield* seeAttached(page, '#secrets-panel')
             yield* Effect.promise(() => page.locator('[data-secret-action="share-new"]').click())
-            yield* seeText(page, '[data-share-machine="worker:mini"]', 'mini')
+            yield* seeText(page, '[data-share-machine="worker:fleet:mini"]', 'mini')
             yield* seeText(page, '[data-share-machine="other"]', 'Other…')
             yield* Effect.promise(() => page.locator('#share-secret').fill('DISCORD_TOKEN'))
-            yield* Effect.promise(() => page.locator('[data-share-machine="worker:mini"]').click())
-            yield* seeText(page, '[data-share-problem]', 'run notre federation id on mini')
+            yield* Effect.promise(() => page.locator('[data-share-machine="worker:fleet:mini"]').click())
+            yield* Effect.promise(() => page.locator('#share-machine').waitFor({ state: 'detached' }))
+            yield* Effect.promise(() => page.locator('[data-share-problem]').waitFor({ state: 'detached' }))
             if (viewport.touch === true) {
-              const box = yield* Effect.promise(() => page.locator('[data-share-machine="worker:mini"]').boundingBox())
+              const box = yield* Effect.promise(() => page.locator('[data-share-machine="worker:fleet:mini"]').boundingBox())
               assert.isAtLeast(box?.height ?? 0, 44, 'a machine is a 44 px target on a phone')
             }
             yield* shoot(page, `secrets-picker-${viewport.name}.png`)

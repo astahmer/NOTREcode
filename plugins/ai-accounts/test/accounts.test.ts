@@ -258,6 +258,28 @@ describe('accounts.login', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
   )
+  // Owner 2026-12-17: the watch read every 5 s for 15 minutes. It now slows down, and a refresh (the status bar's when
+  // the person comes back to the page) reads a watched sign-in at once instead of waiting for the next re-check.
+  it.live(
+    'a refresh reads a watched sign-in at once, even inside the status TTL',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const where = yield* scratch
+        const signedInFile = `${where.profilesRoot}.signed-in`
+        const { kernel } = yield* accountsKernel({
+          accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: false, signedInFile } }), probeTimeoutMs: 2_000 },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+        const [before] = yield* kernel.invoke(accountsRefresh, {})
+        assert.strictEqual(before?.auth?.state, 'unauthenticated')
+        yield* kernel.invoke(accountsLogin, { account: 'cc-1' })
+        yield* fs.writeFileString(signedInFile, '')
+        const [after] = yield* kernel.invoke(accountsRefresh, {})
+        assert.strictEqual(after?.auth?.state, 'authenticated')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
   it.effect('an interactive login is refused to a transport caller, while the instructions still answer', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
@@ -605,6 +627,17 @@ describe('API-key account statuses', () => {
       assert.deepStrictEqual(later?.auth, first?.auth, 'the refresh left the resolved key alone')
       const asked = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({}))
       assert.strictEqual(asked.state, 'unauthenticated')
+    }),
+  )
+
+  it.effect('a key that resolved is read again by the refresh after 6 hours, so a removed key shows', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
+      yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({ DS_KEY: sentinel }))
+      yield* TestClock.adjust(6 * 60 * minute)
+      const [later] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({}))
+      assert.strictEqual(later?.auth?.state, 'unauthenticated')
     }),
   )
 })

@@ -8,7 +8,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Array, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type AttentionKind, inboxArchive, inboxCounts, InboxItem, inboxList, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
 import { unreadInbox } from './inbox-feed.ts'
 
@@ -18,7 +18,8 @@ import { unreadInbox } from './inbox-feed.ts'
  * its agents): For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed
  * runs); the pill counts the unread For you and Needs action rows, never the agents' runs, which keep their tab count. Rows
  * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
- * hover actions mark it read or archive it. "Mark all read" heads the list and "Open in a tab" opens the full
+ * hover actions mark it read or archive it. "Mark all read" heads the list, a day's "Mark read" heads its unread rows
+ * (owner 2026-12-17), and "Open in a tab" opens the full
  * Notifications panel.
  *
  * A wide screen draws a 30 px rail square and the kit's Menu (keyboard rows, Escape and an outside press close it); the
@@ -41,7 +42,7 @@ export const BellMessage = UiSchema.TaggedEnum({
   Listed: { filter: Filter, rows: Schema.Array(Row), now: Schema.Number },
   Failed: { message: Schema.String },
   Picked: { value: Schema.String },
-  PressedRead: { id: Schema.String },
+  PressedRead: { ids: Schema.Array(Schema.String) },
   PressedArchive: { id: Schema.String },
   Done: {},
 })
@@ -151,20 +152,20 @@ export class List extends Command.Service<List>()('inbox-bell/List', { args: { f
   )
 }
 
-/** The person's own writes: read one row, archive one, or read them all. Each answers Done; the watch redraws the rest. */
+/** The person's own writes: read some rows (one, or a day's), archive one, or read them all. Each answers Done; the watch redraws the rest. */
 export class Write extends Command.Service<Write>()('inbox-bell/Write', {
-  args: { write: Schema.Literals(['read', 'archive', 'readAll']), id: Schema.String },
+  args: { write: Schema.Literals(['read', 'archive', 'readAll']), ids: Schema.Array(Schema.String) },
   success: BellMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(KernelClient, client => input => {
-      const run =
-        input.write === 'readAll'
-          ? client.invoke(inboxMarkAllRead, {})
-          : input.write === 'archive'
-            ? client.invoke(inboxArchive, { ids: [input.id] })
-            : client.invoke(inboxMarkRead, { ids: [input.id] })
-      return run.pipe(
+      const written = (args: typeof input) => {
+        if (args.write === 'readAll') return client.invoke(inboxMarkAllRead, {})
+        if (!Array.isReadonlyArrayNonEmpty(args.ids)) return Effect.void
+        if (args.write === 'archive') return client.invoke(inboxArchive, { ids: args.ids })
+        return client.invoke(inboxMarkRead, { ids: args.ids })
+      }
+      return written(input).pipe(
         Effect.as(BellMessage.Done()),
         Effect.catch(error => Effect.succeed(BellMessage.Failed({ message: `${describeError(error)} Try again, or open the Notifications panel.` }))),
       )
@@ -269,7 +270,17 @@ const styles = {
   }),
   tabCount: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 0.5 }),
-  day: css.class({ paddingInline: 1, paddingTop: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  day: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingInline: 1,
+    paddingTop: 1,
+    paddingBottom: 0.5,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+  }),
   row: css.class({ position: 'relative', display: 'flex', alignItems: 'stretch', borderRadius: 'sm', _hover: { backgroundColor: 'bg-hover' } }),
   /** The row's press: its mark, title, thread and age. The hover actions sit beside it, never inside it. */
   open: css.class({
@@ -423,7 +434,7 @@ const dayLabel = (at: number, now: number) => {
 
 /** Rows in their day groups, newest day first, each group keeping the list's order. */
 const byDay = (rows: ReadonlyArray<Row>, now: number) => {
-  const groups = new Map<string, Array<Row>>()
+  const groups = new Map<string, globalThis.Array<Row>>()
   for (const row of rows.toSorted((left, right) => right.item.updatedAt - left.item.updatedAt)) {
     const label = dayLabel(row.item.updatedAt, now)
     groups.set(label, [...(groups.get(label) ?? []), row])
@@ -456,7 +467,7 @@ const rowActions = (h: BellH, row: Row) =>
         .attr('data-tip', 'Mark read')
         .attr('data-inbox-read', row.item.id)
         .class(buttonClasses.iconSm)
-        .on('click', BellMessage.PressedRead({ id: row.item.id }))
+        .on('click', BellMessage.PressedRead({ ids: [row.item.id] }))
         .children(h.span.class(glyphs.check).attr('aria-hidden', 'true')),
     h.button
       .attr('type', 'button')
@@ -473,10 +484,27 @@ const listBody = <A>(h: BellH, model: Model, entry: (row: Row) => A) => {
   if (model.error !== '') return [h.div.class(styles.note).attr('role', 'alert').children(model.error)]
   if (model.rows === null) return [h.div.class(styles.note).attr('aria-busy', 'true').children('Reading your inbox…')]
   if (model.rows.length === 0) return [h.div.class(styles.note).children(emptyNote[model.filter])]
-  return byDay(model.rows, model.now).flatMap(([label, rows]) => [
-    h.div.key(`day:${label}`).class(styles.day).attr('data-inbox-day', label).children(label),
-    ...rows.map(entry),
-  ])
+  return byDay(model.rows, model.now).flatMap(([label, rows]) => {
+    const unread = rows.filter(row => row.item.status === 'unread').map(row => row.item.id)
+    return [
+      h.div
+        .key(`day:${label}`)
+        .class(styles.day)
+        .attr('data-inbox-day', label)
+        .children(
+          h.span.children(label),
+          unread.length > 0 &&
+            h.button
+              .attr('type', 'button')
+              .attr('aria-label', `Mark ${label} read`)
+              .attr('data-inbox-read-day', label)
+              .class(buttonClasses.ghostXs)
+              .on('click', BellMessage.PressedRead({ ids: unread }))
+              .children('Mark read'),
+        ),
+      ...rows.map(entry),
+    ]
+  })
 }
 
 const emptyNote = {
@@ -546,12 +574,12 @@ export const InboxBellNoDeps = Def.make({
     Listed: ($, { filter, rows, now }) => (filter === $.model.filter ? $.evolve({ rows, now, error: '' }) : $),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Picked: ($, { value }) => {
-      if (value === 'read-all') return $.run(Write.make({ write: 'readAll', id: '' }))
+      if (value === 'read-all') return $.run(Write.make({ write: 'readAll', ids: [] }))
       if (value === 'open-tab') return $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
       const row = $.model.rows?.find(candidate => candidate.item.id === value)
       if (row === undefined) return $
       const closed = $.evolve({ open: false })
-      const read = row.item.status === 'unread' ? closed.run(Write.make({ write: 'read', id: row.item.id })) : closed
+      const read = row.item.status === 'unread' ? closed.run(Write.make({ write: 'read', ids: [row.item.id] })) : closed
       // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
       const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
       if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
@@ -561,8 +589,8 @@ export const InboxBellNoDeps = Def.make({
           : IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }),
       )
     },
-    PressedRead: ($, { id }) => $.run(Write.make({ write: 'read', id })),
-    PressedArchive: ($, { id }) => $.evolve({ rows: $.model.rows?.filter(row => row.item.id !== id) ?? null }).run(Write.make({ write: 'archive', id })),
+    PressedRead: ($, { ids }) => $.run(Write.make({ write: 'read', ids })),
+    PressedArchive: ($, { id }) => $.evolve({ rows: $.model.rows?.filter(row => row.item.id !== id) ?? null }).run(Write.make({ write: 'archive', ids: [id] })),
     Done: $ => $,
   },
   view: (h, model) => {

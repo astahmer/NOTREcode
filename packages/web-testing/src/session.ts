@@ -242,8 +242,9 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
   /**
    * One page, connected. `as` opens it as another person: the dev entry lists one server token per participant and
    * `?as=<participant>` serves that person's token in the page's meta tags, so the second session is a different identity.
+   * `navigationTimeout` raises the `goto` budget for a test that navigates a cold dev server on a loaded host.
    */
-  const open = (viewport: Viewport, options: { readonly as?: string } = {}) =>
+  const open = (viewport: Viewport, options: { readonly as?: string; readonly navigationTimeout?: number } = {}) =>
     Effect.promise(async () => {
       // Reduced motion settles the drawer and dialog at once, so a screenshot never catches them mid-slide.
       const page = await browser.newPage({
@@ -264,7 +265,9 @@ export const openSession = Effect.fn('dev session open')(function* (script: stri
         if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`)
       })
       pageLogs.set(page, { errors: pageErrors, failures })
-      await page.goto(options.as === undefined ? ready.url : `${ready.url}/?as=${encodeURIComponent(options.as)}`, { timeout: navigationTimeout })
+      await page.goto(options.as === undefined ? ready.url : `${ready.url}/?as=${encodeURIComponent(options.as)}`, {
+        timeout: options.navigationTimeout ?? navigationTimeout,
+      })
       return page
     }).pipe(Effect.tap(page => waitStep({ page, step: 'the page connects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })))
   /**

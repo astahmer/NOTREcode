@@ -26,6 +26,7 @@ mkdir -p "$T/bin"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  *lander-main.ts\ *|*rerun-alone.ts\ *) exec $(command -v node) "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ regen\ --\ --check) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
   --run\ regen*\ --\ --check*) ! grep -rqs stale "$W"/*.gen.ts 2>/dev/null ;;
@@ -68,6 +69,7 @@ printf 'base\n' >"$W/a.txt" && git commit -qam "make typecheck red" --allow-empt
 cat >"$T/bin/node" <<EOF2
 #!/usr/bin/env bash
 case "\$*" in
+  *lander-main.ts\ *|*rerun-alone.ts\ *) exec $(command -v node) "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ typecheck*) exit 1 ;;
   *) exit 0 ;;

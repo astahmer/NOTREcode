@@ -1,4 +1,5 @@
 import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { FleetVersionRules } from './fleet-versions.ts'
 import { LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 
 /**
@@ -22,10 +23,9 @@ interface OwnerProbes {
   readonly alive: (host: string, pid: string) => Effect.Effect<boolean>
 }
 
-export interface StatusLimits {
+interface StatusLimits {
   readonly heartbeatStaleSeconds: number
   readonly maxSelectedSeconds: number
-  readonly maxFullSeconds: number
 }
 
 export interface StatusInput {
@@ -50,12 +50,7 @@ const epochOf = (time: string) => {
 }
 
 /** The shell's text and JSON renderings of one status read, as data. */
-export class LandingStatusView {
-  /** The shell's `budget_of`: a full gate's budget when the running entry says `mode=full`. */
-  static budgetOf(detail: string, limits: StatusLimits) {
-    return detail.includes('mode=full') ? limits.maxFullSeconds : limits.maxSelectedSeconds
-  }
-
+class LandingStatusView {
   /** The entries `status` shows: every queued or running one, the last ten, or all with `--all`. */
   static shown(latest: ReadonlyArray<LedgerRow>, all: boolean) {
     return Array.filter(latest, (row, index) => all || row.state === 'queued' || row.state === 'running' || index >= latest.length - 10)
@@ -123,7 +118,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     if (now - current.beat > input.limits.heartbeatStaleSeconds) return false
     const overdue = Array.some(
       Array.filter(yield* latest, row => row.state === 'running'),
-      row => now - epochOf(row.at) > LandingStatusView.budgetOf(row.detail, input.limits) + input.limits.heartbeatStaleSeconds,
+      row => now - epochOf(row.at) > input.limits.maxSelectedSeconds + input.limits.heartbeatStaleSeconds,
     )
 
     return !overdue
@@ -143,7 +138,13 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       if (Option.isSome(text)) lanes.push(LandingStatusView.lane(n, text.value, now))
     }
 
-    return { rows, consumer, pending, lander, skipped, lanes }
+    const versions = Option.getOrElse(yield* read(FleetVersionRules.file), () => '')
+    const fleet = FleetVersionRules.line(
+      versions,
+      input.landers.split(' ').filter(host => host !== ''),
+    )
+
+    return { rows, consumer, pending, lander, skipped, lanes, fleet }
   })
 
   /** `landq.sh status [--all]`, line for line. */
@@ -153,6 +154,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
     return [
       `consumer: ${s.consumer}`,
       `lander: ${s.lander} (candidates: ${input.landers}${s.skipped === '' ? '' : `; skipped: ${s.skipped}`})`,
+      ...Option.toArray(s.fleet),
       ...s.lanes,
       ...Array.map(LandingStatusView.shown(s.rows, all), LandingStatusView.row),
     ].join('\n')
@@ -174,6 +176,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       lander: s.lander,
       landers: input.landers,
       skipped: s.skipped,
+      fleet: Option.getOrNull(s.fleet),
       entries: Array.map(LandingStatusView.shown(s.rows, all), row => {
         const kept = row.state === 'refused' ? repro.get(row.branch) : undefined
         return {

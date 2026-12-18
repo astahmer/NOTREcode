@@ -175,7 +175,7 @@ const styles = {
     font: 'inherit',
     textAlign: 'start',
     cursor: 'pointer',
-    '&[aria-expanded="true"] > [data-part="reminders-chevron"]': { transform: 'rotate(90deg)' },
+    '&[aria-expanded="true"] [data-part="reminders-chevron"]': { transform: 'rotate(90deg)' },
   }),
   chevron: css.class({ color: 'fg-muted' }),
   count: css.class({ flex: 'none', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
@@ -264,7 +264,10 @@ export const ThreadRemindersNoDeps = Def.make({
             .attr('aria-expanded', model.open ? 'true' : 'false')
             .on('click', ThreadRemindersMessage.ToggledOpen())
             .children(
-              h.span.class(classes(stackIcons.chevron, styles.chevron)).attr('data-part', 'reminders-chevron').attr('aria-hidden', 'true'),
+              h.span
+                .class(stackRow.toggle)
+                .attr('data-part', 'reminders-fold')
+                .children(h.span.class(classes(stackIcons.chevron, styles.chevron)).attr('data-part', 'reminders-chevron').attr('aria-hidden', 'true')),
               h.span.class(stackRow.word).children('Automations'),
               h.span.class(styles.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
               !model.open && next !== undefined && h.span.class(classes(stackRow.title, stackText)).attr('data-part', 'reminders-next').children(next.title),

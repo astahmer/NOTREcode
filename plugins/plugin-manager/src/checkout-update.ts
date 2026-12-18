@@ -3,7 +3,7 @@ import { checkoutOf } from '@notrecode/kernel/checkout'
 import { Duration, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
-import type { IncomingRevision, InstallationVersion, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
+import type { IncomingRevision, InstallationVersion, LocalChangesDropped, LocalChangesKept, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
 import { Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
@@ -12,8 +12,8 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
  * read how far the checkout is behind its remote branch as last fetched, fetch on a person's request, and move onto it:
  * a git checkout fast-forwards, a jj one starts a new working-copy revision on the fetched trunk (`jj new main@origin`,
  * what nixfiles' `notre-update` does). Then it installs when the lockfile changed and rebuilds the bundle, leaving the
- * restart to a person. Nothing here pushes, restarts or rewrites local history: a diverged branch or local edits get the
- * commands to update by hand instead.
+ * restart to the plugin's `updates.autoRestart` (`./auto-restart.ts`). Nothing here pushes, restarts or rewrites local
+ * history: a diverged branch or local edits get the commands to update by hand instead.
  */
 
 const field = '\u001f'
@@ -68,22 +68,25 @@ const parseLog = (output: string): ReadonlyArray<IncomingRevision> =>
     .map(entry => entry.trim())
     .filter(entry => entry.length > 0)
     .flatMap(entry => {
-      const [commit, at, author, subject] = entry.split(field)
+      const [commit, at, author, subject, trailer = ''] = entry.split(field)
+      const changelog = trailer.trim()
       return commit === undefined || at === undefined || author === undefined || subject === undefined
         ? []
-        : [{ commit, short: commit.slice(0, 8), subject, author, at: Number(at) * 1000 }]
+        : [{ commit, short: commit.slice(0, 8), subject, author, at: Number(at) * 1000, ...(changelog === '' ? {} : { changelog }) }]
     })
 
 const unavailableStatus = (unavailable: string): UpdateStatus => ({
   checkout: null,
   behind: 0,
   ahead: 0,
+  restart: 0,
   incoming: [],
   files: 0,
   installs: false,
   fetchedAt: null,
   canApply: false,
   blocked: null,
+  changed: [],
   commands: [],
   unavailable,
 })
@@ -195,12 +198,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * its last command first, which only a person's check or update does: a read never writes jj's operation log.
    */
   const changedFiles = (vcs: UpdateCheckout['vcs'], directory: string, snapshot: boolean) => {
-    const viaGit = Effect.map(git(directory, ['status', '--porcelain', '--untracked-files=no']), output =>
-      output
-        .split('\n')
-        .map(line => line.slice(3).trim())
-        .filter(line => line.length > 0),
-    )
+    const viaGit = Effect.map(git(directory, ['diff', '--name-only', 'HEAD']), output => output.split('\n').filter(line => line.length > 0))
     if (vcs === 'git') return viaGit
     const args = ['diff', '--name-only', '-r', '@', ...(snapshot ? [] : ['--ignore-working-copy'])]
     return provide(text({ command: 'jj', args, cwd: directory })).pipe(
@@ -223,15 +221,42 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       return `The checkout has ${TextKit.plural({ count: state.ahead, one: 'revision' })} ${tracking} does not (${state.local.join(', ')}${more}): rebase or merge them by hand with the commands below.`
     }
     if (state.changed.length === 0) return null
-    return state.vcs === 'jj'
-      ? `The working copy has local changes in ${nameSome(state.changed)}: keep them in a revision (\`jj commit -m …\`) or drop them (\`jj restore\`), then Update.`
-      : `The checkout has uncommitted edits in ${nameSome(state.changed)}: commit or stash them (\`git stash\`), then Update.`
+    return `The checkout has local changes in ${nameSome(state.changed)}: set them aside (\`notre installation keep-local-changes\`) or drop them (\`notre installation drop-local-changes --confirm\`), then Update.`
   }
+
+  /**
+   * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
+   * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
+   */
+  const readVersion = Effect.fn('notrecode version read')(function* () {
+    const stamped = globalThis.NOTRE_SOURCE_COMMIT
+    // A release binary has no checkout: the repository it was built from, as its build stamp names it.
+    if (stamped !== undefined) return versionOf(stamped, globalThis.NOTRE_SOURCE_TIME ?? null, 'build', sourceRepository)
+    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown', null)
+    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
+    const [commit = '', time = ''] = Option.getOrElse(line, () => '')
+      .trim()
+      .split(field)
+    const repository = yield* repositoryOf(options.checkout)
+
+    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout', repository) : versionOf(null, null, 'unknown', null)
+  })
+
+  const version = yield* Effect.cached(readVersion())
 
   const statusIn = (directory: string, snapshot: boolean): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>
     Effect.gen(function* () {
       const vcs = yield* vcsOf(directory)
       const head = yield* git(directory, ['rev-parse', '--short=8', 'HEAD'])
+      const running = (yield* version).commit
+      // A commit the checkout does not hold (another clone's build) counts none rather than failing the read.
+      const restart =
+        running === null || running.startsWith(head)
+          ? 0
+          : yield* git(directory, ['rev-list', '--count', `${running}..HEAD`]).pipe(
+              Effect.map(Number),
+              Effect.orElseSucceed(() => 0),
+            )
       const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
       const repositoryUrl = yield* repositoryOf(directory)
       const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, repositoryUrl }
@@ -243,13 +268,21 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
           checkout,
           commands,
           fetchedAt,
+          restart,
         } satisfies UpdateStatus
       const counts = yield* git(directory, ['rev-list', '--left-right', '--count', `HEAD...${tracking}`])
       const [ahead = 0, behind = 0] = counts.split(/\s+/u).map(Number)
       const incoming =
         behind === 0
           ? []
-          : parseLog(yield* git(directory, ['log', `--max-count=${listed}`, `--format=%H${field}%ct${field}%an${field}%s${record}`, `HEAD..${tracking}`]))
+          : parseLog(
+              yield* git(directory, [
+                'log',
+                `--max-count=${listed}`,
+                `--format=%H${field}%ct${field}%an${field}%s${field}%(trailers:key=Changelog,valueonly,separator=%x20)${record}`,
+                `HEAD..${tracking}`,
+              ]),
+            )
       const incomingFiles =
         behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
       const local = ahead === 0 ? [] : (yield* git(directory, ['log', `--max-count=${named}`, '--format=%h %s', `${tracking}..HEAD`])).split('\n')
@@ -260,12 +293,14 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
         checkout,
         behind,
         ahead,
+        restart,
         incoming,
         files: incomingFiles.length,
         installs: incomingFiles.includes('pnpm-lock.yaml'),
         fetchedAt,
         canApply: behind > 0 && blocked === null,
         blocked,
+        changed,
         commands,
         unavailable: null,
       } satisfies UpdateStatus
@@ -297,22 +332,26 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return yield* statusIn(options.checkout, false)
   })
 
+  /** `jj git fetch` updates jj's view and the colocated git refs together; a bare `git fetch` would leave jj to import them. */
+  const fetchIn = (directory: string) =>
+    Effect.flatMap(vcsOf(directory), vcs =>
+      vcs === 'jj'
+        ? provide(
+            text({
+              command: 'jj',
+              args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
+              cwd: directory,
+              timeout: '2 minutes',
+            }),
+          )
+        : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: directory, timeout: '2 minutes' })),
+    )
+
   const fetch = Effect.fn('checkout updates fetch')(function* () {
     if (options.checkout === null) return unavailableStatus(notCheckout)
     const missing = yield* missingOf(options.checkout)
     if (missing !== null) return unavailableStatus(missing)
-    const vcs = yield* vcsOf(options.checkout)
-    // `jj git fetch` updates jj's view and the colocated git refs together; a bare `git fetch` would leave jj to import them.
-    yield* vcs === 'jj'
-      ? provide(
-          text({
-            command: 'jj',
-            args: ['--no-pager', '--color=never', 'git', 'fetch', '--remote', options.remote, '--branch', options.branch],
-            cwd: options.checkout,
-            timeout: '2 minutes',
-          }),
-        )
-      : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: options.checkout, timeout: '2 minutes' }))
+    yield* fetchIn(options.checkout)
     return yield* statusIn(options.checkout, true)
   })
 
@@ -347,8 +386,10 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     const directory = options.checkout
     const missing = yield* missingOf(directory)
     if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
+    // An update decides on the branch as it is now, never on the last fetch: a stale view said "already at" over new lands.
+    yield* fetchIn(directory)
     const before = yield* statusIn(directory, true)
-    if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Check for updates first: there is nothing to apply.')
+    if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Nothing landed since: there is nothing to apply.')
     if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
     // jj moves its working copy onto the fetched trunk itself; under jj a git fast-forward would leave it to reconcile.
     yield* before.checkout?.vcs === 'jj'
@@ -369,27 +410,59 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return applied
   })
 
-  /**
-   * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
-   * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
-   */
-  const readVersion = Effect.fn('notrecode version read')(function* () {
-    const stamped = globalThis.NOTRE_SOURCE_COMMIT
-    // A release binary has no checkout: the repository it was built from, as its build stamp names it.
-    if (stamped !== undefined) return versionOf(stamped, globalThis.NOTRE_SOURCE_TIME ?? null, 'build', sourceRepository)
-    if (options.checkout === null || (yield* missingOf(options.checkout)) !== null) return versionOf(null, null, 'unknown', null)
-    const line = yield* git(options.checkout, ['log', '-1', `--format=%H${field}%cI`, 'HEAD']).pipe(Effect.option)
-    const [commit = '', time = ''] = Option.getOrElse(line, () => '')
-      .trim()
-      .split(field)
-    const repository = yield* repositoryOf(options.checkout)
+  /** The checkout a keep or a drop acts on, with its local changes as a person's check would see them. */
+  const changesIn = Effect.fn('checkout changes read')(function* () {
+    if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
+    const directory = options.checkout
+    const missing = yield* missingOf(directory)
+    if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
+    const vcs = yield* vcsOf(directory)
+    const files = yield* changedFiles(vcs, directory, true)
+    if (files.length === 0) return yield* Store.failed('The checkout has no local changes.', 'Check for updates, then Update.')
 
-    return /^[0-9a-f]{40,64}$/u.test(commit) ? versionOf(commit, time === '' ? null : time, 'checkout', repository) : versionOf(null, null, 'unknown', null)
+    return { directory, vcs, files }
   })
 
-  const version = yield* Effect.cached(readVersion())
+  /**
+   * Sets the local changes aside without dropping any: jj describes the working-copy revision and starts an empty one on
+   * its parent, so the changes stay a revision of their own beside it; git stashes them.
+   */
+  const keep = Effect.fn('checkout changes keep')(function* () {
+    const { directory, vcs, files } = yield* changesIn()
+    const message = 'wip: local changes set aside to update NOTREcode'
+    if (vcs === 'jj') {
+      const jj = (args: ReadonlyArray<string>) => provide(text({ command: 'jj', args: ['--no-pager', '--color=never', ...args], cwd: directory }))
+      const kept = yield* jj(['log', '--no-graph', '-r', '@', '-T', 'change_id.short(12)'])
+      yield* jj(['describe', '-m', message])
+      yield* jj(['new', '@-'])
+      const result: LocalChangesKept = { files, kept, reapply: `jj squash --from ${kept} --into @`, status: yield* statusIn(directory, false) }
 
-  return { status, fetch, apply, version: () => version }
+      return result
+    }
+    yield* git(directory, ['stash', 'push', '--quiet', '-m', message])
+    const kept = yield* git(directory, ['rev-parse', '--short=8', 'stash@{0}'])
+    const result: LocalChangesKept = { files, kept: `stash ${kept}`, reapply: `git stash apply ${kept}`, status: yield* statusIn(directory, false) }
+
+    return result
+  })
+
+  /** Drops the local changes, only with `confirm`: without it, the files it would drop and nothing else. */
+  const drop = Effect.fn('checkout changes drop')(function* (input: { readonly confirm?: boolean | undefined }) {
+    const { directory, vcs, files } = yield* changesIn()
+    if (input.confirm !== true) {
+      const preview: LocalChangesDropped = { applied: false, files, status: yield* statusIn(directory, false) }
+
+      return preview
+    }
+    yield* vcs === 'jj'
+      ? provide(text({ command: 'jj', args: ['--no-pager', '--color=never', 'restore'], cwd: directory }))
+      : git(directory, ['restore', '--staged', '--worktree', '--', ...files])
+    const dropped: LocalChangesDropped = { applied: true, files, status: yield* statusIn(directory, false) }
+
+    return dropped
+  })
+
+  return { status, fetch, apply, keep, drop, version: () => version }
 })
 
 const versionOf = (

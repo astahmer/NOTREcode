@@ -145,11 +145,24 @@ const resetWords = (window: QuotaWindow, now: number) => {
   return spend === undefined ? when : `${spend} · ${when}`
 }
 
-/** `36% left · 4d 9h`: what is left and the countdown on one line, for a card that draws a window on two lines. */
+/** `4d 9h · Thu 08:00` before the reset, `13h ago · Thu 08:00` after it; null when the provider names no reset. */
+const resetWhen = (window: QuotaWindow, now: number) => {
+  if (window.resetsAt === null) return null
+  const clock = QuotaSummary.resetClock(window.resetsAt)
+  if (!QuotaSummary.isOver(window, now)) return `${QuotaSummary.formatResetShort(window.resetsAt, now)} · ${clock}`
+  const since = QuotaSummary.formatResetShort(now, window.resetsAt)
+  return `${since === 'now' ? 'just now' : `${since} ago`} · ${clock}`
+}
+
+/**
+ * `36% left · 4d 9h · Thu 08:00`, or `Reset 13h ago · Thu 08:00` once it passed: what is left and when it resets on one
+ * line, for a card that draws a window on two lines (owner 2026-12-17: the reset hid behind a hover).
+ */
 const denseWords = (window: QuotaWindow, now: number) => {
-  const reset = QuotaSummary.isOver(window, now) ? null : QuotaSummary.formatResetShort(window.resetsAt, now)
+  const when = resetWhen(window, now)
+  if (QuotaSummary.isOver(window, now)) return when === null ? 'Reset' : `Reset ${when}`
   const left = QuotaSummary.isSpent(window, now) ? '0% left' : leftWords(window, now)
-  return reset === null ? left : `${left} · ${reset}`
+  return when === null ? left : `${left} · ${when}`
 }
 
 /**
@@ -172,12 +185,7 @@ const row = <M>(h: Html.Tags<M>, input: { readonly window: QuotaWindow; readonly
       h.span.class(styles.label).children(labelOf(window)),
       h.span
         .class(styles.left, input.pane === true ? styles.leftPane : '', windowTone === 'ok' ? '' : toneText[windowTone])
-        .attr(
-          'data-tip',
-          input.dense === true
-            ? `${resetWords(window, input.now)}${window.resetsAt === null ? '' : ` · ${TextKit.timestamp({ at: window.resetsAt })}`}`
-            : undefined,
-        )
+        .attr('data-tip', input.dense === true && window.resetsAt !== null ? `Resets ${TextKit.timestamp({ at: window.resetsAt })}` : undefined)
         .children(input.dense === true ? denseWords(window, input.now) : leftWords(window, input.now)),
       meter(h, { left: over ? 0 : QuotaSummary.percentLeft(window), tone: windowTone, pane: input.pane === true }),
       ...(input.dense === true

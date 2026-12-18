@@ -1,5 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- the one graph-reading seam: the read operation derives branches and windows them, and the tests drive each step by name. */
-import { type Branch, type BranchRevision, type BranchState, liveStates } from './contracts.ts'
+import { type Branch, type BranchMapCounts, type BranchMapSnapshot, type BranchRevision, type BranchState, liveStates } from './contracts.ts'
 
 /**
  * From a jj revision graph to the map's branches, pure. A branch ends at a marker: a revision a local bookmark names or a
@@ -24,13 +24,13 @@ export interface GraphRevision {
   readonly immutable: boolean
 }
 
-/** What the other plugins said about each thread; a `null` source did not answer. */
+/** What the other plugins said about each thread and bookmark; a `null` source did not answer. */
 export interface ThreadFacts {
   /** Threads with a run queued or in progress. */
   readonly working: ReadonlySet<string> | null
   /** Threads waiting on the person, with the open question's text. */
   readonly waiting: ReadonlyMap<string, string> | null
-  /** Threads in the landing queue, and when a landed one settled. */
+  /** Bookmarks in the landing queue, and when a landed one settled. */
   readonly landing: ReadonlyMap<string, { readonly status: 'queued' | 'landed'; readonly at: number }> | null
 }
 
@@ -44,19 +44,47 @@ interface Marker {
 
 const isFresh = (revision: GraphRevision) => revision.empty && revision.description.trim() === ''
 
-const stateOf = (input: { readonly thread: string | null; readonly conflict: boolean; readonly tipAt: number; readonly facts: ThreadFacts }): BranchState => {
+const stateOf = (input: {
+  readonly thread: string | null
+  readonly bookmarks: ReadonlyArray<string>
+  readonly conflict: boolean
+  readonly tipAt: number
+  readonly facts: ThreadFacts
+}): BranchState => {
   const thread = input.thread
   if (thread !== null && input.facts.waiting?.has(thread) === true) return 'question'
   if (input.conflict) return 'conflict'
-  const landing = thread === null ? undefined : input.facts.landing?.get(thread)
+  const entries = input.bookmarks.flatMap(bookmark => {
+    const entry = input.facts.landing?.get(bookmark)
+    return entry === undefined ? [] : [entry]
+  })
+  const landing = entries.find(entry => entry.status === 'queued') ?? entries[0]
   if (landing?.status === 'queued') return 'landing'
   if (thread !== null && input.facts.working?.has(thread) === true) return 'working'
   if (landing?.status === 'landed' && landing.at >= input.tipAt) return 'landed'
   return 'idle'
 }
 
+/**
+ * Main and everything under it. jj's `immutable` flag cannot say this: a repository that makes every other workspace's
+ * working copy immutable (`working_copies() ~ @` in `immutable_heads()`) would hide all agents' work.
+ */
+const trunkOf = (revisions: ReadonlyArray<GraphRevision>): ReadonlySet<string> => {
+  const byCommit = new Map(revisions.map(revision => [revision.commitId, revision]))
+  const trunk = new Set<string>()
+  const pending = revisions.filter(revision => revision.bookmarks.some(bookmark => trunkNames.has(bookmark.name))).map(revision => revision.commitId)
+  for (let commit = pending.pop(); commit !== undefined; commit = pending.pop()) {
+    if (trunk.has(commit)) continue
+    trunk.add(commit)
+    pending.push(...(byCommit.get(commit)?.parents ?? []))
+  }
+  return trunk
+}
+
 export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphRevision>; readonly facts: ThreadFacts }): ReadonlyArray<Branch> => {
-  const work = new Map(input.revisions.filter(revision => !revision.immutable).map(revision => [revision.commitId, revision]))
+  const trunk = trunkOf(input.revisions)
+  const isWork = (revision: GraphRevision) => (trunk.size === 0 ? !revision.immutable : !trunk.has(revision.commitId))
+  const work = new Map(input.revisions.filter(isWork).map(revision => [revision.commitId, revision]))
   const firstParent = (revision: GraphRevision) => {
     const parent = revision.parents[0]
     return parent === undefined ? undefined : work.get(parent)
@@ -73,11 +101,15 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
     if (bookmarks.length > 0) mark(revision.commitId).bookmarks.push(...bookmarks)
     for (const workspace of revision.workspaces) {
       // A workspace's fresh working copy is where the next edit goes, not work: it marks the revision under it, and
-      // marks nothing when that is main (a workspace with no work yet).
+      // marks nothing when that is main (a workspace with no work yet) unless its thread works or waits: a subagent that
+      // just started, or whose edits jj has not snapshotted from another workspace, is live work all the same.
       let at: GraphRevision | undefined = revision
       while (at !== undefined && isFresh(at) && at.bookmarks.length === 0) at = firstParent(at)
-      if (at === undefined) continue
-      const marker = mark(at.commitId)
+      const thread = workspace.thread
+      const live = thread !== null && (input.facts.working?.has(thread) === true || input.facts.waiting?.has(thread) === true)
+      const tip = at ?? (live ? revision : undefined)
+      if (tip === undefined) continue
+      const marker = mark(tip.commitId)
       if (marker.workspace === null || (marker.workspace.thread === null && workspace.thread !== null)) marker.workspace = workspace
     }
   }
@@ -140,7 +172,7 @@ export const deriveBranches = (input: { readonly revisions: ReadonlyArray<GraphR
         parent: chain.parent === null ? null : idOf(chain.parent),
         forkAt: Math.min(...times),
         tipAt,
-        state: stateOf({ thread, conflict, tipAt, facts: input.facts }),
+        state: stateOf({ thread, bookmarks: marker.bookmarks, conflict, tipAt, facts: input.facts }),
         thread: thread === null ? null : { id: thread, title: marker.workspace?.label ?? thread },
         question,
         revisions,
@@ -159,4 +191,23 @@ export const withinWindow = (branches: ReadonlyArray<Branch>, since: number): Re
       kept.add(at.id)
   }
   return branches.filter(branch => kept.has(branch.id))
+}
+
+/** The live branches and the stacks they stand on: what the map draws while parked work is folded away. */
+export const liveStacks = (branches: ReadonlyArray<Branch>): ReadonlyArray<Branch> => withinWindow(branches, Number.POSITIVE_INFINITY)
+
+/** The map's counts as its chips show them: each live state, all live, and the rest parked. */
+export const countsOf = (snapshot: BranchMapSnapshot): BranchMapCounts => {
+  const count = (state: BranchState) => snapshot.branches.filter(branch => branch.state === state).length
+  const live = snapshot.branches.filter(branch => liveStates.has(branch.state)).length
+  return {
+    root: snapshot.root,
+    question: count('question'),
+    conflict: count('conflict'),
+    landing: count('landing'),
+    working: count('working'),
+    live,
+    parked: snapshot.branches.length - live,
+    readAt: snapshot.readAt,
+  }
 }

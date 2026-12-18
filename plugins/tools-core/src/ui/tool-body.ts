@@ -2,6 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { Effect, Match, Schema } from 'effect'
 import { type BodyLine, type ToolBody, toolBodyOf } from './tool-body-data.ts'
 
@@ -78,7 +79,7 @@ const linesView = ToolBodyDef.fragment((h, lines: ReadonlyArray<BodyLine>) =>
               .class(styles.gutter)
               .attr('aria-hidden', line.gutter === '+' || line.gutter === '-' ? 'true' : undefined)
               .children(line.gutter),
-            h.span.class(styles.lineText).children(line.text),
+            h.span.class(styles.lineText).children(...linkNodes(h, line.text)),
           ),
       ),
     ),
@@ -92,9 +93,19 @@ const bodyView = ToolBodyDef.fragment((h, body: ToolBody) =>
         .class(styles.code)
         .attr('data-tool-body-output', '')
         .children(
-          h.pre.class(styles.pre).attr('data-tone', 'muted').children(`$ ${output.command}`),
-          ...(output.stdout === '' ? [] : [h.pre.class(styles.pre).children(output.stdout.replace(/\n$/u, ''))]),
-          ...(output.stderr === '' ? [] : [h.pre.class(styles.pre).attr('data-tone', 'failed').children(output.stderr.replace(/\n$/u, ''))]),
+          h.pre
+            .class(styles.pre)
+            .attr('data-tone', 'muted')
+            .children(...linkNodes(h, `$ ${output.command}`)),
+          ...(output.stdout === '' ? [] : [h.pre.class(styles.pre).children(...linkNodes(h, output.stdout.replace(/\n$/u, '')))]),
+          ...(output.stderr === ''
+            ? []
+            : [
+                h.pre
+                  .class(styles.pre)
+                  .attr('data-tone', 'failed')
+                  .children(...linkNodes(h, output.stderr.replace(/\n$/u, ''))),
+              ]),
         ),
       h.p.class(styles.note).children(output.exit),
     ],
@@ -103,7 +114,7 @@ const bodyView = ToolBodyDef.fragment((h, body: ToolBody) =>
         h.pre
           .class(styles.pre)
           .attr('data-tone', text.failed ? 'failed' : undefined)
-          .children(text.text),
+          .children(...linkNodes(h, text.text)),
       ),
     ],
   }),

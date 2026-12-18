@@ -95,6 +95,7 @@
     "notrecode/no-cause-dropping-catch": "error",
     "notrecode/effect-span-name-format": "error",
     "notrecode/no-direct-json-parse": "error",
+    "notrecode/no-compat-name": "error",
     "notrecode/no-deeply-nested-ternary": "error",
     "notrecode/keep-effect-import-names": "error",
     "notrecode/no-barrel": "error",

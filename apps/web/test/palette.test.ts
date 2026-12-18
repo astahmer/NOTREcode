@@ -743,6 +743,23 @@ describe('generated palette actions', () => {
     )
   })
 
+  it('an empty picker asks for its noun with the article it takes', () => {
+    assert.deepStrictEqual([ToolCatalog.pickPrompt('Account'), ToolCatalog.pickPrompt('Thread')], ['Pick an account', 'Pick a thread'])
+  })
+
+  it('a picker reads dotted paths and carries the mark that names each row’s provider', () => {
+    assert.deepStrictEqual(
+      PaletteTools.pickOptions(
+        { list: 'accounts.list', value: 'account.id', label: 'account.displayName', mark: { kind: 'account.kind', provider: 'account.provider' } },
+        [{ account: { id: 'a1', displayName: 'Work', kind: 'api', provider: 'deepseek' } }, { account: { id: 'a2', displayName: 'Home', kind: 'claude' } }],
+      ),
+      [
+        { value: 'a1', label: 'Work', mark: { kind: 'api', provider: 'deepseek' } },
+        { value: 'a2', label: 'Home', mark: { kind: 'claude' } },
+      ],
+    )
+  })
+
   it('a filled form becomes the input its schema expects: typed text read by each field’s shape, set values kept, empty text left out', () => {
     const add = tools[0]
     assert.isDefined(add)

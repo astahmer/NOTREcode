@@ -765,7 +765,7 @@ describe('notre serve --restart', () => {
         // What `notre-update` does under a running server: build beside it into dist.next, then swap by rename.
         const swap = Effect.gen(function* () {
           yield* fs.copy(built, `${dist}.next`)
-          yield* publishDist({ stage: `${dist}.next`, dist })
+          yield* publishDist({ stage: `${dist}.next`, dist, build: 'takeover-next' })
         })
         yield* restartAcrossATurn({ bundle: path.join(dist, 'notre.mjs'), beforeRestart: swap })
       }),

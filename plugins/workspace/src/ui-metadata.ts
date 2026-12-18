@@ -21,6 +21,7 @@ export const pullRequestPanel = {
   plugin: 'workspace',
   id: 'pull-request',
   title: 'Pull request',
+  category: 'code',
   icon: 'pullRequest',
   multiple: true,
   // One thread workspace's pull request: the palette opens it on the focused thread, the launcher leaves it to threads.
@@ -146,6 +147,7 @@ export const workspacesPanel = {
   plugin: 'workspace',
   id: 'workspaces',
   title: 'Workspaces',
+  category: 'code',
   description: 'Every project’s thread workspaces: what is ready to land, stale, blocked or waiting on you.',
   keywords: 'land landing merge ready stale blocked needs you projects jj',
   icon: 'folder',
@@ -164,6 +166,7 @@ export const vcsHistoryPanel = {
   plugin: 'workspace',
   id: 'vcs-history',
   title: 'VCS',
+  category: 'code',
   description: 'Version control graph: the commits, branches and tags of the project.',
   // The words a person searches by are the tools' and their nouns, not the panel's name (dogfood 2026-12-04 #10).
   keywords: 'graph jj jujutsu git revisions commits changes history log branches bookmarks',

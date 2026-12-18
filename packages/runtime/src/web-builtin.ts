@@ -65,11 +65,31 @@ const WebConfig = Schema.Struct({
       default: 'tab',
     }),
   ),
+  reloadOnUpdate: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Reload the page by itself once the server serves a newer build, instead of offering Reload. A reload keeps drafts and the layout, and drops what only the page held (an open menu, a scroll position). Every open page follows a change.',
+      default: false,
+    }),
+  ),
   maxTabs: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 50 })).annotate({
       description:
         'The most tabs the main area keeps open. Beyond it the oldest closes: a preview tab first, then unpinned tabs, then pinned ones, least recently used first, never the tab just opened or one whose close prompt asks. Every open page follows a change.',
       default: 8,
+    }),
+  ),
+  subagentsShown: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
+      description:
+        "How many of a thread's subagent threads the sidebar draws when its subagents open: running ones first, then the most recently active. Every open page follows a change.",
+      default: 8,
+    }),
+  ),
+  subagentsMore: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
+      description: 'How many more subagent threads each Show more under an opened thread reads and draws. Every open page follows a change.',
+      default: 20,
     }),
   ),
   setupOpens: Schema.optionalKey(

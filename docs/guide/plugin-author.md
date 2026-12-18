@@ -292,8 +292,6 @@ button {
 }
 ```
 
-The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
-
 6. **A full Effect UI view outside the page's bundle** ships as a prebuilt island:
    `{ _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js', style: 'ui/panel.css' }`. Write the view as a
    bundled plugin does (`src/ui/panel.ts`, default-exporting its `IslandModule`, importing `@effect/ui`,

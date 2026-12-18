@@ -27,6 +27,8 @@ Who, where and current state; include the next wake if known, otherwise say unkn
 
 Distinguish unfinished from blocked; give the exact blocker and who can resolve it, or say unknown.
 
+Always list every owner ask older than 24 hours that no work item covers (`notre workstream asks list` shows open asks and their links), in the owner's words: four of 104 asks were forgotten in one week (2026-12-17).
+
 ### Remaining core + most important missing
 
 Rank gaps by importance, explain user impact and tie each to a tracker row or golden rule. Separate verified gaps from hypotheses.

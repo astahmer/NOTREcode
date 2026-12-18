@@ -316,8 +316,6 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* checkContrast('settings')
             for (const [tab, selector, name] of [
               ['Plugins', '#plugin-manager', '12-settings-plugins'],
-              ['Usage', '#usage', '13-settings-usage'],
-              ['Traces', '#traces', '14-settings-traces'],
               ['Budgets', '#budgets', '15-settings-budgets'],
             ] as const) {
               yield* settingsTab(page, tab)

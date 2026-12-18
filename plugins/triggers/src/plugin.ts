@@ -52,9 +52,18 @@ import { armLanding, landingSource } from './sources/landing.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
-import { cancelTriggerCommand, remindCommand, runTriggerCommand, threadRemindersItem, triggersPanel } from './ui-metadata.ts'
+import {
+  cancelTriggerCommand,
+  remindCommand,
+  runTriggerCommand,
+  threadAutomationsEntries,
+  triggerCodeChip,
+  triggerIdChip,
+  triggersPanel,
+} from './ui-metadata.ts'
 import { TimeSchedule } from './time-schedule.ts'
 import { expandWake } from './wake.ts'
+import type { ThreadAutomationsPlacement } from './settings.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -72,6 +81,8 @@ export interface TriggersOptions {
    * only when `trusted`. Read lazily, so a runtime entry can fill it from services its setup receives.
    */
   readonly project?: Effect.Effect<{ readonly directory: string; readonly trusted: boolean } | undefined>
+  /** Where a thread shows its armed automations (`threadAutomations` in `TriggersConfig`). Default both. */
+  readonly threadAutomations?: ThreadAutomationsPlacement
 }
 
 const defaultRateLimit = { max: 30, perSeconds: 3_600 }
@@ -792,7 +803,15 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         // The page's "Remind me" rows and command: the shell lists them only while this plugin is on.
         contributeUi({
           plugin: 'triggers',
-          entries: [remindCommand, runTriggerCommand, cancelTriggerCommand, threadRemindersItem, triggersPanel],
+          entries: [
+            remindCommand,
+            runTriggerCommand,
+            cancelTriggerCommand,
+            ...threadAutomationsEntries(options.threadAutomations ?? 'both'),
+            triggersPanel,
+            triggerIdChip,
+            triggerCodeChip,
+          ],
         }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[

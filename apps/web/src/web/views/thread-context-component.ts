@@ -308,6 +308,7 @@ const styles = {
   popover: css.class({
     display: 'grid',
     gap: 1.5,
+    boxSizing: 'border-box',
     width: 'min(300px, calc(100vw - 16px))',
     padding: 2,
     borderWidth: '1px',

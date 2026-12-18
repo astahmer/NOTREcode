@@ -87,7 +87,7 @@ const marks = { queued: 'idle', 'in-progress': 'running', built: 'waiting', land
 >
 
 const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: BoardRow['attention']; readonly queue: BoardRow['queue'] }) => {
-  if (input.attention !== null) return `${stageWords[input.stage]} · needs your ${input.attention.action === 'close' ? 'close' : 'decision'}`
+  if (input.attention !== null) return `${stageWords[input.stage]} · needs your decision`
   if (input.queue !== null) return `${stageWords[input.stage]} · #${String(input.queue.position)} to land`
   return stageWords[input.stage]
 }
@@ -95,7 +95,6 @@ const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: Bo
 /** The one command that takes a needing row's next move: what the CLI prints under it, and the TUI's own action. */
 const commandOf = (row: { readonly id: string; readonly attention: BoardRow['attention']; readonly questions: BoardRow['questions'] }) => {
   if (row.attention === null) return null
-  if (row.attention.action === 'close') return `notre workstream asks close ${row.id} --words "…" --apply`
   if (row.questions.length > 0) return `notre workstream asks decide ${row.id} --option A --apply`
   return `notre workstream asks decide ${row.id} --words "…" --apply`
 }
@@ -128,14 +127,23 @@ const compute = (input: {
   readonly now: number
   readonly since: number
   readonly filter?: BoardFilter | undefined
+  /** When each line of a work file was last written, by path then line number. */
+  readonly written?: ReadonlyMap<string, ReadonlyMap<number, number>> | undefined
 }): BoardProjection => {
   const ordered = input.revisions.toSorted((left, right) => left.at - right.at || (left.commit < right.commit ? -1 : 1))
   const onTrunk = new Map(ordered.map(revision => [revision.commit, revision]))
-  const links = WorkstreamRecap.linksOf(ordered.map(revision => ({ ...revision, inWindow: false })))
+  // A land that rewrites the commit (a git batch) leaves the pre-push copy visible off trunk; its trailers belong to the
+  // landed copy, found by change id or, when the rewrite dropped jj's change header, by the same description.
+  const trunkRevisions = ordered.filter(revision => revision.onTrunk)
+  const trunkChanges = new Set(trunkRevisions.map(revision => revision.change))
+  const trunkDescriptions = new Set(trunkRevisions.map(revision => revision.description))
+  const superseded = (revision: BoardRevision) => !revision.onTrunk && (trunkChanges.has(revision.change) || trunkDescriptions.has(revision.description))
+  const links = WorkstreamRecap.linksOf(ordered.filter(revision => !superseded(revision)).map(revision => ({ ...revision, inWindow: false })))
   const workstreams = new Map(input.files.filter(file => file.kind === 'workstream').map(file => [file.id, file]))
   const revisionOf = (rev: string) => ordered.find(revision => revision.commit.startsWith(rev))
   const queueOf = (threads: ReadonlyArray<ThreadRef>) => threads.map(thread => input.queue.get(thread.id)).find(place => place !== undefined) ?? null
   const threadsOf = (id: WorkId) => input.threads.get(id) ?? []
+  const writtenAt = (path: string, line: number) => input.written?.get(path)?.get(line) ?? null
   const asks = input.files.flatMap(file => file.asks)
   const stale = WorkstreamStale.compute({
     asks,
@@ -193,6 +201,7 @@ const compute = (input: {
         ...crumb,
         threads: [...threads],
         commits,
+        writtenAt: writtenAt(file.path, item.line),
         attention: null,
         questions: [],
         waitingQuestions: [],
@@ -207,16 +216,17 @@ const compute = (input: {
     }
     for (const ask of file.asks) {
       if (ask.dupe !== null) continue
-      const commits = ask.revs.map(rev => ({ id: rev, onTrunk: revisionOf(rev)?.onTrunk === true, at: revisionOf(rev)?.at ?? null }))
+      const written = ask.revs.map(rev => ({ id: rev, onTrunk: revisionOf(rev)?.onTrunk === true, at: revisionOf(rev)?.at ?? null }))
+      // A landed `Work-Done: <ask id>` lands the ask without anyone writing `rev:` into the file.
+      const done = (links.get(ask.id)?.done ?? [])
+        .filter(each => !ask.revs.some(rev => each.commit.startsWith(rev)))
+        .map(each => ({ id: each.commit, onTrunk: onTrunk.get(each.commit)?.onTrunk === true, at: onTrunk.get(each.commit)?.at ?? null }))
+      const commits = [...written, ...done]
       const threads = threadsOf(ask.id)
       const stage = askStage(ask, commits, threads.length > 0)
-      const landedAt = commits.filter(commit => commit.onTrunk).map(commit => revisionOf(commit.id)?.at ?? 0)
+      // A landed ask is done for the person (owner, 2026-12-18): only an open decision of theirs needs them.
       const attention =
-        stage === 'landed'
-          ? { action: 'close' as const, since: landedAt.length > 0 ? Math.max(...landedAt) : null }
-          : ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered')
-            ? { action: 'decide' as const, since: null }
-            : null
+        stage !== 'landed' && ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered') ? { action: 'decide' as const } : null
       const queue = stage === 'built' ? queueOf(threads) : null
       rows.push({
         key: `${input.project}:${ask.id}`,
@@ -232,6 +242,7 @@ const compute = (input: {
         ...crumb,
         threads: [...threads],
         commits,
+        writtenAt: writtenAt(file.path, ask.line),
         attention,
         questions: [...ask.questions],
         waitingQuestions: [],

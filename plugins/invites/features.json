@@ -209,7 +209,7 @@
     {
       "id": "share",
       "title": "Share in the thread header, as Google Docs: invite by name, general access, roles by what they allow, Copy link",
-      "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel), split as Google Docs for the round 40 council: Invite by name (name, role, Invite: the link is copied), General access (Restricted, or anyone with the link and its role: choosing Anyone mints the link, Restricted revokes it after asking), everyone with access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) whose last choice removes them, a Needs approval mark where the thread's policy makes their agent wait (D39), a link to Who needs approval, and Copy link at the foot, which only copies (the link made in this sheet, else the thread's own address), its QR code behind a small button. Nobody else sees Share.",
+      "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel), split as Google Docs for the round 40 council: Invite by name (name, role, Invite: the link is copied), General access (Restricted, or anyone with the link and its role: choosing Anyone mints the link, Restricted revokes it after asking), everyone with access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) whose last choice removes them, a Needs approval mark where the thread's policy makes their agent wait (D39), and at the foot who needs approval (everyone but the owner, people who cannot approve, or Nobody, which asks first) beside Copy link, which only copies (the link made in this sheet, else the thread's own address), its QR code behind a small button. Nobody else sees Share.",
       "surfaces": ["web"],
       "operations": ["threads.access", "invites.list", "invites.create", "invites.revoke", "threads.share", "threads.unshare", "participants.resolve"],
       "proof": [
@@ -232,6 +232,11 @@
           "kind": "unit",
           "file": "plugins/invites/test/share.effect.test.ts",
           "test": "both tunnels usable shows a chooser beside Turn on, and Turn on starts the one picked; one usable shows none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "who needs approval is picked in the foot: a choice applies, Nobody asks first (D39)"
         },
         {
           "kind": "system",

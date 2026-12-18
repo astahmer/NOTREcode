@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
-import { LayoutMenus } from '../src/ui/view.ts'
+import { LayoutMenus, RailPopoversChunk } from '../src/ui/view.ts'
 import { ApplyPreset, FocusSelector, type LayoutStep, LoadLayout, LoadPresets, makeLayoutPart, SaveLayout, SavePreset } from '../src/ui/update.ts'
 import { appeared, emptyDocument, instanceBody, labelBody, layoutHost, mounted, registerDemoKinds } from './ui-host.ts'
 
@@ -620,6 +620,14 @@ describe('docks', () => {
     expect(current().loaded, 'the unregistered code is forgotten').not.toContain(key)
   })
 
+  it("keeps the layout's own chunks loaded when the plugins register again", async () => {
+    const { send, current } = await setup()
+    // The rail popovers' chunk is the layout's, no plugin's: a placeholder that fetched it is never asked again.
+    send(LayoutMessage.LoadedBody({ key: 'docklayout:rail-popovers' }))
+    send(LayoutMessage.ChangedKinds({ version: 1 }))
+    expect(current().loaded).toContain('docklayout:rail-popovers')
+  })
+
   it('resizes a dock by pointer from the press width, restores it on cancel, and nudges it by keyboard', async () => {
     const { send, current } = await docked()
     send(LayoutMessage.PressedDockSplitter({ side: 'left', x: 264, y: 100 }))
@@ -716,6 +724,7 @@ describe('tab keyboard', () => {
 describe('group menu', () => {
   it.effect('reads the saved layout, lists the presets when it opens, saves the arrangement under a name and applies a preset', () =>
     Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
       const registry = createRegistry<IslandParams>()
       registerDemoKinds(registry)
       const saved = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' }, title: 'Saved thread' })
@@ -728,6 +737,7 @@ describe('group menu', () => {
         .toHaveAttribute('data-tip', 'Saved thread')
         .click(menu)
         .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
         .expect(Locator.attr('data-wb-preset', 'Review'))
         .toHaveText('Review')
@@ -752,6 +762,7 @@ describe('group menu', () => {
 describe('group menu icons', () => {
   it.effect('draws an icon left of every action, as DSH’s pane menu does, and Restore’s own on a maximized group', () =>
     Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
       const registry = createRegistry<IslandParams>()
       registerDemoKinds(registry)
       const { Host } = layoutHost({ registry, defaultDocument: emptyDocument })
@@ -763,6 +774,7 @@ describe('group menu icons', () => {
         .resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
         .click(menu)
         .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
       const pairs = [
         ['splitRight', 'splitRight'],

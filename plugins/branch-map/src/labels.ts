@@ -85,6 +85,15 @@ const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1]
 /** Clearance a label keeps from everything else, in screen pixels. */
 const labelClearance = 7
 
+/** A label's width on screen, from its length: the canvas never measures text. */
+export const textWidth = (text: string, size: number) => text.length * size * 0.56
+
+/** The tip label's width: its name, then its age. */
+export const tipLabelWidth = (input: { readonly name: string; readonly age: string }) => textWidth(input.name, 12.5) + textWidth(input.age, 11) + 6
+
+/** The screen room past the outermost tips that the widest name with its age needs, clear of its tip. */
+export const labelRoomOf = (names: ReadonlyArray<string>) => Math.max(0, ...names.map(name => tipLabelWidth({ name, age: ' 12h' }))) + labelClearance * 2 + 12
+
 export const placeLabels = (input: {
   readonly orientation: Orientation
   readonly tips: ReadonlyArray<Tip>

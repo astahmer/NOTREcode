@@ -76,6 +76,18 @@ export const openPathCommand = {
   run: { _tag: 'Operation', operation: 'host.open', input: { thread: '{input.thread}', path: '{input.path}', line: '{input.line}' } },
 } satisfies UiContribution
 
+/** Links pressed in the installed app open in the default browser (`ui/links.ts`); it draws nothing. */
+export const linksInDefaultBrowser = {
+  _tag: 'SlotItem',
+  plugin: 'host-open',
+  slot: 'shell.overlays',
+  id: 'host-open.links',
+  title: 'Links in the default browser',
+  rank: 900,
+  requires: ['host.openUrl'],
+  source: { _tag: 'Island', module: '@notrecode/host-open/ui/links' },
+} satisfies UiContribution
+
 /** Every file an answer links to opens in the editor (any extension, priority 0: a file viewer would claim it above). */
 export const openPathOpener = {
   _tag: 'PathOpener',

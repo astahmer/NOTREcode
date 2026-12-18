@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./ui/thread-work-banner": "./src/ui/thread-work-banner.ts",
     "./ui/thread-work-chip": "./src/ui/thread-work-chip.ts",
     "./ui/work": "./src/ui/work.ts",
     "./tui/work": "./src/tui/work.ts"
@@ -19,12 +20,15 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/sync": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "workstream",

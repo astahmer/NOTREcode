@@ -46,11 +46,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'shell.scrim', params: [], what: 'The dimmed layer behind the open drawer.' },
   { name: 'shell.notices', params: [], what: 'Banners across the top of the page (connection, WebMCP, undo).' },
   { name: 'shell.empty-main', params: [], what: 'What the main area shows with no panel open.' },
-  { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone menu's rows. Takes Command items." },
+  { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone's More sheet rows. Takes Command items." },
   {
     name: 'shell.rail-projects',
     params: ['compact'],
-    what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone menu's rows.",
+    what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
   },
   {
     name: 'shell.view-bar',
@@ -62,7 +62,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['compact'],
     what: "Beside the left rail (a second 60 px column): the apps of the scoped project; the phone menu's rows under the projects. Nothing is drawn while no item fills it.",
   },
-  { name: 'shell.phone-lead', params: [], what: "The phone top bar's start." },
+  { name: 'shell.phone-lead', params: [], what: "A strip over the phone's shown panel (the scoped project's chip); nothing is drawn while no item fills it." },
+  { name: 'shell.phone-nav', params: [], what: "The phone's bottom bar: Threads, Inbox, New, Search, More." },
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
   { name: 'shell.overlays', params: [], what: 'Settings, the palette, the shortcuts sheet, menus and the page dialog.' },
@@ -254,14 +255,23 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
  * the `watch` subscription (called with `{}`), or every 30 s while the page is visible when the kind names none. Zero
- * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures.
+ * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
+ * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
+ * the revisions to fetch, otherwise the revisions a restart runs).
+ * `dangerField`: a second path into the same answer; while the count there is above 0 the pill is `danger` whatever
+ * `tone` says (the inbox's asks that wait on the person, as its bell draws them).
  */
+export const PanelBadgeTone = Schema.Literals(['accent', 'danger', 'success'])
+export type PanelBadgeTone = typeof PanelBadgeTone.Type
+
 export const PanelBadge = Schema.Struct({
   operation: Schema.NonEmptyString,
   input: Schema.optionalKey(JsonObject),
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
-  tone: Schema.optionalKey(Schema.Literals(['accent', 'danger'])),
+  tone: Schema.optionalKey(PanelBadgeTone),
+  otherwise: Schema.optionalKey(Schema.Struct({ field: FieldPath, tone: PanelBadgeTone })),
+  dangerField: Schema.optionalKey(FieldPath),
 })
 export type PanelBadge = typeof PanelBadge.Type
 
@@ -296,9 +306,26 @@ const SlotWhen = Schema.Struct({
   ),
 )
 
-/** How the page reads a `PanelBadge`'s count from its query's answer. */
+interface PanelPill {
+  readonly count: number
+  readonly tone: PanelBadgeTone
+}
+
+/**
+ * The pill a `PanelBadge` draws from its query's answer: its count in its tone (`danger` while `dangerField` counts above 0),
+ * else its `otherwise` count in that tone.
+ */
+const pillOf = (answer: Schema.Json, badge: PanelBadge): PanelPill => {
+  const count = countOf(answer, badge.field)
+  const urgent = badge.dangerField !== undefined && countOf(answer, badge.dangerField) > 0
+  if (count > 0 || badge.otherwise === undefined) return { count, tone: urgent ? 'danger' : (badge.tone ?? 'accent') }
+  return { count: countOf(answer, badge.otherwise.field), tone: badge.otherwise.tone }
+}
+
+/** How the page reads a `PanelBadge`'s pill from its query's answer. */
 export class PanelBadges {
   static readonly countOf = countOf
+  static readonly pillOf = pillOf
 }
 
 /** The text a `Copy` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
@@ -307,9 +334,16 @@ const copiedTextOf = (answer: Schema.Json, field: string): string | undefined =>
   return typeof value === 'string' && value !== '' ? value : undefined
 }
 
-/** How the page reads what a `Copy` page command puts on the clipboard. */
+/**
+ * The attribute on `<html>` that holds a `PageEvent`'s last `detail` as JSON (`notre:inspect-mode` →
+ * `data-notre-inspect-mode`): an island whose chunk loads after the event reads it there instead of missing it.
+ */
+const pageEventAttribute = (event: string) => `data-${event.replace(/[:.]/gu, '-')}`
+
+/** How the page reads what a `Copy` page command puts on the clipboard, and where a `PageEvent` leaves its last detail. */
 export class PageCommandRuns {
   static readonly copiedTextOf = copiedTextOf
+  static readonly pageEventAttribute = pageEventAttribute
 }
 
 /** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
@@ -370,8 +404,10 @@ const MentionChip = Schema.Struct({
 })
 
 /**
- * What a page command does: call an operation, open a panel, or copy a text an operation answers (`Copy`: the query's
- * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does). A string value
+ * What a page command does: call an operation, open a panel, copy a text an operation answers (`Copy`: the query's
+ * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does), or tell the page's own
+ * islands (`PageEvent`: a `CustomEvent` named `event` on `document`, its `detail` the filled `input`; no server call, so
+ * page-local state such as inspect mode flips at once even while the host is busy). A string value
  * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
  * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
  */
@@ -391,6 +427,7 @@ const PageCommandRun = Schema.Union([
     input: JsonObject,
     field: FieldPath,
   }),
+  Schema.TaggedStruct('PageEvent', { event: Schema.String.check(Schema.isPattern(/^notre:[a-z][a-z0-9.-]*$/)), input: JsonObject }),
 ])
 
 /** An `iconMasks` name (the page's glyph set) or a tone the page cannot draw: both fall back to neutral. */
@@ -894,6 +931,18 @@ export const UiContribution = Schema.Union([
     keywords: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
     newTab: Schema.optionalKey(Schema.Boolean),
+    /**
+     * `true`: a view of one thread that is a place to work (files, a review, a browser, a preview), so the new tab's
+     * launcher and the rail `+` offer it. A thread view without it lives beside its thread (a context card, the thread
+     * header, the palette) and stays out of those menus. Only read for a kind that reads or is keyed by `threadId`.
+     */
+    workSurface: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The job the view serves, which groups it where every view is listed (a phone's More sheet): `agents` (the agents,
+     * their mail, tools and prompts), `work` (tasks, plans, runs), `code` (version control, reviews, files, terminals), `system` (the machine, usage, storage, updates) or
+     * `people` (accounts, access, sharing). Without one it is listed under Other.
+     */
+    category: Schema.optionalKey(Schema.Literals(['agents', 'work', 'code', 'system', 'people'])),
     /** How many things wait in this view, drawn as a pill on its rail item, its tab and its launcher row. */
     badge: Schema.optionalKey(PanelBadge),
     /** What the view offers as a whole, drawn by the frame on its title row, or its sidebar's bar in a sidebar; at most eight. */
@@ -1338,6 +1387,16 @@ export const uiContextCards = defineOperation({
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   }),
   output: Schema.Array(ContextCardView),
+})
+
+export const uiContextCardsChanges = defineOperation({
+  id: 'ui.contextCardsChanges',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    "Each change a thread's context cards declare a watch for (`ContextCard.query.watch`, read with the card's own query input): the card's id, once per event, so a column reads `ui.contextCards` again at once instead of on its timer. A watch that fails ends quietly. Read-only.",
+  input: Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
+  output: Schema.Struct({ card: Schema.String }),
 })
 
 /**

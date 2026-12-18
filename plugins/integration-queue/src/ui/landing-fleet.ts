@@ -63,12 +63,15 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
     history: Schema.Array(LandingHistoryRow),
     threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
     now: Schema.Number,
+    /** Refused fleet lines main@origin already holds under other commits. */
+    landed: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   OwnersSeen: { owners: Owners },
   Setup: { queue: Schema.String, ledger: Schema.String },
   Failed: { message: Schema.String },
   Toggled: { key: Schema.String },
   ToggledCheck: { key: Schema.String },
+  ToggledSection: { section: Schema.String },
   Refresh: {},
   Drafted: { field: Schema.Literals(['queue', 'ledger']), value: Schema.String },
   Save: {},
@@ -355,6 +358,26 @@ const styles = {
     fontWeight: 'medium',
     phone: { paddingInline: 1.5 },
   }),
+  groupToggle: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flex: '1 1 auto',
+    minWidth: 0,
+    padding: 0,
+    border: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  groupChevron: css.class({
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' },
+  }),
   groupCount: css.class({ fontVariantNumeric: 'tabular-nums' }),
   /** The attempt marks: one small square per gate run, oldest first, so a line's history reads in one glance. */
   attempts: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: 'none', margin: 0, padding: 0, listStyle: 'none' }),
@@ -511,6 +534,8 @@ interface Line {
   readonly by: string | null
   readonly attempts: ReadonlyArray<Attempt>
   readonly current: Attempt
+  /** A refused line whose work main@origin holds under other commits: it reads as landed, not as needing attention. */
+  readonly onMain: boolean
 }
 
 /** The fields the failing-check line needs. */
@@ -535,6 +560,7 @@ const sectionTitles = { now: 'Landing now', next: 'Next', attention: 'Needs atte
 
 /** The one word the right-hand column says for a line. */
 const verdictOf = (line: Line, place: number): string => {
+  if (line.onMain) return 'On main'
   switch (line.state) {
     case 'running':
       return 'Landing'
@@ -770,18 +796,39 @@ const historyAttempt = (row: LandingHistoryRow): Attempt => ({
 /** How many attempt marks a row keeps: the newest ones, enough to see a loop without crowding a 320 px row. */
 const attemptLimit = 8
 
+/**
+ * A machine failure says nothing about the branch: a line keeps only its real attempts, unless a machine failure is all
+ * it has.
+ */
+const branchAttempts = (attempts: ReadonlyArray<Attempt>): ReadonlyArray<Attempt> => {
+  const real = attempts.filter(attempt => attempt.state !== 'host-failed')
+
+  return real.length === 0 ? attempts : real
+}
+
+/** A refused line main@origin already holds reads as landed, so it leaves Needs attention. */
+const settledLine = (line: Omit<Line, 'onMain'>, landed: ReadonlySet<string>): Line =>
+  line.bookmark !== null && landed.has(line.bookmark) && (line.state === 'refused' || line.state === 'host-failed')
+    ? { ...line, state: 'pushed', onMain: true }
+    : { ...line, onMain: false }
+
 /** The fleet's lines: each bookmark once, its settled verdicts (oldest first) then its open entry, if any. */
-const fleetLines = (entries: ReadonlyArray<LandingQueueEntry>, history: ReadonlyArray<LandingHistoryRow>): ReadonlyArray<Line> => {
+const fleetLines = (input: {
+  readonly entries: ReadonlyArray<LandingQueueEntry>
+  readonly history: ReadonlyArray<LandingHistoryRow>
+  readonly landed: ReadonlyArray<string>
+}): ReadonlyArray<Line> => {
+  const landed = new Set(input.landed)
   const settled = new Map<string, Array<LandingHistoryRow>>()
-  for (const row of history.toReversed()) settled.set(row.bookmark, [...(settled.get(row.bookmark) ?? []), row])
+  for (const row of input.history.toReversed()) settled.set(row.bookmark, [...(settled.get(row.bookmark) ?? []), row])
   const lines = new Map<string, Line>()
-  for (const entry of entries) {
+  for (const entry of input.entries) {
     const past = (settled.get(entry.bookmark) ?? []).map(historyAttempt)
     const open = openStates.has(entry.status)
     // A file line the ledger already settled is that verdict, already in the history; a line it never saw waits.
-    const attempts = open ? [...past, queueAttempt(entry)] : past.length === 0 ? [queueAttempt(entry)] : past
+    const attempts = branchAttempts(open ? [...past, queueAttempt(entry)] : past.length === 0 ? [queueAttempt(entry)] : past)
     const current = attempts.at(-1) ?? queueAttempt(entry)
-    lines.set(entry.bookmark, {
+    const line: Omit<Line, 'onMain'> = {
       key: `fleet:${entry.bookmark}`,
       source: 'fleet',
       name: entry.bookmark,
@@ -792,14 +839,15 @@ const fleetLines = (entries: ReadonlyArray<LandingQueueEntry>, history: Readonly
       by: entry.by,
       attempts: attempts.slice(-attemptLimit),
       current,
-    })
+    }
+    lines.set(entry.bookmark, settledLine(line, landed))
   }
   for (const [bookmark, rows] of settled) {
     if (lines.has(bookmark)) continue
-    const attempts = rows.map(historyAttempt)
+    const attempts = branchAttempts(rows.map(historyAttempt))
     const current = attempts.at(-1)
     if (current === undefined) continue
-    lines.set(bookmark, {
+    const line: Omit<Line, 'onMain'> = {
       key: `fleet:${bookmark}`,
       source: 'fleet',
       name: bookmark,
@@ -810,7 +858,8 @@ const fleetLines = (entries: ReadonlyArray<LandingQueueEntry>, history: Readonly
       by: rows.at(-1)?.by ?? null,
       attempts: attempts.slice(-attemptLimit),
       current,
-    })
+    }
+    lines.set(bookmark, settledLine(line, landed))
   }
 
   return [...lines.values()]
@@ -869,6 +918,7 @@ const threadLine = (entry: IntegrationEntry, owners: Readonly<Record<string, typ
     by: entry.thread,
     attempts: [current],
     current,
+    onMain: false,
   }
 }
 
@@ -878,7 +928,7 @@ const sectionsOf = (model: Model): ReadonlyArray<readonly [Section, ReadonlyArra
     .filter(entry => entry.status === 'queued')
     .toSorted((left, right) => (left.order ?? left.enqueuedAt) - (right.order ?? right.enqueuedAt))
   const threads = (model.threads ?? []).map(entry => threadLine(entry, model.owners, entry.status === 'queued' ? waiting.indexOf(entry) + 1 : null))
-  const lines = [...fleetLines(model.entries ?? [], model.history ?? []), ...threads]
+  const lines = [...fleetLines({ entries: model.entries ?? [], history: model.history ?? [], landed: model.landed }), ...threads]
   const newest = (left: Line, right: Line) => (right.current.atMs ?? 0) - (left.current.atMs ?? 0)
   const of = (section: Section) => lines.filter(line => sectionOf(line) === section)
 
@@ -1138,11 +1188,20 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
     )
 }
 
-const groupRow = (h: Html.H<Msg>, id: Section, count: number) =>
+const groupRow = (h: Html.H<Msg>, input: { readonly id: Section; readonly count: number; readonly open: boolean }) =>
   h.li
     .class(styles.group)
-    .attr('data-fleet-group', id)
-    .children(h.span.children(sectionTitles[id]), h.span.class(styles.groupCount).children(String(count)))
+    .attr('data-fleet-group', input.id)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-fleet-group-toggle', input.id)
+        .attr('aria-expanded', String(input.open))
+        .class(styles.groupToggle)
+        .on('click', LandingFleetMessage.ToggledSection({ section: input.id }))
+        .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.chevronDown} ${styles.groupChevron}`), h.span.children(sectionTitles[input.id])),
+      h.span.class(styles.groupCount).children(String(input.count)),
+    )
 
 const Model = Schema.Struct({
   source: LandingSource,
@@ -1161,6 +1220,9 @@ const Model = Schema.Struct({
   expanded: Schema.Array(Schema.String),
   /** Lines whose failing check this instance opened whole. */
   openChecks: Schema.Array(Schema.String),
+  /** Sections this instance folded shut. */
+  collapsed: Schema.Array(Schema.String),
+  landed: Schema.Array(Schema.String),
   now: Schema.Number,
   copied: Schema.String,
   copiedCommand: Schema.String,
@@ -1209,6 +1271,7 @@ const read = Effect.fn('landing lines read')(function* (client: Context.Service.
   return LandingFleetMessage.Loaded({
     entries: [...queue.success],
     history: [...history.success.rows],
+    landed: [...history.success.landed],
     threads: threads === null ? null : [...threads],
     now: yield* Clock.currentTimeMillis,
   })
@@ -1443,6 +1506,8 @@ export const LandingFleetNoDeps = Def.make({
       saving: false,
       expanded: [],
       openChecks: [],
+      collapsed: [],
+      landed: [],
       now: 0,
       copied: '',
       copiedCommand: '',
@@ -1458,11 +1523,12 @@ export const LandingFleetNoDeps = Def.make({
     return running ? [Subscription.make('tick', wallSeconds.pipe(Stream.map(now => LandingFleetMessage.Ticked({ now }))))] : []
   },
   update: {
-    Loaded: ($, { entries, history, threads, now }) => {
+    Loaded: ($, { entries, history, threads, now, landed }) => {
       const refs = unresolved($.model, entries, history, threads)
       const next = $.evolve({
         entries,
         history,
+        landed: landed ?? [],
         threads,
         now,
         error: '',
@@ -1519,11 +1585,14 @@ export const LandingFleetNoDeps = Def.make({
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: ($, { key }) => $.evolve({ expanded: toggled($.model.expanded, key) }),
     ToggledCheck: ($, { key }) => $.evolve({ openChecks: toggled($.model.openChecks, key) }),
+    ToggledSection: ($, { section }) => $.evolve({ collapsed: toggled($.model.collapsed, section) }),
     ToggledLog: ($, { bookmark }) => {
       const open = $.model.openLogs.includes(bookmark)
       const next = $.evolve({ openLogs: toggled($.model.openLogs, bookmark) })
       if (open || bookmark in $.model.logs || ($.model.logErrors[bookmark] ?? '') !== '') return next
-      const line = fleetLines($.model.entries ?? [], $.model.history ?? []).find(candidate => candidate.bookmark === bookmark)
+      const line = fleetLines({ entries: $.model.entries ?? [], history: $.model.history ?? [], landed: $.model.landed }).find(
+        candidate => candidate.bookmark === bookmark,
+      )
 
       return next.run(LoadFleetLog.make({ bookmark, gate: line?.current.gate ?? '' }))
     },
@@ -1662,14 +1731,16 @@ export const LandingFleetNoDeps = Def.make({
                     title: 'The queue is empty',
                     text: 'Nothing is queued to land yet.',
                   })
-                : h.ul
-                    .class(panelClasses.list)
-                    .children(
-                      ...sections.flatMap(([name, lines]) => [
-                        groupRow(h, name, lines.length),
-                        ...lines.map((line, index) => rowView(h, { line, place: index + 1, model, now })),
-                      ]),
-                    )
+                : h.ul.class(panelClasses.list).children(
+                    ...sections.flatMap(([name, lines]) => {
+                      const open = !model.collapsed.includes(name)
+
+                      return [
+                        groupRow(h, { id: name, count: lines.length, open }),
+                        ...(open ? lines.map((line, index) => rowView(h, { line, place: index + 1, model, now })) : []),
+                      ]
+                    }),
+                  )
             : h.div.attr('data-fleet-error', '').children(
                 PanelParts.error(h, {
                   message: model.error,

@@ -20,7 +20,11 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
  * CLI the keeper started on its own would answer nobody and the whole turn would be lost.
  */
 
-const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?: string }) =>
+const fakeTurn = (options: {
+  readonly attachTimeoutMs: number
+  readonly script?: string
+  readonly session?: { readonly idleMs: number; readonly backgroundPinMs: number }
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -41,7 +45,7 @@ const fakeTurn = (options: { readonly attachTimeoutMs: number; readonly script?:
       listenTimeoutMs: 30_000,
       cleanup: [],
       account: null,
-      session: null,
+      session: options.session ?? null,
     })
     // A case that fails leaves no keeper behind (golden rule 13); one that passed already saw it exit.
     yield* Effect.addFinalizer(() => host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore))
@@ -73,6 +77,35 @@ describe('keeper', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // A keeper starts as a node process from source: seconds on a loaded machine.
     40_000,
+  )
+
+  it.live("a turn whose folder is gone says so instead of the spawn's NotFound", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const host = yield* Host
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'keeper-' })
+      // A thread workspace removed behind NOTREcode's back (seen 2026-12-16: `jj workspace forget` plus the folder deleted).
+      const gone = path.join(home, 'thread-gone')
+      const refused = yield* KeeperClient.start(spawner, {
+        home,
+        runId: 'run-keeper-gone',
+        binary: '/bin/sh',
+        args: ['-c', 'echo one'],
+        cwd: gone,
+        env: { PATH: '/usr/bin:/bin' },
+        owner: { home, pid: host.pid },
+        attachTimeoutMs: 300,
+        listenTimeoutMs: 30_000,
+        cleanup: [],
+        account: null,
+        session: null,
+      }).pipe(Effect.flip)
+      assert.include(refused.message, `the folder this turn runs in is gone: ${gone}`)
+      assert.include(refused.hint, 'workspaces.remove')
+      assert.notInclude(refused.hint, 'Retry')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it.live(
@@ -238,6 +271,37 @@ describe('the keeper spool', () => {
         const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
         assert.strictEqual(spooled.lines.length, 2)
         assert.isNotNull(spooled.exit)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    40_000,
+  )
+})
+
+describe('a warm session keeper', () => {
+  it.live(
+    'nobody attached does not close a turn it is still answering, and keeps the answer nobody acknowledged',
+    () =>
+      Effect.gen(function* () {
+        const turn = yield* fakeTurn({
+          attachTimeoutMs: 10_000,
+          session: { idleMs: 1_000, backgroundPinMs: 60_000 },
+          script: `read turn; echo '{"type":"system","subtype":"init"}'; sleep 3; echo '{"type":"result"}'; read next`,
+        })
+        // The server leaves mid-turn (a crash or a takeover): nobody attached while the CLI still answers.
+        yield* KeeperClient.attach({
+          record: turn.record,
+          authorize: Effect.void,
+          launch: { input: '{"type":"user"}\n', end: false },
+          onAttached: () => Effect.void,
+          onLine: () => Effect.void,
+          until: text => Effect.succeed(text.includes('init')),
+        }).pipe(Effect.scoped)
+        yield* exited(turn.record.pid)
+        const spooled = Option.getOrThrow(yield* KeeperClient.readSpool({ home: turn.home, runId: 'run-keeper-test' }))
+        assert.include(
+          spooled.lines.map(line => line.text),
+          '{"type":"result"}',
+          'the next server settles the turn from the answer',
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     40_000,
   )

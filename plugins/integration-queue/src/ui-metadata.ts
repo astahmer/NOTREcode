@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import { type UiContribution, contributeUi } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * The one Landing queue panel as data: the palette, the layout and the TUI reach it without loading a view
@@ -15,6 +17,7 @@ export const queuePanel: UiContribution = {
   plugin: 'integration-queue',
   id: 'integration-queue',
   title: 'Landing queue',
+  category: 'code',
   description: 'Thread landings and the fleet landing queue, filtered by source.',
   icon: 'merge',
   keywords: 'fleet queue landings merge queue',
@@ -25,10 +28,24 @@ export const queuePanel: UiContribution = {
   source: { _tag: 'Island', module: '@notrecode/integration-queue/ui/landing' },
 }
 
+/** Dismiss on the Landing card: the thread's settled landings leave the card and stay in the queue's history. */
+const dismissLandingCommand = {
+  _tag: 'PageCommand',
+  plugin: 'integration-queue',
+  id: 'page.integrationqueue.dismiss',
+  title: 'Dismiss a failed landing',
+  description:
+    "Takes the thread `threadId`'s failed, refused or conflicted landings off its Landing card (`integrations.dismiss`); they stay in the Landing queue's history. Run only when the user asked.",
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'integrations.dismiss', input: { thread: '{input.threadId}' } },
+} satisfies UiContribution
+
 /**
  * The context column's Landing card (owner 2026-12-17, item 2; GitHub's merge-queue box): the thread's landing while it
- * is queued or landing, with its place in that state and how long it has been there. Gone once it settles: the
- * Changes card then says what is left to land.
+ * is queued or landing, with its place in that state and how long it has been there, and one that failed, was refused
+ * or conflicted until a person dismisses it or enqueues the thread again (owner 2026-12-17, follow-up a). A landed one
+ * leaves at once: the Changes card then says what is left to land.
  */
 export const landingCard = {
   _tag: 'ContextCard',
@@ -37,9 +54,13 @@ export const landingCard = {
   title: 'Landing',
   icon: 'merge',
   rank: 690,
-  query: { operation: 'integrations.list', input: { thread: '{threadId}', status: ['queued', 'running'] } },
+  query: {
+    operation: 'integrations.list',
+    input: { thread: '{threadId}', status: ['queued', 'running', 'conflicted', 'refused', 'failed'], dismissed: false },
+    watch: 'integrations.watch',
+  },
   has: { field: '0' },
-  summary: ['{count|plural:landing|landings} in flight'],
+  summary: ['{0.status}'],
   rows: {
     label: ['{description}', '{base}'],
     value: ['{status}'],
@@ -47,8 +68,17 @@ export const landingCard = {
     since: 'enqueuedAt',
     open: { command: 'page.panel.open', input: { kind: 'integration-queue', params: {} } },
   },
-  actions: [{ id: 'queue', title: 'Landing queue', command: 'page.panel.open', input: { kind: 'integration-queue', params: {} }, quiet: true }],
+  actions: [
+    { id: 'queue', title: 'Landing queue', command: 'page.panel.open', input: { kind: 'integration-queue', params: {} }, quiet: true },
+    {
+      id: 'dismiss',
+      title: 'Dismiss',
+      command: 'page.integrationqueue.dismiss',
+      input: { threadId: '{threadId}' },
+      when: { field: '0.settledAt' },
+    },
+  ],
 } satisfies UiContribution
 
 /** Every UI entry this plugin contributes: its one Landing queue panel and the thread's Landing card. */
-export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel, landingCard] })
+export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel, landingCard, dismissLandingCommand] })

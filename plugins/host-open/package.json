@@ -12,11 +12,13 @@
     "./settings": "./src/settings.ts",
     "./exposures": "./src/exposures.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/links": "./src/ui/links.ts",
     "./ui/picker": "./src/ui/picker.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/tools-core": "workspace:*",

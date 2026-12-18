@@ -147,18 +147,9 @@ export const walkRoots = (input: DiskWalkInput) =>
       let lastWriteMs: number | null = null
       let rootFiles = 0
       const exists = yield* fs.exists(root.path).pipe(Effect.orElseSucceed(() => false))
+      // A thread workspace whose folder is gone is not a walk error: `disk.usage` lists it as a record to forget.
       if (!exists) {
-        noteError(root.path, 'the folder does not exist any more; the record points nowhere')
-        usages.push({
-          root,
-          sizeBytes: 0,
-          uniqueBytes: 0,
-          sharedBytes: 0,
-          externalBytes: 0,
-          roles: { ...roleBytes },
-          lastWriteMs: null,
-          files: 0,
-        })
+        if (root.kind !== 'thread') noteError(root.path, 'the folder does not exist any more; remove it with `notre disk roots remove`')
         continue
       }
 

@@ -66,7 +66,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     return yield* spawner.spawn(
       ChildProcess.make(globalThis.process.execPath, options.args, {
         cwd: options.cwd,
-        env: { ...options.env },
+        env: { ...options.env, NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
         extendEnv: false,
         stdin: 'ignore',
         stdout: 'pipe',
@@ -430,15 +430,16 @@ describe('web: multiplayer approval receipt', () => {
 
           // Lee at 390, shared with approve: the same ask in his sheet's Needs action tab.
           const lee = yield* session.personOn('lee', viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true })
-          yield* Effect.promise(() => lee.locator('button', { hasText: /^Menu$/u }).click())
-          // Lee is not in the thread: the ask is unread and the pill wears the danger tone.
-          yield* Effect.promise(() => lee.locator('[data-badge="open-notifications"][data-tone="danger"]:visible').waitFor({ timeout: 30_000 }))
-          yield* Effect.promise(() => lee.locator('#open-notifications:visible').click())
-          const sheet = lee.locator('[data-inbox-popover][role="dialog"]')
-          yield* Effect.promise(() => sheet.locator('[data-inbox-filter="needs-action"]').click())
-          yield* Effect.promise(() => sheet.locator('[data-inbox-row]', { hasText: 'Approval needed' }).waitFor({ state: 'visible', timeout: 30_000 }))
-          const tab = yield* Effect.promise(() => sheet.locator('[data-inbox-filter="needs-action"]').boundingBox())
+          // A phone's inbox is the bottom bar's Inbox (research/mobile-nav-2026-12-15.md). Lee is not in the thread: the ask
+          // is unread and the bar's count wears the danger tone.
+          yield* Effect.promise(() => lee.locator('#phone-nav-inbox [data-tone="danger"]').waitFor({ timeout: 30_000 }))
+          yield* Effect.promise(() => lee.locator('#phone-nav-inbox').click())
+          // The panel's Needs action tab holds the asks alone, a 44 px target, as the bell's sheet did.
+          const needsAction = lee.locator('#notification-inbox [data-inbox-view="needs-action"]')
+          yield* Effect.promise(() => needsAction.click())
+          const tab = yield* Effect.promise(() => needsAction.boundingBox())
           assert.isAtLeast(tab?.height ?? 0, 44, 'a tab is a 44 px target on a phone')
+          yield* Effect.promise(() => lee.locator('#notification-inbox').getByText('Approval needed').first().waitFor({ state: 'visible', timeout: 30_000 }))
           yield* session.shoot(lee, 'multiplayer-inbox-phone-01-needs-action.png')
           // Carol only reads the thread: she is never asked.
           assert.deepStrictEqual(yield* session.needsActionOf('carol'), [])
@@ -447,7 +448,9 @@ describe('web: multiplayer approval receipt', () => {
           // Sam approves: the ask leaves Lee's open sheet live, and nobody's Needs action holds it.
           yield* Effect.promise(() => owner.locator('#approve').click())
           yield* session.receipt(owner, '')
-          yield* Effect.promise(() => sheet.locator('text=Nothing needs you.').waitFor({ state: 'visible', timeout: 30_000 }))
+          // Lee's bar drops the danger tone live, and his Needs action tab empties: nothing waits on him now.
+          yield* Effect.promise(() => lee.locator('#phone-nav-inbox [data-tone="danger"]').waitFor({ state: 'detached', timeout: 30_000 }))
+          yield* Effect.promise(() => lee.locator('#notification-inbox').getByText('Nothing needs you.').waitFor({ state: 'visible', timeout: 30_000 }))
           yield* session.shoot(lee, 'multiplayer-inbox-phone-02-cleared.png')
           for (const person of ['owner', 'lee', 'carol'] as const) assert.deepStrictEqual(yield* session.needsActionOf(person), [], person)
           yield* session.noSidewaysScroll(lee)

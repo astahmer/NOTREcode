@@ -1,5 +1,4 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Config, Context, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
@@ -18,17 +17,19 @@ import {
   LandingWriteFailed,
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { unpushedBranches } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { readFleetLog } from './landing-log.ts'
 import { detectFleetSetup } from './landing-setup.ts'
+import { landedElsewhere } from './landed-elsewhere.ts'
 import { requireMergeable } from './mergeability.ts'
 import { preflightIntake } from './landing-preflight.ts'
 
 /**
  * The fleet landing queue, read from the files the shell consumer owns and written under the same lock it pops with.
  * One concern, one system: there is no second queue here. `tooling/land-queue/landq.sh` still runs the batches and pushes;
- * this module makes its queue visible and drivable from NOTREcode, and every write goes through the file and the
- * `.qadd.lock` folder the scripts already use, so a pop and an append never disagree.
+ * this module makes its queue visible and drivable from NOTREcode. An enqueue writes the ledger `landq.sh` drains; a
+ * reorder or a drop edits `land-queue.txt` under the `.qadd.lock` folder the scripts already use.
  */
 
 /** Where the queue's files are, and what to run to append a line: the plugin's decoded `fleet` option. */
@@ -154,66 +155,6 @@ const moveLine =
     return [...rest.slice(0, at), moving, ...rest.slice(at)]
   }
 
-/** The script that owns the enqueue's precheck and refusals: the configured one, else `qadd.sh` beside the queue. */
-const qaddOf = (deps: LandingDeps, fleet: LandingFleet) => fleet.qadd ?? deps.path.join(deps.path.dirname(fleet.queue), 'qadd.sh')
-
-/** Appends a line through `qadd.sh`, the one implementation of the precheck and of the enqueue's refusals. */
-const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: LandingDeps, input: { readonly id: string; readonly bookmark: string }) {
-  const fleet = yield* fleetOf(deps)
-  if (fleet.repo === undefined)
-    return yield* Effect.fail(
-      new LandingQueueUnavailable({
-        message: 'enqueueing needs the checkout qadd reads',
-        hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout qadd resolves commits in.',
-      }),
-    )
-  const script = qaddOf(deps, fleet)
-  const present = yield* deps.fs.exists(script).pipe(Effect.orElseSucceed(() => false))
-  if (!present)
-    return yield* Effect.fail(
-      new LandingQueueUnavailable({
-        message: `the enqueue script ${script} is not on this host`,
-        hint: 'Point `integration-queue.fleet.qadd` at the fleet’s `qadd.sh`, or queue the line with `bash /path/to/qadd.sh <id12> <bookmark>`.',
-      }),
-    )
-  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id })
-  yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
-  const ran = yield* captureProcess({
-    command: 'bash',
-    args: [script, input.id, input.bookmark],
-    // The script reads these two exactly as a person's shell would: the file it edits, and the checkout it validates.
-    env: { QADD_QUEUE: fleet.queue, QADD_JJ_REPO: fleet.repo },
-    timeout: '10 minutes',
-    maxBytes: 256 * 1024,
-  }).pipe(
-    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
-    Effect.mapError(
-      error => new LandingWriteFailed({ message: `qadd could not run: ${error.message}`, hint: 'Check that `bash` answers in a shell here, then retry.' }),
-    ),
-  )
-  if (ran.timedOut)
-    return yield* Effect.fail(
-      new LandingWriteFailed({ message: 'qadd did not finish in 10 minutes', hint: 'Run `bash qadd.sh <id12> <bookmark>` in a shell to see where it stops.' }),
-    )
-  if (ran.exitCode !== 0)
-    return yield* Effect.fail(
-      new LandingWriteFailed({
-        message: (ran.stderr.trim() === '' ? ran.stdout : ran.stderr).trim(),
-        hint: 'qadd refused the line and appended nothing: fix what it names (the commit, a wip title, a conflict, a red precheck) and enqueue again.',
-      }),
-    )
-  const entries = yield* entriesNow(deps)
-  if (!entries.some(entry => entry.bookmark === input.bookmark))
-    return yield* Effect.fail(
-      new LandingWriteFailed({
-        message: `qadd reported success but ${fleet.queue} does not hold ${input.bookmark}`,
-        hint: 'Check that the script edits `QADD_QUEUE`, which notrecode sets to `integration-queue.fleet.queue`.',
-      }),
-    )
-
-  return entries
-})
-
 /** The ledger beside the configured `ledger.tsv`, the one the consumer drains, written as `landq.sh` writes it. */
 const ledgerOf = Effect.fn('fleet ledger open')(function* (deps: LandingDeps) {
   const fleet = yield* fleetOf(deps)
@@ -229,6 +170,38 @@ const ledgerFailure = (file: string) => (error: { readonly message: string }) =>
     message: `the ledger ${file} could not be written: ${error.message}`,
     hint: 'Check that this host can write the ledger’s folder, then retry; nothing was changed.',
   })
+
+/**
+ * Queues the line in the ledger `landq.sh` drains, with `landq.sh enqueue`'s refusals (a branch origin does not have) and
+ * the operation's own (an unmergeable commit, a red preflight stamp). `land-queue.txt` is never written: the consumer
+ * does not read it, so a line there would wait forever.
+ */
+const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDeps, input: { readonly id: string; readonly bookmark: string }) {
+  const fleet = yield* fleetOf(deps)
+  if (fleet.repo === undefined)
+    return yield* Effect.fail(
+      new LandingQueueUnavailable({
+        message: 'enqueueing needs the checkout that holds the commit',
+        hint: 'Set `integration-queue.fleet.repo` to the absolute path of the jj checkout the commit lives in.',
+      }),
+    )
+  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id })
+  const unpushed = yield* unpushedBranches({ repo: fleet.repo, branches: [input.bookmark] }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
+  )
+  if (unpushed.length > 0)
+    return yield* Effect.fail(
+      new LandingWriteFailed({
+        message: `${input.bookmark} is not on origin, nothing queued`,
+        hint: `Push first, then enqueue again: \`jj git push -b ${input.bookmark}\`.`,
+      }),
+    )
+  yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
+  const ledger = yield* ledgerOf(deps)
+  yield* ledger.enqueue(input.bookmark, 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+
+  return yield* entriesNow(deps)
+})
 
 /** Queues the line again under the owner who queued it last, so the thread that owns it stays its owner. */
 const requeueLine = Effect.fn('fleet queue requeue')(function* (deps: LandingDeps, bookmark: string) {
@@ -300,11 +273,13 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
       Effect.gen(function* () {
         const fleet = yield* fleetOf(deps)
         const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+        const page = LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20, bookmark: input.bookmark })
+        const landed = fleet.repo === undefined ? [] : yield* landedElsewhere({ spawner: deps.spawner, repo: fleet.repo, rows: page.rows })
 
-        return LandingQueueFiles.historyRows({ ledger, limit: input.limit ?? 20, bookmark: input.bookmark })
+        return { rows: page.rows, total: page.total, landed }
       }),
   }),
-  contribute(landingEnqueue).impl({ name: 'qadd', run: input => enqueueViaQadd(deps, input) }),
+  contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
   contribute(landingReorder).impl({
     name: 'file',
     run: input => editQueue(deps, { next: moveLine(input.bookmark, input.before), require: requireBookmark(input.bookmark, input.before) }),

@@ -6,7 +6,7 @@ import { LandingWriteFailed } from './contracts.ts'
 /**
  * The preflight stamp: `node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the
  * workspace it ran from when the static steps and the gate's test plan were green, and the enqueue reads it back before
- * it hands the line to `qadd.sh`. The key is the tree the landing would test: the line merged onto main@origin. The
+ * it queues the line in the ledger. The key is the tree the landing would test: the line merged onto main@origin. The
  * enqueue merges the line onto today's main@origin and accepts only a stamp for that exact tree, so a stamp main moved
  * past is stale by construction, and a line that would spend a landing slot to learn what the fleet can say in minutes
  * is caught at the door.

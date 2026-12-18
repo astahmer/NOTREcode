@@ -10,6 +10,7 @@ export const hostPanel = {
   plugin: 'host-monitor',
   id: 'host',
   title: 'Host',
+  category: 'system',
   description: 'This machine’s CPU, memory, disk and network, and what notrecode runs on it.',
   icon: 'activity',
   multiple: false,

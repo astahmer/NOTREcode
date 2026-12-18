@@ -3,15 +3,17 @@
   "offenders": {
     "apps/cli/src/command-table.ts": 21,
     "apps/cli/src/commands/completions.ts": 3,
-    "apps/cli/src/commands/ops.ts": 1,
+    "apps/cli/src/commands/ops.ts": 4,
     "apps/cli/src/commands/serve-replace.ts": 1,
     "apps/cli/src/commands/serve.ts": 1,
-    "apps/cli/src/exposed/call.ts": 4,
+    "apps/cli/src/exposed/call.ts": 2,
     "apps/cli/src/exposed/manifest.ts": 1,
     "apps/cli/src/exposed/plan.ts": 1,
     "apps/cli/src/exposed/widened.ts": 5,
     "apps/cli/src/hot-web.ts": 1,
     "apps/cli/src/lkg/gate.ts": 1,
+    "apps/cli/src/on-server.ts": 2,
+    "apps/cli/src/runtime.ts": 1,
     "apps/cli/src/serve-handoff.ts": 5,
     "apps/cli/src/shared-server/detach.ts": 5,
     "apps/cli/src/shared-server/projects.ts": 3,
@@ -26,7 +28,7 @@
     "apps/web/src/web/shell/shell-subscriptions.ts": 1,
     "apps/web/src/web/views/id-picker-component.ts": 3,
     "apps/web/src/web/views/palette-component.ts": 1,
-    "apps/web/src/web/views/palette-tool-catalog.ts": 1,
+    "apps/web/src/web/views/palette-tool-catalog.ts": 2,
     "apps/web/src/web/views/thread-context-component.ts": 1
   }
 }

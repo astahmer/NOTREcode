@@ -6,6 +6,16 @@ cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/notrecode/test-remote
 mkdir -p -- "$cache"
 # Take a test slot before the dependency cache, git commit or anything else: a busy host answers at once (exit 75) so the
 # coordinator's work queue can give the shard to another worker instead of parking it behind a lander or helper run.
+# A host whose lander holds its landing lock (land-git.sh) takes no run: the gate's parallel steps need the whole machine
+# (2026-12-18: three gates on cachyos timed out at 125 s per step beside a remote test run).
+lander_lock=${NOTRECODE_TEST_REMOTE_LANDER_LOCK:-/tmp/land-git.lock}
+if [[ ${NOTRECODE_TEST_REMOTE_TRY_SLOT:-0} = 1 && -r $lander_lock/pid ]]; then
+  lander_pid=$(cat -- "$lander_lock/pid" 2>/dev/null || true)
+  if [[ $lander_pid =~ ^[0-9]+$ ]] && ps -p "$lander_pid" >/dev/null 2>&1; then
+    printf '[remote] busy: a landing gate runs on this host\n' >&2
+    exit 75
+  fi
+fi
 slots=${NOTRECODE_TEST_REMOTE_SLOTS:-2}
 held=0
 for slot in $(seq 1 "$slots"); do

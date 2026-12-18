@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist.next/
 dist.prev/
+dist.live/
 .turbo/
 *.db
 *.db-*

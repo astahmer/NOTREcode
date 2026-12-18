@@ -51,6 +51,8 @@ export interface AttachmentReads {
   reveal(client: TransportClient, id: string): Effect.Effect<void, unknown>
   /** Reads one image file of the thread's workspace as base64 (`fs.readImage`); refuses a path outside it. */
   readImage(client: TransportClient, input: { readonly path: string; readonly thread?: string }): Effect.Effect<ReadImage, unknown>
+  /** Stores the picture an agent's posted message names by path, under the folder it names (`artifacts.copyNamed`). */
+  copyNamed(client: TransportClient, input: { readonly thread: string; readonly seq: number; readonly named: string }): Effect.Effect<StoredArtifact, unknown>
 }
 
 /** No page named the artifacts store's views (a view drawn outside a page): the call says so instead of hanging. */
@@ -72,6 +74,7 @@ const empty: AttachmentReads = {
   put: notConnected,
   reveal: notConnected,
   readImage: notConnected,
+  copyNamed: notConnected,
 }
 
 let view: AttachmentReads = empty

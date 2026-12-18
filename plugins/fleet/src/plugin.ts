@@ -1,6 +1,8 @@
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { type SharingFailure, secretsShareLease, secretsShareResolve } from '@notrecode/secret-sharing/contracts'
+import { principalOf } from '@notrecode/kernel/delegation'
 import { invoke, Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
@@ -11,7 +13,7 @@ import { runsGet, runsStart } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import type { Digest, SecureRandom } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -38,6 +40,7 @@ import {
   Placement,
   PlacementFailed,
   TestResult,
+  type WorkerNotBound,
   TestsInput,
   TestsRunOutput,
   testsPlan,
@@ -99,6 +102,8 @@ export interface FleetOptions {
   readonly maxSnapshotMb?: number | undefined
   /** Refuse one file above this many MB the same way. Unset carries no cap. */
   readonly maxFileMb?: number | undefined
+  /** How often a `fleet.exec` run with secrets checks that its grant still stands, and stops if it was revoked. Default 30 seconds. */
+  readonly secretLeaseCheckMs?: number | undefined
 }
 
 export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
@@ -133,6 +138,21 @@ const testsRunKind = 'tests.run'
 
 const encodeTestsInput = Schema.encodeUnknownEffect(Schema.toCodecJson(TestsInput))
 const decodeTestsRunOutput = Schema.decodeUnknownEffect(Schema.toCodecJson(TestsRunOutput))
+
+/** Secret sharing refused, or is not loaded here: the run never starts, and the hint says which. */
+const sharingFailure = <E>(effect: Effect.Effect<E, SharingFailure | InvokeError, Kernel>) =>
+  effect.pipe(
+    Effect.catchTags({
+      SharingFailure: error => Effect.fail(new FleetFailure({ message: `secrets: ${error.message}`, hint: error.hint })),
+      ResolutionError: error =>
+        Effect.fail(
+          new FleetFailure({
+            message: `secrets: ${error.message}`,
+            hint: 'Enable the secret-sharing plugin on this installation, then approve a grant for the worker.',
+          }),
+        ),
+    }),
+  )
 
 const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed) =>
   new FleetFailure({
@@ -481,6 +501,7 @@ export const fleetPlugin = (options: FleetOptions) =>
       const requiredTool = options.requiredTool ?? 'node'
       const tokenTtlMs = options.tokenTtlMs ?? 10 * 60_000
       const commandTimeoutMs = options.commandTimeoutMs ?? 120_000
+      const secretLeaseCheckMs = options.secretLeaseCheckMs ?? 30_000
       const megabytes = 1024 * 1024
       // Transfer caps: unset means no cap, so a workspace that ships today keeps shipping.
       const snapshotCapBytes = options.maxSnapshotMb === undefined ? undefined : Math.round(options.maxSnapshotMb * megabytes)
@@ -820,11 +841,60 @@ export const fleetPlugin = (options: FleetOptions) =>
       })
 
       /**
+       * The run's secrets, resolved from this installation's grants as the machine `fleet:<workerId>` and sealed to the key
+       * its bound session joined with: the coordinator only ever holds envelopes. Answers the lease that a revoke ends.
+       */
+      const sealSecrets = Effect.fn('fleet exec secrets seal')(function* (request: {
+        readonly admission: Admission
+        readonly secrets: NonNullable<FleetExecInput['secrets']>
+        readonly scope: string
+      }) {
+        const unavailable = (error: WorkerUnavailable) => Effect.fail(workerFailure(error))
+        const sealKey = yield* coordinator.sealKeyOf(request.admission.workerId).pipe(Effect.catchTag('WorkerUnavailable', unavailable))
+        const invocation = yield* CurrentInvocation
+        const asWorker = withInvocation({
+          ...invocation,
+          participant: { id: `fleet:${request.admission.workerId}`, kind: 'automation', onBehalfOf: invocation.participant },
+        })
+        const answer = yield* invoke(secretsShareResolve, {
+          secrets: [...new Set(request.secrets.map(each => each.secret))],
+          scope: request.scope,
+          run: {
+            id: `exec_${request.admission.workerId}_${request.admission.epoch}_${request.admission.ticket}`,
+            owner: principalOf(invocation.participant).id,
+          },
+          key: sealKey,
+        }).pipe(asWorker, sharingFailure)
+        const envelopes = new Map(answer.sealed.map(each => [each.secret, each.envelope]))
+        const sealed = request.secrets.flatMap(each => {
+          const envelope = envelopes.get(each.secret)
+          return envelope === undefined ? [] : [{ env: each.env ?? each.secret, envelope }]
+        })
+        const leaseEnded = invoke(secretsShareLease, { lease: answer.lease }).pipe(
+          asWorker,
+          sharingFailure,
+          Effect.repeat({ schedule: Schedule.spaced(Duration.millis(secretLeaseCheckMs)), while: checked => checked.live }),
+          Effect.andThen(
+            Effect.fail(
+              new FleetFailure({
+                message: `the grant behind ${[...envelopes.keys()].join(', ')} on fleet:${request.admission.workerId} was revoked; the run stopped`,
+                hint: 'Approve a new grant on the Secrets page, then run it again.',
+              }),
+            ),
+          ),
+        )
+
+        return { sealed, leaseEnded }
+      })
+
+      /**
        * One program on a named worker, streamed: the same snapshot and cwd rules as `fleet.run`, no shell. The worker is
        * admitted before anything is snapshotted, and the ticket is held until the stream ends, fails or is interrupted,
        * so a second turn cannot borrow the slot of one still preparing.
        */
-      const runExec = (input: FleetExecInput): Stream.Stream<FleetExecEvent, FleetFailure | NoSuchWorker | PlacementFailed | InvokeError, Kernel> =>
+      const runExec = (
+        input: FleetExecInput,
+      ): Stream.Stream<FleetExecEvent, FleetFailure | NoSuchWorker | PlacementFailed | WorkerNotBound | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
             const cwd = normalizeCwd(input.cwd ?? '.')
@@ -850,6 +920,12 @@ export const fleetPlugin = (options: FleetOptions) =>
               yield* coordinator.releaseAdmission(admission.ticket)
               return yield* Effect.fail(workerFailure(unsupported))
             }
+            const secrets =
+              input.secrets === undefined
+                ? undefined
+                : yield* sealSecrets({ admission, secrets: input.secrets, scope: input.scope ?? 'fleet' }).pipe(
+                    Effect.onError(() => coordinator.releaseAdmission(admission.ticket)),
+                  )
             const snapshot = yield* Effect.gen(function* () {
               const current = yield* commandSnapshot(input)
               yield* coordinator.syncSnapshot(input.workerId, current, admission).pipe(Effect.mapError(workerFailure))
@@ -877,6 +953,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 timeoutMs: input.timeoutMs ?? commandTimeoutMs,
                 // Absent stays absent: no caller but a turn that needs a report file collects anything.
                 collect: input.collect,
+                secrets: secrets?.sealed,
               })
               .pipe(
                 Stream.mapEffect((frame): Effect.Effect<FleetExecEvent, FleetFailure> => {
@@ -912,6 +989,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                   })
                 }),
                 Stream.mapError((error): FleetFailure => (error._tag === 'FleetFailure' ? error : workerFailure(error))),
+                // A revoked grant ends the stream, and its finalizer cancels the program on the worker.
+                stream => (secrets === undefined ? stream : Stream.interruptWhen(stream, secrets.leaseEnded)),
                 // The stream's finalizer owns the ticket: ended by itself, failed, or cancelled by the caller.
                 Stream.ensuring(coordinator.releaseAdmission(admission.ticket)),
               )
@@ -961,7 +1040,10 @@ export const fleetPlugin = (options: FleetOptions) =>
             phase: 'finalize',
             name: 'fleet-hosts',
             map: (machines: ReadonlyArray<unknown>) =>
-              Effect.map(hostList, hosts => [...machines, ...hosts.map(host => ({ did: null, name: host.id, kind: 'worker', online: host.connected }))]),
+              Effect.map(hostList, hosts => [
+                ...machines,
+                ...hosts.map(host => ({ id: `fleet:${host.id}`, name: host.id, kind: 'worker', online: host.connected })),
+              ]),
           }),
         }),
         // Plugins add the machines they find around this; the fleet answers none of its own and leaves out every machine it

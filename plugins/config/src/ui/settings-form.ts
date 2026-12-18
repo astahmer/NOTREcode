@@ -753,6 +753,7 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.maxTabs', label: 'Maximum open tabs' },
       { key: 'web.busyEnter', label: 'Enter while a turn runs' },
       { key: 'web.forceStopAfter', label: 'Offer Force stop after', unit: 's' },
+      { key: 'web.reloadOnUpdate', label: 'Reload onto a new build by itself' },
     ],
   },
   {
@@ -769,6 +770,8 @@ const generalTopics: ReadonlyArray<{
       { key: 'web.regions', label: 'Page regions' },
       { key: 'web.statusChips', label: 'Status bar chips' },
       { key: 'web.documentWidth', label: 'Panel widths' },
+      { key: 'web.subagentsShown', label: 'Subagents shown' },
+      { key: 'web.subagentsMore', label: 'Subagents per Show more' },
     ],
   },
 ]

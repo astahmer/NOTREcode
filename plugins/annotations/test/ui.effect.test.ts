@@ -53,10 +53,10 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([]))
-      s.emitted(IslandEvents.SendableChanged({ count: 0 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: [] }))
       s.expect(chip).toBeAbsent()
       s.subscription('drafts', drafts([annotation(1), annotation(2)]))
-      s.emitted(IslandEvents.SendableChanged({ count: 2 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'a2'] }))
       s.expect(chip).toHaveText('2 annotations')
       s.expect(popover).toBeAbsent()
     }),
@@ -68,7 +68,7 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([]))
-      s.emitted(IslandEvents.SendableChanged({ count: 0 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: [] }))
       const quotes = [
         { text: 'The watcher misses a read.', comment: 'Why twice?', messageId: 'm1' },
         { text: 'const retries = 2', comment: '', messageId: 'm2', path: 'src/retries.ts', startLine: 4, endLine: 4 },
@@ -87,7 +87,7 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([annotation(1), annotation(2, { comment: '' })]))
-      s.emitted(IslandEvents.SendableChanged({ count: 2 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'a2'] }))
       s.click(chip)
       s.expectMount(Dismiss({}))
       s.expect(popover).toExist()
@@ -112,7 +112,7 @@ describe('the composer chip', () => {
       s.expectHas(CallDrafts.make({ threadId: 't1', action: 'remove', id: 'a2', comment: '' }))
       s.resolve(CallDrafts, DraftsMessage.Answered())
       s.subscription('drafts', drafts([annotation(1)]))
-      s.emitted(IslandEvents.SendableChanged({ count: 1 }))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1'] }))
       s.expect(rows).toHaveCount(1)
       s.expect(chip).toHaveText('1 annotation')
 
@@ -208,6 +208,28 @@ describe('the timeline layer', () => {
       s.resolve(WriteDraft, LayerMessage.Failed({ message: 'offline. Try again.', key: 'key-0001' }))
       s.click(save)
       s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: 'key-0001' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
+    }),
+  )
+
+  // Owner 2026-12-18: on a busy host the popover's add failed with `Expected a value with a length of at least 1 at
+  // ["threadId"]` until a reload: the layer knew its thread only once the drafts watch answered.
+  it.effect('names its thread before the drafts watch answers, and offers no Annotate while the thread is unknown', () =>
+    Effect.gen(function* () {
+      const unknown = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+      unknown.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      unknown.mounted(Surface, { _tag: 'Selected', passage })
+      unknown.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
+
+      const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
+      s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
+      s.mounted(Surface, { _tag: 'Selected', passage })
+      s.click(Locator.attr('data-annotations', 'annotate'))
+      s.mounted(FocusField)
+      s.type(Locator.attr('data-annotations', 'comment-field'), 'why three?')
+      s.click(Locator.attr('data-annotations', 'save'))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Add', text: 'the retry loop', comment: 'why three?', messageId: 'm1', key: '' } }))
       s.resolve(WriteDraft, LayerMessage.Answered({ added: true }))
     }),
   )

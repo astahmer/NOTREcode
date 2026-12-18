@@ -91,7 +91,7 @@ const scratchRepository = (commits = 24) =>
     }
     yield* jj('bookmark', 'set', 'main', '-r', '@-')
 
-    return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), jj, board }
+    return { root, database: path.join(yield* fs.makeTempDirectoryScoped(), 'workstream.db'), jj, jjAt, board }
   })
 
 /** The board's own answer, as its contract declares it: a row's fields type-check against the schema. */
@@ -153,6 +153,27 @@ describe('the board reads its trunk revisions incrementally', () => {
           assert.isAbove(cold.bytes, Math.ceil(first.bytes / 2), 'with no cache the read walks the history again')
         }).pipe(Effect.provide(database))
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, countingSpawner))),
+    60_000,
+  )
+
+  it.effect(
+    'dates each row by the trunk commit that last wrote its line',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository(1)
+        yield* scratch.board([boardItem(1), '- [ ] Show a time on every row ^aaaa0001 state:landed seen:#1 owner:agent'])
+        yield* scratch.jjAt('2026-11-20T10:00:00Z', 'commit', '-m', 'docs: capture an ask')
+        yield* scratch.jj('bookmark', 'set', 'main', '-r', '@-')
+        yield* scratch.board([boardItem(1), '- [ ] Show a time on every row ^aaaa0001 state:answered seen:#1 owner:agent'])
+        const database = SqlitePlatform.node({ filename: scratch.database })
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], since: windowStart })
+          const writtenAt = (id: string) => board.rows.find(row => row.id === id)?.writtenAt
+          assert.strictEqual(writtenAt('aaaa0001'), Date.parse('2026-11-20T10:00:00Z'), 'the ask line was written by the last commit')
+          assert.strictEqual(writtenAt('bbbb0001'), Date.parse('2026-11-01T00:00:00Z'), 'the item line kept its first commit')
+        }).pipe(Effect.provide(database))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
 })

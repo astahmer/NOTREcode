@@ -43,6 +43,36 @@ const attributesOf = (operation: { readonly id: string; readonly kind: string },
   return attributes
 }
 
+/** UTF-8 size of JSON text without a second copy of it. */
+const utf8Length = (text: string): number => {
+  let bytes = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4
+      index += 1
+    } else bytes += 3
+  }
+  return bytes
+}
+
+/**
+ * A call's answer size as JSON, the count Usage → Tools totals per operation. Measured on the typed answer, so it is
+ * the wire size give or take how a schema encodes dates and options; an answer JSON cannot hold (a `bigint`) is left
+ * unmeasured rather than guessed.
+ */
+const annotateOutputBytes = <Answer>(answer: Answer) =>
+  Effect.suspend(() => {
+    try {
+      const text = JSON.stringify(answer)
+      return Effect.annotateCurrentSpan('output.bytes', text === undefined ? 0 : utf8Length(text))
+    } catch {
+      return Effect.void
+    }
+  })
+
 /**
  * The `around` contribution: with `tracer`, spans go to it (and nested work too); without, to the caller's `Tracer`.
  * `skip` names operations whose calls are not traced at all: reading the trace store must not write to it, or a page
@@ -61,7 +91,9 @@ export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: Readon
         // Reads (`runs.get`, `runs.inspect`, `runs.watch`) look at a run without driving it.
         const runId = operation.kind === 'mutation' ? Option.map(decodeRunInput(input), decoded => decoded.runId) : Option.none<string>()
         if (Effect.isEffect(run)) {
-          const traced = Effect.flatMap(Effect.context<never>(), context => Effect.withSpan(run, name, { attributes: attributesOf(operation, context, runId) }))
+          const traced = Effect.flatMap(Effect.context<never>(), context =>
+            Effect.withSpan(Effect.tap(run, annotateOutputBytes), name, { attributes: attributesOf(operation, context, runId) }),
+          )
           return tracer === undefined ? traced : Effect.withTracer(traced, tracer)
         }
         const traced = Stream.unwrap(

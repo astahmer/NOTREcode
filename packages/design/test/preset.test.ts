@@ -200,6 +200,7 @@ describe('@notrecode/design preset', () => {
     const thresholds = [
       ['paneNarrow', 28],
       ['paneCompact', 42],
+      ['paneTable', 52],
       ['paneTight', 22],
     ] as const
     const generated = (name: (typeof thresholds)[number][0]) =>

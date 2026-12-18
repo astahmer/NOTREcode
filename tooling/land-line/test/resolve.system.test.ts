@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * resolve.ts against a real jj rebase conflict in a scratch repository: the same `jj resolve --tool` call land-line.sh
+ * resolve.ts against a real jj rebase conflict in a scratch repository: the same `jj resolve --tool` call landq.sh stage
  * makes, so jj's side order (`$left` is the rebase destination, main) and the tool's arguments are what the test reads.
  * About a dozen jj processes: 60 s leaves room on a loaded machine.
  */

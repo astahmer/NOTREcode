@@ -201,7 +201,7 @@ describe('islands in the shell', () => {
     )
     assert.deepStrictEqual(
       next.commands.map(command => (command._tag === 'Interrupt' ? command.name : { name: command.name, args: command.args })),
-      [{ name: 'OpenedIslandPanel', args: { kind: 'thread', params: { threadId: 't2' } } }],
+      [{ name: 'OpenedIslandPanel', args: { kind: 'thread', params: { threadId: 't2' }, background: false } }],
     )
   })
 })

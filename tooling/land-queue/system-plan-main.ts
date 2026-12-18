@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Runtime, Schema, Stdio } from 'effect'
 import { SystemPlan } from './system-plan.ts'
 
-const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown 60] [--always "<files>"] -- <system files>
+const usage = `node tooling/land-queue/system-plan-main.ts plan --book <tsv> --note <file> [--wall 300] [--lanes 4] [--max-file 120] [--unknown <s>] [--contention 1.4] [--always "<files>"] [--own "<files>"] -- <system files>
 node tooling/land-queue/system-plan-main.ts record --book <tsv> --results <vitest json> --root <checkout>
 
 plan    prints the files the gate's system step runs, one per line, and writes the gate note to --note
@@ -35,18 +35,21 @@ const program = Effect.gen(function* () {
     const value = Number(flags.get(name) ?? '')
     return flags.has(name) && Number.isFinite(value) && value > 0 ? value : fallback
   }
+  const listed = (name: string) => (flags.get(name) ?? '').split(/\s+/u).filter(file => file !== '')
   const book = yield* required('--book')
   const durations = SystemPlan.readDurations(yield* fs.readFileString(book).pipe(Effect.orElseSucceed(() => '')))
   if (command === 'plan') {
     const note = yield* required('--note')
     const plan = SystemPlan.plan({
       files: rest.filter(file => file !== ''),
-      always: (flags.get('--always') ?? '').split(/\s+/u).filter(file => file !== ''),
+      always: listed('--always'),
+      own: listed('--own'),
       durations,
       wallSeconds: number('--wall', 300),
       lanes: number('--lanes', 4),
       maxFileSeconds: number('--max-file', 120),
-      unknownSeconds: number('--unknown', 60),
+      ...(flags.has('--unknown') ? { unknownSeconds: number('--unknown', 60) } : {}),
+      contention: number('--contention', 1.4),
     })
     yield* fs.writeFileString(note, SystemPlan.note(plan))
     if (plan.run.length > 0) yield* Console.log(plan.run.join('\n'))

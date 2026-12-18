@@ -1,7 +1,8 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
 import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Result, Schema, type PlatformError } from 'effect'
-import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { Output } from '../output.ts'
 import { buildKey, builtAtOf } from './build-id.ts'
@@ -74,7 +75,7 @@ const daemonCall = (options: { readonly target: DaemonTarget; readonly operation
   }).pipe(
     // A probe answers "it is not there" by failing; the caller decides what that means, so nothing here fails.
     Effect.catch(() => Effect.succeed({ status: 0, body: undefined })),
-    Effect.provide(FetchHttpClient.layer),
+    Effect.provide(NodeHttpClient.layerNodeHttp),
   )
 
 /** The daemon behind an attached slot, asked at its own address: `None` when it does not answer `server.info`. */

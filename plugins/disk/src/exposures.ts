@@ -29,6 +29,7 @@ export const diskExposureEntries = [
         },
         { each: 'stores', lines: ['[[{label|pad:20}{sizeBytes|bytes|pad:10}{reclaimableBytes|bytes|pad:10}{hint}]]', ''] },
         { each: 'unattributed', lines: ['[[{label|pad:20}{sizeBytes|bytes|pad:10}{hint}]]'] },
+        { each: 'gone', lines: ['[[stale    {title|pad:40}folder gone · forget with notre leftovers remove workspace:{thread} --confirm]]'] },
         { each: 'scan.errors', lines: ['{path}: {reason}'] },
         'next: notre disk preview --id <thread>',
       ],

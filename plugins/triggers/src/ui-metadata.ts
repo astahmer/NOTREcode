@@ -1,6 +1,7 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
+import type { ThreadAutomationsPlacement } from './settings.ts'
 
 /** The wake-ups the page offers for the focused thread: `wake.me` on a timer, after one of these. */
 const RemindAfter = Schema.Literals(['30m', '2h', '1d'])
@@ -74,6 +75,42 @@ export const threadRemindersItem = {
 } satisfies UiContribution
 
 /**
+ * The thread's automations in the right context column (t3code's and Claude's right-side cards): what each armed
+ * trigger will do (its prompt or title) and when it next fires, with the same Run now and Cancel as the folded line's
+ * rows. A thread with nothing armed shows no card.
+ */
+export const threadAutomationsCard = {
+  _tag: 'ContextCard',
+  plugin: 'triggers',
+  id: 'automations',
+  title: 'Automations',
+  icon: 'clock',
+  rank: 320,
+  query: { operation: 'triggers.list', input: { threadId: '{threadId}', enabled: true } },
+  summary: ['{count}'],
+  rows: {
+    label: ['{title}'],
+    detail: ['{nextText}', '{summary}'],
+    actions: [
+      { id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: '{id}' } },
+      { id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },
+    ],
+  },
+} satisfies UiContribution
+
+/**
+ * Where a thread shows its automations (owner 2026-12-17: "we need both"), `threadAutomations` in `TriggersConfig`: the
+ * folded line above the composer, the context column's card, both, or neither. With both, the card stays out of a narrow
+ * pane's one-line strip, which sat right under the folded line and repeated its count (council 2026-12-17, 3/3).
+ */
+export const threadAutomationsEntries = (placement: ThreadAutomationsPlacement): ReadonlyArray<UiContribution> => {
+  if (placement === 'none') return []
+  if (placement === 'banner') return [threadRemindersItem]
+  if (placement === 'card') return [threadAutomationsCard]
+  return [threadRemindersItem, { ...threadAutomationsCard, strip: false }]
+}
+
+/**
  * The Triggers panel: every trigger this installation has, not one thread's, with each one's history. `rail: true` gives
  * it a tab in the left rail; the palette opens it in the main area (`opensIn: 'main'`). Settings › Triggers keeps only the
  * plugin's configuration (`TriggersConfig`: supervision, reconcile cadence, loop depth, webhooks).
@@ -85,9 +122,27 @@ export const triggersPanel = {
   title: 'Triggers',
   icon: 'clock',
   multiple: false,
+  params: ['triggerId'],
   rail: true,
   opensIn: 'main',
   description: 'Schedules and events that start work, with each trigger’s history.',
   keywords: 'triggers schedules cron events wake history',
   source: { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' },
 } satisfies UiContribution
+
+/** The id `triggers.create` gives a trigger (`trg_` and eight hex digits). */
+const triggerIdPattern = '^trg_[0-9a-f]{8}$'
+
+/** A trigger id a message names bare (`trg_ae18f58e`): the chip names the trigger and opens it in the Triggers panel. */
+export const triggerIdChip = {
+  _tag: 'SlotItem',
+  plugin: 'triggers',
+  slot: 'markdown.inline:id',
+  id: 'triggers.trigger-id',
+  title: 'Trigger',
+  when: [{ param: 'value', matches: triggerIdPattern }],
+  source: { _tag: 'Island', module: '@notrecode/triggers/ui/trigger-chip' },
+} satisfies UiContribution
+
+/** The same id written as inline code (`` `trg_ae18f58e` ``). */
+export const triggerCodeChip = { ...triggerIdChip, slot: 'markdown.inline:code', id: 'triggers.trigger-code' } satisfies UiContribution

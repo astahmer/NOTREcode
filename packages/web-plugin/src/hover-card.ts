@@ -52,6 +52,21 @@ export const hoverCard = {
     fontSize: 'xs',
     color: 'fg-muted',
     '&[data-row-card-line="state"]': { color: 'fg', fontSize: 'sm' },
+    // The state glyph in the row's own state colours, so the card reads at a glance.
+    '&[data-tone="running"] [data-line-glyph]': { color: 'accent' },
+    '&[data-tone="waiting"] [data-line-glyph]': { color: 'warning-ink' },
+    '&[data-tone="failed"]': { color: 'danger-ink' },
+    '&[data-tone="failed"] [data-line-glyph]': { color: 'danger-ink' },
+    '&[data-tone="done"] [data-line-glyph]': { color: 'success-ink' },
+  }),
+  /** The figures under the facts (t3code's footer): one line past a hairline, digits that do not shift as they change. */
+  foot: css.class({
+    marginTop: 0.5,
+    paddingTop: 0.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    fontVariantNumeric: 'tabular-nums',
   }),
   lineGlyph: css.class({ color: 'fg-subtle' }),
   hint: css.class({ color: 'fg-subtle', fontSize: '2xs', paddingInline: 1, paddingTop: 0.5 }),

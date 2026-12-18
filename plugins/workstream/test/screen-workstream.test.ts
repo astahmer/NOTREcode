@@ -164,20 +164,23 @@ describe('the workstream screen', () => {
   it('wires the close and the decline to the answer that records the person words', () =>
     Effect.gen(function* () {
       const screen = (yield* Effect.promise(() => import('@notrecode/workstream/tui/work'))).default
-      const row = (action: 'close' | 'decide') => ({
+      const row = (stage: 'landed' | 'in-progress') => ({
         key: '/p:ak000004',
         label: 'The comment popover idea is loved',
         detail: '',
-        section: 'Needs you',
-        data: { id: 'ak000004', project: '/p', kind: 'ask', attention: { action }, next: action },
+        section: stage === 'landed' ? 'Landed' : 'Needs you',
+        data:
+          stage === 'landed'
+            ? { id: 'ak000004', project: '/p', kind: 'ask', stage, attention: null, next: null }
+            : { id: 'ak000004', project: '/p', kind: 'ask', stage, attention: { action: 'decide' }, next: 'decide' },
       })
       const close = screen.actions.find(action => action.key === 'c')
       const decline = screen.actions.find(action => action.key === 'x')
       const decide = screen.actions.find(action => action.key === 'd')
-      assert.isTrue(close?.appliesTo?.(row('close')) ?? false, 'close acts on a landed ask')
-      assert.isFalse(close?.appliesTo?.(row('decide')) ?? true, 'close does not act on a decision')
-      assert.isTrue(decline?.appliesTo?.(row('decide')) ?? false, 'decline acts on an open ask')
-      assert.deepStrictEqual(close?.input(row('close')), {
+      assert.isTrue(close?.appliesTo?.(row('landed')) ?? false, 'close acts on a landed ask')
+      assert.isFalse(close?.appliesTo?.(row('in-progress')) ?? true, 'close does not act on a decision')
+      assert.isTrue(decline?.appliesTo?.(row('in-progress')) ?? false, 'decline acts on an open ask')
+      assert.deepStrictEqual(close?.input(row('landed')), {
         root: '/p',
         id: 'ak000004',
         state: 'closed-by-owner',
@@ -185,8 +188,8 @@ describe('the workstream screen', () => {
         by: 'owner',
         apply: true,
       })
-      assert.deepStrictEqual(decline?.input(row('decide')), { root: '/p', id: 'ak000004', state: 'declined', words: '', by: 'owner', apply: true })
-      assert.deepStrictEqual(decide?.input(row('decide')), { root: '/p', id: 'ak000004', words: '', by: 'owner', apply: true })
+      assert.deepStrictEqual(decline?.input(row('in-progress')), { root: '/p', id: 'ak000004', state: 'declined', words: '', by: 'owner', apply: true })
+      assert.deepStrictEqual(decide?.input(row('in-progress')), { root: '/p', id: 'ak000004', words: '', by: 'owner', apply: true })
       assert.isTrue(decide?.human ?? false, 'a decision belongs to the person, never to a driver')
     }))
 })

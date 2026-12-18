@@ -2,6 +2,9 @@ import { Schema } from 'effect'
 
 const Millis = (maximum: number) => Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum })))
 
+export const ThreadAutomationsPlacement = Schema.Literals(['none', 'banner', 'card', 'both'])
+export type ThreadAutomationsPlacement = typeof ThreadAutomationsPlacement.Type
+
 /** `plugins.builtin.triggers.config`. Schema-only, so the built-in entry and the webhook mount read it without the plugin. */
 export const TriggersConfig = Schema.Struct({
   /** Trigger hops one outside event may cause (a trigger whose action feeds another trigger) before a fire is refused as a loop. */
@@ -20,6 +23,12 @@ export const TriggersConfig = Schema.Struct({
   supervise: Schema.optionalKey(Schema.Boolean).annotate({
     description: '`notre serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',
     default: true,
+  }),
+  /** Where a thread shows its armed automations: the folded line above the composer, a card in the context column, both or neither. Default both. */
+  threadAutomations: Schema.optionalKey(ThreadAutomationsPlacement).annotate({
+    description:
+      'Where a thread shows its armed automations: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
+    default: 'both',
   }),
   /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */
   webhooks: Schema.optionalKey(

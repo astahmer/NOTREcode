@@ -212,24 +212,10 @@
     },
     {
       "kind": "panel",
-      "plugin": "delegation",
-      "id": "subagents",
-      "title": "Subagents",
-      "threadView": true
-    },
-    {
-      "kind": "panel",
       "plugin": "terminal",
       "id": "terminal",
       "title": "Terminal",
       "threadView": false
-    },
-    {
-      "kind": "panel",
-      "plugin": "members",
-      "id": "thread-approvals",
-      "title": "Who needs approval",
-      "threadView": true
     },
     {
       "kind": "panel",
@@ -1682,13 +1668,10 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-thread-approvals-desktop.webp",
-          "apps/web/artifacts/generated/panel-thread-approvals-phone.webp",
           "apps/web/artifacts/generated/settings-members-desktop.webp",
           "apps/web/artifacts/generated/settings-members-phone.webp"
         ],
         "from": [
-          "panel:thread-approvals",
           "settings:members"
         ]
       }

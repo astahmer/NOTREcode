@@ -23,6 +23,8 @@ export const secretSharingBuiltin = {
       permissions: ['secrets', 'process'] as const,
     },
   },
+  // Read by the runtime whether or not the entry is enabled; the plugin module stays unloaded.
+  notificationKinds: async () => (await import('./notification.ts')).secretSharingNotificationKinds,
   load: async (config: SecretSharingOptions) => {
     const { makeSecretSharingPlugin } = await import('./plugin.ts')
     const contracts = await import('./contracts.ts')

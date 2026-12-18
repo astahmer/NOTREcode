@@ -112,13 +112,14 @@ describe('annotations', () => {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Plan' })
           yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'We retry three times.', comment: 'Make it configurable', messageId: 'm7' })
-          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday' })
+          const added = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday' })
+          const annotations = added.annotations.map(annotation => annotation.id)
 
-          // Another participant's message carries none of this person's drafts.
-          const other = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hi' }] }).pipe(as('bob'))
+          // Another participant's message carries none of this person's drafts, even naming their ids.
+          const other = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hi' }], annotations }).pipe(as('bob'))
           assert.lengthOf(Quotes.of(other.parts), 0)
 
-          const sent = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See my notes' }] })
+          const sent = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See my notes' }], annotations })
           assert.deepStrictEqual(Quotes.of(sent.parts), [
             { text: 'We retry three times.', comment: 'Make it configurable', messageId: 'm7' },
             { text: 'Ship on Friday', comment: '', messageId: '' },
@@ -206,6 +207,39 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  // Owner 2026-12-18: an agent's `notre ops run messages.send` ran as the owner and posted the owner's drafts, 3 times.
+  it.live('a message carries only the drafts it lists: none when it lists none, never an unlisted one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Explicit' })
+          const first = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Use a queue' })
+          const both = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday' })
+          const drafts = () => Effect.map(kernel.invoke(annotationsList, { threadId: thread.id }), found => found.annotations.map(each => each.text))
+
+          const unlisted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'status: done' }] })
+          assert.lengthOf(Quotes.of(unlisted.parts), 0, 'a send that lists no draft carries none')
+          assert.deepStrictEqual(yield* drafts(), ['Use a queue', 'Ship on Friday'], 'the drafts wait for the composer')
+
+          const one = yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Text', text: 'the first' }],
+            annotations: [first.annotations[0]?.id ?? '', 'no-such-draft'],
+          })
+          assert.deepStrictEqual(
+            Quotes.of(one.parts).map(quote => quote.text),
+            ['Use a queue'],
+          )
+          assert.deepStrictEqual(yield* drafts(), ['Ship on Friday'], 'only the listed draft is settled')
+          assert.lengthOf(both.annotations, 2)
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
   it.live('a message with no words sends the drafts alone, and with no drafts it is still refused', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -218,8 +252,9 @@ describe('annotations', () => {
           const empty = yield* Effect.flip(kernel.invokeEncoded(messagesSend.id, { thread: thread.id, parts: [] }))
           assert.strictEqual(empty._tag, 'InvalidInput', 'nothing to send is refused')
 
-          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday', comment: 'Too soon?' })
-          const sent = Schema.decodeUnknownSync(Message)(yield* kernel.invokeEncoded(messagesSend.id, { thread: thread.id, parts: [] }))
+          const added = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday', comment: 'Too soon?' })
+          const annotations = added.annotations.map(annotation => annotation.id)
+          const sent = Schema.decodeUnknownSync(Message)(yield* kernel.invokeEncoded(messagesSend.id, { thread: thread.id, parts: [], annotations }))
           assert.deepStrictEqual(sent.parts, [{ _tag: 'Extension', kind: 'quote', data: { text: 'Ship on Friday', comment: 'Too soon?', messageId: '' } }])
           assert.lengthOf((yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations, 0, 'sent drafts are settled')
         }),
@@ -256,6 +291,44 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  // Two runtimes boot on one home, the second while the first follows the same file: above the 2 s default.
+  it.live(
+    'an open watch sees the drafts and reveals another process writes on the same home',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'Across' })
+            const queue = yield* Queue.unbounded<AnnotationEvent>()
+            yield* kernel.stream(annotationsWatch, { threadId: thread.id }).pipe(
+              Stream.runForEach(event => Queue.offer(queue, event)),
+              Effect.forkScoped,
+            )
+            const seen: Array<AnnotationEvent> = [yield* Queue.take(queue)]
+            // The CLI's `notre annotations add` and `reveal`: another runtime on the same home.
+            yield* session(
+              { home: dirs.home, turns: [] },
+              Effect.gen(function* () {
+                const other = yield* Kernel
+                yield* other.invoke(annotationsAdd, { threadId: thread.id, text: 'bob only' }).pipe(as('bob'))
+                const added = yield* other.invoke(annotationsAdd, { threadId: thread.id, text: 'from the CLI' })
+                yield* other.invoke(annotationsReveal, { threadId: thread.id, id: added.annotations[0]?.id ?? '' })
+              }),
+            )
+            seen.push(yield* Queue.take(queue), yield* Queue.take(queue))
+            assert.deepStrictEqual(
+              seen.map(event => (event._tag === 'Drafts' ? `drafts ${String(event.annotations.length)}` : `reveal ${event.annotation.text}`)),
+              ['drafts 0', 'drafts 1', 'reveal from the CLI'],
+            )
+          }).pipe(Effect.scoped),
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    20_000,
+  )
+
   it.live('a message queued while a turn runs takes the drafts with it, gives them back when it is taken out, and posts them once', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
@@ -278,7 +351,11 @@ describe('annotations', () => {
           const drafts = () => Effect.map(kernel.invoke(annotationsList, { threadId: thread.id }), found => found.annotations.map(each => each.text))
 
           // Owner 2026-12-11: the queue row showed the words while the composer kept the 4 annotations. One truth: the row.
-          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these' })
+          const listed = () => Effect.map(kernel.invoke(annotationsList, { threadId: thread.id }), found => found.annotations.map(each => each.id))
+          const unlisted = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'an agent queues this' })
+          assert.lengthOf(Quotes.of(unlisted.queued.attachments), 0, 'a queued message that lists no draft carries none')
+          yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: unlisted.queued.id })
+          const queued = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these', annotations: yield* listed() })
           assert.deepStrictEqual(
             Quotes.of(queued.queued?.attachments ?? []).map(quote => quote.text),
             ['Use a queue', 'Ship on Friday'],
@@ -287,7 +364,7 @@ describe('annotations', () => {
           // Taken out (Remove, or Edit back into the composer): the drafts come back.
           yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: queued.queued?.id ?? '' })
           assert.deepStrictEqual(yield* drafts(), ['Use a queue', 'Ship on Friday'])
-          const again = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these' })
+          const again = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'look at these', annotations: yield* listed() })
           assert.lengthOf(Quotes.of(again.queued?.attachments ?? []), 2)
 
           // The queued message's turn answers once the running one completed.

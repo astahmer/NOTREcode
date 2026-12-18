@@ -6,9 +6,10 @@ import { ThreadRow } from './thread-list-helpers.ts'
 
 /**
  * What a thread list row's hover card shows, as plain lines (owner 2026-12-17: the label column read as a form; denser,
- * as Linear's and t3code's previews are): each line leads with a glyph instead of a label. The turn's state and when it
- * last did something come first, then what still runs under it, the model and account, the usage with its cache share,
- * and where it lives. Pure, so the preview card stays a thin view and every wording is testable without a browser.
+ * as Linear's and t3code's previews are): each line leads with a glyph instead of a label. The turn's state, in its
+ * tone, and when it last did something come first, then what still runs under it, the model and account and where it
+ * lives; the usage with its cache share is one footer line under them, as t3code's footer. Pure, so the preview card
+ * stays a thin view and every wording is testable without a browser.
  */
 
 /** The figures a row card uses (`usage.thread`, trimmed to what the card shows). */
@@ -22,28 +23,33 @@ export const RowUsage = Schema.Struct({
 export type RowUsage = typeof RowUsage.Type
 
 /** The glyph a line leads with: a page mask, or the model maker's mark. */
-type RowCardGlyph = 'activity' | 'bot' | 'maker' | 'chart' | 'gauge' | 'folder'
+type RowCardGlyph = 'activity' | 'bot' | 'maker' | 'chart' | 'folder'
+
+/** How the state line reads at a glance: the row's own state colours. */
+type RowCardTone = 'running' | 'waiting' | 'failed' | 'done' | 'idle'
 
 interface RowCardLine {
   /** Which line it is: the card's `data-row-card-line`. */
-  readonly part: 'state' | 'children' | 'model' | 'usage' | 'tokens' | 'where'
+  readonly part: 'state' | 'children' | 'model' | 'where' | 'usage'
   readonly glyph: RowCardGlyph
   readonly value: string
   readonly tip?: string
+  readonly tone?: RowCardTone
 }
 
-const turnLine = (input: { readonly facts: ThreadFacts | undefined; readonly updatedAt: number; readonly now: number }): string => {
+const turnLine = (input: { readonly facts: ThreadFacts | undefined; readonly updatedAt: number; readonly now: number }): RowCardLine => {
+  const line = (tone: RowCardTone, words: ReadonlyArray<string>): RowCardLine => ({ part: 'state', glyph: 'activity', tone, value: words.join(' · ') })
   const startedAt = input.facts?.startedAt ?? null
   const endedAt = input.facts?.endedAt ?? null
   const since = startedAt === null ? [] : [TextKit.elapsed({ since: startedAt, now: input.now })]
   const doing = (words: string) => (words === '' ? [] : [words])
   const state = input.facts?.state ?? 'idle'
-  if (state === 'working') return ['Running', ...doing(input.facts?.activity ?? ''), ...since].join(' · ')
-  if (state === 'waiting') return ['Waiting for you', ...doing(input.facts?.waitingOn ?? ''), ...since].join(' · ')
+  if (state === 'working') return line('running', ['Running', ...doing(input.facts?.activity ?? ''), ...since])
+  if (state === 'waiting') return line('waiting', ['Waiting for you', ...doing(input.facts?.waitingOn ?? ''), ...since])
   const took = startedAt === null || endedAt === null ? [] : [TextKit.duration({ millis: endedAt - startedAt })]
   const ago = TextKit.age({ at: endedAt ?? input.updatedAt, now: input.now, style: 'detail' })
-  if (state === 'failed') return ['Failed', ...took, ago].join(' · ')
-  return took.length === 0 ? `Idle · ${ago}` : ['Done', ...took, ago].join(' · ')
+  if (state === 'failed') return line('failed', ['Failed', ...took, ago])
+  return took.length === 0 ? line('idle', ['Idle', ago]) : line('done', ['Done', ...took, ago])
 }
 
 const childrenLine = (facts: ThreadFacts | undefined): ReadonlyArray<RowCardLine> => {
@@ -65,22 +71,21 @@ const modelLine = (facts: ThreadFacts | undefined): ReadonlyArray<RowCardLine> =
   return [{ part: 'model', glyph: 'maker', value: ran.join(' · '), ...(model === '' ? {} : { tip: model }) }]
 }
 
-const usageLines = (input: { readonly usage: RowUsage | null | undefined; readonly remote: boolean; readonly machine: string }): ReadonlyArray<RowCardLine> => {
+/** The usage as one footer line: the work (turns, steps, cost), then the tokens and how much of them the cache served. */
+const usageLine = (input: { readonly usage: RowUsage | null | undefined; readonly remote: boolean; readonly machine: string }): ReadonlyArray<RowCardLine> => {
   if (input.remote) return [{ part: 'usage', glyph: 'chart', value: input.machine === '' ? 'Usage on another machine' : `Usage on ${input.machine}` }]
   if (input.usage === undefined) return [{ part: 'usage', glyph: 'chart', value: 'Reading usage…' }]
   if (input.usage === null) return [{ part: 'usage', glyph: 'chart', value: 'Usage unknown' }]
   const usage = input.usage
   if (usage.steps === 0 && usage.tokens === 0) return []
-  const work = [
+  const figures = [
     ...(usage.turns === null ? [] : [TextKit.plural({ count: usage.turns, one: 'turn' })]),
     TextKit.plural({ count: usage.steps, one: 'step' }),
     ...(usage.costMicros > 0 ? [TextKit.dollars({ micros: usage.costMicros, cents: true })] : []),
+    TextKit.tokens(usage.tokens),
+    ...(usage.cacheHit === null ? [] : [`${Math.round(usage.cacheHit)}% cached`]),
   ]
-  const tokens = [TextKit.tokens(usage.tokens), ...(usage.cacheHit === null ? [] : [`cache ${Math.round(usage.cacheHit)}%`])]
-  return [
-    { part: 'usage', glyph: 'chart', value: work.join(' · ') },
-    { part: 'tokens', glyph: 'gauge', value: tokens.join(' · ') },
-  ]
+  return [{ part: 'usage', glyph: 'chart', value: figures.join(' · ') }]
 }
 
 export const rowCardLines = (input: {
@@ -95,15 +100,15 @@ export const rowCardLines = (input: {
 }): ReadonlyArray<RowCardLine> => {
   const machine = input.machine === '' ? [] : [input.offline ? `${input.machine} (offline)` : input.machine]
   return [
-    { part: 'state', glyph: 'activity', value: turnLine({ facts: input.facts, updatedAt: input.thread.updatedAt, now: input.now }) },
+    turnLine({ facts: input.facts, updatedAt: input.thread.updatedAt, now: input.now }),
     ...childrenLine(input.facts),
     ...modelLine(input.facts),
-    ...usageLines({ usage: input.usage, remote: input.remote, machine: input.machine }),
     {
       part: 'where',
       glyph: 'folder',
       value: [ThreadRow.projectLabel(input.thread.project), ...machine].join(' · '),
       ...(input.thread.project === null ? {} : { tip: input.thread.project }),
     },
+    ...usageLine({ usage: input.usage, remote: input.remote, machine: input.machine }),
   ]
 }

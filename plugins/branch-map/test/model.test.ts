@@ -72,6 +72,24 @@ describe('deriveBranches', () => {
     assert.deepStrictEqual(row?.thread, { id: 't-row', title: 'Palette row plate' })
   })
 
+  it('keeps a working or waiting workspace with no work yet on main as a live branch', () => {
+    const started = (live: ThreadFacts) =>
+      deriveBranches({
+        revisions: [...graph.slice(0, 1), revision('ah01', 'aa01', 107, { description: '', empty: true, workspaces: workspace('t-exec', 'Executor') })],
+        facts: live,
+      })
+    const working = started({ ...facts, working: new Set(['t-exec']) })
+    assert.deepStrictEqual(
+      working.map(branch => [branch.name, branch.state, branch.revisions.length]),
+      [['Executor', 'working', 1]],
+    )
+    assert.deepStrictEqual(
+      started({ ...facts, waiting: new Map([['t-exec', 'Which file?']]) }).map(branch => branch.state),
+      ['question'],
+    )
+    assert.deepStrictEqual(started(facts), [])
+  })
+
   it('stacks a branch on the branch its revisions continue', () => {
     assert.strictEqual(byName.get('Palette row plate')?.parent, 'change-ab02')
     assert.strictEqual(byName.get('palette-scope')?.parent, null)
@@ -94,21 +112,39 @@ describe('deriveBranches', () => {
     assert.strictEqual(byName.get('palette-scope')?.state, 'idle')
   })
 
-  it('reads a queued thread as landing and a landing settled after its tip as landed', () => {
-    const queued = deriveBranches({ revisions: graph, facts: { ...facts, waiting: null, landing: new Map([['t-row', { status: 'queued', at: 0 }]]) } })
-    assert.strictEqual(queued.find(branch => branch.name === 'Palette row plate')?.state, 'landing')
+  it('reads a queued bookmark as landing and a landing settled after its tip as landed, whatever thread holds it', () => {
+    const queued = deriveBranches({ revisions: graph, facts: { ...facts, landing: new Map([['palette-scope', { status: 'queued', at: 0 }]]) } })
+    assert.strictEqual(queued.find(branch => branch.name === 'palette-scope')?.state, 'landing')
     const landed = deriveBranches({
       revisions: graph,
-      facts: { working: null, waiting: null, landing: new Map([['t-jj', { status: 'landed', at: 200 * hour }]]) },
+      facts: {
+        working: null,
+        waiting: null,
+        landing: new Map([
+          ['fix-scope-chip', { status: 'landed', at: 200 * hour }],
+          ['palette-scope', { status: 'landed', at: 101 * hour }],
+        ]),
+      },
     })
-    // A conflict outranks the landing record: the work main holds is still drawn conflicted until it leaves the log.
-    assert.strictEqual(landed.find(branch => branch.name === 'Rebase vcs-jj')?.state, 'conflict')
+    assert.strictEqual(landed.find(branch => branch.name === 'fix-scope-chip')?.state, 'landed')
+    // Work added after the landing is not what landed: the branch stays idle.
+    assert.strictEqual(landed.find(branch => branch.name === 'palette-scope')?.state, 'idle')
   })
 
   it('times a branch from its oldest to its newest revision', () => {
     const row = byName.get('Palette row plate')
     assert.strictEqual(row?.forkAt, 103 * hour)
     assert.strictEqual(row?.tipAt, 104 * hour)
+  })
+
+  it('keeps work off main even when the repository makes other workspaces immutable', () => {
+    // `immutable_heads()` with `working_copies() ~ @`: every other workspace's working copy and its ancestors read immutable.
+    const elsewhere = graph.map(each => (each.commitId === 'ag01' ? each : { ...each, immutable: true }))
+    const names = (revisions: ReadonlyArray<GraphRevision>) =>
+      deriveBranches({ revisions, facts })
+        .map(branch => [branch.name, branch.state, branch.thread?.id ?? null])
+        .toSorted()
+    assert.deepStrictEqual(names(elsewhere), names(graph))
   })
 })
 

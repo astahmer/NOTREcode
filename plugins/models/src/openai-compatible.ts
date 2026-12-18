@@ -107,12 +107,49 @@ const payloadWithCacheRead = (payload: string): JsonObject | undefined => {
   return { ...completion, usage: usageWithCacheRead(usage) }
 }
 
-/** One line of the body: a `data:` chunk of a stream or the whole of a non-streaming answer, otherwise untouched. */
-const lineWithCacheRead = (line: string): string => {
-  if (!line.includes('prompt_cache_hit_tokens')) return line
+/** The object a JSON value holds, or `undefined` when it holds anything else. */
+const objectOf = (value: Schema.Json | undefined): JsonObject | undefined => (value === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(value)))
+
+/** A streamed tool call without its `function.name` when that name is empty, otherwise untouched. */
+const toolCallWithoutEmptyName = (call: Schema.Json): Schema.Json => {
+  const fields = objectOf(call)
+  const named = objectOf(fields?.function)
+  if (fields === undefined || named === undefined || named.name !== '') return call
+  const { name: _empty, ...unnamed } = named
+  return { ...fields, function: unnamed }
+}
+
+const choiceWithoutEmptyToolNames = (choice: Schema.Json): Schema.Json => {
+  const fields = objectOf(choice)
+  const delta = objectOf(fields?.delta)
+  const calls = delta?.tool_calls
+  if (fields === undefined || delta === undefined || !Array.isArray(calls)) return choice
+  return { ...fields, delta: { ...delta, tool_calls: calls.map(toolCallWithoutEmptyName) } }
+}
+
+/**
+ * Mistral's Chat Completions names a streamed tool call in its first delta and sends `"name": ""` in every later one.
+ * The compat SDK keeps an earlier name only when the later one is null, so the call ended up named `""` and every tool
+ * call of the turn failed as an unknown tool. An empty name in a delta is dropped here, which is what OpenAI sends.
+ */
+const payloadWithoutEmptyToolNames = (payload: string): JsonObject | undefined => {
+  const chunk = Option.getOrUndefined(decodeJsonObjectText(payload))
+  if (chunk === undefined || !Array.isArray(chunk.choices)) return undefined
+  return { ...chunk, choices: chunk.choices.map(choiceWithoutEmptyToolNames) }
+}
+
+/** One line of the body (a `data:` chunk of a stream or the whole of a non-streaming answer) through `rewrite`, otherwise untouched. */
+const rewriteLine = (line: string, rewrite: (payload: string) => JsonObject | undefined): string => {
   const bare = line.startsWith('data:') ? line.slice('data:'.length).trim() : line
-  const rewritten = payloadWithCacheRead(bare)
+  const rewritten = rewrite(bare)
   return rewritten === undefined ? line : `${line.startsWith('data:') ? 'data: ' : ''}${JSON.stringify(rewritten)}`
+}
+
+const emptyName = /"name":\s*""/u
+
+const lineForSdk = (line: string): string => {
+  const cached = line.includes('prompt_cache_hit_tokens') ? rewriteLine(line, payloadWithCacheRead) : line
+  return emptyName.test(cached) ? rewriteLine(cached, payloadWithoutEmptyToolNames) : cached
 }
 
 /** The body a wrong-endpoint answer is replaced with: what the caller can act on, never the page that arrived. */
@@ -157,10 +194,11 @@ const withoutHtml = (response: HttpClientResponse.HttpClientResponse): Effect.Ef
 }
 
 /**
- * The same response with that rewrite applied to its body and every other byte as the server sent it. Backends that
- * hand over no Web body keep the original response: only a fetch-backed client can be rewritten this way.
+ * The same response with the cache-read and tool-name rewrites applied to its body and every other byte as the server
+ * sent it. Backends that hand over no Web body keep the original response: only a fetch-backed client can be rewritten
+ * this way.
  */
-const withCacheRead = (response: HttpClientResponse.HttpClientResponse): HttpClientResponse.HttpClientResponse => {
+const withSdkLines = (response: HttpClientResponse.HttpClientResponse): HttpClientResponse.HttpClientResponse => {
   const web = HttpClientResponse.toWeb(response)
   if (Option.isNone(web)) return response
   const headers = new Headers(web.value.headers)
@@ -169,7 +207,7 @@ const withCacheRead = (response: HttpClientResponse.HttpClientResponse): HttpCli
   const body = response.stream.pipe(
     Stream.decodeText(),
     Stream.splitLines,
-    Stream.map(lineWithCacheRead),
+    Stream.map(lineForSdk),
     Stream.map(line => `${line}\n`),
     Stream.encodeText,
     Stream.toReadableStream,
@@ -215,9 +253,9 @@ export const openAiCompatibleProvider = (options: CompatibleOptions) =>
           apiUrl: call.account?.baseUrl ?? options.baseUrl,
           transformClient: (inner: HttpClient.HttpClient) =>
             // The transformation receives the response effect, not the response: `flatMap` is what sees the status and
-            // the headers of the answer before `withCacheRead` rewrites a body that carries a model answer.
+            // the headers of the answer before `withSdkLines` rewrites a body that carries a model answer.
             HttpClient.transformResponse(headers === undefined ? inner : HttpClient.mapRequest(inner, HttpClientRequest.setHeaders(headers)), responses =>
-              Effect.flatMap(responses, response => Effect.map(withoutHtml(response), withCacheRead)),
+              Effect.flatMap(responses, response => Effect.map(withoutHtml(response), withSdkLines)),
             ),
         })
         return yield* OpenAiLanguageModel.make({

@@ -10,12 +10,23 @@ import type { SqliteSynchronous } from './settings.ts'
  * checkpoints. NORMAL (the default) loses nothing on a crash of this process and never corrupts the file; an OS crash or
  * power loss can roll back the last commits before a checkpoint. FULL put an fsync on every autocommit write, including
  * each streamed agent event on the bus (`verification/bench/steady-state/README.md`).
+ *
+ * `journal_size_limit`: SQLite never shrinks the WAL file on its own, so one burst of writes while readers held back the
+ * checkpoint left a home's log at 4 GB for good. With a limit, the first write after a checkpoint truncates it back.
+ * The limit is 64 MiB.
  */
 const withPragmas = <E, R>(client: Layer.Layer<SqlClient.SqlClient, E, R>, synchronous: SqliteSynchronous = 'normal') =>
   Layer.provideMerge(
     Layer.effectDiscard(
       Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-        Effect.andThen(sql`PRAGMA foreign_keys = ON`, synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`),
+        Effect.all(
+          [
+            sql`PRAGMA foreign_keys = ON`,
+            synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`,
+            sql`PRAGMA journal_size_limit = 67108864`,
+          ],
+          { discard: true },
+        ),
       ),
     ),
     client,

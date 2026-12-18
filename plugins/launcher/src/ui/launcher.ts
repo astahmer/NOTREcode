@@ -1,7 +1,7 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { PanelBadges } from '@notrecode/runtime-contracts/ui'
+import { PanelBadges, PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Link, type LinkIntent } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -33,11 +33,11 @@ const View = Schema.Struct({
   thread: Schema.optionalKey(Schema.Boolean),
   /** How many things wait in it (its kind's badge); 0 draws no pill. */
   count: Schema.Int,
-  tone: Schema.Literals(['accent', 'danger']),
+  tone: PanelBadgeTone,
 })
 type View = typeof View.Type
 
-const Count = Schema.Struct({ kind: Schema.String, count: Schema.Int })
+const Count = Schema.Struct({ kind: Schema.String, count: Schema.Int, tone: PanelBadgeTone })
 
 export const LauncherMessage = UiSchema.TaggedEnum({
   Loaded: { views: Schema.Array(View) },
@@ -102,13 +102,16 @@ export class Refine extends Command.Service<Refine>()('launcher/Refine', { args:
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
       // A view's count, as its rail item shows it: a failed read draws no pill.
-      const countOf = (view: OpenableView) =>
-        view.badge === undefined
-          ? Effect.succeed(0)
-          : client.invokeById(view.badge.operation, view.badge.input ?? {}).pipe(
-              Effect.map(answer => PanelBadges.countOf(answer, view.badge?.field)),
-              Effect.orElseSucceed(() => 0),
+      const pillOf = (view: OpenableView) => {
+        const badge = view.badge
+        const none = { count: 0, tone: badge?.tone ?? 'accent' } as const
+        return badge === undefined
+          ? Effect.succeed(none)
+          : client.invokeById(badge.operation, badge.input ?? {}).pipe(
+              Effect.map(answer => PanelBadges.pillOf(answer, badge)),
+              Effect.orElseSucceed(() => none),
             )
+      }
       return () =>
         Effect.all(
           [
@@ -117,7 +120,7 @@ export class Refine extends Command.Service<Refine>()('launcher/Refine', { args:
               Effect.flatMap(listed =>
                 Effect.forEach(
                   listed.filter(view => view.badge !== undefined),
-                  view => Effect.map(countOf(view), count => ({ kind: view.kind, count })),
+                  view => Effect.map(pillOf(view), pill => ({ kind: view.kind, count: pill.count, tone: pill.tone })),
                   { concurrency: 'unbounded' },
                 ),
               ),
@@ -433,9 +436,11 @@ export const LauncherNoDeps = Def.make({
     },
     Refined: ($, { off, counts }) =>
       $.evolve({
-        views: $.model.views.flatMap(view =>
-          view.plugin !== null && off.includes(view.plugin) ? [] : [{ ...view, count: counts.find(each => each.kind === view.kind)?.count ?? view.count }],
-        ),
+        views: $.model.views.flatMap(view => {
+          if (view.plugin !== null && off.includes(view.plugin)) return []
+          const pill = counts.find(each => each.kind === view.kind)
+          return [pill === undefined ? view : { ...view, count: pill.count, tone: pill.tone }]
+        }),
       }),
     Typed: ($, { query }) => $.evolve({ query }),
     Picked: ($, { kind, background, beside }) => $.evolve({}).emit(opened($.model.views.find(view => view.kind === kind) ?? { kind }, { background, beside })),

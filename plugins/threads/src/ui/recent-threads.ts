@@ -1,5 +1,5 @@
 import { Message as ThreadMessageSchema } from '@notrecode/threads/contracts'
-import { Schema } from 'effect'
+import { Record, Schema } from 'effect'
 
 /** A thread this panel showed: drawn at once when the panel opens it again, while its watch catches up. */
 export const RecentThread = Schema.Struct({
@@ -11,8 +11,15 @@ type RecentThread = typeof RecentThread.Type
 
 const kept = 8
 
-/** `left` first (replacing its older copy), the `kept` most recent after it; a thread with nothing drawn is not kept. */
+/**
+ * `left` first (replacing its older copy), the `kept` most recent after it; a thread with nothing drawn is not kept. A
+ * picture still being read when the thread was left (`''`) is not kept: its answer lands on the next thread, and a kept
+ * `''` would read as "being read" forever when this one comes back.
+ */
 export const remember = (options: { readonly recent: ReadonlyArray<RecentThread>; readonly left: RecentThread }): ReadonlyArray<RecentThread> =>
   options.left.threadId === '' || options.left.messages.length === 0
     ? options.recent
-    : [options.left, ...options.recent.filter(entry => entry.threadId !== options.left.threadId)].slice(0, kept)
+    : [
+        { ...options.left, thumbs: Record.filter(options.left.thumbs, src => src !== '') },
+        ...options.recent.filter(entry => entry.threadId !== options.left.threadId),
+      ].slice(0, kept)

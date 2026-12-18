@@ -82,6 +82,7 @@ const rowBindings = {
   }),
   RunTool: () => 'A tool form runs its operation itself; `page.palette.tool` is what opens that form, from its operation id.',
   Operation: () => 'A plugin page command runs its operation itself; its palette row names that command (`page.<plugin>.<name>`).',
+  PageEvent: () => 'A page event is the page command itself; its palette row names that command (`page.<plugin>.<name>`).',
 } satisfies { readonly [Tag in PaletteAction['_tag']]: (action: Extract<PaletteAction, { _tag: Tag }>) => PaletteCommand | string }
 
 /** The command a palette row runs, or why this row has none: the row is one the controller cannot be asked to run. */

@@ -86,6 +86,66 @@ export interface RunDeps {
   readonly leaseCheckMs: number
 }
 
+/**
+ * One resolution from the owner machine: a key made for this call only, the resolve over the signed peer channel, and
+ * every envelope opened in memory. Answers the values by alias, the lease and how often the owner was unreachable.
+ */
+export const askOwner = Effect.fn('secret owner ask')(function* (request: {
+  readonly crypto: RunDeps['crypto']
+  readonly owner: string
+  readonly scope: string
+  readonly secrets: ReadonlyArray<string>
+  readonly run: { readonly id: string; readonly owner: string }
+  readonly retryMs: number
+  readonly waitMs: number
+}) {
+  const kernel = yield* Kernel
+  const random = Context.get(request.crypto, SecureRandom.SecureRandom)
+  const agreement = Context.get(request.crypto, KeyAgreement.KeyAgreement)
+  const privateRaw = yield* random.randomBytes(32)
+  const privateKey = yield* KeyAgreement.privateKey(KeyAgreement.x25519, privateRaw).pipe(Effect.orDie)
+  const publicKey = yield* agreement.publicKeyOf(privateKey).pipe(Effect.orDie)
+  const key = Base64Url.encode(yield* KeyAgreement.toBytes(publicKey).pipe(Effect.orDie))
+  const secrets = [...new Set(request.secrets)]
+
+  const asked = yield* untilOwnerAnswers({
+    call: kernel.invokeEncoded('peers.ask', {
+      url: request.owner,
+      operation: secretsShareResolve.id,
+      input: { secrets, scope: request.scope, run: request.run, key },
+    }),
+    retryMs: request.retryMs,
+    waitMs: request.waitMs,
+  })
+  const answer = ResolveAnswer(asked.value)
+  if (Option.isNone(answer))
+    return yield* failure('owner-refused', 'the owner machine answered a shape this version cannot read', 'Update NOTREcode on both machines, then retry.')
+  const privateText = Base64Url.encode(privateRaw)
+  const values = new Map<string, string>()
+  yield* Effect.forEach(
+    answer.value.sealed,
+    each =>
+      Effect.map(
+        // The key exists only in this call's memory, so only envelopes sealed for this call open with it.
+        openEnvelope({ privateKey: privateText, envelope: each.envelope }).pipe(
+          Effect.provide(request.crypto),
+          Effect.mapError(error => failure('invalid', error.message, error.hint)),
+        ),
+        bytes => values.set(each.secret, new TextDecoder().decode(bytes)),
+      ),
+    { discard: true },
+  )
+  const missing = secrets.filter(secret => !values.has(secret))
+  if (missing.length > 0)
+    return yield* failure(
+      'owner-refused',
+      `the owner machine did not send ${missing.join(', ')}`,
+      'Retry; if it repeats, check the grants on the owner machine.',
+    )
+
+  return { lease: answer.value.lease, values, waited: asked.waited }
+})
+
 export const makeRun = (deps: RunDeps) =>
   Effect.fn('secret run')(function* (input: {
     readonly owner: string
@@ -99,47 +159,15 @@ export const makeRun = (deps: RunDeps) =>
     const invocation = yield* CurrentInvocation
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const random = Context.get(deps.crypto, SecureRandom.SecureRandom)
-    const agreement = Context.get(deps.crypto, KeyAgreement.KeyAgreement)
-    const privateRaw = yield* random.randomBytes(32)
-    const privateKey = yield* KeyAgreement.privateKey(KeyAgreement.x25519, privateRaw).pipe(Effect.orDie)
-    const publicKey = yield* agreement.publicKeyOf(privateKey).pipe(Effect.orDie)
-    const key = Base64Url.encode(yield* KeyAgreement.toBytes(publicKey).pipe(Effect.orDie))
-    const run = { id: `run_${Base64Url.encode(yield* random.randomBytes(9))}`, owner: rootOf(invocation.participant).id }
-
-    const asked = yield* untilOwnerAnswers({
-      call: kernel.invokeEncoded('peers.ask', {
-        url: input.owner,
-        operation: secretsShareResolve.id,
-        input: { secrets: [...new Set(input.secrets.map(each => each.secret))], scope: input.scope, run, key },
-      }),
+    const { lease, values, waited } = yield* askOwner({
+      crypto: deps.crypto,
+      owner: input.owner,
+      scope: input.scope,
+      secrets: input.secrets.map(each => each.secret),
+      run: { id: `run_${Base64Url.encode(yield* random.randomBytes(9))}`, owner: rootOf(invocation.participant).id },
       retryMs: deps.retryMs,
       waitMs: input.waitMs ?? deps.defaultWaitMs,
     })
-    const answer = ResolveAnswer(asked.value)
-    if (Option.isNone(answer))
-      return yield* failure('owner-refused', 'the owner machine answered a shape this version cannot read', 'Update NOTREcode on both machines, then retry.')
-    const privateText = Base64Url.encode(privateRaw)
-    const values = new Map<string, string>()
-    yield* Effect.forEach(
-      answer.value.sealed,
-      each =>
-        Effect.map(
-          // The key exists only in this run's memory, so only envelopes sealed for this run open with it.
-          openEnvelope({ privateKey: privateText, envelope: each.envelope }).pipe(
-            Effect.provide(deps.crypto),
-            Effect.mapError(error => failure('invalid', error.message, error.hint)),
-          ),
-          bytes => values.set(each.secret, new TextDecoder().decode(bytes)),
-        ),
-      { discard: true },
-    )
-    const missing = input.secrets.filter(each => !values.has(each.secret))
-    if (missing.length > 0)
-      return yield* failure(
-        'owner-refused',
-        `the owner machine did not send ${missing.map(each => each.secret).join(', ')}`,
-        'Retry; if it repeats, check the grants on the owner machine.',
-      )
 
     const env: Record<string, Redacted.Redacted<string>> = {}
     for (const each of input.secrets) env[each.env ?? each.secret] = Redacted.make(values.get(each.secret) ?? '')
@@ -168,9 +196,7 @@ export const makeRun = (deps: RunDeps) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one lease check per interval while the process lives
           while (true) {
             yield* Effect.sleep(Duration.millis(deps.leaseCheckMs))
-            const checked = yield* Effect.result(
-              kernel.invokeEncoded('peers.ask', { url: input.owner, operation: secretsShareLease.id, input: { lease: answer.value.lease } }),
-            )
+            const checked = yield* Effect.result(kernel.invokeEncoded('peers.ask', { url: input.owner, operation: secretsShareLease.id, input: { lease } }))
             // An unreachable owner does not end a lease: only its own answer does.
             if (checked._tag === 'Failure' && isUnreachable(faultOf(decodeFault(checked.failure)))) continue
             const live = checked._tag === 'Success' ? LeaseAnswer(checked.success) : Option.none()
@@ -190,5 +216,5 @@ export const makeRun = (deps: RunDeps) =>
     )
 
     values.clear()
-    return { ...outcome, lease: answer.value.lease, waited: asked.waited }
+    return { ...outcome, lease, waited }
   })

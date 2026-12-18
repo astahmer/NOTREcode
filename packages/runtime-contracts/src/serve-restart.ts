@@ -73,3 +73,14 @@ export const serveRestartFailure = defineOperation({
   input: Schema.Struct({}),
   output: Schema.NullOr(RestartFailure),
 })
+
+/** How long this installation's server has served and how many updates it took in without a cold start. */
+export const ServerUptime = Schema.Struct({
+  /** When the server started cold (ms since the epoch): a `notre serve --restart` successor keeps its predecessor's. */
+  since: Schema.Number,
+  /** Takeovers since then: each successor that took the address over (`serve.restart`, a core save under `--hot`). */
+  restarts: Schema.Int,
+  /** Built-in plugins reloaded in place under `notre serve --hot`, across those takeovers. */
+  reloads: Schema.Int,
+})
+export type ServerUptime = typeof ServerUptime.Type

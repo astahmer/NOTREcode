@@ -3,11 +3,11 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { diskUsage, type DiskUsage } from '../src/contracts.ts'
-import { DiskMessage, DiskNoDeps, diskUrl, LoadUsage } from '../src/ui/panel.ts'
+import { diskPreview, diskUsage, type DiskUsage } from '../src/contracts.ts'
+import { AskReclaim, DiskMessage, DiskNoDeps, diskUrl, ForgetGone, LoadUsage, Preview, Reclaim } from '../src/ui/panel.ts'
 
 /**
- * The Storage panel on Effect UI: two instances keep their own sort and their own expanded row (writing plugins rule 7),
+ * The Storage panel on Effect UI: two instances keep their own sort and their own breakdown toggle (writing plugins rule 7),
  * and both post their state to their own URL field.
  */
 
@@ -49,6 +49,7 @@ const usageFixture = (): DiskUsage =>
       },
     ],
     unattributed: [],
+    gone: [],
     scan: {
       state: 'done',
       mode: 'cached',
@@ -80,14 +81,21 @@ describe('Storage on Effect UI', () => {
       const scene = yield* fresh()
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3).expect(Locator.attr('data-disk-reclaimable')).toHaveCount(3)
       scene.expect(Locator.attr('data-disk-sort', 'reclaimable')).toHaveAttribute('aria-pressed', 'true')
-      scene.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(3)
-      scene.click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' }))).resolve(diskUrl.writing, undefined)
+      scene.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(0)
+      scene
+        .expect(Locator.attr('data-disk-action', 'breakdown'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-disk-action', 'breakdown'))
+        .toHaveAttribute('aria-pressed', 'false')
+      scene.click(HtmlLocator.role('button', { name: 'Breakdown' })).resolve(diskUrl.writing, undefined)
+      scene.expect(Locator.attr('data-disk-action', 'breakdown')).toHaveAttribute('aria-pressed', 'true')
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
-      scene.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies'))).toHaveCount(1)
+      for (const id of ['t1', 't2', 't3'])
+        scene.expect(Locator.inside(Locator.attr('data-disk-thread', id), Locator.text('dependencies', { exact: false }))).toHaveCount(1)
     }),
   )
 
-  it.effect('two panels keep their own sort and expanded row: changing one leaves the other alone', () =>
+  it.effect('two panels keep their own sort and breakdown toggle: changing one leaves the other alone', () =>
     Effect.gen(function* () {
       const first = yield* fresh()
       const second = yield* fresh()
@@ -97,10 +105,65 @@ describe('Storage on Effect UI', () => {
       second.expect(Locator.attr('data-disk-sort', 'size')).toHaveAttribute('aria-pressed', 'false')
       second.expect(Locator.attr('data-disk-sort', 'reclaimable')).toHaveAttribute('aria-pressed', 'true')
 
-      first.click(Locator.inside(Locator.attr('data-disk-thread', 't1'), HtmlLocator.role('button', { name: 'Breakdown' }))).resolve(diskUrl.writing, undefined)
-      first.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies'))).toHaveCount(1)
-      second.expect(Locator.text('dependencies')).toHaveCount(0)
-      second.expect(Locator.attr('data-disk-action', 'expand')).toHaveCount(3)
+      first.click(Locator.attr('data-disk-action', 'breakdown')).resolve(diskUrl.writing, undefined)
+      first.expect(Locator.inside(Locator.attr('data-disk-thread', 't1'), Locator.text('dependencies', { exact: false }))).toHaveCount(1)
+      second.expect(Locator.text('dependencies', { exact: false })).toHaveCount(0)
+      second.expect(Locator.attr('data-disk-action', 'breakdown')).toHaveAttribute('aria-pressed', 'false')
+    }),
+  )
+
+  it.effect('reclaim all safe previews every shared store, confirms with the total, then reclaims only what the preview listed', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      const receipt = Schema.decodeUnknownSync(diskPreview.output)({
+        kind: 'store-prune',
+        items: [
+          {
+            id: 'cache:pnpm-store',
+            label: 'pnpm store',
+            kind: 'store-prune',
+            path: '/store',
+            sizeBytes: 22 * gib,
+            uniqueBytes: 3 * gib,
+            setBytes: 3 * gib,
+            rebuild: 'pnpm install',
+            permanent: true,
+          },
+        ],
+        skipped: [],
+        uniqueBytes: 3 * gib,
+        setBytes: 3 * gib,
+        staysSharedBytes: 0,
+        expectedFreeBytes: 3 * gib,
+        permanent: true,
+        scannedAt: 1_700_000_000_000,
+        stale: false,
+      })
+      scene.click(HtmlLocator.role('button', { name: 'Reclaim all safe…' }))
+      scene.resolve(Preview.make({ ids: ['cache:pnpm-store'], ask: true }), DiskMessage.Previewed({ receipt, ask: true }))
+      scene.resolve(
+        AskReclaim.make({
+          title: 'Reclaim 3.0 GB?',
+          body: '1 item(s) are removed permanently, each through the operation that owns it. Every byte shown as shared stays with what still holds it.',
+          confirmLabel: 'Reclaim',
+          intent: 'reclaim',
+        }),
+        DiskMessage.Confirmed(),
+      )
+      scene.resolve(
+        Reclaim.make({ kind: 'store-prune', ids: ['cache:pnpm-store'], expectedFreeBytes: 3 * gib }),
+        DiskMessage.Reclaimed({
+          result: {
+            kind: 'store-prune',
+            removed: [{ id: 'cache:pnpm-store', label: 'pnpm store', bytes: 3 * gib }],
+            failed: [],
+            promisedBytes: 3 * gib,
+            freedBytes: 3 * gib,
+          },
+        }),
+      )
+      scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+      scene.expect(Locator.text('Freed 3.0 GB of 3.0 GB promised.')).toHaveCount(1)
     }),
   )
 
@@ -114,6 +177,77 @@ describe('Storage on Effect UI', () => {
       const failed = yield* HtmlScene.make(DiskNoDeps, {})
       failed.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))
       failed.expect(Locator.attr('data-disk-error')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: the summary leads with free space, what the disk holds and what reclaiming frees', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      scene.expect(Locator.inside(Locator.attr('data-disk-summary'), Locator.text('40.0 GB free'))).toHaveCount(1)
+      scene.expect(Locator.attr('data-disk-legend')).toHaveCount(4)
+      for (const key of ['threads', 'stores', 'other', 'free'])
+        scene.expect(Locator.attr('data-disk-swatch', key)).toHaveAttribute('class', /^\S+(?:\s+\S+){4,}$/u)
+      scene.expect(Locator.attr('data-disk-reclaimable-total')).toHaveCount(1)
+      scene.expect(Locator.text('21.0 GB reclaimable')).toHaveCount(1)
+      scene.expect(Locator.attr('data-disk-cleanups')).toHaveCount(0)
+    }),
+  )
+
+  it.effect('scene: stale records fold into one row that forgets them all after a confirm', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const gone = [
+        { thread: 'g1', title: 'Old spike', path: '/workspaces/g1' },
+        { thread: 'g2', title: 'Older spike', path: '/workspaces/g2' },
+      ]
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+      scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(1)
+      scene.expect(Locator.inside(Locator.attr('data-disk-cleanup', 'gone'), Locator.text('2 stale records'))).toHaveCount(1)
+      scene.click(Locator.attr('data-disk-action', 'forget')).resolve(AskReclaim, DiskMessage.ConfirmedForget())
+      scene.resolve(ForgetGone, DiskMessage.Forgot({ forgotten: 2, refused: [] }))
+      scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
+      scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(0)
+      scene.expect(Locator.attr('data-disk-notice')).toHaveCount(1)
+      scene.expect(Locator.text('Forgot 2 stale records.')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: a thread kept from reclaim says why in its meta line, with no second note beside its actions', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const busy = { ...thread('t9', 'Still writing', 2 * gib, 2 * gib), state: 'idle' as const, blocked: 'written 2 min ago' }
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [busy] }, focus: '' }))
+      scene.expect(Locator.attr('data-disk-thread', 't9')).toHaveCount(1)
+      scene.expect(Locator.text('settles 10 min after its last write')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a long run of stale records names the first few and counts the rest', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const gone = ['1', '2', '3', '4', '5'].map(n => ({ thread: `g${n}`, title: `Spike ${n}`, path: `/workspaces/g${n}` }))
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
+      scene.expect(Locator.text('Spike 1 · Spike 2 · Spike 3 and 2 more')).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: empty workspaces and unread folders stay folded until asked for', () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(DiskNoDeps, {})
+      const usage = usageFixture()
+      const withEmpty = {
+        ...usage,
+        threads: [...usage.threads, thread('t4', 'Never ran', 0, 0), thread('t5', 'Never ran either', 0, 0)],
+        scan: { ...usage.scan, errors: [{ path: '/workspaces/locked', reason: 'permission denied' }] },
+      }
+      scene.resolve(diskUrl.reading, diskUrl.defaults).resolve(LoadUsage, DiskMessage.Loaded({ usage: withEmpty, focus: '' }))
+      scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
+      scene.expect(Locator.text('2 empty workspaces not shown')).toHaveCount(1)
+      scene.click(Locator.attr('data-disk-action', 'empty'))
+      scene.expect(Locator.attr('data-disk-thread')).toHaveCount(5)
+      scene.expect(Locator.text('permission denied', { exact: false })).toHaveCount(0)
+      scene.click(Locator.attr('data-disk-action', 'errors'))
+      scene.expect(Locator.text('permission denied', { exact: false })).toHaveCount(1)
     }),
   )
 })

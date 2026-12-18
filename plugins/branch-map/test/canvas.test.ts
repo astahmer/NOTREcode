@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { type Branch, type BranchMapSnapshot, liveStates } from '../src/contracts.ts'
-import { frame, layoutBranches, orient, type Orientation, type Point } from '../src/layout.ts'
+import { labelRoomOf } from '../src/labels.ts'
+import { clampCamera, frame, layoutBranches, mapMargins, orient, type Orientation, type Point, toScreen } from '../src/layout.ts'
 import { type Edge, encodeView, repoKey } from '../src/opening.ts'
 import { attachCanvas, type CanvasEvent, type CanvasInput } from '../src/ui/canvas.ts'
 
@@ -36,6 +37,7 @@ const branch = (id: string, state: Branch['state'], forkHours: number, tipHours:
 const snapshotAt = (branches: ReadonlyArray<Branch>, readAt: number): BranchMapSnapshot => ({
   root,
   trunk: 'main',
+  trunkSync: null,
   branches: [...branches],
   sources: [],
   truncated: false,
@@ -62,7 +64,7 @@ const daySnapshot = () => {
 
 const inputFor = (
   snapshot: BranchMapSnapshot,
-  orientation: Orientation,
+  orientation: CanvasInput['orientation'],
   savedCamera?: { readonly k: number; readonly x: number; readonly y: number },
 ): CanvasInput => ({
   snapshot,
@@ -70,15 +72,20 @@ const inputFor = (
   selected: '',
   filter: '',
   request: { kind: 'none', id: '', nonce: 0 },
-  saved: savedCamera === undefined ? '' : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation, repo: repoKey(snapshot.root) }),
-  ruler: true,
-  onMain: true,
+  saved:
+    savedCamera === undefined
+      ? ''
+      : encodeView({ camera: savedCamera, at: snapshot.readAt, orientation: orientation === 'auto' ? 'landscape' : orientation, repo: repoKey(snapshot.root) }),
 })
 
 const layoutOf = (snapshot: BranchMapSnapshot) =>
   layoutBranches(
     snapshot.branches.map(each => ({ id: each.id, parent: each.parent, forkAt: each.forkAt, tipAt: each.tipAt, live: liveStates.has(each.state) })),
   )
+
+/** The margins the canvas keeps for this snapshot's names. */
+const marginsOf = (snapshot: BranchMapSnapshot, orientation: Orientation, viewport = { width, height }) =>
+  mapMargins({ orientation, viewport, labelRoom: labelRoomOf(snapshot.branches.map(each => each.name)) })
 
 const tipOf = (snapshot: BranchMapSnapshot, id: string): Point => {
   const segment = layoutOf(snapshot).segments.get(id)
@@ -128,7 +135,7 @@ const setGlobal = <A>(name: string, value: A) => {
   }
 }
 
-const mount = (input: CanvasInput) => {
+const mount = (input: CanvasInput, box: { readonly width: number; readonly height: number } = { width, height }) => {
   const frames = new Map<number, FrameRequestCallback>()
   let nextFrame = 1
   const restoreRaf = setGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -139,9 +146,13 @@ const mount = (input: CanvasInput) => {
   const restoreCancel = setGlobal('cancelAnimationFrame', (id: number) => {
     frames.delete(id)
   })
+  const observers: Array<() => void> = []
   const restoreResize = setGlobal(
     'ResizeObserver',
     class {
+      constructor(callback: () => void) {
+        observers.push(callback)
+      }
       observe() {}
       disconnect() {}
     },
@@ -160,19 +171,27 @@ const mount = (input: CanvasInput) => {
   const canvas = attachCanvas(host, input, event => events.push(event))
   const viewport = host.querySelector<HTMLElement>('[data-branch-map-viewport]')
   if (viewport === null) throw new Error('the canvas drew no viewport')
-  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: width })
-  Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: height })
+  Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: box.width })
+  Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: box.height })
   const update = (next: CanvasInput, at = performance.now()) => {
     canvas.update(next)
     flush(at)
   }
   update(input)
+  /** The panel gives the canvas a new size, as a drawer opening beside or below it does. */
+  const resize = (next: { readonly width: number; readonly height: number }, at = performance.now()) => {
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: next.width })
+    Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: next.height })
+    for (const observer of observers) observer()
+    flush(at)
+  }
   return {
     host,
     viewport,
     events,
     update,
     flush,
+    resize,
     detach: () => {
       canvas.detach()
       host.remove()
@@ -183,8 +202,8 @@ const mount = (input: CanvasInput) => {
   }
 }
 
-const withCanvas = <A>(input: CanvasInput, use: (mounted: ReturnType<typeof mount>) => A): A => {
-  const mounted = mount(input)
+const withCanvas = <A>(input: CanvasInput, use: (mounted: ReturnType<typeof mount>) => A, box?: { readonly width: number; readonly height: number }): A => {
+  const mounted = mount(input, box)
   try {
     return use(mounted)
   } finally {
@@ -246,43 +265,18 @@ describe('the branch map edge chips', () => {
     })
   })
 
-  it('draws the day ruler and the notches on main, and switches each off on its own', () => {
+  it('always draws the day ruler, and marks main only at midnight with no day names on it', () => {
     const snapshot = daySnapshot()
     const view = cameraAt('landscape', [0, 0], [width / 2, height / 2], 5)
-    const forDays = (ruler: boolean, onMain: boolean): CanvasInput => ({ ...inputFor(snapshot, 'landscape', view), ruler, onMain })
-    const labels = (host: HTMLElement, kind: 'ruler' | 'onMain') =>
-      [...host.querySelectorAll(`[data-day-label="${kind}"]`)].map(element => element.textContent ?? '')
-
-    withCanvas(forDays(true, true), ({ host }) => {
-      assert.isNotNull(host.querySelector('[data-day-ruler]'))
-      assert.isAbove(host.querySelectorAll('[data-day-midnight]').length, 0)
-      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
-      assert.isAbove(host.querySelectorAll('[data-day-notch="noon"]').length, 0)
-      assert.isTrue(labels(host, 'ruler').some(text => text.includes('Today · Dec 16')))
-      assert.isTrue(labels(host, 'ruler').some(text => text.includes('Yesterday · Dec 15')))
-      assert.strictEqual(host.querySelectorAll('[data-day-label="onMain"]').length, 0)
-    })
-
-    withCanvas(forDays(false, true), ({ host }) => {
-      assert.isNull(host.querySelector('[data-day-ruler]'))
-      assert.strictEqual(host.querySelectorAll('[data-day-midnight]').length, 0)
-      assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
-      assert.isTrue(labels(host, 'onMain').some(text => text.includes('Today · Dec 16')))
-    })
-
-    withCanvas(forDays(true, false), ({ host }) => {
+    withCanvas(inputFor(snapshot, 'landscape', view), ({ host }) => {
+      const labels = [...host.querySelectorAll('[data-day-label="ruler"]')].map(element => element.textContent ?? '')
       assert.isNotNull(host.querySelector('[data-day-ruler]'))
       assert.isAbove(host.querySelectorAll('[data-day-midnight]').length, 0)
       assert.isAbove(host.querySelectorAll('[data-day-notch="midnight"]').length, 0)
       assert.strictEqual(host.querySelectorAll('[data-day-notch="noon"]').length, 0)
       assert.strictEqual(host.querySelectorAll('[data-day-label="onMain"]').length, 0)
-    })
-
-    withCanvas(forDays(false, false), ({ host }) => {
-      assert.isNull(host.querySelector('[data-day-ruler]'))
-      assert.strictEqual(host.querySelectorAll('[data-day-midnight]').length, 0)
-      assert.strictEqual(host.querySelectorAll('[data-day-notch]').length, 0)
-      assert.strictEqual(host.querySelectorAll('[data-day-label]').length, 0)
+      assert.isTrue(labels.some(text => text.includes('Today · Dec 16')))
+      assert.isTrue(labels.some(text => text.includes('Yesterday · Dec 15')))
     })
   })
 
@@ -301,6 +295,125 @@ describe('the branch map edge chips', () => {
       })
   })
 
+  it('stops a wheel pan or zoom-out at the map instead of drifting into empty space', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    const layout = layoutOf(snapshot)
+    const margins = marginsOf(snapshot, 'landscape')
+    const fitted = frame('landscape', { width, height }, layout.bounds, margins)
+    withCanvas(inputFor(snapshot, 'landscape', fitted), ({ host, viewport, flush }) => {
+      const transform = () => {
+        const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+        const matrix = (match?.[1] ?? '').split(' ').map(Number)
+        return { k: matrix[0] ?? 0, x: matrix[4] ?? 0, y: matrix[5] ?? 0 }
+      }
+      const wheel = (init: WheelEventInit) => {
+        viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }))
+        flush(performance.now())
+      }
+      const before = transform()
+      wheel({ deltaX: 100_000 })
+      const pannedLeft = transform()
+      const expected = clampCamera('landscape', { width, height }, layout.bounds, { ...before, x: before.x - 100_000 }, margins)
+      assert.closeTo(pannedLeft.x, expected.x, 1e-6, 'a pan stops at the map')
+      assert.closeTo(pannedLeft.y, expected.y, 1e-6)
+      assert.isAbove(pannedLeft.x, -width, 'a pan stops at the map')
+      wheel({ deltaY: 5_000, ctrlKey: true })
+      assert.closeTo(transform().k, fitted.k, 1e-6, 'a zoom-out stops at the whole map')
+    })
+  })
+
+  it('turns an auto map to portrait in a panel taller than wide and to landscape in a wide one', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    const axes = (host: HTMLElement) => {
+      const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+      const matrix = (match?.[1] ?? '').split(' ').map(Number)
+      // Time runs along screen x in landscape (a ≠ 0) and up screen y in portrait (a = 0, b < 0).
+      return { a: matrix[0] ?? Number.NaN, b: matrix[1] ?? Number.NaN }
+    }
+    withCanvas(
+      inputFor(snapshot, 'auto'),
+      ({ host }) => {
+        const { a, b } = axes(host)
+        assert.closeTo(a, 0, 1e-9, 'a sidebar-shaped panel draws portrait')
+        assert.isBelow(b, 0)
+      },
+      { width: 380, height: 760 },
+    )
+    withCanvas(inputFor(snapshot, 'auto'), ({ host }) => assert.isAbove(axes(host).a, 0, 'a wide panel draws landscape'))
+    withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => assert.isAbove(axes(host).a, 0, 'a pick wins over the shape'), { width: 380, height: 760 })
+  })
+
+  it('names main as a badge with where it stands against its remote, and says nothing when that is unknown', () => {
+    const snapshot = daySnapshot()
+    const syncOf = (host: HTMLElement) => host.querySelector('[data-trunk-sync]')?.textContent ?? null
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 1, behind: 3, at: null, remoteAt: null } }, orientation), ({ host }) => {
+        assert.strictEqual(host.querySelector('[data-trunk-badge]')?.textContent, 'main')
+        assert.strictEqual(syncOf(host), '↑1 ↓3 main@origin')
+      })
+    }
+    withCanvas(inputFor({ ...snapshot, trunkSync: { remote: 'main@origin', ahead: 0, behind: 0, at: null, remoteAt: null } }, 'landscape'), ({ host }) =>
+      assert.strictEqual(syncOf(host), '= main@origin'),
+    )
+    withCanvas(inputFor(snapshot, 'landscape'), ({ host }) => {
+      assert.isNotNull(host.querySelector('[data-trunk-badge]'))
+      assert.isNull(syncOf(host))
+    })
+  })
+
+  it('puts main and main@origin where their heads sit on main, and one chip when they are the same revision', () => {
+    const snapshot = daySnapshot()
+    const view = cameraAt('landscape', [0, 0], [width / 2, height / 2], 1)
+    const chipAt = (host: HTMLElement, head: 'local' | 'remote') => {
+      const rect = host.querySelector(`[data-trunk-badge="${head}"] rect`)
+      if (rect === null) return null
+      return { x: Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) / 2, y: Number(rect.getAttribute('y')) }
+    }
+    const behind = { remote: 'main@origin', ahead: 0, behind: 2, at: localAt(15, 11), remoteAt: localAt(16, 12) }
+    withCanvas(inputFor({ ...snapshot, trunkSync: behind }, 'landscape', view), ({ host }) => {
+      const local = chipAt(host, 'local')
+      const remote = chipAt(host, 'remote')
+      assert.isNotNull(local)
+      assert.isNotNull(remote)
+      assert.strictEqual(host.querySelector('[data-trunk-badge="remote"]')?.textContent, 'main@origin')
+      assert.isBelow(local?.x ?? 0, remote?.x ?? 0, 'local main sits older on main than the remote it is behind')
+      assert.strictEqual(host.querySelector('[data-trunk-sync]')?.textContent, '↓2')
+    })
+    withCanvas(inputFor({ ...snapshot, trunkSync: behind }, 'portrait', cameraAt('portrait', [0, 0], [width / 2, height / 2], 1)), ({ host }) =>
+      assert.isAbove(chipAt(host, 'local')?.y ?? 0, chipAt(host, 'remote')?.y ?? 0, 'time runs up in portrait'),
+    )
+    const same = { remote: 'main@origin', ahead: 0, behind: 0, at: localAt(16, 12), remoteAt: localAt(16, 12) }
+    withCanvas(inputFor({ ...snapshot, trunkSync: same }, 'landscape', view), ({ host }) => {
+      assert.isNotNull(chipAt(host, 'local'))
+      assert.isNull(chipAt(host, 'remote'))
+      assert.strictEqual(host.querySelector('[data-trunk-sync]')?.textContent, '= main@origin')
+    })
+  })
+
+  it('keeps the open branch on screen when its details take the lower half of a phone', () => {
+    const snapshot = snapshotOf([branch('open', 'working', 3, 2), branch('other', 'idle', 4, 1)])
+    const segment = layoutOf(snapshot).segments.get('open')
+    if (segment === undefined) throw new Error('no segment for open')
+    const middle: Point = [(segment.x0 + segment.x1) / 2, (segment.y0 + segment.y1) / 2]
+    const phone = { width: 390, height: 800 }
+    const start = { ...inputFor(snapshot, 'portrait', cameraAt('portrait', middle, [195, 700], 1)), selected: 'open' }
+    withCanvas(
+      start,
+      ({ host, resize }) => {
+        const middleOnScreen = () => {
+          const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+          const matrix = (match?.[1] ?? '').split(' ').map(Number)
+          return toScreen('portrait', { k: matrix[0] ?? 0, x: matrix[4] ?? 0, y: matrix[5] ?? 0 }, middle)
+        }
+        assert.isAbove(middleOnScreen()[1], 400, 'the branch starts below where the shrunk map ends')
+        resize({ width: 390, height: 400 }, performance.now() + 1000)
+        const [x, y] = middleOnScreen()
+        assert.isTrue(x > 0 && x < 390 && y > 0 && y < 400, `the open branch is at ${x},${y} in a 390×400 map`)
+      },
+      phone,
+    )
+  })
+
   it('keeps Fit framing the whole viewport, not a gutter inset', () => {
     const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
     const layout = layoutOf(snapshot)
@@ -313,12 +426,22 @@ describe('the branch map edge chips', () => {
       if (match === null) throw new Error('the world has no transform')
       const matrix = (match[1] ?? '').split(' ').map(Number)
       assert.strictEqual(matrix.length, 6)
-      const fitted = frame('landscape', { width, height }, layout.bounds)
+      const fitted = frame('landscape', { width, height }, layout.bounds, marginsOf(snapshot, 'landscape'))
       assert.closeTo(matrix[0] ?? 0, fitted.k, 1e-6, 'Fit zoom frames the whole canvas')
       assert.closeTo(matrix[4] ?? 0, fitted.x, 1e-6, 'Fit centre frames the whole canvas')
       assert.closeTo(matrix[5] ?? 0, fitted.y, 1e-6, 'Fit height frames the whole canvas')
-      const inset = frame('landscape', { width: width - 288, height: height - 72 }, layout.bounds)
-      assert.isTrue(Math.abs((matrix[0] ?? 0) - inset.k) > 1e-3, 'Fit must not use a gutter-inset viewport')
+      const inset = frame('landscape', { width: width - 288, height: height - 72 }, layout.bounds, marginsOf(snapshot, 'landscape'))
+      assert.isTrue(Math.abs((matrix[4] ?? 0) - inset.x) > 1e-3, 'Fit must not use a gutter-inset viewport')
+    })
+  })
+
+  it('reopens a view saved against an older map on the map, not on empty space beside it', () => {
+    const snapshot = snapshotOf([branch('live', 'working', 3, 2), branch('parked', 'idle', 4, 1)])
+    withCanvas(inputFor(snapshot, 'landscape', { k: 1, x: -40_000, y: -40_000 }), ({ host }) => {
+      const match = /matrix\(([^)]+)\)/.exec(host.querySelector<SVGGElement>('svg g[transform]')?.getAttribute('transform') ?? '')
+      const matrix = (match?.[1] ?? '').split(' ').map(Number)
+      const [x, y] = toScreen('landscape', { k: matrix[0] ?? 0, x: matrix[4] ?? 0, y: matrix[5] ?? 0 }, tipOf(snapshot, 'live'))
+      assert.isTrue(x > 0 && x < width && y > 0 && y < height, `the live tip is at ${x},${y} in a ${width}×${height} map`)
     })
   })
 })

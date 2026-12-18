@@ -1,0 +1,41 @@
+diff --git a/dist/internal/kernel.js b/dist/internal/kernel.js
+index 3190e465ff4d946e938aa4d8af0689dc30ac747b..1d039f79d688423034d06c7e2e6866a6fb0b38a0 100644
+--- a/dist/internal/kernel.js
++++ b/dist/internal/kernel.js
+@@ -628,6 +628,7 @@ export const settle = (owner, rec, at) => {
+   const host = owner.tree.host;
+   const old = rec.kids[0];
+   const outer = slot;
++  const from = born.length;
+   slot = at;
+   try {
+     if (owner.env.ctx === undefined && FeatureId in rec.v.component) {
+@@ -651,6 +652,7 @@ export const settle = (owner, rec, at) => {
+   } catch (error) {
+     fail(owner, "view", Cause.die(error));
+   } finally {
++    born.length = from;
+     slot = outer;
+   }
+ };
+diff --git a/src/internal/kernel.ts b/src/internal/kernel.ts
+index 181fb1010e812b7ba45e39407a7fde1b23973ea8..6eb35933bf6f45355f74645e4656a02d5ba51e8b 100644
+--- a/src/internal/kernel.ts
++++ b/src/internal/kernel.ts
+@@ -1062,6 +1062,8 @@ export const settle = (
+   const host = owner.tree.host
+   const old = rec.kids![0]!
+   const outer = slot
++  // settle mounts outside any render, so nothing else trims what mountChild records in born.
++  const from = born.length
+   slot = at
+   try {
+     if (
+@@ -1096,6 +1098,7 @@ export const settle = (
+   } catch (error) {
+     fail(owner, "view", Cause.die(error))
+   } finally {
++    born.length = from
+     slot = outer
+   }
+ }

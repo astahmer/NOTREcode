@@ -1,4 +1,4 @@
-import type { PanelBadge } from '@notrecode/runtime-contracts/ui'
+import type { PanelBadge, PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { PanelBadges } from '@notrecode/runtime-contracts/ui'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
 import { Stream } from 'effect'
@@ -16,13 +16,11 @@ interface BadgeSource {
 }
 
 /** One kind's count, as it changes. */
-const countsOf = (
-  source: BadgeSource,
-): Stream.Stream<{ readonly kind: string; readonly count: number; readonly tone: 'accent' | 'danger' }, never, KernelClient> =>
+const countsOf = (source: BadgeSource): Stream.Stream<{ readonly kind: string; readonly count: number; readonly tone: PanelBadgeTone }, never, KernelClient> =>
   queryAnswers(source.badge).pipe(
-    Stream.map(answer => (answer === null ? 0 : PanelBadges.countOf(answer, source.badge.field))),
-    Stream.changes,
-    Stream.map(count => ({ kind: source.kind, count, tone: source.badge.tone ?? 'accent' })),
+    Stream.map(answer => (answer === null ? { count: 0, tone: source.badge.tone ?? 'accent' } : PanelBadges.pillOf(answer, source.badge))),
+    Stream.changesWith((a, b) => a.count === b.count && a.tone === b.tone),
+    Stream.map(pill => ({ kind: source.kind, count: pill.count, tone: pill.tone })),
   )
 
 /** Every badge's count, merged: one stream per kind, so a slow query holds back only its own pill. */

@@ -26,7 +26,12 @@ const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
   description: 'test: thread titles',
-  input: Schema.Struct({ includeArchived: Schema.optionalKey(Schema.Boolean), limit: Schema.optionalKey(Schema.Number) }),
+  input: Schema.Struct({
+    includeArchived: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Number),
+    cursor: Schema.optionalKey(Schema.String),
+    localOnly: Schema.optionalKey(Schema.Boolean),
+  }),
   output: Schema.Json,
 })
 const processesList = defineOperation({
@@ -73,11 +78,15 @@ const standIns = (fixtures: Fixtures) =>
       contribute(threadsList).impl({
         name: 'titles',
         strength: 'default',
-        run: () =>
-          Effect.succeed({
-            threads: fixtures.workspaces.map(row => ({ id: row.thread, title: row.thread === 't1' ? 'Fix the disk' : 'Ship the panel' })),
-            next: null,
-          }),
+        // One thread per page, a newer unrelated one first: a reader of the first page alone misses every workspace's title.
+        run: input => {
+          const threads = [
+            { id: 'newer', title: 'A newer thread' },
+            ...fixtures.workspaces.map(row => ({ id: row.thread, title: row.thread === 't1' ? 'Fix the disk' : 'Ship the panel' })),
+          ]
+          const at = Number(input.cursor ?? '0')
+          return Effect.succeed({ threads: threads.slice(at, at + 1), next: at + 1 < threads.length ? String(at + 1) : null })
+        },
       }),
       contribute(processesList).impl({
         name: 'rows',
@@ -188,6 +197,41 @@ describe('the disk plugin', () => {
         assert.strictEqual(usage.volume.floorBytes, Math.max(15 * gib, Math.round((460 * gib * 5) / 100)))
         assert.strictEqual(usage.scan.state, 'done')
         assert.isAtLeast(usage.scan.files, 2)
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-17: Storage listed a deleted thread folder as a read error and a 0 B "unknown" row on every walk.
+  it.live('reports a thread whose folder is gone as a stale record, not as an error or an empty row', () =>
+    Effect.gen(function* () {
+      const filename = yield* databaseFile
+      const tree = yield* makeTree
+      yield* Effect.gen(function* () {
+        const fixtures: Fixtures = {
+          workspaces: [
+            { thread: 't1', path: tree.one, project: '/project' },
+            { thread: 'lost', path: tree.path.join(tree.base, 'deleted'), project: '/project' },
+          ],
+          processes: [],
+          removed: [],
+          volume: { availableBytes: 40 * gib },
+          notifications: [],
+          resolved: [],
+        }
+        const kernel = yield* makeKernel([
+          standIns(fixtures),
+          makeDiskPlugin({ liveWriteMs: 0, staleAfterMs: 60 * 60_000, scan: true, includeCaches: false, inlineScan: true }),
+        ])
+        const usage = yield* firstUsage(kernel)
+        assert.deepStrictEqual(
+          usage.threads.map(row => row.thread),
+          ['t1'],
+        )
+        assert.deepStrictEqual(
+          usage.gone.map(row => [row.thread, row.path]),
+          [['lost', tree.path.join(tree.base, 'deleted')]],
+        )
+        assert.deepStrictEqual(usage.scan.errors, [])
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

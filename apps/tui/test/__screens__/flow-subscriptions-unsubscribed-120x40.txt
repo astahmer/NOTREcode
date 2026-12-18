@@ -37,4 +37,4 @@
 │              └────────────────────────────────────────────────────────────────────────────────────────┘──────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ✓ done  default · scripted/default  pair <lease>  ctx 1% · cache 0%      esc back · ↑↓ scroll · pgup pgdn page
+ local  ✓ done  default · scripted/default  pair <lease>                         esc back · ↑↓ scroll · pgup pgdn page

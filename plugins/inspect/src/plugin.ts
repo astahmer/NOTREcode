@@ -4,10 +4,9 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
-import { inspectHide, inspectMode, operations, uiProvenance } from './contracts.ts'
+import { inspectHide, operations, uiProvenance } from './contracts.ts'
 import { inspectExposures } from './exposures.ts'
 import { hideItem, regionProvenance } from './provenance.ts'
-import type { InspectOptions } from './settings.ts'
 import { inspectEntries } from './ui-metadata.ts'
 
 /**
@@ -15,7 +14,7 @@ import { inspectEntries } from './ui-metadata.ts'
  * layer selection and VS Code's "Inspect Editor Tokens and Scopes", applied to plugins: the answer is the contributing
  * plugin, the contribution that put the item in its slot and the config layers that decided it.
  */
-export const inspectPlugin = (options: InspectOptions) =>
+export const inspectPlugin = () =>
   definePlugin({
     id: 'inspect',
     version: '0.1.0',
@@ -23,7 +22,6 @@ export const inspectPlugin = (options: InspectOptions) =>
     setup: Effect.succeed([
       contribute(uiProvenance).impl({ name: 'inspect', strength: 'default', run: regionProvenance }),
       contribute(inspectHide).impl({ name: 'inspect', strength: 'default', run: hideItem }),
-      contribute(inspectMode).impl({ name: 'inspect', strength: 'default', run: () => Effect.succeed({ outlines: options.outlines ?? false }) }),
       contributeUi({ plugin: 'inspect', entries: inspectEntries }),
       whenLoaded(exposeTools({ name: 'inspect', entries: inspectExposures })),
     ]),

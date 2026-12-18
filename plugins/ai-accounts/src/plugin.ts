@@ -277,6 +277,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         profilesRoot: decoded.profilesRoot ?? (yield* defaultProfilesRoot),
         strategy: decoded.strategy ?? 'priority',
         statusTtlMs: decoded.statusTtlMs ?? 5 * minute,
+        keyStatusTtlMs: decoded.keyStatusTtlMs ?? 6 * 60 * minute,
         quotaTtlMs: decoded.quotaTtlMs ?? 5 * minute,
         exhaustedCooldownMs: decoded.exhaustedCooldownMs ?? 15 * minute,
         probeOnSelect: decoded.probeOnSelect ?? true,

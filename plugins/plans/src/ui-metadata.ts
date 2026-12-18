@@ -10,6 +10,7 @@ export const plansPanel = {
   plugin: 'plans',
   id: 'plans',
   title: 'Plans',
+  category: 'work',
   description: 'Multi-step agent jobs: their steps, what each waits on, and the gates a person answers.',
   icon: 'plan',
   multiple: true,

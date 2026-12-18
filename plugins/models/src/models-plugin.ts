@@ -278,6 +278,13 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       const attempts = settings.attemptsPerModel ?? 1
       const efforts = settings.reasoningEfforts ?? {}
       const retry = retrySettings(settings)
+      /**
+       * A rate limit or overload whose retry-after is longer than this route would ever wait: the account cannot pay in
+       * time (an OpenCode Go plan spent for days answers rate-limited with an 88 h retry-after), so it counts as refused.
+       */
+      const outlastsRetry = (error: unknown): error is ModelError =>
+        error instanceof ModelError && error.retryable && error.retryAfterMillis !== undefined && error.retryAfterMillis > retry.maxDelayMillis
+      const refuses = (error: unknown): error is ModelError => isAccountRefusal(error) || outlastsRetry(error)
       const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
       const http = yield* Effect.serviceOption(HttpClient.HttpClient)
       const catalog = yield* ModelCatalog.make({ url: settings.catalog?.url ?? ModelCatalog.defaultUrl, sql, http })
@@ -323,27 +330,33 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   route.account === null ? { ...unpinned, model: route.model } : { ...unpinned, model: route.model, account: route.account }
                 const model = route.model
                 const nest = Stream.provideService(CurrentRung, rung)
+                // `next` ends at the impl the kernel picked for the request's provider: a first attempt on another
+                // provider (every account of the asked model spent) is dispatched again, or the wrong provider gets it.
+                const sameProvider = providerOf(model) === providerOf(request.model)
                 const parts: Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =
-                  rung === 0 ? next(input).pipe(nest) : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
+                  rung === 0 && sameProvider
+                    ? next(input).pipe(nest)
+                    : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
                 return parts.pipe(
                   Stream.tapError(error =>
                     Effect.sync(() => {
                       failure = { model, reason: error instanceof ModelError ? error.reason : String(error) }
-                      if (route.account !== null && isAccountRefusal(error)) refused.set(route.account, error)
+                      if (route.account !== null && refuses(error)) refused.set(route.account, error)
                     }),
                   ),
                 )
               }
               // A step's `while` sees the failure before it. A refused account moves on to a step paid by another account
-              // nobody refused yet. A transient failure (overloaded, rate limited, …) never switches accounts mid-thread:
-              // each account has its own prompt cache, so a thread stays on the account it is warm on and the caller's
-              // retry (or this route's) waits the failure out instead of paying a cold prompt on another account.
+              // nobody refused yet. A transient failure (overloaded, rate limited, …) never moves the same model to another
+              // account mid-thread: each account has its own prompt cache, so a thread stays on the account it is warm on and
+              // the caller's retry (or this route's) waits the failure out instead of paying a cold prompt on another account.
+              // Another model starts cold on any account, so the chain moves on to it.
               const tries = (from: RouteAttemptPlan, to: RouteAttemptPlan) => (error: unknown) => {
                 // A step with no pinned account lets `models.account` pick on the call: after no account could pay (none
                 // configured or every one spent) that is worth it for another model, never for the one that just refused.
-                if (isAccountRefusal(error)) return to.account === null ? error.reason !== 'auth' && to.model !== from.model : !refused.has(to.account)
+                if (refuses(error)) return to.account === null ? error.reason !== 'auth' && to.model !== from.model : !refused.has(to.account)
                 if (!isRetryable(error)) return false
-                return to.account === from.account
+                return to.account === from.account || to.model !== from.model
               }
               const plan = ExecutionPlan.make(
                 { provide: Context.empty(), attempts, while: isRetryable },

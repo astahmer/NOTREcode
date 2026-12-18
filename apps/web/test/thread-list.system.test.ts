@@ -20,8 +20,8 @@ const seeIsland = (page: Page) =>
   Effect.gen(function* () {
     yield* seeVisible(page, '#threads')
     yield* seeVisible(page, '#thread-search')
-    // The list's own New thread row is a phone's; a wide page has it in the sidebar head (owner round 7).
-    yield* seeVisible(page, (page.viewportSize()?.width ?? 0) <= 390 ? '#new-thread' : '#sidebar-new-thread')
+    // A phone's New thread is the round button over its bottom bar; a wide page has it in the sidebar head (owner round 7).
+    yield* seeVisible(page, (page.viewportSize()?.width ?? 0) <= 390 ? '#phone-nav-new' : '#sidebar-new-thread')
   })
 
 const schemes = ['light', 'dark'] as const
@@ -29,7 +29,7 @@ const schemes = ['light', 'dark'] as const
 describe('the thread list island', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws its rows at 1280 and 390 px in both schemes, and the drawer from the shell own titles',
+      'draws its rows at 1280 and 390 px in both schemes, and the More sheet from the shell own titles',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
@@ -46,7 +46,7 @@ describe('the thread list island', () => {
             yield* seeText(page, '#threads [data-thread]', title)
             yield* seeAttached(page, '#threads [data-thread][data-active="true"]')
             yield* paths.shoot(page, `thread-list-island-${scheme}-desktop.png`)
-            // The phone shows one panel at a time: the switcher's Threads tab is the same island at 390 px.
+            // The phone shows one panel at a time: the bottom bar's Threads is the same island at 390 px.
             yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
             yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
             yield* openThreads(page, phone)
@@ -56,16 +56,24 @@ describe('the thread list island', () => {
             yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ state: 'detached', timeout: 0 }))
           }
 
-          // The titles the shell keeps for itself: a phone's drawer lists the thread from the shell's own
-          // `threads.list` read, because that page used to live in the list's Foldkit Model.
+          // The titles the shell keeps for itself: a phone's More sheet lists the open thread by the shell's own title,
+          // because that page used to live in the list's Foldkit Model.
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))
-          yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-          yield* Effect.promise(() => page.locator('[data-sidebar="open"]').waitFor({ timeout: 0 }))
-          yield* Effect.promise(() => page.locator('[data-drawer-row]', { hasText: title }).first().waitFor({ state: 'visible', timeout: 0 }))
+          // A lone open page is not listed: Settings as a second page (a wide screen's Ctrl-click) brings the list up.
+          yield* Effect.promise(async () => {
+            await page.locator('#open-sidebar').click()
+            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 0 })
+            await page.locator('#sidebar #open-settings').click({ modifiers: ['ControlOrMeta'] })
+            await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 0 })
+            await page.locator('#open-sidebar').click()
+            await page.locator('[data-sidebar="open"]').waitFor({ timeout: 0 })
+          })
+          const openRow = page.locator('#sidebar [data-wb-tab-list-item]', { hasText: title })
+          yield* Effect.promise(() => openRow.first().waitFor({ state: 'visible', timeout: 0 }))
           // One row for the one thread: the shell read its title itself, since that page left the list's Foldkit Model.
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-drawer-row]', { hasText: title }).count()), 1, 'the drawer lists the one thread')
-          yield* paths.shoot(page, 'thread-list-island-phone-drawer.png')
+          assert.strictEqual(yield* Effect.promise(() => openRow.count()), 1, 'the More sheet lists the one thread')
+          yield* paths.shoot(page, 'thread-list-island-phone-more.png')
 
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import type { Locator } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { openSession, platform } from '@notrecode/web-testing'
 
 const viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -20,18 +20,38 @@ const firstInView = (scroll: Locator) =>
     throw new Error('No paragraph is in view')
   })
 
+/** The timeline redraws over a few frames: wait for the restore to settle rather than read the first frame. */
+const settled = (page: Page, selector: string, reading: { readonly text: string; readonly top: number }) =>
+  page
+    .waitForFunction(
+      ({ selector, text, top }) => {
+        const pane = document.querySelector(selector)
+        const found = [...(pane?.querySelectorAll('p') ?? [])].find(each => each.textContent === text)
+        return pane !== null && found !== undefined && Math.abs(found.getBoundingClientRect().top - pane.getBoundingClientRect().top - top) <= 1
+      },
+      { selector, text: reading.text, top: reading.top },
+      { timeout: 10_000 },
+    )
+    .catch(() => undefined)
+
 describe('web: thread panel scroll', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'keeps the paragraph being read in place across a tab switch and keeps the bottom pinned',
+      'keeps the paragraph being read in place across a tab switch, keeps the bottom pinned, and puts the reader back after the panel showed another thread',
       () =>
         Effect.gen(function* () {
-          const { open, paths } = yield* openSession(JSON.stringify([{ text: [transcript] }]))
+          const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: [transcript] }, { text: ['Short answer.'] }]))
           const page = yield* open(viewport)
           yield* Effect.promise(async () => {
-            const composer = page.locator(`${activeGroup} notre-composer-editor`).first()
-            await composer.fill('Long thread')
-            await composer.press('Enter')
+            // A slow machine's frames: a scroll lands while the pane still reports the one before it.
+            const cdp = await page.context().newCDPSession(page)
+            await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 })
+            const send = async (text: string) => {
+              const composer = page.locator(`${activeGroup} notre-composer-editor`).first()
+              await composer.fill(text)
+              await composer.press('Enter')
+            }
+            await send('Long thread')
             await page.getByText('Paragraph 60. Reading an earlier reply.', { exact: true }).waitFor()
             const first = await page.locator(`${activeGroup} [data-wb-tab]`, { hasText: 'Long thread' }).getAttribute('data-wb-tab')
             if (first === null) throw new Error('The thread tab has no panel id')
@@ -50,20 +70,10 @@ describe('web: thread panel scroll', () => {
             await page.locator(tab(first)).click()
             const paragraph = scroll.getByText(reading.text, { exact: true })
             await paragraph.waitFor()
-            // The timeline redraws over a few frames: wait for the restore to settle rather than read the first frame.
-            await page
-              .waitForFunction(
-                ({ selector, text, top }) => {
-                  const pane = document.querySelector(selector)
-                  const found = [...(pane?.querySelectorAll('p') ?? [])].find(each => each.textContent === text)
-                  return pane !== null && found !== undefined && Math.abs(found.getBoundingClientRect().top - pane.getBoundingClientRect().top - top) <= 1
-                },
-                { selector: scroller(first), text: reading.text, top: reading.top },
-                { timeout: 10_000 },
-              )
-              .catch(() => undefined)
+            await settled(page, scroller(first), reading)
             const restored = await firstInView(scroll)
-            assert.strictEqual(restored.text, reading.text, 'switching back shows the paragraph being read first')
+            const landedAt = await scroll.evaluate(element => element.scrollTop)
+            assert.strictEqual(restored.text, reading.text, `switching back shows the paragraph being read first (the pane is at ${landedAt})`)
             assert.isAtMost(Math.abs(restored.top - reading.top), 1, 'switching back keeps that paragraph where it was')
             await scroll.evaluate(element => {
               element.scrollTop = 0
@@ -74,9 +84,29 @@ describe('web: thread panel scroll', () => {
             await page.locator(tab(first)).click()
             await page.getByText('Paragraph 60. Reading an earlier reply.', { exact: true }).waitFor()
             assert.strictEqual(await scroll.evaluate(element => element.scrollTop), 0, 'switching back at the bottom stays pinned')
+            // The shell writes the focused thread to the URL from a subscription, after the pane already drew it.
+            await page.waitForURL(url => Boolean(url.searchParams.get('thread')))
+            const long = new URL(page.url()).searchParams.get('thread') ?? ''
+            const current = page.locator(`${activeGroup} [data-part="thread-scroll"]`).first()
+            await current.evaluate(element => {
+              element.scrollTop = -500
+            })
+            await page.getByRole('button', { name: 'Back to the newest message' }).waitFor({ state: 'visible' })
+            const left = await firstInView(current)
+            await page.locator('#sidebar-new-thread').click()
+            await send('Short thread')
+            await current.getByText('Short answer.', { exact: true }).waitFor()
+            await page.locator(`#threads [data-thread="${long}"]`).click()
+            await current.getByText(left.text, { exact: true }).waitFor()
+            await settled(page, `${activeGroup} [data-part="thread-scroll"]`, left)
+            const back = await firstInView(current)
+            assert.strictEqual(back.text, left.text, 'coming back shows the paragraph being read first')
+            assert.isAtMost(Math.abs(back.top - left.top), 1, 'coming back keeps that paragraph where it was')
           })
           yield* paths.shoot(page, 'thread-scroll-pinned-desktop.png')
+          assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two scripted turns.
       120_000,
     )
   })

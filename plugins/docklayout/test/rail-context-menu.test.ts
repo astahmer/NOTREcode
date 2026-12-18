@@ -211,6 +211,7 @@ describe('rail and sidebar right click', () => {
       const { s } = yield* scene
       s.fire(Locator.attr('data-wb-strip'), 'contextmenu')
         .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.attr('data-wb-action', 'splitRight'))
         .toExist()

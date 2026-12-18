@@ -7,7 +7,7 @@ import { ConflictResolver } from './resolve-conflict.ts'
  * The `jj resolve --tool` entry point: `node tooling/land-line/merge-tool.ts <base> <main> <line> <output> <path>`, the
  * `$base $left $right $output $path` jj passes. On a rebase conflict jj's first side is the destination (main) and the
  * second the rebased line. It keeps this argv and delegates the verdict to [`resolve-conflict.ts`](resolve-conflict.ts),
- * so a person's rebase, intake (`land-line.sh` → [`resolve.ts`](resolve.ts)) and the lander's git rebase agree.
+ * so a person's rebase, intake (`landq.sh stage` → [`resolve.ts`](resolve.ts)) and the lander's git rebase agree.
  *
  * A "take main and regenerate" verdict is resolved here, not refused: the lander reads the written bytes, and it
  * regenerates generated files on a red `regen` check anyway. Only a real conflict fails the tool.
@@ -36,7 +36,7 @@ const program = Effect.gen(function* () {
   if (args.length < 5 || basePath === undefined || mainPath === undefined || linePath === undefined || outputPath === undefined || path === undefined)
     return yield* new NotResolvable({
       message: 'expected <base> <main> <line> <output> <path>',
-      hint: 'Run it through land-line.sh, which passes jj resolve --tool its $base $left $right $output $path.',
+      hint: 'Run it through jj resolve --tool, which passes jj resolve --tool its $base $left $right $output $path.',
     })
   const sides = { base: yield* fs.readFileString(basePath), main: yield* fs.readFileString(mainPath), line: yield* fs.readFileString(linePath) }
   const outcome = yield* ConflictResolver.decide({ sides, path, takeMainResolves: true })

@@ -1,9 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Path } from 'effect'
-import { workstreamAsksCapture } from '../src/contracts.ts'
+import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { WorkstreamOptions, workstreamAsksCapture, workstreamAsksExport, workstreamAsksGet } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -113,4 +114,73 @@ describe('workstream.asks.capture', () => {
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.effect("captures into the installation's data directory, and moves asks into the plans only on export", () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped()
+      const dataDir = path.join(home, 'data')
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([workstreamPlugin()])
+        const applied = yield* kernel.invoke(workstreamAsksCapture, { root: scratch.root, messages: messages.slice(1, 2), apply: true })
+        const id = applied.written[0]?.id ?? ''
+        assert.strictEqual(yield* fs.readFileString(scratch.file), asks, 'a capture leaves the checkout unchanged')
+        assert.isTrue(applied.written[0]?.path.startsWith(path.join(dataDir, 'workstream', 'asks')))
+        assert.strictEqual((yield* kernel.invoke(workstreamAsksGet, { root: scratch.root, id })).state, 'open', 'a captured ask reads back')
+
+        const preview = yield* kernel.invoke(workstreamAsksExport, { root: scratch.root })
+        assert.deepStrictEqual(
+          preview.moved.map(each => [each.id, each.line]),
+          [[id, 8]],
+        )
+        assert.strictEqual(yield* fs.readFileString(scratch.file), asks, 'an export preview changes no file')
+
+        const exported = yield* kernel.invoke(workstreamAsksExport, { root: scratch.root, apply: true })
+        assert.strictEqual(exported.path, 'plans/work/asks.md')
+        assert.include(yield* fs.readFileString(scratch.file), `Make the diff tree flat or a folder tree? ^${id} state:open seen:#42852`)
+        assert.notInclude(yield* fs.readFileString(applied.written[0]?.path ?? ''), id, 'an exported ask leaves the captured file')
+        assert.strictEqual((yield* kernel.invoke(workstreamAsksGet, { root: scratch.root, id })).path, 'plans/work/asks.md')
+        assert.deepStrictEqual((yield* kernel.invoke(workstreamAsksExport, { root: scratch.root, apply: true })).moved, [])
+      }).pipe(
+        Effect.provide(SqlitePlatform.node({ filename: scratch.database })),
+        Effect.provideService(RuntimeLocations, { home, dataDir, project: scratch.root }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps every ask when two serving processes capture into the same file at once', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped()
+      const dataDir = path.join(home, 'data')
+      const said = Array.from({ length: 12 }, (_, index) => ({ seq: 50000 + index, text: `Ask number ${index} about the captured file race.` }))
+      yield* Effect.gen(function* () {
+        // Two plugin instances stand for two `notre mcp serve` processes: they share the data directory, not a lock in memory.
+        const first = yield* makeKernel([workstreamPlugin()])
+        const second = yield* makeKernel([workstreamPlugin()])
+        const runs = yield* Effect.all(
+          said.map((message, index) =>
+            (index % 2 === 0 ? first : second).invoke(workstreamAsksCapture, { root: scratch.root, messages: [message], apply: true }),
+          ),
+          { concurrency: 'unbounded' },
+        )
+        const ids = runs.flatMap(run => run.written.map(entry => entry.id))
+        assert.strictEqual(ids.length, said.length, 'each message writes its ask')
+        const captured = yield* fs.readFileString(runs[0]?.written[0]?.path ?? '')
+        for (const id of ids) assert.strictEqual(captured.split(`^${id} `).length - 1, 1, `^${id} is in the captured file once`)
+      }).pipe(
+        Effect.provide(SqlitePlatform.node({ filename: scratch.database })),
+        Effect.provideService(RuntimeLocations, { home, dataDir, project: scratch.root }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it("has no setting that captures agent mail: only a person's words are asks (WH36)", () => {
+    const decoded = Schema.decodeUnknownExit(WorkstreamOptions)({ relayThreads: ['t-orchestrator'] }, { onExcessProperty: 'error' })
+    assert.isTrue(Exit.isFailure(decoded))
+  })
 })

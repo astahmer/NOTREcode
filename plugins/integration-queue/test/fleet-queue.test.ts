@@ -10,7 +10,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 import { scratchJjRepo } from './scratch-jj-repo.ts'
@@ -340,6 +340,36 @@ describe('landing.log and plain-word refusals', () => {
   )
 
   it.live(
+    'a bookmark with a slash (intake/pr-36-c2) reads its nested note and gate log; one climbing out with .. is refused',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const directory = path.dirname(fleet.ledger)
+          const gateDir = path.join(directory, 'state', 'gate-logs', '20261218-002839-intake', 'pr-36-c2')
+          yield* fs.makeDirectory(path.join(directory, 'refused', 'intake'), { recursive: true })
+          yield* fs.makeDirectory(gateDir, { recursive: true })
+          yield* fs.writeFileString(path.join(directory, 'refused', 'intake', 'pr-36-c2.txt'), `intake/pr-36-c2 refused\ngate log: ${gateDir}\n`)
+          yield* fs.writeFileString(path.join(gateDir, 'tests.log'), 'tests output')
+          const result = yield* kernel.invoke(landingLog, { bookmark: 'intake/pr-36-c2', gate: 'tests' }).pipe(withInvocation(alice))
+          assert.strictEqual(result.gateDir, gateDir)
+          assert.deepStrictEqual(
+            result.files.map(file => file.name),
+            ['tests.log'],
+          )
+          for (const operation of [landingLog, landingRequeue]) {
+            assert.isTrue(Exit.isSuccess(Schema.decodeUnknownExit(operation.input)({ bookmark: 'intake/pr-36-c2' })), operation.id)
+            for (const bookmark of ['intake/../../escape', 'intake//pr', 'intake/', '/abs']) {
+              assert.isTrue(Exit.isFailure(Schema.decodeUnknownExit(operation.input)({ bookmark })), `${operation.id} ${bookmark}`)
+            }
+          }
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
     'off by default: an unconfigured fleet refuses landing.log with the setup hint',
     () =>
       withQueue(
@@ -452,42 +482,28 @@ describe('landing writes', () => {
   )
 
   it.live(
-    'enqueue hands the id, the bookmark and the two paths to the configured qadd script, then answers the queue it read back',
+    'enqueue queues the line in the ledger landq.sh drains and leaves the land-queue.txt file alone',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-' })
         const scratch = yield* scratchJjRepo
-        const allowed = scratch.repo
         const fleet = yield* copyFixtures
-        // A stand-in for the lead's qadd: the adapter contract is the argv, the two env paths, and the queue it leaves.
-        const script = path.join(directory, 'qadd-fake.sh')
-        yield* fs.writeFileString(
-          script,
-          [
-            '#!/usr/bin/env bash',
-            'set -eu',
-            'test "$QADD_QUEUE" = "' + fleet.queue + '" || exit 9',
-            'test "$QADD_JJ_REPO" = "' + allowed + '" || exit 9',
-            'printf "%s %s\\n" "$1" "$2" >> "$QADD_QUEUE"',
-            'echo "QUEUED $1 $2"',
-            '',
-          ].join('\n'),
-        )
+        const fileBefore = yield* fs.readFileString(fleet.queue)
         const kernel = yield* makeKernel([
           exposureBase,
           uiHostPlugin(),
           runsPlugin(),
-          integrationQueuePlugin({
-            paused: true,
-            fleet: { queue: fleet.queue, ledger: fleet.ledger, qadd: script, repo: allowed },
-          }),
+          integrationQueuePlugin({ paused: true, fleet: { queue: fleet.queue, ledger: fleet.ledger, repo: scratch.repo } }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
         const entries = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
         assert.strictEqual(entries.length, 23)
         assert.strictEqual(entries[22]?.bookmark, 'l-r121-new')
-        assert.include(yield* fs.readFileString(fleet.queue), `${scratch.clean} l-r121-new`)
+        assert.strictEqual(yield* fs.readFileString(fleet.queue), fileBefore)
+        assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r121-new\tqueued\tby=notrecode\n$/u)
+        const again = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
+        assert.strictEqual(again.length, 23)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )

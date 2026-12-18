@@ -5,12 +5,14 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Message, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, FileSystem, Schema } from 'effect'
-import { artifactsGet, artifactsMedia } from '../src/contracts.ts'
+import { Effect, Exit, FileSystem, Schema } from 'effect'
+import { artifactsCopyNamed, artifactsGet, artifactsMedia } from '../src/contracts.ts'
 import { unshownKind } from '../src/message-media.ts'
 import { alice, artifactsKernel, pngBase64, pngBytes, scratch } from './harness.ts'
 
 const agent: Invocation = { participant: { id: 'agent:coder', kind: 'agent', onBehalfOf: alice.participant }, scope: {}, correlationId: 'corr-agent' }
+/** Claude Code posting through notrecode's MCP server, as thread ae2be877 seq 22903 was. */
+const mcpAgent: Invocation = { participant: { id: 'mail:mcp:claude-code', kind: 'automation' }, scope: {}, correlationId: 'corr-mcp' }
 
 /** `workspace.root` answering `root`, as tools-core or the workspaces plugin would. */
 const workspaceAt = (root: string) =>
@@ -100,7 +102,7 @@ describe('pictures an agent names are copied as the message is posted', () => {
 
   it.live('what cannot be copied stays a path, with why and the next step', () =>
     Effect.gen(function* () {
-      const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { maxBytes: 200 } })
+      const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { maxBytes: 200, anyFolder: false } })
       yield* fs.writeFile(dir.join('elsewhere', 'out.png'), pngBytes())
       yield* fs.writeFile(dir.join('tmp', '.hidden', 'key.png'), pngBytes())
       yield* fs.writeFileString(dir.join('tmp', 'notes.png'), 'not a picture')
@@ -119,6 +121,75 @@ describe('pictures an agent names are copied as the message is posted', () => {
       assert.include(reasons[2]?.reason, 'not a picture or a video')
       assert.include(reasons[3]?.reason, 'artifacts.namedMedia.maxBytes')
       assert.include(reasons[4]?.reason, 'does not exist on the server')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('by default a picture outside the workspace and temp folders stays a path; anyFolder: true copies it', () =>
+    Effect.gen(function* () {
+      const outside = (artifacts: Parameters<typeof fixture>[0]) =>
+        Effect.gen(function* () {
+          const { dir, fs, kernel, thread } = yield* fixture(artifacts)
+          yield* fs.writeFile(dir.join('elsewhere', 'out.png'), pngBytes())
+          const text = `![](${dir.join('elsewhere', 'out.png')})`
+          return yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(agent))
+        })
+      const byDefault = yield* outside({})
+      assert.deepStrictEqual(copies(byDefault), [], 'the default reads only the workspace, tools.readRoots and the temp folders')
+      assert.lengthOf(unshown(byDefault), 1)
+      const opted = yield* outside({ namedMedia: { anyFolder: true } })
+      assert.deepStrictEqual(
+        copies(opted).map(ref => ref.mediaType),
+        ['image/png'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // Owner 2026-12-17: "Nothing exists at 4-organize-both-rails.png" under a message that named the folder, then the files.
+  it.live('a bare name sits under the folder the message named before it, wherever that folder is', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { anyFolder: true } })
+      yield* fs.makeDirectory(dir.join('elsewhere', '.private'), { recursive: true })
+      yield* fs.writeFile(dir.join('elsewhere', 'out.png'), pngBytes())
+      yield* fs.writeFile(dir.join('elsewhere', '.private', 'key.png'), pngBytes())
+      const text = `They are in ${dir.join('elsewhere')}/:\n\n- out.png\n- ${dir.join('elsewhere', '.private', 'key.png')}`
+      const posted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(
+        copies(posted).map(ref => [ref.named, ref.mediaType]),
+        [['out.png', 'image/png']],
+      )
+      assert.deepStrictEqual(
+        unshown(posted).map(each => each.path),
+        [dir.join('elsewhere', '.private', 'key.png')],
+        'a hidden folder stays closed anywhere',
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a picture an agent message named before it existed is copied on demand, and only one that message names', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread } = yield* fixture({ namedMedia: { anyFolder: true } })
+      const text = `Shots in ${dir.join('elsewhere')}/: later.png`
+      const posted = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(copies(posted), [])
+      yield* fs.writeFile(dir.join('elsewhere', 'later.png'), pngBytes())
+      yield* fs.writeFile(dir.join('elsewhere', 'other.png'), pngBytes())
+
+      const stored = yield* kernel.invoke(artifactsCopyNamed, { thread: thread.id, seq: posted.seq, named: 'later.png' }).pipe(withInvocation(alice))
+      assert.strictEqual(stored.mediaType, 'image/png')
+      const kept = yield* kernel.invoke(artifactsGet, { id: stored.uri.slice('artifact:'.length), include: 'base64' })
+      assert.strictEqual(kept.base64, pngBase64)
+
+      const unnamed = yield* kernel
+        .invoke(artifactsCopyNamed, { thread: thread.id, seq: posted.seq, named: 'other.png' })
+        .pipe(withInvocation(alice), Effect.exit)
+      assert.isTrue(Exit.isFailure(unnamed), 'a path the message does not name is never read')
+      const said = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `mine: ${dir.join('elsewhere', 'other.png')}` }] })
+        .pipe(withInvocation(alice))
+      const person = yield* kernel
+        .invoke(artifactsCopyNamed, { thread: thread.id, seq: said.seq, named: dir.join('elsewhere', 'other.png') })
+        .pipe(withInvocation(alice), Effect.exit)
+      assert.isTrue(Exit.isFailure(person), 'a person’s message is never read on their behalf')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

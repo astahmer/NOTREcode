@@ -55,12 +55,18 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
+    'Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, or `failed` with the reason). Runs only when the user asked.',
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
     /** Pictures and files sent with the text, as the composer attaches them (`AttachmentRef` parts). */
     attachments: Schema.optionalKey(Schema.Array(MessagePart)),
+    annotations: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Ids of the caller's own draft annotations this message carries as quotes, as the composer lists them. A draft not listed is never attached; an id that is not one of the caller's drafts is ignored.",
+      }),
+    ),
     clientId: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:

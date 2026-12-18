@@ -2,7 +2,8 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**
  * The Storage panel (`plugins/disk/src/ui/panel.ts`): claiming a root, a failed walk, and a disk that is nearly full with
- * five workspaces, two of them in use, a shared store and a receipt — on desktop and phone.
+ * five measured workspaces (two in use), two empty ones folded away, three stale records to forget and a shared store —
+ * on desktop and phone.
  */
 
 const gib = 1024 ** 3
@@ -50,6 +51,8 @@ const populated = {
     thread('t3', 'Disk usage plugin research', 'stale', g(1.8), g(2.2), null),
     thread('t4', 'Phone dock overflow commands', 'idle', g(0.2), g(1.9), 'written 3 minutes ago'),
     thread('t5', 'Review strange effects', 'unknown', g(0.1), g(1.1), null),
+    thread('t6', 'Rename the rail items', 'stale', 0, 0, null),
+    thread('t7', 'Answer the pairing question', 'stale', 0, 0, null),
   ],
   stores: [
     {
@@ -74,6 +77,11 @@ const populated = {
     },
   ],
   unattributed: [],
+  gone: [
+    { thread: 'g1', title: 'Spike the relay pairing', path: '/Users/me/dev/project-threads/thread-g1' },
+    { thread: 'g2', title: 'Try the tmux bridge', path: '/Users/me/dev/project-threads/thread-g2' },
+    { thread: 'g3', title: 'Old onboarding pass', path: '/Users/me/dev/project-threads/thread-g3' },
+  ],
   ledger: [
     { at: at - 86_400_000, kind: 'store-prune', items: 1, promisedBytes: g(0.9), freedBytes: g(0.9) },
     { at: at - 172_800_000, kind: 'store-prune', items: 1, promisedBytes: g(0.8), freedBytes: g(0.8) },
@@ -94,7 +102,7 @@ export default defineScenes({
           operation: 'disk.usage',
           reply: {
             ok: true,
-            output: { ...populated, volume: { ...volume, availableBytes: g(320) }, threads: [], stores: [], unattributed: [], ledger: [], roots: [] },
+            output: { ...populated, volume: { ...volume, availableBytes: g(320) }, threads: [], stores: [], unattributed: [], gone: [], ledger: [], roots: [] },
           },
         },
       ],

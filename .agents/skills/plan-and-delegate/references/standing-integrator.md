@@ -6,17 +6,23 @@ batch until the push. The rules below are the ones refused or broken landings pa
 
 ## Rebuild a refused line, never rewrite it
 
-A line refused for conflicts, a rebase onto a moved main or a stack error is rebuilt on a fresh copy of today's main:
+A line refused for conflicts, a rebase onto a moved main or a stack error moves onto today's main. The lander keeps
+each change id when it lands a rebased commit, so keep the originals' ids too:
 
 ```sh
-jj duplicate -r 'main@origin..<tip>' -d main@origin   # new ids on main@origin, the originals untouched
+jj log -r '((main@origin..<tip>)+ ~ (main@origin..<tip>)) | ((working_copies() ~ @) & (main@origin..<tip>))'  # empty: nothing sits on it
+jj rebase -b <tip> -d main@origin                         # nothing sits on it: rebase the originals
+jj duplicate -r 'main@origin..<tip>' -d main@origin       # something does: duplicate, then abandon the originals once on main
 ```
 
 1. Never rewrite a revision you did not create: no `jj rebase`, `jj describe`, `jj squash` or `jj abandon` on another
    workspace's revisions, and never a landed commit — not even for a one-line typo, which becomes a new revision on top.
-   A history edit starts with `jj status` in your own workspace (AGENTS.md baseline 2).
-2. Fix the conflict on the duplicate, never on the original. `jj log -r 'conflicts()'` is empty before you queue.
-3. Report the duplicate's tip by commit id. Never pass `--ignore-immutable`, and never resolve a tip through
+   A history edit starts with `jj status` in your own workspace (AGENTS.md baseline 2). A line that another
+   workspace holds as `@` or builds on counts as something sitting on it.
+2. Fix the conflict on the line you queue. `jj log -r 'conflicts() & (main@origin..<tip>)'` is empty before you queue.
+3. A duplicated line leaves its originals behind: abandon them once main holds each one (same patch or same tree), so
+   no workspace shows a second copy of a landed change.
+4. Report the queued tip by commit id. Never pass `--ignore-immutable`, and never resolve a tip through
    `latest(change_id(…))`: bookmarks and latest-of-change-id move under you.
 
 ## Queue only your own line

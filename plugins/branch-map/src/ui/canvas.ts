@@ -1,17 +1,20 @@
-import { type Branch, type BranchMapSnapshot, liveStates, stateRank } from '../contracts.ts'
-import { dayMarks } from '../days.ts'
-import { type Obstacle, placeLabels, type Tip, unitVector } from '../labels.ts'
+import { type Branch, type BranchMapSnapshot, liveStates, stateRank, type TrunkSync } from '../contracts.ts'
+import { dayMarks, xOnMain } from '../days.ts'
+import { labelRoomOf, type Obstacle, placeLabels, type Tip, textWidth, tipLabelWidth, unitVector } from '../labels.ts'
 import {
   type Camera,
   centerOn,
+  clampCamera,
   frame,
   type Layout,
   layoutBranches,
+  mapMargins,
   orient,
   type Orientation,
+  type OrientationChoice,
   type Point,
   ray,
-  sideDirection,
+  resolveOrientation,
   toScreen,
   toWorld,
   zoomAt,
@@ -32,7 +35,8 @@ import { stateColors, trunkColor } from './states.ts'
 
 export interface CanvasInput {
   readonly snapshot: BranchMapSnapshot | null
-  readonly orientation: Orientation
+  /** `auto` follows the panel's shape and turns again when it is resized. */
+  readonly orientation: OrientationChoice
   readonly selected: string
   /** A state the header's counts narrowed to; `''` for none. */
   readonly filter: string
@@ -40,10 +44,6 @@ export interface CanvasInput {
   readonly request: { readonly kind: 'none' | 'focus' | 'fit' | 'zoomIn' | 'zoomOut'; readonly id: string; readonly nonce: number }
   /** The view a person last left this panel on (`encodeView`), `''` for none: reopened when `restoredView` allows. */
   readonly saved: string
-  /** The ruler strip at the edge names the days and draws their midnights. */
-  readonly ruler: boolean
-  /** Notches on main, with the day names beside it when the ruler is off. */
-  readonly onMain: boolean
 }
 
 export type CanvasEvent =
@@ -68,7 +68,25 @@ const svgNs = 'http://www.w3.org/2000/svg'
 let instances = 0
 
 const escapeText = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
-const textWidth = (text: string, size: number) => text.length * size * 0.56
+
+/** A trunk head's name as a chip: local main filled, its remote outlined, so the two read apart at a glance. */
+const trunkBadge = (input: { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly head: 'local' | 'remote' }) =>
+  input.head === 'local'
+    ? `<g data-trunk-badge="local"><rect x="${input.x}" y="${input.y - 13}" width="${input.width}" height="18" rx="3" fill="${trunkColor}"/><text x="${input.x + input.width / 2}" y="${input.y}" text-anchor="middle" fill="var(--notre-color-bg)" font-size="12.5" font-weight="700">${escapeText(input.name)}</text></g>`
+    : `<g data-trunk-badge="remote"><rect x="${input.x}" y="${input.y - 13}" width="${input.width}" height="18" rx="3" fill="var(--notre-color-bg)" stroke="${trunkColor}" stroke-width="1.5"/><text x="${input.x + input.width / 2}" y="${input.y}" text-anchor="middle" fill="${trunkColor}" font-size="12.5" font-weight="700">${escapeText(input.name)}</text></g>`
+
+const badgeWidthOf = (name: string) => Math.round(name.length * 7.6 + 14)
+
+/** Where local main stands against its remote, in the words of a git status line; nothing when that is unknown. */
+const syncText = (sync: TrunkSync | null, input: { readonly named: boolean } = { named: true }) => {
+  if (sync === null) return null
+  if (sync.ahead === 0 && sync.behind === 0) return `= ${sync.remote}`
+  return [sync.ahead > 0 ? `↑${sync.ahead}` : '', sync.behind > 0 ? `↓${sync.behind}` : '', input.named ? sync.remote : '']
+    .filter(part => part !== '')
+    .join(' ')
+}
+
+const syncPaint = `fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="600" font-variant-numeric="tabular-nums" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4"`
 
 const directions = new Map<string, Point>([
   ['ArrowRight', [1, 0]],
@@ -108,7 +126,9 @@ const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: re
 
 export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (event: CanvasEvent) => void) => {
   const prefix = `branch-map-${++instances}`
-  let input = initial
+  /** What the component asked for; `input` holds it resolved against the viewport's shape. */
+  let choice = initial.orientation
+  let input: CanvasInput & { readonly orientation: Orientation } = { ...initial, orientation: resolveOrientation(initial.orientation, { width: 0, height: 0 }) }
   let layout: Layout | null = null
   let branches: ReadonlyArray<Branch> = []
   let byId = new Map<string, Branch>()
@@ -119,6 +139,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   let lastPercent = -1
   let frameRequest = 0
   let flight = 0
+  /** Where the running flight lands, or `null` when the camera is still. */
+  let flightTarget: Camera | null = null
 
   const viewport = document.createElement('div')
   viewport.tabIndex = 0
@@ -219,6 +241,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
 
   const flyTo = (target: Camera, ms = 380) => {
     cancelAnimationFrame(flight)
+    flightTarget = target
     // oxlint-disable-next-line antislop/no-passthrough-variable -- the flight reassigns `camera` each frame; it eases from where it started.
     const from = camera
     const start = performance.now()
@@ -229,6 +252,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       camera = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e }
       draw()
       if (p < 1) flight = requestAnimationFrame(step)
+      else flightTarget = null
     }
     flight = requestAnimationFrame(step)
   }
@@ -238,15 +262,33 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     return segment === undefined ? undefined : [(segment.x0 + segment.x1) / 2, (segment.y0 + segment.y1) / 2]
   }
 
-  const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds))
+  /** Room for the widest drawn name, so Fit and the pan limits never cut one off. */
+  let labelRoom = 0
+  const margins = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom })
+  /** Where a branch being looked at sits: a little toward the live side. */
+  const focusAt = (): Point => (input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5])
+  const fitAll = () => (layout === null ? camera : frame(input.orientation, size(), layout.bounds, margins()))
+  /** Where a person's own move takes the camera: never past the whole map, never into empty space beside it. */
+  const reach = () => mapMargins({ orientation: input.orientation, viewport: size(), labelRoom, share: 1 })
+  const held = (next: Camera) => (layout === null ? next : clampCamera(input.orientation, size(), layout.bounds, next, margins(), reach()))
 
-  /** The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. */
+  /**
+   * The view a person left, if it still holds; otherwise now, the newest live work and what needs the person. A view
+   * more than a screen past where a drag can reach was saved against a bigger map than today's and would open on empty
+   * space, so it is pulled back onto the map; a nearer one reopens exactly as left.
+   */
   const place = () => {
     if (layout === null || viewport.clientWidth === 0) return
     const root = input.snapshot?.root ?? ''
-    camera =
-      restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() }) ??
-      openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches() }).camera
+    const restored = restoredView({ saved: decodeView(input.saved), root, orientation: input.orientation, now: now(), branches: viewBranches() })
+    if (restored === undefined) {
+      camera = openingView({ layout, orientation: input.orientation, viewport: size(), branches: viewBranches() }).camera
+      placed = true
+      return
+    }
+    const pulled = held(restored)
+    const stale = Math.abs(pulled.x - restored.x) > size().width || Math.abs(pulled.y - restored.y) > size().height
+    camera = stale ? pulled : restored
     placed = true
   }
 
@@ -441,45 +483,40 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-opacity=".18" stroke-width="12" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trunkColor}" stroke-width="4" stroke-linecap="round"/>${arrow}`
   }
 
-  /** The day ruler and main's day notches, in screen space and only where they show, so a pan redraws a few short lines. */
+  /** The day ruler and main's midnight notches, in screen space and only where they show, so a pan redraws a few short lines. */
   const drawDays = (width: number, height: number): Array<string> => {
-    if (layout === null || !(input.ruler || input.onMain)) return []
+    if (layout === null) return []
     const marks = dayMarks({ layout, now: now(), floor: layout.bounds.left - 400 })
     const portrait = input.orientation === 'portrait'
-    const out: Array<string> = []
-    const main = screenOf([0, 0])
-    if (input.ruler)
-      out.push(
-        portrait
-          ? `<rect data-day-ruler="" x="0" y="0" width="124" height="${height}" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="124" x2="124" y1="0" y2="${height}" stroke="var(--notre-color-border)"/>`
-          : `<rect data-day-ruler="" x="0" y="0" width="${width}" height="28" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="0" x2="${width}" y1="28" y2="28" stroke="var(--notre-color-border)"/>`,
-      )
+    const out: Array<string> = [
+      portrait
+        ? `<rect data-day-ruler="" x="0" y="0" width="124" height="${height}" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="124" x2="124" y1="0" y2="${height}" stroke="var(--notre-color-border)"/>`
+        : `<rect data-day-ruler="" x="0" y="0" width="${width}" height="28" fill="var(--notre-color-bg-raised)" opacity=".9"/><line x1="0" x2="${width}" y1="28" y2="28" stroke="var(--notre-color-border)"/>`,
+    ]
     for (const tick of marks.ticks) {
       const [sx, sy] = screenOf([tick.x, 0])
       const along = portrait ? sy : sx
       const edge = portrait ? height : width
       const inViewport = along > 0 && along < edge
       const near = sx > -10 && sx < width + 10 && sy > -10 && sy < height + 10
-      if (input.ruler && tick.midnight && inViewport)
+      if (tick.midnight && inViewport)
         out.push(
           portrait
             ? `<line data-day-midnight="" x1="124" x2="${width}" y1="${sy}" y2="${sy}" stroke="var(--notre-color-border)" stroke-dasharray="3 4"/>`
             : `<line data-day-midnight="" x1="${sx}" x2="${sx}" y1="28" y2="${height}" stroke="var(--notre-color-border)" stroke-dasharray="3 4"/>`,
         )
-      if (input.ruler && inViewport)
+      if (inViewport)
         out.push(
           portrait
             ? `<line data-day-tick="${tick.midnight ? 'midnight' : 'noon'}" x1="${tick.midnight ? 112 : 118}" x2="124" y1="${sy}" y2="${sy}" stroke="var(--notre-color-fg-muted)"/>`
             : `<line data-day-tick="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx}" x2="${sx}" y1="${tick.midnight ? 16 : 22}" y2="28" stroke="var(--notre-color-fg-muted)"/>`,
         )
-      if (near && (input.onMain || (input.ruler && tick.midnight))) {
-        const reach = tick.midnight ? 9 : 5
+      if (near && tick.midnight)
         out.push(
           portrait
-            ? `<line data-day-notch="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx - reach}" x2="${sx + reach}" y1="${sy}" y2="${sy}" stroke="${trunkColor}" stroke-width="${tick.midnight ? 2.5 : 1.5}" stroke-linecap="round"/>`
-            : `<line data-day-notch="${tick.midnight ? 'midnight' : 'noon'}" x1="${sx}" x2="${sx}" y1="${sy - reach}" y2="${sy + reach}" stroke="${trunkColor}" stroke-width="${tick.midnight ? 2.5 : 1.5}" stroke-linecap="round"/>`,
+            ? `<line data-day-notch="midnight" x1="${sx - 9}" x2="${sx + 9}" y1="${sy}" y2="${sy}" stroke="${trunkColor}" stroke-width="2.5" stroke-linecap="round"/>`
+            : `<line data-day-notch="midnight" x1="${sx}" x2="${sx}" y1="${sy - 9}" y2="${sy + 9}" stroke="${trunkColor}" stroke-width="2.5" stroke-linecap="round"/>`,
         )
-      }
     }
     for (const day of marks.days) {
       const [fromX, fromY] = screenOf([day.startX, 0])
@@ -487,39 +524,73 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       const low = portrait ? toY : fromX
       const high = portrait ? fromY : toX
       const reach = portrait ? height : width
-      const wide = high - low
-      if (wide < 70 || high < 0 || low > reach) continue
-      if (input.ruler) {
-        const text = escapeText(day.label)
-        if (portrait) {
-          const y = Math.min(high - 8, height - 8)
-          if (y > 12)
-            out.push(`<text data-day-label="ruler" x="10" y="${y}" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
-        } else {
-          const widthOf = textWidth(day.label, 11.5)
-          const lead = Math.max(2, Math.min(Math.max(low, 0) + 6, high - widthOf - 6))
-          out.push(`<text data-day-label="ruler" x="${lead}" y="18" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
-        }
-        continue
-      }
-      if (!input.onMain) continue
+      if (high - low < 70 || high < 0 || low > reach) continue
       const text = escapeText(day.label)
       if (portrait) {
-        const visibleLow = Math.max(low, 0)
-        const visibleHigh = Math.min(high, height)
-        const y = Math.min(visibleHigh, Math.max(visibleLow, (low + high) / 2)) + 4
-        out.push(
-          `<text data-day-label="onMain" x="${main[0] - 14}" y="${y}" text-anchor="end" fill="${trunkColor}" opacity=".75" font-size="11" font-weight="600" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4">${text}</text>`,
-        )
-      } else {
-        const visibleLow = Math.max(low, 0)
-        const visibleHigh = Math.min(high, width)
-        const center = (visibleLow + visibleHigh) / 2
-        out.push(
-          `<text data-day-label="onMain" x="${center}" y="${main[1] + 24}" text-anchor="middle" fill="${trunkColor}" opacity=".75" font-size="11" font-weight="600" paint-order="stroke" stroke="var(--notre-color-bg)" stroke-width="4">${text}</text>`,
-        )
+        const y = Math.min(high - 8, height - 8)
+        if (y > 12)
+          out.push(`<text data-day-label="ruler" x="10" y="${y}" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
+        continue
       }
+      const widthOf = textWidth(day.label, 11.5)
+      const lead = Math.max(2, Math.min(Math.max(low, 0) + 6, high - widthOf - 6))
+      out.push(`<text data-day-label="ruler" x="${lead}" y="18" fill="var(--notre-color-fg-muted)" font-size="11.5" font-weight="500">${text}</text>`)
     }
+    return out
+  }
+
+  /**
+   * main and its remote where their heads sit on main, each a dot on the line and a chip beside it on the parked side:
+   * the filled `main` and the outlined `main@origin`, one chip with `= main@origin` when they are the same revision. A
+   * head off screen is held at the edge it lies past. Without the heads' times, one chip names main at its newest end.
+   * The live and parked sides are named at main's end.
+   */
+  const trunkMarks = (width: number, height: number): Array<string> => {
+    if (layout === null) return []
+    const portrait = input.orientation === 'portrait'
+    const [mx, my] = screenOf([layout.now, 0])
+    const name = input.snapshot?.trunk ?? 'main'
+    const trunkSync = input.snapshot?.trunkSync ?? null
+    const sides = portrait
+      ? `<text x="${mx - 8}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + 8}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`
+      : `<text x="${mx + 12}" y="${my - 12}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${mx + 12}" y="${my + 20}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`
+    const heads =
+      trunkSync === null || trunkSync.at === null || trunkSync.remoteAt === null ? null : { at: trunkSync.at, remoteAt: trunkSync.remoteAt, sync: trunkSync }
+    if (heads === null) {
+      const badgeWidth = badgeWidthOf(name)
+      const sync = syncText(trunkSync)
+      const [x, y] = portrait ? [mx - badgeWidth / 2, 42] : [mx + 30, my + 4]
+      return [
+        sides,
+        trunkBadge({ name, x, y, width: badgeWidth, head: 'local' }),
+        sync === null ? '' : `<text data-trunk-sync x="${x + badgeWidth + 8}" y="${y}" ${syncPaint}>${escapeText(sync)}</text>`,
+      ]
+    }
+    const pinned = ([x, y]: Point): Point => (portrait ? [x, Math.min(height - 12, Math.max(52, y))] : [Math.min(width - 12, Math.max(12, x)), y])
+    const local = pinned(screenOf([xOnMain({ layout, now: now(), at: heads.at }), 0]))
+    const same = heads.sync.ahead === 0 && heads.sync.behind === 0
+    const out = [sides]
+    const chip = (input: {
+      readonly at: Point
+      readonly name: string
+      readonly head: 'local' | 'remote'
+      readonly row: number
+      readonly after: string | null
+    }) => {
+      const badgeWidth = badgeWidthOf(input.name)
+      const [px, py] = input.at
+      const [x, y] = portrait ? [px + 12, py + 4 + input.row * 22] : [px - badgeWidth / 2, py + 26 + input.row * 22]
+      out.push(
+        `<circle cx="${px}" cy="${py}" r="5" fill="${input.head === 'local' ? trunkColor : 'var(--notre-color-bg)'}" stroke="${trunkColor}" stroke-width="2"/>`,
+        trunkBadge({ name: input.name, x, y, width: badgeWidth, head: input.head }),
+        input.after === null ? '' : `<text data-trunk-sync x="${x + badgeWidth + 8}" y="${y}" ${syncPaint}>${escapeText(input.after)}</text>`,
+      )
+    }
+    chip({ at: local, name, head: 'local', row: 0, after: same ? `= ${heads.sync.remote}` : syncText(heads.sync, { named: false }) })
+    if (same) return out
+    const remote = pinned(screenOf([xOnMain({ layout, now: now(), at: heads.remoteAt }), 0]))
+    const close = portrait ? Math.abs(remote[1] - local[1]) < 22 : Math.abs(remote[0] - local[0]) < badgeWidthOf(heads.sync.remote) + 60
+    chip({ at: remote, name: heads.sync.remote, head: 'remote', row: close ? 1 : 0, after: null })
     return out
   }
 
@@ -593,7 +664,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
           last: index === unit.chain.length - 1,
           priority,
           state: branch.state,
-          width: textWidth(text, 12.5) + textWidth(ageText, 11) + 6,
+          width: tipLabelWidth({ name: text, age: ageText }),
         })
         meta.set(id, { branch, at, opacity, text, ageText })
       })
@@ -664,20 +735,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       if (focus === tip.id) out.push(`<circle cx="${tip.at[0]}" cy="${tip.at[1]}" r="13" fill="none" stroke="var(--notre-color-focus)" stroke-width="2.5"/>`)
     }
 
-    // main's name at its newest end, with the two sides named beside it
-    const [mx, my] = screenOf([layout.now, 0])
-    if (input.orientation === 'portrait') {
-      out.push(
-        `<text x="${mx}" y="18" text-anchor="middle" fill="${trunkColor}" font-size="13" font-weight="700">${escapeText(input.snapshot?.trunk ?? 'main')}</text><text x="${mx - 24}" y="18" text-anchor="end" fill="var(--notre-color-fg-subtle)" font-size="11.5">◀ live</text><text x="${mx + 24}" y="18" fill="var(--notre-color-fg-subtle)" font-size="11.5">parked ▶</text>`,
-      )
-    } else {
-      const [lx, ly] = sideDirection(input.orientation, -1)
-      const [px2, py2] = sideDirection(input.orientation, 1)
-      const nx = mx + 30
-      out.push(
-        `<text x="${nx}" y="${my + 4}" fill="${trunkColor}" font-size="13" font-weight="700">${escapeText(input.snapshot?.trunk ?? 'main')}</text><text x="${nx + lx * 18}" y="${my + ly * 18 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">live</text><text x="${nx + px2 * 20}" y="${my + py2 * 20 + 4}" fill="var(--notre-color-fg-subtle)" font-size="11">parked</text>`,
-      )
-    }
+    out.push(...trunkMarks(width, height))
     screen.innerHTML = out.join('')
     drawMinimap()
     drawChips()
@@ -792,6 +850,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     branches = input.snapshot?.branches ?? []
     byId = new Map(branches.map(branch => [branch.id, branch]))
     layout = branches.length === 0 ? null : layoutBranches(branches.map(branch => ({ ...branch, live: liveStates.has(branch.state) })))
+    labelRoom = labelRoomOf(branches.map(branch => branch.name))
     if (focus !== '' && !byId.has(focus)) focus = ''
     buildWorld()
     renderTree()
@@ -801,7 +860,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (request.kind === 'fit') flyTo(fitAll())
     if (request.kind === 'zoomIn' || request.kind === 'zoomOut') {
       const { width, height } = size()
-      camera = zoomAt(camera, [width / 2, height / 2], request.kind === 'zoomIn' ? 1.4 : 1 / 1.4)
+      camera = held(zoomAt(camera, [width / 2, height / 2], request.kind === 'zoomIn' ? 1.4 : 1 / 1.4))
       movedByHand()
       schedule()
     }
@@ -809,8 +868,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       focus = request.id
       viewport.setAttribute('aria-activedescendant', `${prefix}-node-${request.id}`)
       const middle = middleOf(request.id)
-      if (middle !== undefined)
-        flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 1.1), input.orientation === 'portrait' ? [0.4, 0.5] : [0.42, 0.5]))
+      if (middle !== undefined) flyTo(centerOn(input.orientation, size(), middle, Math.max(camera.k, 1.1), focusAt()))
       const branch = byId.get(request.id)
       if (branch !== undefined) announce(describeBranch(branches, branch, now()))
     }
@@ -819,16 +877,17 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   const update = (next: CanvasInput) => {
     // oxlint-disable-next-line antislop/no-passthrough-variable -- `input` is replaced on the next line; what changed is read against it.
     const previous = input
-    input = next
-    const reoriented = previous.orientation !== next.orientation
+    choice = next.orientation
+    input = { ...next, orientation: resolveOrientation(next.orientation, size()) }
+    const reoriented = previous.orientation !== input.orientation
     sizeMinimap()
     if (reoriented) {
       placeChipLayers()
       chipKey = ''
     }
-    if (previous.snapshot !== next.snapshot || reoriented) relayout()
+    if (previous.snapshot !== input.snapshot || reoriented) relayout()
     if (!placed || reoriented) place()
-    if (next.request.nonce !== previous.request.nonce) handleRequest(next.request)
+    if (input.request.nonce !== previous.request.nonce) handleRequest(input.request)
     schedule()
   }
 
@@ -850,8 +909,11 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     event => {
       event.preventDefault()
       const box = viewport.getBoundingClientRect()
-      if (event.ctrlKey || event.metaKey) camera = zoomAt(camera, [event.clientX - box.left, event.clientY - box.top], Math.exp(-event.deltaY * 0.0105))
-      else camera = { ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY }
+      camera = held(
+        event.ctrlKey || event.metaKey
+          ? zoomAt(camera, [event.clientX - box.left, event.clientY - box.top], Math.exp(-event.deltaY * 0.0105))
+          : { ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY },
+      )
       movedByHand()
       schedule()
     },
@@ -882,7 +944,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const dy = event.clientY - pan.y
     if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true
     if (!pan.moved) return
-    camera = { ...camera, x: camera.x + dx, y: camera.y + dy }
+    camera = held({ ...camera, x: camera.x + dx, y: camera.y + dy })
     pan.x = event.clientX
     pan.y = event.clientY
     movedByHand()
@@ -901,7 +963,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
     if (released.pill !== '') {
       const [cx, cy] = released.pill.split(',').map(Number)
-      camera = zoomAt(camera, [cx ?? 0, cy ?? 0], 2.2)
+      camera = held(zoomAt(camera, [cx ?? 0, cy ?? 0], 2.2))
       schedule()
       return
     }
@@ -917,7 +979,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const inside =
       event.offsetX >= miniRect.x && event.offsetX <= miniRect.x + miniRect.w && event.offsetY >= miniRect.y && event.offsetY <= miniRect.y + miniRect.h
     // Outside the slider: jump there, then keep dragging from the new place.
-    if (!inside) camera = centerOn(input.orientation, size(), miniMap().from([event.offsetX, event.offsetY]), camera.k)
+    if (!inside) camera = held(centerOn(input.orientation, size(), miniMap().from([event.offsetX, event.offsetY]), camera.k))
     miniDrag = [event.offsetX, event.offsetY]
     mini.setPointerCapture(event.pointerId)
     schedule()
@@ -927,7 +989,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const map = miniMap()
     const dx = ((event.offsetX - miniDrag[0]) / map.k) * camera.k
     const dy = ((event.offsetY - miniDrag[1]) / map.k) * camera.k
-    camera = { ...camera, x: camera.x - dx, y: camera.y - dy }
+    camera = held({ ...camera, x: camera.x - dx, y: camera.y - dy })
     miniDrag = [event.offsetX, event.offsetY]
     movedByHand()
     schedule()
@@ -951,7 +1013,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (direction !== undefined) {
       event.preventDefault()
       if (event.shiftKey) {
-        camera = { ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 }
+        camera = held({ ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 })
         movedByHand()
         return schedule()
       }
@@ -1010,9 +1072,25 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
   })
 
+  /**
+   * The open branch stays on screen when the viewport changes under it (the details open below the map on a phone): a
+   * flight toward it is re-aimed at the new size, and a branch the resize pushed off screen is flown back.
+   */
+  const keepSelectedInView = () => {
+    const middle = input.selected === '' ? undefined : middleOf(input.selected)
+    if (middle === undefined) return
+    const [sx, sy] = screenOf(middle)
+    const { width, height } = size()
+    const margin = 24
+    if (flightTarget === null && sx > margin && sx < width - margin && sy > margin && sy < height - margin) return
+    flyTo(centerOn(input.orientation, size(), middle, flightTarget?.k ?? camera.k, focusAt()))
+  }
+
   const resize = new ResizeObserver(() => {
+    if (resolveOrientation(choice, size()) !== input.orientation) return update({ ...input, orientation: choice })
     sizeMinimap()
     if (!placed) place()
+    keepSelectedInView()
     schedule()
   })
   resize.observe(viewport)

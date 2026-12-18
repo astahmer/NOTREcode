@@ -35,7 +35,8 @@ export const jjContentReachedBase = Effect.fn('jj content reached base')(functio
 export const jjVcsBackend = (jj: Jj, landedCopies = makeLandedCopies(jj)): VcsBackend => ({
   vcs: 'jj',
   status: repo => jj.text(['status'], { cwd: repo.cwd }),
-  diff: repo => jj.text(['diff', '--git', '--from', repo.base, '--to', '@'], { cwd: repo.cwd }),
+  // From where the workspace left its base, as `changedFiles` reads it: the base's newer commits are not deletions here.
+  diff: repo => jj.text(['diff', '--git', '--from', `fork_point((${repo.base}) | @)`, '--to', '@'], { cwd: repo.cwd }),
   revisionDiff: ({ cwd }, revision) => jj.text(['diff', '--git', '-r', revision], { cwd, ignoreWorkingCopy: true }),
   snapshot: ({ cwd, message }) =>
     Effect.gen(function* () {

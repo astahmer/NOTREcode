@@ -2,12 +2,15 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { type CheckoutMove, launchConsumer, makeConsumerCheckout } from './landing-checkout.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
-import { makeLandingConsumer } from './landing-consumer.ts'
+import { makeLandingConsumer, runConsumer } from './landing-consumer.ts'
 import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
-import { capture, makeLandingHostSteps, output } from './landing-host-steps.ts'
+import { capture, makeLandingHostSteps, output, unpushedBranches } from './landing-host-steps.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
+import { makeLandingStaging } from './landing-staging.ts'
+import { readRedLog } from './landing-red-log.ts'
 import { makePostMergeJob, type PostMergeRevertInput } from './post-merge.ts'
 import { makeRefusedNotes, RefusedNote } from './refused.ts'
 
@@ -30,6 +33,11 @@ class LedgerRefused extends Schema.TaggedError<LedgerRefused>()('LedgerRefused',
   override readonly [Runtime.errorExitCode] = 1
   override readonly [Runtime.errorReported] = false
 }
+/** land-line.sh's exits: 1 an unreadable tip, 2 a conflict a person resolves, 4 a refused push (the reason is already printed). */
+class StageRefused extends Schema.TaggedError<StageRefused>()('StageRefused', { code: Schema.Number, hint: Schema.String }) {
+  override readonly [Runtime.errorExitCode]: number = this.code
+  override readonly [Runtime.errorReported] = false
+}
 /** The shell's exit 2: a wait that timed out (already printed). */
 class LedgerTimedOut extends Schema.TaggedError<LedgerTimedOut>()('LedgerTimedOut', { hint: Schema.String }) {
   override readonly [Runtime.errorExitCode] = 2
@@ -39,6 +47,8 @@ class LedgerTimedOut extends Schema.TaggedError<LedgerTimedOut>()('LedgerTimedOu
 const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lock, one state per entry, nobody waits to enqueue.
 
   landq.sh enqueue <branch>... [--by <who>]   queue lines (pushed fleet branches); prints \`QUEUED <seq> <branch>\`
+  landq.sh stage <tip-commit-id> <bookmark>   rebase a line onto main, resolve generated conflicts, push it as <bookmark>, enqueue it
+            [--repo <workspace>] [--forget-workspace <name>] [--by <who>]
   landq.sh status [--json] [--all]            queued and running entries, the consumer, the lander it picked
   landq.sh cancel <seq|branch>                cancel a queued entry (a running one finishes its gate)
   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
@@ -47,9 +57,12 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd
   landq.sh landers                            probe each candidate and print whether it can land, and why not
   landq.sh refused [<branch>]                 the refused branches with a note, or one branch's note; exit 1 while any is unresolved
+  landq.sh log <seq>                          the full output of each red step of an entry's last refusal, and its gate log folder
   landq.sh fit                                refit the gate-time book (gate-fit.json) from gates.jsonl and the queue repo
   landq.sh system-run                         one system-test run on main, sharded (tooling/land-queue/main-system.ts)
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
+
+const stageUsage = 'usage: landq.sh stage <tip-commit-id> <bookmark> [--repo <workspace>] [--forget-workspace <name>] [--by <who>]'
 
 const usageHint = 'Run `landq.sh` with no arguments for the commands and the arguments each takes.'
 
@@ -100,9 +113,43 @@ const configFrom = Effect.fnUntraced(function* (conf: string) {
 /** `enqueue` starts the consumer: a second start exits at once while one holds the lock. */
 const startConsumer = Effect.fnUntraced(function* (config: QueueConfig) {
   if ((yield* Config.String('LANDQ_NO_START').pipe(Config.withDefault('0'))) === '1') return
-  const launcher = yield* Config.String('LANDQ_LAUNCHER').pipe(Config.option)
-  if (Option.isNone(launcher)) return
-  yield* capture('bash', ['-c', '(nohup bash "$1" run >>"$2" 2>&1 </dev/null &)', 'landq-start', launcher.value, `${config.directory}/consumer.log`])
+  if (Option.isNone(yield* Config.String('LANDQ_LAUNCHER').pipe(Config.option))) return
+  yield* launchConsumer({ directory: config.directory })
+})
+
+/**
+ * The consumer's self-update, only for the checkout landq.conf names and only when that is the code running now: a test
+ * or a lander's gated tree that runs this file from elsewhere is never moved.
+ */
+const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
+  if (!config.selfUpdate || Option.isNone(config.checkout)) return Option.none()
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const real = (dir: string) => fs.realPath(dir).pipe(Effect.orElseSucceed(() => ''))
+  const running = yield* real(path.resolve(import.meta.dirname, '../../..'))
+  if (running === '' || running !== (yield* real(config.checkout.value))) return Option.none()
+  const checkout = makeConsumerCheckout({ checkout: running })
+  const provide = Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, yield* ChildProcessSpawner.ChildProcessSpawner)
+
+  return Option.some({ every: config.limits.selfUpdateEvery, behind: provide(checkout.behind), moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)) })
+})
+
+/** One intake for `enqueue` and `stage`: a ledger entry, the intake stamp the `landing.enqueue` operation also writes, a started consumer. */
+const enqueueBranches = Effect.fnUntraced(function* (input: {
+  readonly config: QueueConfig
+  readonly ledger: Effect.Success<ReturnType<typeof makeLandingLedger>>
+  readonly branches: ReadonlyArray<string>
+  readonly by: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  for (const branch of input.branches) {
+    const result = yield* input.ledger.enqueue(branch, input.by)
+    yield* Console.log(result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`)
+    if (Option.isSome(input.config.queue)) yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })
+  }
+  yield* startConsumer(input.config)
 })
 
 const program = Effect.gen(function* () {
@@ -120,17 +167,24 @@ const program = Effect.gen(function* () {
 
   if (command === 'enqueue') {
     if (Array.isReadonlyArrayEmpty(rest)) return yield* new LedgerUsage({ message: 'usage: landq.sh enqueue <branch>... [--by <who>]', hint: usageHint })
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    for (const branch of rest) {
-      const result = yield* ledger.enqueue(branch, by)
-      yield* Console.log(
-        result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`,
-      )
-      // The same stamp step the `landing.enqueue` operation runs (landing.ts): one intake, whichever way the line arrives.
-      if (Option.isSome(config.queue)) yield* stampIntake({ fs, path: yield* Path.Path, spawner, repo: config.repo, queue: config.queue.value, branch })
+    const unpushed = yield* unpushedBranches({ repo: config.repo, branches: rest })
+    if (Array.isReadonlyArrayNonEmpty(unpushed)) {
+      yield* Console.log(`landq: not on origin, nothing queued: ${unpushed.join(' ')}`)
+      return yield* new LedgerRefused({ hint: `Push first, then enqueue again: ${unpushed.map(branch => `jj git push -b ${branch}`).join(' && ')}` })
     }
-    yield* startConsumer(config)
-    return
+    return yield* enqueueBranches({ config, ledger, branches: rest, by })
+  }
+  if (command === 'stage') {
+    const [tip, bookmark] = rest
+    if (tip === undefined || bookmark === undefined) return yield* new LedgerUsage({ message: stageUsage, hint: usageHint })
+    const repo = flag(args, 'repo') ?? (yield* Config.String('LAND_LINE_REPO').pipe(Config.withDefault((yield* Path.Path).resolve('.'))))
+    const staging = yield* makeLandingStaging({ repo })
+    const staged = yield* staging.stage({ tip, bookmark, forgetWorkspace: flag(args, 'forget-workspace') }).pipe(
+      Effect.tapError(refused => Console.log(refused.message)),
+      Effect.mapError(refused => new StageRefused({ code: refused.code, hint: refused.hint })),
+    )
+    for (const note of staged.notes) yield* Console.log(note)
+    return yield* enqueueBranches({ config, ledger, branches: [staged.bookmark], by: flag(args, 'by') ?? 'land-line' })
   }
   if (command === 'cancel') {
     const key = rest[0]
@@ -183,6 +237,19 @@ const program = Effect.gen(function* () {
     const path = yield* Path.Path
     yield* Console.log(branches.map(name => `${name} (${RefusedNote.file({ path, directory: config.directory, branch: name })})`).join('\n'))
     return yield* new LedgerRefused({ hint: 'Read one with `landq.sh refused <branch>`; the note names the gate log and the repro.' })
+  }
+
+  if (command === 'log') {
+    const seq = Number(rest[0])
+    if (!Number.isInteger(seq))
+      return yield* new LedgerUsage({ message: 'usage: landq.sh log <seq>', hint: 'The seq is the first column of `landq.sh status --all`.' })
+    const text = yield* readRedLog({ rows: yield* ledger.rows, seq, state: config.state })
+    if (Option.isNone(text)) {
+      yield* Console.log(`landq: entry ${String(seq)} has no refusal or host failure`)
+      return yield* new LedgerRefused({ hint: 'Read `landq.sh status --all` for its state.' })
+    }
+    yield* Console.log(text.value)
+    return
   }
 
   if (command === 'post-merge') {
@@ -359,7 +426,7 @@ const program = Effect.gen(function* () {
   }
   if (command === 'run') {
     if (pid === '') return yield* new LedgerUsage({ message: 'usage: landq.sh run (the launcher passes --pid)', hint: usageHint })
-    const consumer = yield* makeLandingConsumer({
+    const make = makeLandingConsumer({
       directory: config.directory,
       ledger,
       landers: config.landers,
@@ -372,10 +439,14 @@ const program = Effect.gen(function* () {
       hostname,
       stopWhenEmpty: (yield* Config.String('LANDQ_STOP_WHEN_EMPTY').pipe(Config.withDefault('0'))) === '1',
       ports: steps.ports,
+      selfUpdate: yield* selfUpdateOf(config),
     })
-    const holder = yield* consumer.run()
-    if (Option.isSome(holder)) yield* Console.log(`landq: consumer already running (${holder.value})`)
-    return
+    return yield* runConsumer({
+      make,
+      launch: startConsumer(config).pipe(Effect.ignore),
+      watchSeconds: config.limits.handoverWatch,
+      say: text => Console.log(text),
+    })
   }
 
   return yield* new LedgerUsage({ message: `landq: unknown command ${command}\n\n${usage}`, hint: usageHint })

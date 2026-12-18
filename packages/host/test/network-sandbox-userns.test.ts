@@ -53,6 +53,7 @@ describe('probeNetworkWrapper', () => {
         assert.include(refusal.hint, 'kernel.apparmor_restrict_unprivileged_userns', 'the hint names the sysctl that restricts unprivileged user namespaces')
         assert.match(refusal.hint, /AppArmor profile/u, 'the hint names the AppArmor profile route too')
         assert.include(refusal.hint, fake.binary, 'the hint names the binary whose profile does not allow userns')
+        assert.include(refusal.hint, 'notre plugins enable <id> --grant trusted', 'the hint names the grant that loads a plugin without a sandbox')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )

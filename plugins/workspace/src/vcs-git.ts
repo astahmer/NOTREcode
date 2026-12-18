@@ -21,7 +21,8 @@ const untrackedFiles = (git: Git, cwd: string) =>
 export const gitVcsBackend = (git: Git): VcsBackend => ({
   vcs: 'git',
   status: repo => git.status(repo.cwd),
-  diff: repo => git.diff({ cwd: repo.cwd, base: repo.base }),
+  // From the fork point, as `changedFiles` reads it: commits the base gained since are not this branch's deletions.
+  diff: repo => Effect.flatMap(git.text(['merge-base', repo.base, 'HEAD'], { cwd: repo.cwd }), forkPoint => git.diff({ cwd: repo.cwd, base: forkPoint })),
   revisionDiff: ({ cwd }, revision) => git.text(['show', '--format=', '--patch', '--find-renames', revision], { cwd }),
   snapshot: ({ cwd, message }) =>
     Effect.map(git.snapshot({ cwd, message }), committed => ({

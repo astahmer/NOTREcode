@@ -17,7 +17,7 @@ import { Grant, SecretMachine, secretsGrantsApprove, secretsGrantsList, secretsG
  * environment variables (one row per name, its targets as chips). A person shares from here, which proposes and approves
  * the grant in one step; a grant an agent or a machine proposed waits in an approval card on top. The machine is picked
  * from the fleet's workers and the federation peers (`secrets.machines`), like GitHub's "Selected repositories" list: a
- * peer carries its key, a worker asks for the key it never advertised, and Other… keeps a pasted key. Stopping a share
+ * peer carries its key, a worker its fleet id, and Other… keeps a pasted key. Stopping a share
  * previews first (how many running processes stop), then revokes. Values never reach the page: only names and grants.
  */
 
@@ -187,7 +187,7 @@ const SecretsModel = Schema.Struct({
   draft: Schema.NullOr(Draft),
   /** The machines the form offers, read when it opens. */
   machines: Schema.Array(SecretMachine),
-  /** The picked row: `peer:<did>`, `worker:<name>`, `other`, or `''` before a pick. */
+  /** The picked row: `peer:<did>`, `worker:fleet:<name>`, `other`, or `''` before a pick. */
   choice: Schema.String,
   /** The grant whose stop is being confirmed, with how many running processes it would stop. */
   stopping: Schema.NullOr(Schema.Struct({ id: Schema.String, leases: Schema.Int })),
@@ -199,14 +199,12 @@ type SecretsModel = typeof SecretsModel.Type
 
 const aliasPattern = /^[A-Za-z_][A-Za-z0-9_]*$/u
 const scopePattern = /^[a-z][a-z0-9.-]*$/u
+const machineIdPattern = /^(did:key:|fleet:)./u
 
 /** What still keeps the form from sharing, in the person's words; `''` when it can be sent. */
-const draftProblem = (draft: Draft, choice = ''): string => {
+const draftProblem = (draft: Draft): string => {
   if (!aliasPattern.test(draft.secret.trim())) return 'Name the secret by its alias, like DISCORD_TOKEN.'
-  if (!draft.machine.trim().startsWith('did:key:'))
-    return choice.startsWith('worker:')
-      ? `Paste the key of ${draft.label}: run notre federation id on ${draft.label} to print it.`
-      : 'Paste the machine key: run notre federation id on that machine to print it.'
+  if (!machineIdPattern.test(draft.machine.trim())) return 'Paste the machine key: run notre federation id on that machine to print it.'
   if (!scopePattern.test(draft.scope.trim())) return 'Pick the kind of run that may read it (bridge, fleet, agent).'
   return ''
 }
@@ -229,10 +227,10 @@ const knownMachines = (grants: ReadonlyArray<Grant>) => {
   return [...byKey]
 }
 
-const choiceOf = (machine: SecretMachine) => (machine.did === null ? `worker:${machine.name}` : `${machine.kind}:${machine.did}`)
+const choiceOf = (machine: SecretMachine) => `${machine.kind}:${machine.id}`
 
-/** The key and name fields show for Other…, for a worker (its key is unknown), and when there is nothing to pick. */
-const asksForKey = (model: SecretsModel) => model.machines.length === 0 || model.choice === 'other' || model.choice.startsWith('worker:')
+/** The key and name fields show for Other…, and when there is nothing to pick. */
+const asksForKey = (model: SecretsModel) => model.machines.length === 0 || model.choice === 'other'
 
 const styles = {
   row: css.class({
@@ -420,7 +418,7 @@ const machinePicker = SecretsDef.fragment((h, model: SecretsModel) =>
 
 /** The share dialog, inline above the list: secret, the kind of run, and the machine picked from the list or pasted. */
 const shareForm = SecretsDef.fragment((h, model: SecretsModel, draft: Draft) => {
-  const problem = draftProblem(draft, model.choice)
+  const problem = draftProblem(draft)
   const pasting = asksForKey(model)
   return h.form
     .attr('id', 'secret-share-form')
@@ -460,7 +458,7 @@ const shareForm = SecretsDef.fragment((h, model: SecretsModel, draft: Draft) => 
               onInput: value => SecretsMessage.TypedMachine({ value }),
             })
           : [],
-        pasting && !model.choice.startsWith('worker:')
+        pasting
           ? field(h, {
               id: 'share-label',
               label: 'Machine name',
@@ -607,7 +605,7 @@ export const SecretsNoDeps = SecretsDef.make({
       if (draft === null) return $.evolve({})
       const machine = $.model.machines.find(each => choiceOf(each) === choice)
       if (machine === undefined) return $.evolve({ choice, draft: { ...draft, machine: '', label: '' } })
-      return $.evolve({ choice, draft: { ...draft, machine: machine.did ?? '', label: machine.name } })
+      return $.evolve({ choice, draft: { ...draft, machine: machine.id, label: machine.name } })
     },
     TypedSecret: ($, { value }) => ($.model.draft === null ? $.evolve({}) : $.evolve({ draft: { ...$.model.draft, secret: value } })),
     TypedMachine: ($, { value }) => {
@@ -621,7 +619,7 @@ export const SecretsNoDeps = SecretsDef.make({
     ClickedCancel: $ => $.evolve({ draft: null }),
     ClickedSubmit: $ => {
       const draft = $.model.draft
-      if (draft === null || draftProblem(draft, $.model.choice) !== '') return $.evolve({})
+      if (draft === null || draftProblem(draft) !== '') return $.evolve({})
       return $.evolve({ busy: true, notice: '', error: '' }).run(ShareSecret.make({ draft }))
     },
     Shared: ($, { grant }) =>

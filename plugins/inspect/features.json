@@ -6,8 +6,7 @@
       "title": "See which plugin put an item on the page, and switch it off",
       "summary": "With inspect mode on, the item under the pointer is outlined with its plugin and slot; a click (Alt+click with the mode off, a tap on a phone) pins it in the docked Inspect panel (a bottom sheet on a phone): breadcrumbs and a keyboard-driven slot tree, then the plugin with its version and surface hash, the ui.contributions contribution that placed it, what it loads and the config layers that decided it; hide the item with Undo, disable the plugin through the Plugins page, or open its settings. ui.provenance answers the same on every channel.",
       "surfaces": ["web", "cli", "mcp"],
-      "operations": ["ui.provenance", "inspect.hide", "inspect.mode"],
-      "settings": ["inspect.outlines"],
+      "operations": ["ui.provenance", "inspect.hide"],
       "proof": [
         {
           "kind": "unit",

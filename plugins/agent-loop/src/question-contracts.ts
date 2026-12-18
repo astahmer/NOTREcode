@@ -174,6 +174,8 @@ export const Question = Schema.Struct({
    * written before links existed reads as none.
    */
   links: Schema.Array(WorkLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<WorkLink>>([]))),
+  /** Asked with `wait: false`: no call waits on it, so its answer is posted to the asking thread and wakes its agent. */
+  detached: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
   expiresAt: Schema.Int,
 })
@@ -242,6 +244,12 @@ export const questionsAsk = defineOperation({
     timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))).annotate({
       description: 'How long to wait; default from config (30 minutes). An unanswered question takes its recommended option, or expires without one.',
     }),
+    wait: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'false: store the questions for the person and return at once with status `open`; the answer is posted to this thread as a message later and wakes its agent, and nothing expires it. Default true.',
+      }),
+    ),
   }),
   output: AskOutcome,
   error: QuestionError,

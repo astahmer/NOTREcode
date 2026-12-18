@@ -17,8 +17,14 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { unreadInbox } from './inbox-feed.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
+/** The panel's two tabs (owner, 2026-12-16): every unread row, or only the asks waiting on the person, as the bell's sheet. */
+const PanelView = Schema.Literals(['all', 'needs-action'])
+type PanelView = typeof PanelView.Type
+
 export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
+  /** A tab pressed: the rows of that view, read again. */
+  Viewed: { view: PanelView },
   Loaded: { items: Schema.Array(InboxItem) },
   LoadFailed: { message: Schema.String },
   Chose: { item: Schema.String, action: Schema.String },
@@ -32,17 +38,18 @@ export const InboxMessage = UiSchema.TaggedEnum({
   Refused: { message: Schema.String },
 })
 
-export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: {}, success: InboxMessage, mode: 'switch' }) {
+export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: PanelView }, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
-      client => () =>
-        client.invoke(inboxList, { limit: 50 }).pipe(
-          Effect.match({
-            onSuccess: result => InboxMessage.Loaded({ items: result.items }),
-            onFailure: error => InboxMessage.LoadFailed({ message: describeError(error) }),
-          }),
-        ),
+      client =>
+        ({ view }) =>
+          client.invoke(inboxList, view === 'all' ? { limit: 50 } : { limit: 50, view: 'needs-action' }).pipe(
+            Effect.match({
+              onSuccess: result => InboxMessage.Loaded({ items: result.items }),
+              onFailure: error => InboxMessage.LoadFailed({ message: describeError(error) }),
+            }),
+          ),
     ),
   )
 }
@@ -87,7 +94,30 @@ export class RunAnswer extends Command.Service<RunAnswer>()('notification-inbox/
   )
 }
 
+/** The panel's tabs, in the bell's words. */
+const viewTabs: ReadonlyArray<readonly [PanelView, string]> = [
+  ['all', 'All'],
+  ['needs-action', 'Needs action'],
+]
+
 const styles = {
+  tabs: css.class({ display: 'flex', gap: 0.25, paddingBottom: 0.75 }),
+  tab: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: '28px',
+    paddingInline: 1.25,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
+    phone: { minHeight: '44px' },
+  }),
   row: css.class({
     display: 'grid',
     gap: 1,
@@ -288,29 +318,31 @@ const Definition = Html.component({
     error: Schema.String,
     /** The asks answered or skipped here: each keeps its row, its status in place of its chips, until the page closes. */
     settled: Schema.Array(Schema.Struct({ item: Schema.String, status: Schema.String })),
+    view: PanelView,
   }),
   message: InboxMessage,
   events: IslandEvents,
 })
 
 export const NotificationInboxNoDeps = Definition.make({
-  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '', settled: [] }).run(Load.make()),
+  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '', settled: [], view: 'all' }).run(Load.make({ view: 'all' })),
   update: {
-    Changed: $ => $.run(Load.make()),
+    Changed: $ => $.run(Load.make({ view: $.model.view })),
+    Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], loaded: false, error: '' }).run(Load.make({ view }))),
     Loaded: ($, { items }) => $.evolve({ items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }), loaded: true, error: '' }),
     LoadFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Chose: ($, { item, action }) => {
       if ($.model.busy) return $.evolve({})
       const selected = $.model.items.find(candidate => candidate.id === item)
       const call = selected === undefined ? undefined : InboxActions.call(selected, action, WallClock.currentTimeMillis())
-      if (call === undefined) return $.run(Load.make())
+      if (call === undefined) return $.run(Load.make({ view: $.model.view }))
       const notice = action === 'approve' ? 'Approved.' : action === 'deny' ? 'Denied.' : 'Action complete.'
       return $.evolve({ busy: true, notice: '', refusal: '' }).run(Decide.make({ ...call, notice }))
     },
     Answered: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
       const answer = $.model.items.find(candidate => candidate.id === item)?.answers?.[index]
-      if (answer === undefined) return $.run(Load.make())
+      if (answer === undefined) return $.run(Load.make({ view: $.model.view }))
       if (answer.command.startsWith('page.')) return $.emit(IslandEvents.RunCommand({ command: answer.command.slice('page.'.length), input: answer.input }))
       // An ask's Skip settles its row in place, as a chip does.
       if (answer.quiet && isAsk($.model.items.find(candidate => candidate.id === item)))
@@ -330,14 +362,14 @@ export const NotificationInboxNoDeps = Definition.make({
     ChoseAnswer: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
       const choice = $.model.items.find(candidate => candidate.id === item)?.choices?.[index]
-      if (choice === undefined) return $.run(Load.make())
+      if (choice === undefined) return $.run(Load.make({ view: $.model.view }))
       return $.evolve({ busy: true, notice: '', refusal: '', settled: [...$.model.settled, { item, status: `Answered · ${choice.label}` }] }).run(
         RunAnswer.make({ operation: choice.command, input: choice.input, notice: '' }),
       )
     },
-    Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make()),
+    Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make({ view: $.model.view })),
     // The answer in flight did not land: its row asks again (one decision runs at a time, so it is the last settled).
-    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make()),
+    Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make({ view: $.model.view })),
   },
   subscriptions: () => [
     Subscription.make('notification-inbox', 'unread', () =>
@@ -373,13 +405,16 @@ export const NotificationInboxNoDeps = Definition.make({
     const noRows = () =>
       model.error !== '' || !model.loaded || model.items.length > 0
         ? undefined
-        : h.div.attr('id', 'inbox-empty').children(
-            PanelParts.empty(h, {
-              icon: panelIcons.inbox,
-              title: 'No unread notifications.',
-              text: 'Approvals, failures and mentions that wait for you land here.',
-            }),
-          )
+        : h.div
+            .attr('id', 'inbox-empty')
+            .children(
+              PanelParts.empty(
+                h,
+                model.view === 'needs-action'
+                  ? { icon: panelIcons.inbox, title: 'Nothing needs you.', text: 'Approvals and questions that wait on you land here.' }
+                  : { icon: panelIcons.inbox, title: 'No unread notifications.', text: 'Approvals, failures and mentions that wait for you land here.' },
+              ),
+            )
 
     /**
      * A declared answer (Open, Skip): the main one a bordered button, a quiet one (Skip) a ghost one right after the last
@@ -563,6 +598,24 @@ export const NotificationInboxNoDeps = Definition.make({
           title: 'Notifications',
           count: model.loaded && model.error === '' ? drawn.filter(row => statusOf(row.item) === undefined).length : undefined,
         }),
+        // The bell's two views a phone needs (its bar's Inbox opens this panel): every unread row, or the asks alone.
+        h.div
+          .class(styles.tabs)
+          .attr('role', 'tablist')
+          .attr('aria-label', 'Show')
+          .children(
+            ...viewTabs.map(([view, label]) =>
+              h.button
+                .key(view)
+                .attr('type', 'button')
+                .attr('role', 'tab')
+                .attr('aria-selected', String(model.view === view))
+                .attr('data-inbox-view', view)
+                .class(styles.tab)
+                .on('click', InboxMessage.Viewed({ view }))
+                .children(label),
+            ),
+          ),
         model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
         // A decision the kernel refused leaves the rows in place: it is not a read that failed.
         model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),

@@ -18,6 +18,7 @@
  */
 
 import barrelAllowList from './no-barrel.allow.json' with { type: 'json' }
+import compatAllowList from './no-compat-name.allow.json' with { type: 'json' }
 
 const normalizePath = value => String(value).replaceAll('\\', '/')
 
@@ -850,6 +851,27 @@ const plugin = {
               message: `Span name '${name}' must read '<subject> <verb>': lowercase words separated by single spaces, for example 'jj run' or 'memory notes list'.`,
             })
           },
+        }
+      },
+    },
+    'no-compat-name': {
+      create(context) {
+        if (!isOwnedSource(context)) return {}
+        const filename = normalizePath(context.getFilename())
+        if (Object.keys(compatAllowList.offenders).some(path => filename.endsWith(`/${path}`))) return {}
+        const check = id => {
+          if (id?.type !== 'Identifier' || !/legacy|back(?:ward)?compat|deprecated/iu.test(id.name)) return
+          context.report({
+            node: id,
+            message: `\`${id.name}\` names a compatibility path: notrecode is pre-release, so migrate every caller and delete the old path (AGENTS.md "Pre-release"). An external format is named for what it reads.`,
+          })
+        }
+        return {
+          VariableDeclarator: node => check(node.id),
+          FunctionDeclaration: node => check(node.id),
+          ClassDeclaration: node => check(node.id),
+          TSTypeAliasDeclaration: node => check(node.id),
+          TSInterfaceDeclaration: node => check(node.id),
         }
       },
     },

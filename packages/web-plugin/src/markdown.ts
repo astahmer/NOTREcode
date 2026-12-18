@@ -19,8 +19,8 @@ import {
   diffRow,
   headerCell,
   headingStyle,
-  linkStyle,
   linkTarget,
+  prosePath,
   tableFrame,
   tableScroll,
   tableStyle,
@@ -28,6 +28,7 @@ import {
 } from './markdown-blocks.ts'
 import { buttonClasses } from './button-classes.ts'
 import { DiffFence } from './diff-fence.ts'
+import { externalLink, linkNodes } from './link-nodes.ts'
 import { Highlight, type Token } from './highlight.ts'
 import { slotItems } from './slot-items.ts'
 
@@ -124,41 +125,62 @@ const refNode = <Msg>(refs: MarkdownRefs<Msg>, ref: InlineRef, shown: View.Child
  * Plain text with its `![alt](target)` drawn as the image they name (the chip around the alt text) and the rest through
  * `bareRefs`: a person's message is drawn without Markdown, and its `![` and `](` were left around the chip.
  */
-const bareNodes = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+const bareNodes = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
   text.split(InlineRefs.embedPiece).flatMap<View.Children<Msg>[number]>((piece, index) => {
     const match = index % 2 === 1 ? InlineRefs.embed.exec(piece) : null
     const embed = match === null ? null : InlineRefs.embedOf(match[1] ?? '', match[2] ?? '')
-    if (embed === null || embed.kind !== 'image') return bareRefs(piece, refs)
+    if (embed === null || embed.kind !== 'image') return bareRefs(h, piece, refs)
     return refs.image({ _tag: 'Image', uri: embed.uri, name: embed.name }, [embed.alt === '' ? embed.name : embed.alt])
   })
 
-const bareRefs = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+const bareRefs = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
   text.split(InlineRefs.bare).flatMap<View.Children<Msg>[number]>((part, index) => {
     if (part === '') return []
     // `split` puts the captured refs at the odd indexes.
     const ref = index % 2 === 1 ? InlineRefs.of(part) : null
-    return ref === null ? [part] : refNode(refs, ref, [part])
+    if (ref !== null) return refNode(refs, ref, [part])
+    if (index % 2 === 1) return [externalLink(h, part, [part]) ?? part]
+    return refs.codePaths === true && refs.path !== undefined ? prosePaths(part, refs) : shortIds(part, refs)
   })
 
+/** Plain text with each absolute file path it names offered to `path`, as a code span naming it is; one it declines stays text. */
+const prosePaths = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+  text.split(prosePath).flatMap<View.Children<Msg>[number]>((part, index) => {
+    if (part === '') return []
+    const file = index % 2 === 1 ? codePath(part) : null
+    return (file === null ? null : refs.path?.(file, [part])) ?? shortIds(part, refs)
+  })
+
+/** Plain text with each bare id (`67cd6304`, `trg_ae18f58e`) offered as an `id` token: one nothing claims stays its text. */
+const shortIds = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+  text.split(InlineRefs.prefixedId).flatMap<View.Children<Msg>[number]>((piece, at) =>
+    at % 2 === 1
+      ? (refs.token({ _tag: 'Token', scheme: 'id', value: piece }) ?? [piece])
+      : piece.split(InlineRefs.shortId).flatMap<View.Children<Msg>[number]>((part, index) => {
+          if (part === '') return []
+          return index % 2 === 1 ? (refs.token({ _tag: 'Token', scheme: 'id', value: part }) ?? [part]) : [part]
+        }),
+  )
+
 /**
- * Plain text with its mentions and bare refs drawn (`refs`): `@thread:t1`, `jj:kxqp`, `shots/a.png`. A person's message
- * and the text of an answer are drawn with this, so a mention reads as the same chip in both.
+ * Plain text with its mentions, bare refs (`refs`) and http(s) addresses drawn: `@thread:t1`, `jj:kxqp`, `shots/a.png`,
+ * `https://…`. A person's message and the text of an answer are drawn with this, so each reads the same in both.
  */
-export const refNodes = <Msg>(text: string, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg> => {
-  if (refs === undefined) return [text]
+export const refNodes = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg> => {
+  if (refs === undefined) return linkNodes(h, text)
   const mention = refs.mention
-  if (mention === undefined) return bareNodes(text, refs)
+  if (mention === undefined) return bareNodes(h, text, refs)
   const pieces: Array<View.Children<Msg>[number]> = []
   let at = 0
   for (const span of Mentions.spans(text)) {
-    pieces.push(...bareNodes(text.slice(at, span.start), refs), mention(span))
+    pieces.push(...bareNodes(h, text.slice(at, span.start), refs), mention(span))
     at = span.end
   }
-  pieces.push(...bareNodes(text.slice(at), refs))
+  pieces.push(...bareNodes(h, text.slice(at), refs))
   return pieces
 }
 
-/** Inline code, `**strong**` and safe links; everything else stays text, so a payload in the answer stays text. */
+/** Inline code, `**strong**` and safe links, a bare http(s) address included; everything else stays text, so a payload in the answer stays text. */
 const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | undefined, links = true): View.Children<Msg> =>
   text
     .split(InlineRefs.inline)
@@ -167,9 +189,11 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
       if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) {
         const text = piece.slice(1, -1)
         const code = h.code.class(codeSpan).children(text)
+        const ref = refs === undefined ? null : InlineRefs.of(text)
+        if (refs !== undefined && ref !== null) return refNode(refs, ref, [code])
+        const opens = links && InlineRefs.wholeUrl.test(text) ? externalLink(h, text, [code]) : null
+        if (opens !== null) return [opens]
         if (refs === undefined) return [code]
-        const ref = InlineRefs.of(text)
-        if (ref !== null) return refNode(refs, ref, [code])
         const file = refs.codePaths === true ? codePath(text) : null
         const opened = file === null ? null : (refs.path?.(file, [text]) ?? null)
         return opened ?? refs.token({ _tag: 'Token', scheme: 'code', value: text }) ?? [code]
@@ -187,21 +211,15 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
           : [h.code.class(codeSpan).attr('data-file-path', embed.uri).children(embed.uri)]
       }
       const link = links ? InlineRefs.link.exec(piece) : null
-      if (link === null) return refNodes(piece, refs)
+      if (link === null) return links ? refNodes(h, InlineRefs.autolink.exec(piece)?.[1] ?? piece, refs) : [piece]
       const label = inline(h, link[1] ?? '', undefined, false)
       const image = refs === undefined ? null : InlineRefs.imageOf(link[2] ?? '')
       if (refs !== undefined && image !== null) return refs.image(image, label)
       const raw = (link[2] ?? '').trim()
-      const target = linkTarget(raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw)
-      if (target._tag === 'External')
-        return [
-          h.a
-            .attr('href', target.href)
-            .attr('target', '_blank')
-            .attr('rel', 'noopener')
-            .class(linkStyle)
-            .children(...label),
-        ]
+      const address = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw
+      const external = externalLink(h, address, label)
+      if (external !== null) return [external]
+      const target = linkTarget(address)
       if (target._tag === 'Path')
         return (
           refs?.path?.({ path: target.path, line: target.line }, label) ?? [

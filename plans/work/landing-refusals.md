@@ -99,11 +99,17 @@ always holding piles up waits while main is red.
 | S4a | Auto-resolve docs-only and generated conflicts                                                                                                                                                                                              | small now: the merge tool already merges Markdown | `tooling/land-line`                         | `DEFERRED`                                                  |
 | S5  | Infra failures requeue, never refuse                                                                                                                                                                                                         | already realised                                  | —                                           | done                                                        |
 | S6  | Flakes by signature, with an owner and an expiry                                                                                                                                                                                             | ~5–10                                             | `flake-advice.ts`                           | mostly live                                                 |
+| T1  | Gate time (PR #36, 2026-12-18; council Opus, Astra, Flash): the system step stops its non-own files at `LAND_SYSTEM_DEADLINE` and lands with `untested N system`; the plan prices a file at its slowest of 3 kept runs × 1.4 contention, untimed at the book p75, and defers reached-not-own files; a lone line is refused on its first timeout | 2 of the 3 over-budget gates per chunk | `tooling/land-queue`, `landing-verdicts.ts` | `DECIDED`, built; falsifier: >10 % of the next 20 system gates still hit the 600 s kill, or p90 actual ÷ planned system wall > 1.3 |
+| T2  | Predict a whole gate from recorded step times before the first attempt (shadow first), and advise a split at enqueue when the line's own system files exceed the budget | the first over-budget gate | `landing-fit.ts`, qadd intake | `DEFERRED` (plans/31): needs T1's numbers and timed-out gates in the book first |
+| T3  | Lower `LAND_TEST_BUDGET` (900) to the gate budget | — | — | `REJECTED`: it counts recorded serial seconds (about 75–130 s of wall), not wall time |
 
 Projection: the infra fix already live plus S1, S1b and S3 leave about 25 % on the 3-day base. Reaching ≤ 15 % needs C1
 and S2 to stop main reds at the source and S4b to move conflicts before the queue.
 
 ## Resume here
+
+2026-12-18: T1 built (system step deadline, pessimistic system plan, lone timeout refused at once). Next: read the next
+20 system gates against T1's falsifier, then T2 in shadow.
 
 2026-12-13 22:45: S1 queued, S4b landed, S3 building, C1 with land-10x-b. Next: re-run the classifier on the cohort that
 starts when S1 and C1 deploy, report rate, first-attempt pass rate and refusals per landed line, then build S1b.

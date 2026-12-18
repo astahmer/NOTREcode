@@ -10,6 +10,7 @@ import { runKind, runsCancel, runsGet, runsList, runsStart, runsWatch } from '@n
 import { type Message, MessagePart, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Result, Schedule, Schema, type Scope, Stream } from 'effect'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
+import { deliveryUncertain } from '../src/contracts.ts'
 import { DraftDocuments } from '@notrecode/drafts/document'
 import { draftsOpen } from '@notrecode/drafts/contracts'
 import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer } from '../src/queue-contracts.ts'
@@ -51,6 +52,8 @@ const nextCompleted = (runId: string) =>
 const externalRuntime = (
   gates: { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly followed: Deferred.Deferred<void> },
   turns: Ref.Ref<number>,
+  /** The first turn, once released, fails with this reason instead of completing. */
+  failWith?: string,
 ) => {
   const kind = 'fixture.external.turn'
   const start = (threadId: string) =>
@@ -74,6 +77,7 @@ const externalRuntime = (
             if ((yield* Ref.getAndUpdate(turns, count => count + 1)) > 0) return yield* Deferred.succeed(gates.followed, undefined).pipe(Effect.as({}))
             yield* Deferred.succeed(gates.reached, undefined)
             yield* Deferred.await(gates.release)
+            if (failWith !== undefined) return yield* Effect.die(failWith)
 
             return {}
           }),
@@ -892,6 +896,38 @@ describe('the message queue', () => {
           assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
           assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message ran as the runtime’s next turn')
           assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages, [])
+        }),
+      )
+    }),
+  )
+})
+
+describe('a turn whose process was lost', () => {
+  live('sends the next queued message as a fresh turn instead of holding it behind the lost one', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
+      const turns = yield* Ref.make(0)
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultAgent: 'ext', agents: [{ id: 'ext', model: 'ext/unservable' }] },
+          plugins: [externalRuntime(gates, turns, `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered`)],
+          turns: [],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'lost turn' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext' })
+          yield* Deferred.await(gates.reached)
+          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
+
+          yield* Deferred.succeed(gates.release, undefined)
+          yield* Deferred.await(gates.followed).pipe(Effect.timeout('5 seconds'))
+          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
+          assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message ran as a fresh turn')
         }),
       )
     }),

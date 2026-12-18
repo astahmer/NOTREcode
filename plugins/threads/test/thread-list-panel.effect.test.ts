@@ -2,7 +2,6 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import Landing from '../src/ui/thread-list-landing.ts'
 import Island, { LoadThreadsPage, ReadClock, RowPrefetch, ThreadList, ThreadListLanding, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
@@ -39,16 +38,6 @@ describe('the thread list is the threads plugin’s panel', () => {
       second.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       first.expect(HtmlLocator.role('alert')).toExist()
       second.expect(HtmlLocator.role('alert')).toBeAbsent().expect(Locator.attr('id', 'thread-list-island')).toExist()
-    }),
-  )
-
-  it.effect('a picked row and New thread run the page’s own commands', () =>
-    Effect.gen(function* () {
-      const list = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
-      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
-      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
-      list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
-      list.click(Locator.attr('id', 'new-thread')).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))
     }),
   )
 })

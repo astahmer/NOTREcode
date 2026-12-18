@@ -4,7 +4,7 @@
     {
       "id": "host-open",
       "title": "Open a thread in the editor you use",
-      "summary": "The top bar's Open split button: a press opens the thread's workspace folder in the editor the last open used, and the menu lists only the editors installed on the machine notrecode runs on (VS Code, Cursor, Zed, JetBrains IDEs, Sublime) plus the platform's file manager. Detection is server-side (the command-line tools on PATH, and the macOS app bundles a Finder-launched server's PATH does not hold) and cached for a minute; each launch style gets its own arguments (`-g path:line`, `path:line`, `--line N path`). A window opens on the server's screen, so only the installation's own user may open one, the folder comes from the thread and the path is confined to it. A page served to another machine, and an installation with no editor found, draw nothing.",
+      "summary": "The top bar's Open split button: a press opens the thread's workspace folder in the editor the last open used, and the menu lists only the editors installed on the machine notrecode runs on (VS Code, Cursor, Zed, JetBrains IDEs, Sublime) plus the platform's file manager. Detection is server-side (the command-line tools on PATH, and the macOS app bundles a Finder-launched server's PATH does not hold) and cached for a minute; each launch style gets its own arguments (`-g path:line`, `path:line`, `--line N path`). A window opens on the server's screen, so only the installation's own user may open one, the folder comes from the thread and the path is confined to it. A page served to another machine, and an installation with no editor found, draw nothing. In the app installed from Chrome or Edge, a link opens in the machine's default browser.",
       "surfaces": ["web", "cli", "mcp"],
       "evidence": {
         "web": {
@@ -23,8 +23,14 @@
         }
       },
       "evidenceVersion": 1,
-      "operations": ["host.editors", "host.open"],
-      "settings": ["host-open.editor", "host-open.applicationsDirs", "host-open.cacheMillis", "host-open.launchTimeoutMillis"],
+      "operations": ["host.editors", "host.open", "host.openUrl"],
+      "settings": [
+        "host-open.editor",
+        "host-open.applicationsDirs",
+        "host-open.cacheMillis",
+        "host-open.launchTimeoutMillis",
+        "host-open.linksInDefaultBrowser"
+      ],
       "proof": [
         {
           "kind": "unit",
@@ -84,6 +90,16 @@
         {
           "kind": "cli",
           "recording": "plugins/host-open/artifacts/host-editors.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/host-open/test/open-url.test.ts",
+          "test": "opens the address as one argument for the owner's own page"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/host-open/test/links.system.test.ts",
+          "test": "open in the default browser, and in a new tab of this browser in an ordinary tab"
         }
       ]
     }

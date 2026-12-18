@@ -17,6 +17,13 @@ export const HostOpenOptions = Schema.Struct({
   cacheMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))).annotate({
     description: 'How long the detected editor list is reused. Default 60000 (a minute); 0 re-reads on every call.',
   }),
+  linksInDefaultBrowser: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'In the installed web app, on the machine notrecode runs on: open a link in the default browser instead of the browser the app was installed from. Default true. An ordinary browser tab keeps its own links.',
+      default: true,
+    }),
+  ),
   launchTimeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
     description:
       'How long `host.open` waits for the editor’s command to exit before treating it as started (JetBrains CLIs block until the window closes). Default 3000.',

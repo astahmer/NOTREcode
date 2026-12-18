@@ -49,6 +49,18 @@ const filledWith = (value: Schema.Json, target: string): Schema.Json => {
 const withTarget = (template: Record.ReadonlyRecord<string, Schema.Json>, target: string): Record.ReadonlyRecord<string, Schema.Json> =>
   Record.map(template, value => filledWith(value, target))
 
+/**
+ * A click's input over the row its read answered: `{target}` and any row field (`{thread}`, a mail's thread), so a short or
+ * indirect target opens what it resolved to. A field the row lacks leaves the target in its place.
+ */
+const filledFrom = (value: Schema.Json, over: { readonly row: Schema.Json; readonly now: number; readonly target: string }): Schema.Json => {
+  if (typeof value === 'string') return MentionTemplating.filled([value], over)[0] ?? value.replaceAll('{target}', over.target)
+  return isJsonObject(value) ? inputOver(value, over) : value
+}
+
+const inputOver = (template: Record.ReadonlyRecord<string, Schema.Json>, over: { readonly row: Schema.Json; readonly now: number; readonly target: string }) =>
+  Record.map(template, value => filledFrom(value, over))
+
 /** What a row (or `null`: nothing answered) says about one target, as its source's chip declares. */
 const labelOf = (input: {
   readonly source: MentionSource
@@ -68,13 +80,13 @@ const labelOf = (input: {
     label: MentionTemplating.filled(chip.label, over)[0] ?? '',
     card: MentionTemplating.filled(chip.card, over),
     tone: chip.tone === undefined ? null : AgentTones.of({ handle: input.target, tone: typeof tone === 'number' ? tone : null }),
-    open: chip.open === undefined ? null : { command: chip.open.command, input: withTarget(chip.open.input, input.target) },
+    open: chip.open === undefined ? null : { command: chip.open.command, input: inputOver(chip.open.input, over) },
     actions: (chip.actions ?? [])
       .filter(action => action.local !== true || onThisMachine)
       .map(action => ({
         label: (onMac ? action.macLabel : undefined) ?? action.label,
         command: action.command,
-        input: withTarget(action.input, input.target),
+        input: inputOver(action.input, over),
       })),
   } satisfies MentionLabel
 }
@@ -146,9 +158,21 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
   return Object.fromEntries(labels) satisfies MentionLabels
 })
 
+/** What each thread is doing now (`threads.facts`), by id; `''` for one the read did not answer, so it is not asked again. */
+const threadStates = Effect.fn('mention thread states read')(function* (threads: ReadonlyArray<string>) {
+  const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+  const client = yield* KernelClient
+  const answer = yield* client.invoke(contracts.threadsFacts, { threads: threads.slice(0, 100) }).pipe(Effect.option)
+
+  const states: Record<string, string> = Object.fromEntries(threads.map(thread => [thread, '']))
+  if (answer._tag === 'Some') for (const fact of answer.value.facts) states[fact.thread] = fact.state
+  return states
+})
+
 /** The labels a page has learned for its references. */
 export class MentionLabelReads {
   static readonly resolve = resolve
+  static readonly threadStates = threadStates
   /** What is already known, with no read: the first draw of a reference a page has seen before. */
   static readonly known = (mentions: ReadonlyArray<Mention>): MentionLabels =>
     Object.fromEntries(

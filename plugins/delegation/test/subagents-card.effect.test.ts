@@ -9,8 +9,8 @@ import subagentsCardIsland, { LoadCard, RecallCard, SubagentsCard, SubagentsCard
 
 /**
  * The Subagents card's body in the right context column (owner 2026-12-16): the same compact rows the composer's
- * expanded list draws, active subagents with their live step, model and elapsed time (and their own ↗), plus the
- * finished count; the generic raw rows no longer stand in its way.
+ * expanded list draws, running subagents with their live step, model and elapsed time (and their own ↗), then the recent
+ * settled ones, capped with Show more; the generic raw rows no longer stand in its way.
  */
 
 const row = (id: string, over: Partial<ThreadSubagent> = {}): ThreadSubagent => ({
@@ -88,7 +88,7 @@ describe('the Subagents card body', () => {
       const s = yield* loaded([row('a', { name: 'Split agent turns' }), row('b', { name: 'Settled', state: 'finished', mark: 'passed', result: 'done' })], 1)
       s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-active', '1')
       s.expect(Locator.attr('data-part', 'subagents-card')).toHaveAttribute('data-subagents-finished', '1')
-      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(1)
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(2)
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-name'))).toHaveText('Split agent turns')
       // The dot says it runs: the second line is the step alone, then the model (owner 2026-12-17: "Running · Ru…").
       s.expect(Locator.inside(Locator.attr('data-subagent', 'a'), Locator.attr('data-part', 'subagent-outcome'))).toHaveText('Run pnpm test')
@@ -102,11 +102,30 @@ describe('the Subagents card body', () => {
     }),
   )
 
-  it.effect('once nothing runs the body says how many finished, and a CLI row opens the call that started it', () =>
+  // Owner 2026-12-17: expanded, the card said only "25 subagents finished". It lists them, running first then the recent
+  // settled ones, capped as the thread list caps a row's subagents (8, then 20 more per Show more), each one openable.
+  it.effect('lists the running then the settled subagents, eight at first, Show more for the rest, each openable', () =>
     Effect.gen(function* () {
-      const s = yield* loaded([], 3)
-      s.expect(Locator.attr('data-part', 'subagent-row')).toBeAbsent()
-      s.expect(Locator.attr('data-part', 'subagents-finished-count')).toHaveText('3 subagents finished')
+      const settled = Array.from({ length: 25 }, (_, index) =>
+        row(`done-${String(index + 1)}`, { state: 'finished', mark: 'passed', result: 'done', finishedAt: 5_000, since: null }),
+      )
+      const s = yield* loaded([row('a'), row('b'), ...settled], 25)
+      s.expect(Locator.attr('data-part', 'subagents-finished-count')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(8)
+      s.expect(Locator.attr('data-subagent', 'a')).toHaveAttribute('data-state', 'running')
+      s.expect(Locator.attr('data-subagent', 'done-6')).toHaveAttribute('data-state', 'passed')
+      s.expect(Locator.attr('data-subagent', 'done-7')).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-subagent', 'done-6'), Locator.attr('data-part', 'subagent-open'))).emitted(
+        IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-done-6' } }),
+      )
+      s.click(Locator.attr('data-part', 'subagents-more'))
+      s.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(27)
+      s.expect(Locator.attr('data-part', 'subagents-more')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a CLI row opens the call that started it', () =>
+    Effect.gen(function* () {
       const cli = yield* loaded([row('cli', { source: 'cli', name: 'Map the plugin', threadId: null, callId: 'toolu_1', openThreadId: 'parent' })], 0)
       cli
         .click(Locator.inside(Locator.attr('data-subagent', 'cli'), Locator.attr('data-part', 'subagent-open')))

@@ -5,11 +5,26 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import type { ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCheckout } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
-import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, RestartServer, UpdateNotrecodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
+import {
+  ApplyUpdate,
+  AskDrop,
+  AskUpdate,
+  DropChanges,
+  FetchUpdates,
+  KeepChanges,
+  LoadStatus,
+  LoadUptime,
+  LoadVersion,
+  RestartServer,
+  UpdateNotrecodeNoDeps,
+  UpdateMessage,
+  uptimeFact,
+} from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
 import scenes from '../ui/scenes.ts'
 
@@ -48,12 +63,14 @@ const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
   checkout,
   behind: 0,
   ahead: 0,
+  restart: 0,
   incoming: [],
   files: 0,
   installs: false,
   fetchedAt: now - 3 * 60 * 60_000,
   canApply: false,
   blocked: null,
+  changed: [],
   commands: ['cd /srv/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
   ...over,
@@ -83,7 +100,10 @@ const installed: InstallationVersion = {
 }
 
 /** The panel as it opens: the version read answered, so a scene starts from what the installation runs. */
-const panel = () => Effect.map(HtmlScene.make(UpdateNotrecodeNoDeps, {}), s => s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })))
+const panel = (options: { readonly uptime: ServerUptime | null } = { uptime: null }) =>
+  Effect.map(HtmlScene.make(UpdateNotrecodeNoDeps, {}), s =>
+    s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })).resolve(LoadUptime, UpdateMessage.LoadedUptime(options)),
+  )
 
 describe('Update NOTREcode', () => {
   it.effect(
@@ -105,7 +125,7 @@ describe('Update NOTREcode', () => {
           source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
         })
         // The rail item counts the revisions waiting, as every badged panel's does: `installation.updates`'s `behind`.
-        assert.deepInclude(panel, { badge: { operation: 'installation.updates', field: 'behind' } })
+        assert.deepInclude(panel, { badge: { operation: 'installation.updates', field: 'behind', otherwise: { field: 'restart', tone: 'success' } } })
         const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'notrecode-update.chip')
         assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' } })
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -326,6 +346,47 @@ describe('Update NOTREcode', () => {
   )
 
   /**
+   * Owner 2026-12-18: local changes in the installed checkout greyed Update and said to run jj commit or jj restore. The
+   * panel offers both: Keep in a revision sets them aside, Drop… asks first and drops only on the confirmation.
+   */
+  it.effect('panel: local changes offer Keep in a revision, and Drop… drops them only once the dialog confirms', () =>
+    Effect.gen(function* () {
+      const dirty = { ...behind, canApply: false, changed: ['README.md', 'local.txt'], blocked: 'The checkout has local changes' }
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: dirty, now }))
+        .expect(Locator.attr('id', 'update-blocked'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toHaveText('Local changes in README.md, local.txtKeep in a revisionDrop…')
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for notrecode: review them, then Update')
+        .click(HtmlLocator.role('button', { name: 'Keep in a revision' }))
+        .expectExact(KeepChanges.make())
+        .expect(HtmlLocator.role('button', { name: 'Keeping…' }))
+        .toBeDisabled()
+        .resolve(KeepChanges, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toBeAbsent()
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toBeDisabled(false)
+      const dropping = yield* panel()
+      dropping
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: dirty, now }))
+        .click(HtmlLocator.role('button', { name: 'Drop…' }))
+        .expectExact(AskDrop.make({ files: ['README.md', 'local.txt'] }))
+        .resolve(AskDrop, UpdateMessage.CancelledDrop())
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toHaveText('Local changes in README.md, local.txtKeep in a revisionDrop…')
+        .click(HtmlLocator.role('button', { name: 'Drop…' }))
+        .resolve(AskDrop, UpdateMessage.ConfirmedDrop())
+        .expectExact(DropChanges.make())
+        .resolve(DropChanges, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.attr('id', 'update-local-changes'))
+        .toBeAbsent()
+    }),
+  )
+
+  /**
    * Owner report: the panel's Update… was greyed while nobody had clicked it. A check in flight is no reason to hold an
    * update back (the press asks first, and `installation.update` re-reads the checkout before it moves anything), and a
    * checkout the update cannot fast-forward names why in one line instead of leaving a dead grey button.
@@ -492,6 +553,22 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  it.effect('version line: how long the server has served and the restarts and reloads since its cold start', () =>
+    Effect.gen(function* () {
+      const uptime = { since: now - (3 * 60 + 5) * 60_000, restarts: 1, reloads: 12 }
+      const s = yield* panel({ uptime })
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-uptime'))
+        .toHaveText('up 3h 05m · 1 restart · 12 reloads')
+      const unknown = yield* panel()
+      unknown
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
+        .expect(Locator.attr('id', 'update-uptime'))
+        .toBeAbsent()
+      assert.strictEqual(uptimeFact({ uptime: { since: now - 42_000, restarts: 0, reloads: 0 }, now }), 'up 42s')
+    }),
+  )
+
   /** The scenes the viewer photographs decode as the operations' own outputs and draw through the panel's messages. */
   it.effect('scene fixtures: the populated scene leads with its version and lists its four revisions', () =>
     Effect.gen(function* () {
@@ -504,6 +581,7 @@ describe('Update NOTREcode', () => {
       const waiting = Schema.decodeUnknownSync(UpdateStatus)(output('installation.updates'))
       const s = yield* HtmlScene.make(UpdateNotrecodeNoDeps, {})
       s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version }))
+        .resolve(LoadUptime, UpdateMessage.LoadedUptime({ uptime: null }))
         .resolve(LoadStatus, UpdateMessage.Loaded({ status: waiting, now }))
         .expect(Locator.attr('id', 'update-version'))
         .toHaveText(/^Running NOTREcode 0\.3\.0/)

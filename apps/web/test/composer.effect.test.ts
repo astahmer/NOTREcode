@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { Composer, ComposerEvents, Editor, ComposerMessage, Mentions, receive } from '@notrecode/threads/web/composer-component'
+import { ComposerHeight } from '@notrecode/threads/web/composer-height'
 import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage } from '@notrecode/threads/web/composer-tray-component'
 import { type ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
@@ -39,6 +40,7 @@ const opened = (panel: string, seed: Partial<ComposerFacts> = {}) =>
     const s = yield* HtmlScene.make(Composer, { panel })
 
     s.expectMount(Mentions({}))
+    s.expectMount(ComposerHeight.resize({}))
     return s
   })
 
@@ -204,7 +206,7 @@ describe('the composer reports what the person does', () => {
         ComposerTrayMessage.Received({
           facts: facts({
             pending: [
-              { name: 'chart.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==' },
+              { name: 'image.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==' },
               { name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' },
               { name: 'diagram.webp', mediaType: 'image/webp', size: 4096, dataUrl: 'data:image/webp;base64,AA==' },
             ],
@@ -218,6 +220,9 @@ describe('the composer reports what the person does', () => {
       // Owner 2026-12-11: which thumbnail is `@Image2` reads off the thumbnail itself, as in the gallery's strip.
       s.expect(Locator.inside(second, Locator.attr('data-part', 'image-number'))).toHaveText('2')
       s.expect(second).toHaveAttribute('data-tip', 'Image 2 · diagram.webp · 4 KB')
+      // Owner 2026-12-17: a pasted picture's default name says nothing its number does not.
+      s.expect(Locator.attr('data-image-number', '1')).toHaveAttribute('data-tip', 'Image 1 · 4 KB')
+      s.expect(HtmlLocator.role('button', { name: 'Open Image 1' })).toExist()
       s.click(HtmlLocator.role('button', { name: 'Open Image 2, diagram.webp' })).emitted(ComposerTrayEvents.OpenedPending({ index: 2 }))
     }),
   )
@@ -251,6 +256,7 @@ describe('the composer reports what the person does', () => {
       composerChannels.of('p-other').publish(facts({ scope: 'p-other', threadId: '' }))
       const s = yield* HtmlScene.make(Composer, { panel: 'p-other' })
       s.expectMount(Mentions({}))
+      s.expectMount(ComposerHeight.resize({}))
       s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Ask anything   @ mention · / commands')
       s.expect(Locator.attr('id', 'message-draft')).toBeAbsent()
     }),

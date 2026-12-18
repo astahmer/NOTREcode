@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, platform, pressKey, runPageCommand, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * Rail round 31 (owner, 2026-12-05): the rail's icons as dense as DSH's and VS Code's activity bar, desktop and phone
@@ -39,6 +39,28 @@ const drag = <E, R>(
     yield* Effect.promise(() => page.mouse.up())
   })
 
+/**
+ * A crowded rail (owner, 2026-12-18): only its views scroll, the foot (Settings, Notifications…) stays in view, as VS
+ * Code's activity bar keeps Accounts and Manage at its bottom while its view icons overflow.
+ */
+const railGeometry = (page: Page, side: 'left' | 'right') =>
+  Effect.promise(() =>
+    page.evaluate(side => {
+      const items = document.querySelector(`[data-wb-rail="${side}"] [data-wb-rail-group]`)
+      const foot = document.querySelector(`[data-wb-rail-foot-zone="${side}"]`)
+      if (items === null || foot === null) return undefined
+      return { items: items.getBoundingClientRect().height, foot: foot.getBoundingClientRect().toJSON(), viewport: window.innerHeight }
+    }, side),
+  )
+
+const scrollToLastView = (page: Page, side: 'left' | 'right') =>
+  Effect.promise(() =>
+    page.evaluate(side => {
+      const items = document.querySelectorAll(`[data-wb-rail="${side}"] [data-wb-rail-group] > *`)
+      items[items.length - 1]?.scrollIntoView({ block: 'end' })
+    }, side),
+  )
+
 const organize = (page: Page) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
@@ -47,6 +69,21 @@ const organize = (page: Page) =>
     yield* Effect.promise(() => page.locator(row, { hasText: 'Organize rail' }).first().waitFor({ state: 'visible', timeout: 30_000 }))
     yield* Effect.promise(() => page.locator(row, { hasText: 'Organize rail' }).first().click())
     yield* seeVisible(page, '[data-rail-organize="left"]', 30_000)
+  })
+
+/**
+ * Organize rail with room for two columns (owner, 2026-12-18): the right rail's list sits beside the left one instead of
+ * under it, as VS Code's Customize Layout sets its primary and secondary side bar side by side; a phone keeps one column.
+ */
+const organizeTops = (page: Page) =>
+  Effect.gen(function* () {
+    yield* runPageCommand({ page, command: 'page.rail.organize' })
+    yield* seeVisible(page, '[data-rail-organize="right"]', 30_000)
+    return yield* Effect.promise(() =>
+      page.evaluate(() =>
+        ['left', 'right'].map(side => Math.round(document.querySelector(`[data-rail-organize="${side}"]`)?.getBoundingClientRect().top ?? -1)),
+      ),
+    )
   })
 
 describe('rail round 31', () => {
@@ -63,6 +100,27 @@ describe('rail round 31', () => {
           // VS Code's activity bar keeps 48 px icon-only items; DSH's labelled rail is denser than our first 48 px with a label.
           assert.isAtMost(Math.max(...heights), 42, `rail items ${heights.join(', ')} px tall`)
           yield* paths.shoot(page, 'rail-r31/desktop-01-rail.png')
+
+          const wide = yield* open({ name: 'wide', width: 1440, height: 900 })
+          const [left, right] = yield* organizeTops(wide)
+          assert.strictEqual(right, left, 'Organize rail starts both rails on the same line when both fit')
+          yield* paths.shoot(wide, 'rail-organize-columns/desktop.png')
+          const phone = yield* open({ name: 'phone', width: 390, height: 844, touch: true })
+          const [phoneLeft, phoneRight] = yield* organizeTops(phone)
+          assert.isAbove(phoneRight ?? 0, phoneLeft ?? 0, 'a phone stacks them')
+
+          const short = yield* open({ name: 'short', width: 1280, height: 360 })
+          yield* seeVisible(short, '[data-wb-rail-foot-zone="left"]', 30_000)
+          for (const side of ['left', 'right'] as const) {
+            const before = yield* railGeometry(short, side)
+            if (before === undefined) continue
+            assert.isAbove(before.items + before.foot.height, before.viewport, `${side}: the views overflow the rail`)
+            assert.isAtMost(before.foot.bottom, before.viewport, `${side}: the foot is in view`)
+            yield* scrollToLastView(short, side)
+            const after = yield* railGeometry(short, side)
+            assert.deepStrictEqual(after?.foot, before.foot, `${side}: scrolling the views leaves the foot where it was`)
+          }
+          yield* paths.shoot(short, 'rail-foot-pinned/short.png')
 
           // Traces' plugin turned off: its view leaves the rail; Organize rail greys it with the reason and a Remove.
           yield* notreCli(home, ['plugins', 'disable', 'tracing'])
@@ -126,10 +184,11 @@ describe('rail round 31', () => {
           yield* paths.shoot(page, 'rail-r31/desktop-05-folder-icon.png')
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
           // A phone draws no rail: its sheet lists the folder with its icon and name.
-          yield* seeVisible(page, '[data-wb-switcher] [data-wb-rail-add="left"]', 30_000)
-          yield* Effect.promise(() => page.locator('[data-wb-switcher] [data-wb-rail-add="left"]').click())
-          yield* seeVisible(page, '[data-wb-rail-add-popover] [data-wb-rail-section-head] [data-wb-folder-glyph="book"]', 30_000)
-          yield* Effect.promise(() => page.locator('[data-wb-rail-add-popover] [data-wb-rail-section-head]').click())
+          yield* seeVisible(page, '#open-sidebar', 30_000)
+          yield* Effect.promise(() => page.locator('#open-sidebar').click())
+          yield* seeAttached(page, '[data-sidebar="open"]')
+          yield* seeVisible(page, '#sidebar [data-wb-rail-section-head] [data-wb-folder-glyph="book"]', 30_000)
+          yield* Effect.promise(() => page.locator('#sidebar [data-wb-rail-section-head]').click())
           yield* paths.shoot(page, 'rail-r31/phone-02-sheet-folder-icon.png')
           yield* pressKey(page, 'Escape')
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
@@ -155,7 +214,7 @@ describe('rail round 31', () => {
           yield* seeVisible(page, '[data-wb-rail-top-zone="left"] [data-ui-item="core:theme"]', 10_000)
           yield* paths.shoot(page, 'rail-r31/desktop-06-rail-sections.png')
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
-          yield* Effect.promise(() => page.getByRole('button', { name: 'Menu', exact: true }).first().click())
+          yield* Effect.promise(() => page.locator('#open-sidebar').click())
           yield* seeVisible(page, '[data-ui-region="shell.rail-foot"] [data-ui-item="core:theme"]', 10_000)
           yield* paths.shoot(page, 'rail-r31/phone-03-menu-keeps-launchers.png')
 

@@ -2,12 +2,12 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { Context, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ContextCards } from './context-cards.ts'
 import { exposeTools } from './exposure.ts'
 import { StatusItems } from './status-items.ts'
-import { uiContextCards, uiContributions, uiModule, UiModuleUnavailable, uiOperations, uiStatusItems } from './ui.ts'
+import { uiContextCards, uiContextCardsChanges, uiContributions, uiModule, UiModuleUnavailable, uiOperations, uiStatusItems } from './ui.ts'
 import type { UiHostOptions } from './ui-host-builtin.ts'
 import { embeddedUi } from './ui-host-embedded.ts'
 
@@ -113,7 +113,7 @@ export const serveUiFolder = Effect.fn('ui folder serve')(function* (options: { 
   )
 })
 
-const uiHostOperations = [uiContributions, uiOperations, uiStatusItems, uiContextCards, uiModule] as const
+const uiHostOperations = [uiContributions, uiOperations, uiStatusItems, uiContextCards, uiContextCardsChanges, uiModule] as const
 
 const exposures = exposeTools({
   name: 'ui-host',
@@ -143,6 +143,11 @@ const exposures = exposeTools({
           },
         ],
       },
+    },
+    {
+      _tag: 'Internal',
+      operation: uiContextCardsChanges.id,
+      reason: 'wakes a page’s context column when a card’s watched data changes; `notre ui context-cards` reads the cards themselves',
     },
     { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
     { _tag: 'Internal', operation: uiOperations.id, reason: 'serves the loaded operation ids a page reads to decide which slot items draw' },
@@ -191,6 +196,25 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
                 since: input.since ?? null,
                 timeoutMillis: input.timeoutMillis,
               }),
+            ),
+        }),
+        contribute(uiContextCardsChanges).impl({
+          name: 'context-cards',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.flatMap(Kernel, kernel =>
+                kernel.invokeEncoded(uiContributions.id, {}).pipe(
+                  Effect.map(answer =>
+                    ContextCards.changes(
+                      (operation, payload) => kernel.streamEncoded(operation, payload),
+                      ContextCards.of(Array.isArray(answer) ? answer : []),
+                      input.threadId,
+                    ),
+                  ),
+                  Effect.catchCause(() => Effect.succeed(Stream.empty)),
+                ),
+              ),
             ),
         }),
         contribute(uiModule).impl({ name: 'plugin-folder', strength: 'default', run: input => read(folders[input.plugin], input) }),

@@ -6,7 +6,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect } from 'effect'
 import type { MediaItem } from '../src/contracts.ts'
 import { allMediaCommand, mediaCommand, mediaMenuItem, mediaPanel } from '../src/ui-metadata.ts'
-import mediaIsland, { LoadMedia, LoadThumbs, Media, MediaEvents, MediaMessage, MediaNoDeps, mediaUrl, ScrollToNewest } from '../src/ui/media.ts'
+import mediaIsland, { DecodeSwaps, LoadMedia, LoadThumbs, Media, MediaEvents, MediaMessage, MediaNoDeps, mediaUrl, ScrollToNewest } from '../src/ui/media.ts'
 
 /**
  * The Media panel: every picture, card and file of a thread as Google Photos' day-grouped grid, newest at the bottom
@@ -168,6 +168,21 @@ describe('the Media panel', () => {
       assert.strictEqual(s.model.notice, '')
       assert.deepStrictEqual(heard, ['Copied.'])
       stop()
+    }),
+  )
+
+  it.effect('a refresh that re-signs a served picture keeps its old address until the new one is decoded', () =>
+    Effect.gen(function* () {
+      const served = (token: string) => item({ id: 'm1:0', name: 'shot.png', src: `/artifacts/a?token=${token}` })
+      const s = yield* Story.make(MediaNoDeps, {})
+      s.resolve(mediaUrl.reading, mediaUrl.defaults)
+        .resolve(LoadMedia, loaded('thread-a', [served('1.aa')]))
+        .resolve(LoadThumbs, MediaMessage.Thumbs({ read: {}, failed: {} }))
+        .resolve(ScrollToNewest, MediaMessage.Settled())
+        .send(MediaMessage.Reloaded({ items: [served('2.bb')] }))
+      assert.strictEqual(s.model.items[0]?.src, '/artifacts/a?token=1.aa')
+      s.resolve(DecodeSwaps, MediaMessage.Decoded({ swaps: { 'm1:0': '/artifacts/a?token=2.bb' } }))
+      assert.strictEqual(s.model.items[0]?.src, '/artifacts/a?token=2.bb')
     }),
   )
 

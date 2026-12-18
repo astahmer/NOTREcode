@@ -26,7 +26,10 @@ EOF
 chmod +x "$T/bin/node"
 R=$T/repo; STATE=$T/state; BASE=origin/main
 sed -n '/^static_shadow() {/,/^}/p' "$LG" >"$T/functions.sh"
-sed -n '/^red_line() {/,/^}/p' "$LG" >>"$T/functions.sh"
+grep '^red_line() {' "$LG" >>"$T/functions.sh"
+# red_line asks the lander CLI next to the script under test, on the real node (the fake one answers static_shadow only).
+REAL_NODE=$(command -v node); LANDER=$(cd "$(dirname "$LG")/../.." && pwd)/plugins/integration-queue/src/lander-main.ts
+lander() { "$REAL_NODE" "$LANDER" "$@"; }
 helper() { echo "$W/tooling/land-queue/static-diff-main.ts"; }
 # shellcheck disable=SC1091
 . "$T/functions.sh"

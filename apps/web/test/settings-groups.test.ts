@@ -63,6 +63,11 @@ describe('Settings sections grouping', () => {
     assert.strictEqual(SettingsGroups.generic([], { plugins: [mcp], modified: [] }, undefined)[0]?.label, 'MCP')
   })
 
+  it('a row that only opens a panel leaves its plugin’s settings form a page of its own', () => {
+    const linked = [...listed, section('plugin:budgets.view', 'Budgets', { plugin: 'budgets', opens: 'budgets' })]
+    assert.deepStrictEqual(values(SettingsGroups.generic(linked, index, undefined)), ['config:budgets', 'config:runtime'])
+  })
+
   it('the search finds a section by its words or by a setting’s label, key or description', () => {
     const found = (query: string) => values(listed.filter(entry => SettingsGroups.matches(entry, { ...none, query }, index)))
     assert.deepStrictEqual(found('BROWSER'), ['plugin:webmcp.settings'], 'by keyword, case-insensitively')

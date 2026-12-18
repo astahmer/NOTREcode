@@ -43,10 +43,12 @@ describe('columns that scroll themselves', () => {
           for (const viewport of [short, phone]) {
             const page = yield* open(viewport)
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            const plus = viewport.name === 'phone' ? '[data-wb-switcher] [data-wb-rail-add="left"]' : '[data-wb-rail="left"] [data-wb-rail-add="left"]'
+            // A phone lists the views on its More sheet, which scrolls as one column.
+            const onPhone = viewport.name === 'phone'
+            const plus = onPhone ? '#open-sidebar' : '[data-wb-rail="left"] [data-wb-rail-add="left"]'
             yield* seeVisible(page, plus, 30_000)
             yield* Effect.promise(() => page.locator(plus).click())
-            const popover = '[data-wb-rail-add-popover="left"]'
+            const popover = onPhone ? '#sidebar' : '[data-wb-rail-add-popover="left"]'
             yield* seeVisible(page, `${popover} [data-wb-rail-add-kind] >> nth=0`, 30_000)
             // Plugin views register as their plugins load: the list grows past the old cap of eight.
             yield* Effect.promise(() =>
@@ -54,9 +56,11 @@ describe('columns that scroll themselves', () => {
             )
             const box = yield* Effect.promise(() => page.locator(popover).boundingBox())
             assert.isAtMost((box?.y ?? 0) + (box?.height ?? 0), viewport.height + 1, 'the popover ends inside the window')
-            const scrolled = yield* scrollsAlone(page, `${popover} [role="menu"]`, `${popover} [data-wb-rail-add-search]`)
+            // The phone's sheet scrolls whole, its search with it: only the desktop's search stays put.
+            const scrolled = yield* scrollsAlone(page, onPhone ? popover : `${popover} [role="menu"]`, `${popover} [data-wb-rail-add-search]`)
             assert.isTrue(scrolled.moved, `the list scrolls ${scrolled.reason}`)
-            assert.isTrue(scrolled.stayed, 'the search stays put while the list scrolls')
+            if (!onPhone) assert.isTrue(scrolled.stayed, 'the search stays put while the list scrolls')
+            if (onPhone) yield* Effect.promise(() => page.locator(`${popover} [data-wb-rail-organize]`).scrollIntoViewIfNeeded())
             yield* seeVisible(page, `${popover} [data-wb-rail-organize]`)
             assert.isFalse(yield* pageScrolls(page), 'the page does not scroll')
             yield* paths.shoot(page, `messages-chrome/rail-add-${viewport.name}-01-scrolls.png`)

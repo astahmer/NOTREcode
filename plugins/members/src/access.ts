@@ -29,7 +29,7 @@ const changeWords = (operation: string): string => {
   if (operation.startsWith('processes.')) return 'starts or stops a process'
   return 'runs a command'
 }
-import { MembersFailure, type Right, type Visibility } from './contracts.ts'
+import { type ApprovalPolicy, MembersFailure, type Right, type Visibility } from './contracts.ts'
 import { type Decision, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import type { MembersStore } from './store.ts'
 
@@ -201,6 +201,8 @@ export interface AccessOptions {
   readonly store: MembersStore
   readonly installationOwners: ReadonlySet<string>
   readonly defaultVisibility: Visibility
+  /** `members.defaultApprovals`: who needs approval in a thread that chose nothing. */
+  readonly defaultApprovals: ApprovalPolicy
   readonly cacheMillis: number
   /** Operation id → the right it needs on the thread it names. */
   readonly operationRights: Readonly<Record<string, Right>>
@@ -648,9 +650,10 @@ export const makeAccess = (options: AccessOptions) => {
         installationOwners: options.installationOwners,
         thread,
         defaultVisibility: options.defaultVisibility,
+        defaultApprovals: options.defaultApprovals,
       })
       if (!asks) return Verdict.allow
-      const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility })
+      const policy = Policy.approvalPolicyOf({ snapshot, thread, defaultVisibility: options.defaultVisibility, defaultApprovals: options.defaultApprovals })
       // The card already says what the call is ("Write lee-1.txt"): its why names whose turn it is and the thread's rule,
       // in a person's words, never an operation id (owner round 44).
       const name = Option.getOrElse(yield* personName(invocation.participant.onBehalfOf.id), () => 'Someone else')

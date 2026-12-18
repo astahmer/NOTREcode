@@ -9,7 +9,6 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/children": "./src/ui/children.ts",
     "./ui/row-subagents": "./src/ui/row-subagents.ts",
     "./ui/results-notice": "./src/ui/results-notice.ts",
     "./ui/turn-subagents": "./src/ui/turn-subagents.ts",
@@ -19,7 +18,6 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/fanout": "workspace:*",

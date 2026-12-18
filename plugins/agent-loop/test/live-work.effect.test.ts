@@ -6,10 +6,12 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { mountIsland, SceneKernel } from '@notrecode/web-testing/scene'
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { liveWorkItem, turnWorkItem } from '../src/ui-metadata.ts'
-import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace } from '../src/ui/live-work.ts'
+import liveWorkIsland, { LiveWork, LiveWorkMessage, LiveWorkNoDeps, ReadPlace, workWatch } from '../src/ui/live-work.ts'
 
 /** Resolves once `element` holds a node matching `selector` showing `text`: the island's reads answer on their own fiber. */
 const appeared = (element: Element, selector: string, text: string) =>
@@ -83,6 +85,20 @@ describe('the Working row', () => {
     }),
   )
 
+  it.effect('draws a shell call as its command: one line with its joiners, whole and copyable once unfolded', () =>
+    Effect.gen(function* () {
+      const s = yield* placed('r1')
+      const command = 'cd plugins/agent-loop && pnpm exec vitest run | tee log'
+      const calls = Subscription.keyOf('calls', ['t1'])
+      s.subscription(calls, LiveWorkMessage.Called({ runId: 'r1', callId: 'c1', tool: 'shell.exec', detail: command, command, at: 1_000 }))
+      s.expect(Locator.attr('data-part', 'working-detail')).toHaveText('cd plugins/agent-loop&&pnpm exec vitest run|tee log')
+      s.expect(Locator.attr('data-joiner', '&&')).toHaveText('&&')
+      s.expect(Locator.attr('aria-label', 'Copy command')).toHaveAttribute('data-copy-command', command)
+      s.click(Locator.attr('data-part', 'working-toggle'))
+      s.expect(Locator.attr('data-part', 'command-lines')).toHaveText('cd plugins/agent-loop&& pnpm exec vitest run| tee log')
+    }),
+  )
+
   it.effect('draws no Working row until the turn has a tool call to name', () =>
     Effect.gen(function* () {
       const s = yield* placed('r1')
@@ -139,14 +155,6 @@ describe('the Working row', () => {
               open: { _tag: 'Panel', kind: 'host', params: {} },
             },
             {
-              id: 'subagent:r1',
-              kind: 'subagent',
-              name: 'suite',
-              detail: 'Run the tests',
-              startedAt: 5_000,
-              open: { _tag: 'Panel', kind: 'thread', params: { threadId: 'child-1' } },
-            },
-            {
               id: 'job:c1',
               kind: 'command',
               name: 'watch',
@@ -166,12 +174,11 @@ describe('the Working row', () => {
         }),
       )
       const row = Locator.attr('data-part', 'turn-work')
-      s.expect(row).toHaveText(/vitest1m 05s.*suite1m 01s.*watch56s.*Tests1m 04s/u)
+      s.expect(row).toHaveText(/vitest1m 05s.*watch56s.*Tests1m 04s/u)
       // The running mark is the light sweep on the name, not a spinner.
       s.expect(Locator.inside(Locator.attr('data-work-item', 'host:test:vitest'), Locator.attr('data-shimmer', ''))).toExist()
       s.expect(Locator.attr('data-work-item', 'host:test:vitest')).toHaveAttribute('data-tip', 'vitest run')
       s.click(Locator.attr('data-work-item', 'host:test:vitest')).emitted(IslandEvents.OpenPanel({ kind: 'host', params: {} }))
-      s.click(Locator.attr('data-work-item', 'subagent:r1')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-1' } }))
       s.click(Locator.attr('data-work-item', 'job:c1')).emitted(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'c1' } }))
       s.click(Locator.attr('data-work-item', 'run:tests-1')).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'tests-1' } }))
       s.subscription('tick', LiveWorkMessage.Ticked({ now: 126_000 }))
@@ -230,5 +237,41 @@ describe('the Working row', () => {
       assert.notInclude([...s.subscriptions], Subscription.keyOf('work', ['t1', 'r1', '1000']))
       s.expect(Locator.attr('data-part', 'turn-work')).toBeAbsent()
     }),
+  )
+
+  /**
+   * Owner 2026-12-17: the turn live view read five operations every 2 s while a turn ran (runs.list alone 570 calls a
+   * minute). It now reads once, then again when a run of the thread or a tool call changes, and host processes on a slow tick.
+   */
+  it.effect('reads the running work again when a run changes, not on a timer', () =>
+    Effect.gen(function* () {
+      const kernel = yield* SceneKernel.make({
+        scene: 'live-work-run-changed',
+        fixtures: [
+          {
+            operation: 'runs.watch',
+            reply: {
+              ok: true,
+              output: { cursor: 7, runId: 'run-2', at: 1_000, event: { _tag: 'Lifecycle', state: 'running', reason: null, pendingApproval: null } },
+            },
+          },
+        ],
+      })
+      let runReads = 0
+      const client: typeof kernel.client = {
+        ...kernel.client,
+        invokeById: (operation, input, options) => {
+          if (operation === 'runs.list') runReads += 1
+          return kernel.client.invokeById(operation, input, options)
+        },
+      }
+      yield* Stream.runDrain(workWatch(['t1', 'run-1', '1000'])).pipe(Effect.provideService(KernelClient, KernelClient.of(client)), Effect.forkScoped)
+      // The watch arms its debounce on its own fiber: let it run before the clock moves.
+      yield* Effect.forEach(Array.from({ length: 50 }), () => Effect.yieldNow, { discard: true })
+      yield* TestClock.adjust('1 second')
+      assert.strictEqual(runReads, 2)
+      yield* TestClock.adjust('10 seconds')
+      assert.strictEqual(runReads, 2)
+    }).pipe(Effect.scoped),
   )
 })

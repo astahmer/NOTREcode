@@ -21,9 +21,11 @@ const Picked = Schema.Struct({
 })
 const Frame = Schema.Struct({ frame: Schema.Struct({ overlays: Schema.Array(Schema.Struct({ id: Schema.String })) }) })
 
+/** Every session compiles its own dev server cold: on a loaded fleet host the first load took past the 60 s default. */
+const coldLoad = { navigationTimeout: 120_000 }
+
 /** The control a person points at: the rail's Settings on a wide screen, the Menu button on a phone. Both open something when pressed. */
-const targetOf = (page: Page, viewport: Viewport): Locator =>
-  viewport === desktop ? page.locator('#open-settings').first() : page.getByRole('button', { name: 'Menu', exact: true })
+const targetOf = (page: Page, viewport: Viewport): Locator => (viewport === desktop ? page.locator('#open-settings').first() : page.locator('#open-sidebar'))
 
 /**
  * Point at UI, end to end (plans/work/visual-editing.md V4): an agent calls `page.pick` on the owner's only paired tab
@@ -43,7 +45,7 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           for (const viewport of [desktop, phone]) {
-            const page = yield* open(viewport)
+            const page = yield* open(viewport, coldLoad)
             const { call, request, pairing } = yield* pairedTools(page, viewport)
             const target = targetOf(page, viewport)
             yield* Effect.promise(() => target.waitFor({ state: 'visible', timeout: 20_000 }))
@@ -85,8 +87,8 @@ describe('webmcp: page.pick returns the file of the element a person clicked', (
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and one Chromium, two viewports, each waiting on one person's click.
-      180_000,
+      // Justified: one dev process and one Chromium, two viewports, each waiting on one person's click. Its first load waits out a cold dev server.
+      240_000,
     )
   })
 })

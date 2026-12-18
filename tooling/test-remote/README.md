@@ -55,7 +55,8 @@ By default a run plans one shard per worker **slot**; `--shards N` plans many sm
 them to about 15 minutes of wall each from recorded durations (a Vitest results.json or `path<TAB>ms` lines), the file
 count when none are recorded. Shards are pulled from one shared work queue as worker slots free up, so a busy host takes
 fewer; `worker.sh` answers `[remote] busy` (exit 75) instead of waiting when `NOTRECODE_TEST_REMOTE_TRY_SLOT=1` and its
-host has no free slot. Each shard's wall starts at the `[remote] started` line `worker.sh` writes once it holds its slot
+host has no free slot, or while its lander holds its landing lock (`/tmp/land-git.lock`, `NOTRECODE_TEST_REMOTE_LANDER_LOCK`
+in tests): a gating host takes no run from anyone. Each shard's wall starts at the `[remote] started` line `worker.sh` writes once it holds its slot
 lock, never when the run was queued: a shard that spent 31 minutes waiting behind another on its host used to spend its
 whole wall waiting. A wall or host failure is retried once on another worker. With `--state <file>`, the run writes the
 partial result (reds of finished shards, shards not run) and the next tick runs only the missing shards. The worker's

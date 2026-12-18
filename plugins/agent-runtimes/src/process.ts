@@ -1,4 +1,5 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
@@ -73,7 +74,7 @@ export interface KeeperOptions {
 }
 
 /**
- * A turn on a warm session: the thread it belongs to (with the account and the CLI's arguments, its identity), each
+ * A turn on a warm session: the thread it belongs to (with the CLI's arguments, its identity), each
  * pending message as its own line named by its id, and the session's limits.
  */
 interface WarmSession {
@@ -98,6 +99,11 @@ interface WarmSession {
   readonly onStart?: ((at: WarmStart) => Effect.Effect<void>) | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
+  /**
+   * The live session runs on `account`, not the one this turn leased: true when that account may still take the turn
+   * (it then runs there, and its usage is counted there), false when the session must make way for a fresh one.
+   */
+  readonly adopt?: ((account: string | null) => Effect.Effect<boolean>) | undefined
 }
 
 interface WarmStart {
@@ -489,7 +495,7 @@ export const runExternalProcess = <E>(
               if (replay) return
               const cut = () =>
                 new ExternalAgentFailure({
-                  message: `delivery uncertain: the ${request.binary} that asked about ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
+                  message: `${deliveryUncertain}: the ${request.binary} that asked about ${asked.value.tool} ended before the answer reached it, so the turn was cut short`,
                   hint:
                     request.freshTurnHint ??
                     'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
@@ -650,7 +656,7 @@ export const runExternalProcess = <E>(
         Effect.gen(function* () {
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
           for (const line of spool.lines) yield* keptLine({ ...line, replay: line.seq <= spool.acked })
-          if (spool.exit === null) return { exitCode: null, signal: 'delivery uncertain: the keeper ended before its CLI did, so the turn may be cut short' }
+          if (spool.exit === null) return { exitCode: null, signal: `${deliveryUncertain}: the keeper ended before its CLI did, so the turn may be cut short` }
           yield* Ref.update(stderr, lines => [...lines, ...(spool.exit?.stderr ?? '').split('\n').filter(each => each !== '')].slice(-stderrLines))
 
           return { exitCode: spool.exit.exitCode, signal: spool.exit.signal }
@@ -668,9 +674,7 @@ export const runExternalProcess = <E>(
           const keeperId =
             session === undefined
               ? keeper.runId
-              : (session.resume?.keeperId ??
-                wake?.keeperId ??
-                ClaudeSessions.keeperIdOf({ threadId: session.threadId, account: keeper.account, args: [...request.extraArgs, ...args] }))
+              : (session.resume?.keeperId ?? wake?.keeperId ?? ClaudeSessions.keeperIdOf({ threadId: session.threadId, args: [...request.extraArgs, ...args] }))
           if (wake !== undefined && ClaudeSessions.liveBusy(keeperId, wake.armedBy)) {
             // A live turn of the thread already reads this session: the wake folds into it instead of attaching beside it.
             yield* Ref.set(sawResult, true)
@@ -680,10 +684,24 @@ export const runExternalProcess = <E>(
           const fold = wake === undefined ? undefined : ClaudeSessions.wakeFold(keeperId)
           if (fold !== undefined) yield* Effect.addFinalizer(() => Effect.sync(fold.end))
           if (session !== undefined && wake === undefined) ClaudeSessions.foldWakes(keeperId)
-          const warm = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          const found = session === undefined ? Option.none<KeeperRecord>() : yield* KeeperClient.find({ home: keeper.home, runId: keeperId })
+          // The live session runs on another account than this turn leased: it takes the turn while that account still
+          // may; a refused, spent or disabled one is stopped, so the fresh session on the leased account is the only one.
+          const replaced =
+            Option.isSome(found) &&
+            wake === undefined &&
+            session?.resume === undefined &&
+            session?.adopt !== undefined &&
+            found.value.account !== keeper.account &&
+            !(yield* session.adopt(found.value.account))
+          if (replaced) {
+            yield* KeeperClient.stop(found.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
+            yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
+          }
+          const warm = replaced ? Option.none<KeeperRecord>() : found
           // A wake turn reads a session that still runs: one that ended took its late output with it (S11 keeps it).
           if (wake !== undefined && Option.isNone(warm))
-            return { exitCode: null, signal: 'delivery uncertain: the warm session ended before its background work reported' }
+            return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }
           /** The keeper line this turn read last: where a background task's late output starts. */
           let lastSeq = wake?.after ?? session?.resume?.after ?? 0
           const resume = session?.resume
@@ -700,7 +718,7 @@ export const runExternalProcess = <E>(
               answeredAll = yield* tracker.observe(line.text)
               if (answeredAll) break
             }
-            if (!answeredAll) return { exitCode: null, signal: 'delivery uncertain: the warm session and its keeper ended before this turn was answered' }
+            if (!answeredAll) return { exitCode: null, signal: `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered` }
             // The session is gone: its spool served the one turn it was answering.
             yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
             return { exitCode: 0, signal: null }
@@ -781,6 +799,9 @@ export const runExternalProcess = <E>(
           KeeperTurns.hold({ keeperId, runId: keeper.runId, session: session !== undefined })
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
+          // `onAttached` registers the CLI's kill, which closes over these options and, through `authorize`, over the
+          // turn's whole history: kept past the turn, every turn's history stayed alive.
+          yield* Effect.addFinalizer(() => Effect.sync(request.unregister))
           // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
           // connection's own scope, before that scope closes the socket: a Kill written after it is never delivered.
           /** Set when a wake turn leaves its CLI unanswered on purpose: the warm session keeps running for the next turn. */
@@ -834,14 +855,19 @@ export const runExternalProcess = <E>(
                 Ref.set(kill, attached.kill),
                 Effect.sync(() => request.register({ kill: attached.kill, pid: attached.childPid, kept: true })),
               ),
-            // A warm session's lines are this turn's from `after` on: none of them was applied by another server (S11 adds that).
+            // A warm session's lines are this turn's from `after` on, except, for a wake turn, the ones a turn of this server
+            // read since its watcher was armed: that turn posted them and recorded their usage (thread ae2be877, 2026-12-17).
             onLine:
               session === undefined
                 ? keptLine
                 : line =>
                     Effect.suspend(() => {
+                      const readByAnother = wake === undefined ? undefined : ClaudeSessions.lastRead({ keeperId, token: record.token })
                       readLine(line.seq)
-                      return keptLine({ ...line, replay: false }, unread !== undefined && line.seq <= printedBefore)
+                      return keptLine(
+                        { ...line, replay: readByAnother !== undefined && line.seq <= readByAnother },
+                        unread !== undefined && line.seq <= printedBefore,
+                      )
                     }),
           }).pipe(
             Effect.onExit(exit => (Exit.isSuccess(exit) ? Effect.void : stopUnlessHandedOver)),

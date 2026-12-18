@@ -615,8 +615,7 @@ const styles = {
     paddingBlock: 1,
     paddingInline: 0.5,
     backgroundColor: 'bg-sidebar',
-    overflowY: 'auto',
-    scrollbarWidth: 'none',
+    overflow: 'hidden',
     '&[data-side="left"]': { borderRightWidth: '1px', borderRightStyle: 'solid', borderRightColor: 'border' },
     '&[data-side="right"]': { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border' },
     // A drag over any of it: the whole rail takes the drop (its insertion line says where), as VS Code's activity bar.
@@ -626,6 +625,8 @@ const styles = {
   // Under a rail head (the host's projects): the free room, so the views, launchers and + sit just above the foot
   // (owner, 2026-12-18). It shrinks to nothing when the rail is full; a rail without a head has none.
   railSpacer: css.class({ flex: '1 1 0px', minHeight: 0 }),
+  // A crowded rail scrolls its views alone: the foot (settings, notifications) stays in view, as VS Code's activity bar.
+  railScroll: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '0 1 auto', minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }),
   railItem: css.class({
     position: 'relative',
     display: 'flex',
@@ -691,6 +692,7 @@ const styles = {
     flexDirection: 'column',
     alignItems: 'stretch',
     gap: 0.25,
+    flex: 'none',
     marginTop: 'auto',
     paddingTop: 1,
     borderRadius: 'md',
@@ -1041,10 +1043,13 @@ const appleKeys = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.us
 
 const isJson = Schema.is(Schema.Json)
 
+/** A mixed pill's dots, failures first. */
+const toneRank = { danger: 0, accent: 1, success: 2 } as const
+
 /** A count to draw on a panel's tab and rail item, in its tone. */
 export interface BadgeCount {
   readonly count: number
-  readonly tone: 'accent' | 'danger'
+  readonly tone: 'accent' | 'danger' | 'success'
 }
 
 /** One node the layout draws or is given: an element, a component, text, or nothing. */
@@ -1081,8 +1086,19 @@ const actionBudget = { title: 3, dock: 2, phone: 2 } as const
 
 /** What the shell gives the layout view (`ViewInputs` on Foldkit), typed for Effect UI; `wrap` lifts the layout's messages. */
 export interface LayoutViewInputs<M, RV = never> {
-  /** `status`: draw the layout's status bar items (the layout chip) instead of the layout, for the host's status bar. */
-  readonly part?: 'status'
+  /**
+   * `status`: draw the layout's status bar items (the layout chip) instead of the layout, for the host's status bar.
+   * `phone-more`: draw a phone's search, open panels and the rail's views inline, and `phone-more-views` the views to add
+   * and Organize rail… (the rail's + sheet's rows, split), for the host's More sheet, when it draws its own bottom bar
+   * instead of the switcher (`phoneSwitcher: false`); the host puts its own rows between the two.
+   */
+  readonly part?: 'status' | 'phone-more' | 'phone-more-views'
+  /**
+   * Whether a phone draws the strip of open panels above the shown one (default true). A host with its own phone
+   * navigation (a bottom bar and a More sheet drawing `part: 'phone-more'`) turns it off, as Slack's and Linear's phone
+   * apps show one screen under a header and list the rest elsewhere.
+   */
+  readonly phoneSwitcher?: boolean
   /** The shown panel's own actions, from its kind; none draws nothing. */
   readonly panelActions?: (panel: Panel) => ReadonlyArray<PanelHeaderAction<M>>
   readonly wrap: (message: LayoutMessage) => M
@@ -1863,7 +1879,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const menuKey = `menu:${group.id}`
       const tabsKey = `tabs:${group.id}`
       const open = model.menu
-      const kinds = registry.kinds()
+      const railPopoversLoaded = loadedPopovers(model)
       const items: ReadonlyArray<Out> =
         open === menuKey
           ? [
@@ -1880,19 +1896,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     icon: restores ? 'restore' : item.action,
                   })
                 }),
-              // Every registered kind, plugins' included: the "new tab" chooser lives in the group's menu.
-              ...kinds.map(kind =>
-                h.button
-                  .attr('type', 'button')
-                  .attr('role', 'menuitem')
-                  .class(styles.menuItem, kind === kinds[0] && styles.menuSeparated)
-                  .attr('data-wb-open-kind', kind.id)
-                  .on('click', wrap(LayoutMessage.OpenedPanel({ kind: kind.id, params: {}, to: { _tag: 'Center', group: group.id } })))
-                  .children(
-                    kind.icon !== undefined && h.span.class(styles.icon).attr('aria-hidden', 'true').children(h.span.class(kind.icon)),
-                    `New ${kind.title}`,
-                  ),
-              ),
+              h.div.class(styles.menuSeparated),
+              // The views load with the rail popovers' chunk: a page whose group menu nobody opens carries none of them.
+              ...(railPopoversLoaded === undefined
+                ? [h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))]
+                : railPopoversLoaded.groupViews(popoverInputs, { group: group.id, threadId: inputs.focusedThreadId })),
               ...presetItems({ separated: true }),
             ]
           : open === tabsKey
@@ -1990,7 +1998,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .attr('data-maximized', placement.maximized === true ? '' : undefined)
         .attr('aria-label', panel === undefined ? 'Empty group' : `${titleOf(panel)} group`)
-        .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
           (floating === undefined
             ? header
@@ -2298,7 +2305,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       if (only === undefined) return null
       const pill = h.span.class(CountBadge.pill, styles.railBadge).attr('data-wb-badge', folder.id)
       if (counts.length === 1) return pill.attr('data-tone', only.tone).children(CountBadge.text(count))
-      const tones = counts.map(badge => badge.tone).toSorted((a, b) => (a === b ? 0 : a === 'danger' ? -1 : 1))
+      const tones = counts.map(badge => badge.tone).toSorted((a, b) => toneRank[a] - toneRank[b])
       return pill
         .attr('data-mixed', '')
         .attr('aria-label', `${count} in ${counts.length} views`)
@@ -2352,6 +2359,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         chevron: glyphs.tabs,
         folderStack: styles.folderStack,
         folderMini: styles.folderMini,
+        iconButton: styles.iconButton,
+        close: glyphs.close,
       },
     }
 
@@ -2541,7 +2550,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-dock-pane', options.top ? 'top' : 'bottom')
         .attr('data-active-group', String(model.layout.active === group.id))
         .attr('aria-label', `${title} sidebar`)
-        .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
           h.div
             .class(styles.dockHeader)
@@ -2689,26 +2697,31 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(
           head,
           head !== null && h.div.class(styles.railSpacer).attr('data-wb-rail-spacer', side).attr('aria-hidden', 'true'),
-          ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div
-            .attr('role', 'tablist')
-            .class(styles.railItems)
-            .attr('aria-orientation', 'vertical')
-            .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
-            .attr('data-wb-rail-group', group?.id)
-            .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
+            .class(styles.railScroll)
+            .attr('data-wb-rail-scroll', side)
             .children(
-              group === undefined
-                ? []
-                : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
-                    if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
-                    const panel = drawable(entry.panel)
-                    return panel === undefined ? [] : [railItem(side, group, panel)]
-                  }),
+              ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
+              h.div
+                .attr('role', 'tablist')
+                .class(styles.railItems)
+                .attr('aria-orientation', 'vertical')
+                .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
+                .attr('data-wb-rail-group', group?.id)
+                .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
+                .children(
+                  group === undefined
+                    ? []
+                    : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
+                        if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
+                        const panel = drawable(entry.panel)
+                        return panel === undefined ? [] : [railItem(side, group, panel)]
+                      }),
+                ),
+              ...(dock.stack?.edge === 'top' ? [] : stackedItems),
+              railTopZone(side),
+              group !== undefined && railAddButton(side),
             ),
-          ...(dock.stack?.edge === 'top' ? [] : stackedItems),
-          railTopZone(side),
-          group !== undefined && railAddButton(side),
           !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
       const beside = inputs.railBeside?.(side) ?? null
@@ -2806,7 +2819,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const folded = inputs.phoneFolds?.(current) === true
       // A folded switcher on a bar that names its panel keeps More panels alone: no strip, and the title takes its room.
       const strip = inputs.phoneStrip?.(current) ?? true
-      const switcher = !(panels.length < 2 && lead === null)
+      // A host with its own phone navigation (the shell's bottom bar) draws no switcher.
+      const switcher = inputs.phoneSwitcher !== false && !(panels.length < 2 && lead === null)
       // The room a folded switcher takes from the bar it sits on: its tab and x (84), its 4 px gap and More panels (44),
       // its 4 px inset, and the row's 4 px gap; 52 px when only More panels stays. A bar no switcher folds onto keeps none.
       const barRoom = !switcher || !folded ? '8px' : strip ? '136px' : '52px'
@@ -2948,6 +2962,23 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       )
     }
 
+    /**
+     * A phone's More sheet body (`part: 'phone-more'`): the panels open in the main area, each with its close, then the
+     * rail's + sheet inline (search, the rail's views, hidden ones, views to add, Organize rail…). Slack's You tab and
+     * GitHub's Home list every destination on one scrolling page; the rail's own rows keep one list of views (rule 15).
+     */
+    const phoneMoreView = (only: 'head' | 'tail') => {
+      // Its rows live in the rail popovers' chunk, fetched when the sheet first opens, so a page's boot carries none.
+      const popovers = loadedPopovers(model)
+      // Keyed: the host's sheet redraws around it as the plugins register, and a replaced placeholder drops its fetch.
+      if (popovers === undefined)
+        return h.span
+          .key(`phone-more-${only}-loading`)
+          .attr('aria-busy', 'true')
+          .onMount(ShowRailPopovers().pipe(Mount.map(wrap)))
+      return popovers.phoneMore(popoverInputs, { only, newTab: inputs.newTab !== false })
+    }
+
     /** Zen mode: one panel alone, the layout untouched behind it, a bar with a 44 px way out above it. */
     const zenView = (panel: Panel) =>
       h.section
@@ -3014,6 +3045,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     if (inputs.slot !== undefined) return slotView(inputs.slot)
     if (inputs.part === 'status') return statusView()
+    if (inputs.part === 'phone-more') return phoneMoreView('head')
+    if (inputs.part === 'phone-more-views') return phoneMoreView('tail')
     // Until the saved layout answers, the default arrangement would draw and then be swapped for the restored one: a
     // refresh paints the layout once, from the restored document, onto an empty root.
     if (!model.restored) return h.section

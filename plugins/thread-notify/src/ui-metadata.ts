@@ -14,6 +14,7 @@ export const subscriptionsPanel = {
   plugin: 'thread-notify',
   id: 'subscriptions',
   title: 'Subscriptions',
+  category: 'people',
   description: 'Which threads hear a thread finish.',
   icon: 'now',
   multiple: true,

@@ -121,7 +121,7 @@ const commandFor = Effect.fn('command for')(function* (options: {
     reason: `it is not granted network access and this host cannot take it away: ${denial.reason}`,
     hint:
       denial.hint ??
-      `Grant it the network (notre plugins enable ${options.plugin} --grant net), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
+      `Grant it the network (notre plugins enable ${options.plugin} --grant net), run it in-process instead (notre plugins enable ${options.plugin} --grant trusted), install the platform's sandbox (sandbox-exec on macOS, unshare on Linux) or set plugins.isolationNetwork.denyWrapper to a command prefix that denies the network; to run such plugins with the network anyway, set plugins.isolationNetwork.allowUnenforced to true.`,
   })
 })
 

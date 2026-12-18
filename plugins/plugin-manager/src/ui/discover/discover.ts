@@ -811,6 +811,7 @@ const styles = {
   }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2.5, minWidth: 0 }),
   groupTitle: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
+  search: css.class({ maxWidth: 'none' }),
   // The toolbar end: the Display options sit inline right of the search when the pane has room, and fold into the
   // Display button's popover only in a narrow pane (a sidebar, a stacked half, a phone).
   displayAnchor: css.class({
@@ -837,19 +838,6 @@ const styles = {
     alignItems: 'center',
     gap: 1.5,
     minWidth: 0,
-    width: '320px',
-    maxHeight: 'calc(100dvh - 120px)',
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    boxSizing: 'border-box',
-    padding: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-    fontSize: 'sm',
     '@container (inline-size < 60rem)': {
       position: 'absolute',
       top: 'calc(100% + 4px)',
@@ -859,6 +847,9 @@ const styles = {
       alignItems: 'stretch',
       gap: 1.5,
       width: '320px',
+      maxHeight: 'calc(100dvh - 120px)',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
       boxSizing: 'border-box',
       padding: 1.5,
       borderWidth: '1px',
@@ -1770,7 +1761,7 @@ const listView = (h: Html.H<DiscoverMessage>, model: DiscoverModel) => {
     h.div.class(panelClasses.toolbar).children(
       h.label.class(srOnly).attr('for', 'discover-search').children('Search plugins'),
       h.input
-        .class(panelClasses.search)
+        .class(panelClasses.search, styles.search)
         .attr('id', 'discover-search')
         .attr('type', 'search')
         .attr('data-page-search', '')

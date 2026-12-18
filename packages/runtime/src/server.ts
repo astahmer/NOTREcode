@@ -124,9 +124,10 @@ interface Live {
   /**
    * Every id this server serves a non-owner credential, `@tools` included: the grant handed to the kernel with each
    * call, so an operation that starts work on the owner's behalf (`runs.start`) can refuse what the caller was not
-   * granted. `server.expose` stays this set's ceiling.
+   * granted. `server.expose` stays this set's ceiling. One set for the server's life, refilled in place: an open
+   * connection holds it as its grant and ceiling, so a plugin enabled or disabled later widens or narrows it at once.
    */
-  granted: ReadonlySet<string>
+  readonly granted: Set<string>
   /** The installation owner's credential, when `notre serve` minted one on a loopback or tailnet bind: it is served every operation. */
   owner: OwnerAuthority | undefined
   routes: ReadonlyArray<MountedRoute>
@@ -222,6 +223,10 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     web: undefined,
     local: undefined,
     localMode: 'sign-in',
+  }
+  const grant = (next: ReadonlySet<string>) => {
+    live.granted.clear()
+    for (const id of next) live.granted.add(id)
   }
   // One per process: two tabs share it, and a restart hands the page a new one on its next load.
   const localToken = LocalSignIn.mintToken()
@@ -389,7 +394,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.tap(ids =>
       Effect.sync(() => {
         live.exposedTools = ids
-        live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids, admin: live.admin })
+        grant(grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids, admin: live.admin }))
       }),
     ),
     Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),
@@ -398,11 +403,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   // Each generation re-reads the audiences its operations declare: a plugin enabled, disabled or reloaded changes them.
   const refreshAudiences = Effect.map(options.kernel.operations, operations => {
     Object.assign(live, audiencesOf({ entries: live.entries, operations }))
-    live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: live.exposedTools, admin: live.admin })
+    grant(grantOf({ expose: live.expose, tools: live.tools, exposedTools: live.exposedTools, admin: live.admin }))
   })
 
   const first = yield* prepare(options)
-  Object.assign(live, first)
+  Object.assign(live, { ...first, granted: live.granted })
+  grant(first.granted)
   if (first.tools) yield* refreshTools
   yield* Effect.forkIn(
     Stream.runForEach(options.kernel.generations, () => Effect.andThen(refreshAudiences, live.tools ? refreshTools : Effect.void)),
@@ -438,7 +444,8 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
           const rebound = running.host !== settings.config.server.host || running.port !== settings.config.server.port
           // Make before break: the new address listens before the old one stops accepting.
           const fresh = rebound ? yield* bind(settings.config, next.web) : running
-          Object.assign(live, next)
+          Object.assign(live, { ...next, granted: live.granted })
+          grant(next.granted)
           if (rebound) {
             yield* Ref.set(current, fresh)
             yield* Effect.forkIn(Scope.close(running.scope, Exit.void), runtimeScope)

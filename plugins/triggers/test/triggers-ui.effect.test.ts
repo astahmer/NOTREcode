@@ -2,9 +2,10 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Fire, Trigger } from '../src/contracts.ts'
+import type { Fire, ListedTrigger } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskConfirm, LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { AskConfirm, LoadHistory, LoadThreadTitles, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps, triggersUrl } from '../src/ui/triggers.ts'
 import Island, { Triggers } from '../src/ui/triggers.ts'
 import { TriggersConfig } from '../src/settings.ts'
 import * as triggersUi from '../src/ui-metadata.ts'
@@ -15,7 +16,10 @@ import * as triggersUi from '../src/ui-metadata.ts'
  * stay exactly as it was.
  */
 
-const wait = (over: Partial<Trigger> = {}): Trigger => ({
+/** When the list was read: the rows count their `in 17m` and `2h ago` from it. */
+const now = 1_700_200_000_000
+
+const wait = (over: Partial<ListedTrigger> = {}): ListedTrigger => ({
   id: 't-wait',
   name: 'wake in 30 minutes',
   source: { type: 'timer', config: { after: '30m' } },
@@ -34,10 +38,13 @@ const wait = (over: Partial<Trigger> = {}): Trigger => ({
   summary: 'in 30 minutes',
   fires: 0,
   lastFiredAt: null,
+  title: 'check the deploy',
+  nextAt: now + 17 * 60_000,
+  nextText: 'in 17m',
   ...over,
 })
 
-const nightly = (over: Partial<Trigger> = {}): Trigger => ({
+const nightly = (over: Partial<ListedTrigger> = {}): ListedTrigger => ({
   ...wait(),
   id: 't-nightly',
   name: 'nightly check',
@@ -48,6 +55,9 @@ const nightly = (over: Partial<Trigger> = {}): Trigger => ({
   summary: 'every day at 03:00',
   fires: 4,
   lastFiredAt: 1_700_100_000_000,
+  title: 'nightly check',
+  nextAt: now + 5 * 3_600_000,
+  nextText: 'in 5h',
   ...over,
 })
 
@@ -65,26 +75,35 @@ const fire = (over: Partial<Fire> = {}): Fire => ({
   ...over,
 })
 
-const twoTriggers = TriggersMessage.Loaded({ triggers: [wait(), nightly()] })
+const twoTriggers = TriggersMessage.Loaded({ triggers: [wait(), nightly()], now })
+
+/** What `threads.get` answered for the thread the wake acts in. */
+const titled = TriggersMessage.ReadThreadTitles({ titles: { t1: 'Fix login redirect' } })
 
 const row = (id: string) => Locator.attr('data-trigger', id)
+const group = (slot: string) => Locator.attr('data-trigger-group', slot)
 
 describe('Triggers on Effect UI', () => {
-  it.effect('scene: two triggers are listed with their source and state, and switching one off asks the one confirmation', () =>
+  it.effect('scene: two triggers are listed with what they do, who for and when, and switching one off asks the one confirmation', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
-        .expect(row('t-wait'))
-        .toExist()
+        .resolve(LoadThreadTitles, titled)
         .expect(row('t-wait'))
         .toHaveAttribute('data-trigger-enabled', 'on')
+        .expect(Locator.attr('data-trigger-title', 't-wait'))
+        .toHaveText('check the deploy')
+        // The thread it wakes by its title, never its id; then the source's own words.
         .expect(Locator.attr('data-trigger-summary', 't-wait'))
-        .toHaveText('in 30 minutes')
-        .expect(row('t-nightly'))
-        .toHaveAttribute('data-trigger-enabled', 'on')
+        .toHaveText('Fix login redirect · in 30 minutes')
+        .expect(Locator.attr('data-trigger-when', 't-wait'))
+        .toHaveText('in 17m')
         .expect(Locator.attr('data-trigger-summary', 't-nightly'))
-        .toHaveText('every day at 03:00')
-        // The switch asks a person in the page dialog first: nothing is disabled by one click, and a no changes nothing.
+        .toHaveText('Runs project-check · every day at 03:00 · 4 fires')
+        // The switch sits in the opened row, and asks a person in the page dialog first: a no changes nothing.
+        .click(Locator.attr('data-trigger-history', 't-nightly'))
+        .resolve(triggersUrl.writing, undefined)
+        .resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-nightly', fires: [] }))
         .click(Locator.attr('data-trigger-toggle', 't-nightly'))
         .expectExact(
           AskConfirm.make({
@@ -96,34 +115,129 @@ describe('Triggers on Effect UI', () => {
         )
         .resolve(AskConfirm, TriggersMessage.Cancelled())
         .expectNone()
-        .click(Locator.attr('data-trigger-toggle', 't-wait'))
-        .resolve(AskConfirm, TriggersMessage.Confirmed())
-        .expectExact(SetEnabled.make({ id: 't-wait', enabled: false }))
-        .resolve(SetEnabled, TriggersMessage.Switched({ trigger: wait({ enabled: false }) }))
     }),
   )
 
-  it.effect('scene: a confirmed switch disables that trigger alone, and the row says so', () =>
+  it.effect('scene: a confirmed switch disables that trigger alone, moves it to Off, and the row says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
+        .resolve(LoadThreadTitles, titled)
+        .click(Locator.attr('data-trigger-history', 't-wait'))
+        .resolve(triggersUrl.writing, undefined)
+        .resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
         .click(Locator.attr('data-trigger-toggle', 't-wait'))
         .resolve(AskConfirm, TriggersMessage.Confirmed())
         .expectExact(SetEnabled.make({ id: 't-wait', enabled: false }))
         .resolve(SetEnabled, TriggersMessage.Switched({ trigger: wait({ enabled: false, updatedAt: 1_700_000_500_000 }) }))
-        .expect(row('t-wait'))
+        // The list is read again for the next fire the switch moved.
+        .expectExact(LoadTriggers.make({}))
+        .expect(Locator.inside(group('off'), row('t-wait')))
         .toHaveAttribute('data-trigger-enabled', 'off')
-        .expect(row('t-nightly'))
+        .expect(Locator.inside(group('scheduled'), row('t-nightly')))
         .toHaveAttribute('data-trigger-enabled', 'on')
         .expect(Locator.attr('id', 'triggers-notice'))
         .toHaveText('Disabled wake in 30 minutes. It keeps its history.')
+        .resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [wait({ enabled: false, nextAt: null, nextText: null }), nightly()], now }))
         // Enabling it again is the same switch, the other way: one confirmation, the same command with `enabled: true`.
         .click(Locator.attr('data-trigger-toggle', 't-wait'))
         .resolve(AskConfirm, TriggersMessage.Confirmed())
         .expectExact(SetEnabled.make({ id: 't-wait', enabled: true }))
         .resolve(SetEnabled, TriggersMessage.Switched({ trigger: wait({ updatedAt: 1_700_000_600_000 }) }))
-        .expect(row('t-wait'))
+        .resolve(LoadTriggers, twoTriggers)
+        .expect(Locator.inside(group('scheduled'), row('t-wait')))
         .toHaveAttribute('data-trigger-enabled', 'on')
+    }),
+  )
+
+  it.effect('scene: the agenda: live triggers by next fire, then waits, then off; spent one-shots fold under their thread', () =>
+    Effect.gen(function* () {
+      const spent = (id: string, lastFiredAt: number, threadId: string) =>
+        wait({ id, title: `spent ${id}`, enabled: false, fires: 1, lastFiredAt, nextAt: null, nextText: null, action: { _tag: 'Wake', threadId } })
+      const agenda = TriggersMessage.Loaded({
+        now,
+        triggers: [
+          nightly(),
+          wait(),
+          wait({
+            id: 't-pr',
+            title: 'review PR #12',
+            source: { type: 'github.pr', config: {} },
+            summary: 'PR #12',
+            once: false,
+            nextAt: null,
+            nextText: null,
+            createdAt: now - 2 * 3_600_000,
+          }),
+          spent('s1', now - 3_600_000, 't1'),
+          spent('s2', now - 7_200_000, 't1'),
+          spent('s3', now - 60_000, 't2'),
+        ],
+      })
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
+      s.resolve(LoadTriggers, agenda)
+        .expectExact(LoadThreadTitles.make({ ids: ['t1', 't2'] }))
+        .resolve(LoadThreadTitles, TriggersMessage.ReadThreadTitles({ titles: { t1: 'Fix login redirect', t2: 'Ship docs' } }))
+        .expect(Locator.attr('data-trigger-view', 'live'))
+        .toHaveText('Live 3')
+        .expect(Locator.attr('data-trigger-view', 'spent'))
+        .toHaveText('Spent 3')
+        // A fired one-shot is history: it never sits among the triggers that will still fire.
+        .expect(row('s1'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-trigger-when', 't-pr'))
+        .toHaveText('waiting 2h')
+      // The sooner fire first, whatever order the list came in.
+      assert.deepStrictEqual(
+        s.all(Locator.inside(group('scheduled'), Locator.attr('data-trigger'))).map(node => node.attrs?.['data-trigger']),
+        ['t-wait', 't-nightly'],
+      )
+      assert.deepStrictEqual(
+        s.all(Locator.inside(group('waiting'), Locator.attr('data-trigger'))).map(node => node.attrs?.['data-trigger']),
+        ['t-pr'],
+      )
+
+      s.click(Locator.attr('data-trigger-view', 'spent'))
+        .resolve(triggersUrl.writing, undefined)
+        // Folded by thread, the thread that fired last first, each saying how many and when.
+        .expect(Locator.attr('data-spent-fold', 't2'))
+        .toHaveText('Ship docs · 1last 1m ago')
+        .expect(Locator.attr('data-spent-fold', 't1'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .expect(row('s1'))
+        .toBeAbsent()
+        .click(Locator.attr('data-spent-fold', 't1'))
+        .expect(Locator.attr('data-trigger-when', 's1'))
+        .toHaveText('fired 1h ago')
+      assert.deepStrictEqual(
+        s.all(Locator.attr('data-spent-group')).map(node => node.attrs?.['data-spent-group']),
+        ['t2', 't1'],
+      )
+
+      // A search narrows every group, by title, source or thread.
+      s.click(Locator.attr('data-trigger-view', 'live'))
+        .resolve(triggersUrl.writing, undefined)
+        .type(Locator.attr('id', 'triggers-search'), 'deploy')
+        .resolve(triggersUrl.writing, undefined)
+        .expect(row('t-wait'))
+        .toExist()
+        .expect(row('t-nightly'))
+        .toBeAbsent()
+        .expect(row('t-pr'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: an opened row opens the thread its trigger wakes', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
+      s.resolve(LoadTriggers, twoTriggers)
+        .resolve(LoadThreadTitles, titled)
+        .click(Locator.attr('data-trigger-history', 't-wait'))
+        .resolve(triggersUrl.writing, undefined)
+        .resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
+        .click(Locator.attr('data-trigger-thread', 't1'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }))
     }),
   )
 
@@ -131,6 +245,7 @@ describe('Triggers on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
+        .resolve(LoadThreadTitles, titled)
         .click(Locator.attr('data-trigger-history', 't-wait'))
         .resolve(triggersUrl.writing, undefined)
         .expectExact(LoadHistory.make({ id: 't-wait' }))
@@ -163,7 +278,7 @@ describe('Triggers on Effect UI', () => {
     Effect.gen(function* () {
       const empty = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       empty
-        .resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
+        .resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [], now }))
         .expect(Locator.attr('id', 'triggers-empty'))
         .toHaveText('No trigger yet. Ask the agent to wake this thread on a timer, or add a project trigger file.')
 
@@ -183,6 +298,7 @@ describe('Triggers on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
+        .resolve(LoadThreadTitles, titled)
         .click(Locator.attr('data-trigger-history', 't-wait'))
         .resolve(triggersUrl.writing, undefined)
         .expectExact(LoadHistory.make({ id: 't-wait' }))
@@ -202,6 +318,7 @@ describe('Triggers on Effect UI', () => {
       const empty = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       empty
         .resolve(LoadTriggers, twoTriggers)
+        .resolve(LoadThreadTitles, titled)
         .click(Locator.attr('data-trigger-history', 't-wait'))
         .resolve(triggersUrl.writing, undefined)
         .expectExact(LoadHistory.make({ id: 't-wait' }))
@@ -218,20 +335,38 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
     assert.deepStrictEqual(triggersUi.triggersPanel.source, { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' })
     assert.deepStrictEqual(
       Object.keys(triggersUi),
-      ['remindCommand', 'runTriggerCommand', 'cancelTriggerCommand', 'threadRemindersItem', 'triggersPanel'],
+      [
+        'remindCommand',
+        'runTriggerCommand',
+        'cancelTriggerCommand',
+        'threadRemindersItem',
+        'threadAutomationsCard',
+        'threadAutomationsEntries',
+        'triggersPanel',
+        'triggerIdChip',
+        'triggerCodeChip',
+      ],
       'the triggers list is no Settings section any more',
     )
     assert.strictEqual(Island.component, Triggers)
   })
 
   it('exposes the trigger options as the built-in config, so Settings › Triggers lists that form', () => {
-    assert.deepStrictEqual(Object.keys(TriggersConfig.fields), ['maxDepth', 'reconcileIntervalMillis', 'restartDelayMillis', 'supervise', 'webhooks'])
+    assert.deepStrictEqual(Object.keys(TriggersConfig.fields), [
+      'maxDepth',
+      'reconcileIntervalMillis',
+      'restartDelayMillis',
+      'supervise',
+      'threadAutomations',
+      'webhooks',
+    ])
   })
 
   it.effect('draws the shared panel page: the Triggers header above its list', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       s.resolve(LoadTriggers, twoTriggers)
+        .resolve(LoadThreadTitles, titled)
         .expect(Locator.attr('data-panel-header', ''))
         .toExist()
         .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Triggers')))
@@ -247,7 +382,7 @@ describe('the Triggers panel is the triggers plugin’s own panel, and Settings 
       const first = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       const second = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
       first.resolve(LoadTriggers, TriggersMessage.Failed({ message: 'boom' }))
-      second.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
+      second.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [], now }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('id', 'triggers-empty')).toBeAbsent()
       second.expect(Locator.attr('id', 'triggers-empty')).toExist().expect(HtmlLocator.role('alert')).toBeAbsent()
     }),

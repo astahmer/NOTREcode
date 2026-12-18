@@ -49,6 +49,8 @@ export const KeeperRecord = Schema.Struct({
   childPid: Schema.NullOr(Schema.Int),
   owner: Owner,
   account: Schema.NullOr(Schema.String),
+  /** A warm session's background tasks running now, and how many of them only poll (`BackgroundTasks`). */
+  background: Schema.optionalKey(Schema.Struct({ tasks: Schema.Int, polls: Schema.Int })),
 })
 export type KeeperRecord = typeof KeeperRecord.Type
 

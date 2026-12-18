@@ -159,6 +159,31 @@ describe('the thin clients’ import graph', () => {
   )
 
   /**
+   * A call the CLI sends to a server (`--remote`, or `ops run agent.run` routed to the installation's `notre serve`)
+   * resolves its address and token from the files on disk and posts it: the work runs there. Its modules used to reach
+   * `@notrecode/runtime` statically (the barrel's secret store and config loader, the core-profile boot in `caller.ts`, the
+   * contracts kernel in `ops.ts`), so a routed `ops run agent.run` resided at 150–168 MB for one HTTP request. Its two
+   * requests go through `node:http`: undici's `fetch` parses with WASM llhttp that TurboFan tiers up on the second
+   * request, +36 MB native against +12 MB for `node:http` (bare node, Apple M4, 2026-12-18).
+   */
+  it.effect(
+    'a call routed to a server loads no project runtime',
+    () =>
+      Effect.gen(function* () {
+        for (const file of ['on-server.ts', 'remote.ts', 'served.ts', 'caller.ts', 'commands/ops.ts']) {
+          const built = yield* bundle(`${import.meta.dirname}/../src/${file}`)
+          assert.isAbove(built.modules.length, 0, `${file} bundled no module`)
+          const pulled = built.modules.filter(id => /packages\/runtime\/src\/(?:index|builtins|profiles)\.ts$/u.test(id))
+          assert.deepStrictEqual(pulled, [], `${file} pulls a project runtime: find the import that reaches it`)
+          const fetchClient = built.modules.filter(id => id.endsWith('effect/dist/http/FetchHttpClient.js'))
+          assert.deepStrictEqual(fetchClient, [], `${file} posts through undici's fetch: use NodeHttpClient`)
+        }
+      }),
+    // Five rolldown builds of the routed call's modules.
+    120_000,
+  )
+
+  /**
    * The off-plugin guard runs before `notre help <group>`, `notre server status` and every hand-written command a plugin's
    * operations stand behind. It used to import `@notrecode/runtime` to read the built-in catalogue: about a hundred chunks
    * (every built-in's contracts and settings), 1 877 → 1 082 M instructions for `notre server status` once it reads the

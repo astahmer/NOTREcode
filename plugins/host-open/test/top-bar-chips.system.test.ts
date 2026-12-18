@@ -130,16 +130,16 @@ const railOffered = (page: Page) =>
 const openThread = (page: Page, viewport: Viewport, thread: string) =>
   Effect.gen(function* () {
     if (viewport.width < 768) {
-      // A phone shows one panel: the drawer's thread row opens the thread in it.
+      // A phone shows one panel: the Threads list's row (bottom bar) opens the thread in it.
       yield* Effect.promise(() => page.reload())
       yield* seeAttached(page, '#connection[data-status="connected"]')
       // The thread opens after the rail offer, so the offer cannot move the page while the thread opens.
       yield* railOffered(page)
       const shown = page.locator(`[data-thread-panel="${thread}"] #thread-title`, { hasText: title })
-      // The drawer's row arrives with the list's first page; a press before it lands is pressed again.
+      // The list's row arrives with its first page; a press before it lands is pressed again.
       for (let attempt = 0; attempt < 3; attempt++) {
-        yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-        yield* Effect.promise(() => page.locator(`#drawer-thread-${thread}`).first().click())
+        yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
+        yield* Effect.promise(() => page.locator(`#threads li[data-thread="${thread}"] button`).first().click())
         const opened = yield* Effect.promise(() =>
           shown.waitFor({ timeout: 10_000 }).then(
             () => true,

@@ -1,7 +1,9 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
-import { type Message, messagesList, type ThreadModel, threadsTree } from './contracts.ts'
+import { type Message, messagesList, type ThreadModel } from './contracts.ts'
+import { LineageVisibility, ThreadLineage } from './lineage.ts'
 import { ModelChanges, type ModelRef, type RecordedModelChange } from './model-changes.ts'
+import type { ThreadsStore } from './store.ts'
 
 /** A model history is a bounded read: at most this many pages of 500 messages. */
 const pages = 20
@@ -24,23 +26,26 @@ const messagesOf = Effect.fn('messages of')(function* (thread: string) {
   return all
 })
 
-/** The parent edge, when the thread has one this installation records; a remote thread has none here. */
-const parentOf = Effect.fn('parent of')(function* (thread: string) {
-  const kernel = yield* Kernel
-  const tree = yield* kernel.invoke(threadsTree, { threadId: thread }).pipe(Effect.option)
+/**
+ * The parent edge, when the thread has one this installation records; a remote thread has none here. One step up, not
+ * the whole tree: a coordinator with hundreds of children made every child's report walk all its siblings.
+ */
+const parentOf = Effect.fn('parent of')(function* (store: ThreadsStore, thread: string) {
+  const visibility = yield* LineageVisibility
+  const linked = yield* store.linkedThread(thread).pipe(Effect.orElseSucceed(() => undefined))
+  if (linked === undefined || !(yield* visibility.visible(thread))) return null
 
-  if (tree._tag === 'None') return null
-  return tree.value.nodes.find(node => node.thread.id === thread)?.parent ?? null
+  return yield* ThreadLineage.parentOf(store, linked).pipe(Effect.orElseSucceed(() => null))
 })
 
 /** What the parent ran on when the child's first change was recorded. */
 const modelAt = (changes: ReadonlyArray<RecordedModelChange>, at: number): ModelRef | null =>
   changes.filter(change => change.at <= at).at(-1)?.to ?? changes.at(0)?.to ?? null
 
-const report = Effect.fn('threads report')(function* (input: { readonly thread: string }) {
+const report = Effect.fn('threads report')(function* (store: ThreadsStore, input: { readonly thread: string }) {
   const changes = ModelChanges.changesOf(yield* messagesOf(input.thread))
   const current = changes.at(-1)?.to ?? null
-  const edge = yield* parentOf(input.thread)
+  const edge = yield* parentOf(store, input.thread)
   const first = changes.at(0)
   const parentModel =
     edge === null

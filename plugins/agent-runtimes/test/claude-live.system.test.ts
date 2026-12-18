@@ -1,12 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentRun, agentSteer } from '@notrecode/agent-loop'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
+import { runsCancel, runsGet, runsList, runsRecord, runsRecover, runsResume, runsStart } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
@@ -556,6 +557,48 @@ describe('background tasks of a warm Claude Code session', () => {
       assert.lengthOf(yield* spawnsOf(files.spawns), 1)
     }),
   )
+
+  // Thread ae2be877 (2026-12-17): a wake run read the session from the line its watcher was armed at, so a turn the person
+  // sent while the task ran was posted again, and its result's usage recorded again (1,476M stored against 1,249M spent).
+  live('a wake run never posts or counts again a turn that ran while its task was running', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'a turn between' })
+          assert.strictEqual((yield* turn(thread.id, 'start BACKGROUND task')).state, 'completed')
+          assert.strictEqual((yield* turn(thread.id, 'a question meanwhile')).state, 'completed')
+          yield* fs.writeFileString(files.tasks, '')
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => textOf(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+          yield* kernel.invoke(runsList, { threadId: thread.id }).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('100 millis'),
+              until: each => each.every(run => ['completed', 'failed', 'cancelled'].includes(run.state)),
+            }),
+            Effect.timeout('10 seconds'),
+          )
+          const posted = textOf(yield* messagesOf(thread.id))
+          assert.strictEqual(posted.split('echo: a question meanwhile').length - 1, 1, 'the turn in between is posted once')
+          const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
+          // Two results answer the two messages; the CLI's own turn for the task reports no usage of its own.
+          assert.deepInclude(
+            usage.groups.find(entry => entry.key === thread.id),
+            { calls: 2, inputTokens: 20 },
+          )
+        }),
+      )
+    }),
+  )
 })
 
 describe('Now on a warm Claude Code turn', () => {
@@ -957,6 +1000,67 @@ describe('a warm Claude Code turn across a server crash', () => {
       )
       assert.include(posted, 'background done')
       assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+    }),
+  )
+
+  // 2026-12-17 18:28: a handed-off server saw two background tasks end, its drain gate refused both wake runs, and the
+  // successor re-armed them only when a recovery pass ended, which a pass that rides adopted turns does hours later.
+  live('a wake whose start a draining server refused fires while the next recovery pass still rides its runs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const draining = { on: false, refused: 0 }
+      const riding = Deferred.makeUnsafe<void>()
+      const handedOff = definePlugin({
+        id: 'test-handed-off',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsStart).admit({
+            name: 'handed-off',
+            guard: input =>
+              Effect.sync(() => {
+                if (!draining.on) return Verdict.allow
+                if (input.kind === 'agent.external.claude-code') draining.refused++
+                return Verdict.deny('this server handed its port to a successor and starts no new run')
+              }),
+          }),
+          // A pass that adopted a long turn: it ends only once this test lets it.
+          contribute(runsRecover).around({ name: 'rides-adopted-turns', wrap: next => input => Effect.andThen(Deferred.await(riding), next(input)) }),
+        ]),
+      })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [handedOff] }
+      const posted = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake refused while draining' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* kernel
+            .invoke(runsList, { threadId: thread.id, kind: 'agent.external.claude-code.background' })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }), Effect.timeout('10 seconds'))
+          draining.on = true
+          yield* fs.writeFileString(files.tasks, '')
+          yield* Effect.sync(() => draining.refused).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: refused => refused > 0 }),
+            Effect.timeout('10 seconds'),
+          )
+          draining.on = false
+          const pass = yield* Effect.forkChild(kernel.invoke(runsRecover, {}))
+          const text = yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => JSON.stringify(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: each => each.includes('background done') }),
+            Effect.timeoutOption('10 seconds'),
+          )
+          yield* Deferred.succeed(riding, undefined)
+          yield* Fiber.join(pass)
+
+          return text
+        }),
+      )
+      assert.isTrue(Option.isSome(posted), 'the wake fired while the pass still rode its runs')
     }),
   )
 
@@ -1597,6 +1701,103 @@ describe('a wake run across a server stop', () => {
       assert.strictEqual(settled.detail?.state, 'completed', settled.detail?.reason ?? '')
       assert.strictEqual(settled.text.split('noted the background result').length - 1, 1, 'the spool answer was posted once')
       assert.isFalse(yield* fs.exists(KeeperClient.spoolOf({ path, home: dirs.home, runId: record.runId })), 'the settled wake cleaned its keeper spool')
+    }),
+  )
+})
+
+/**
+ * The account seam of a restart: it leases `leases` to an open request and, asked for one exact account, leases it while
+ * `admits` names it and refuses it otherwise (spent, refused or disabled).
+ */
+const leasingOnly = (options: { readonly home: string; readonly leases: string; readonly admits: ReadonlyArray<string> }) =>
+  definePlugin({
+    id: 'test-claude-code-account',
+    version: '1.0.0',
+    operations: [agentExternalAccount],
+    setup: Effect.succeed([
+      contribute(agentExternalAccount).impl({
+        name: 'claude-code-account',
+        strength: 'normal',
+        run: request => {
+          const account = request.requiredAccount ?? options.leases
+          if (request.requiredAccount !== undefined && !options.admits.includes(account))
+            return Effect.fail(new ExternalAccountUnavailable({ agent: request.agent, message: `${account} is spent`, hint: 'Sign another account in.' }))
+          return Effect.succeed({ account, environment: { CLAUDE_CONFIG_DIR: `${options.home}/${account}` } })
+        },
+      }),
+    ]),
+  })
+
+/**
+ * A warm session on `claude-first` whose run a restart ended, then a second message whose turn leases `claude-second`
+ * while the seam still leases `claude-first` only if `admits` names it.
+ */
+const afterRestart = (admits: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* reapedAtEnd(dirs.home)
+    const fs = yield* FileSystem.FileSystem
+    const files = yield* filesOf(dirs)
+    const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate })
+    const leasing = (account: string, admitted: ReadonlyArray<string>) => ({
+      ...dirs,
+      mode: 'claude' as const,
+      keepers: true,
+      claudeBinary: claude,
+      runtimeOptions: { claudeSessions: true },
+      plugins: [leasingOnly({ home: dirs.home, leases: account, admits: admitted })],
+    })
+    const crashed = yield* session(leasing('claude-first', ['claude-first']), serverDiesMidTurn('drift', 'first message'))
+    // The turn is named before its keeper has started the CLI: the first claude is running before the restart is played.
+    yield* spawnsOf(files.spawns).pipe(
+      Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: spawns => spawns.length === 1 }),
+      Effect.timeout('15 seconds'),
+    )
+    const after = yield* session(
+      leasing('claude-second', admits),
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        // A restart onto new plugins fails the stranded run (pin drift) without its drive: the session keeper and its
+        // CLI, still answering it, are left running. Force-cancelling it here ends the run the same way.
+        yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
+        yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
+        const runId = globalThis.crypto.randomUUID()
+        const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))
+        yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+          Effect.timeout('15 seconds'),
+        )
+        yield* fs.writeFileString(files.gate, '')
+        yield* Fiber.join(next)
+        const usage = yield* kernel.invoke(usageReport, { groupBy: 'account' })
+
+        return { run: yield* kernel.invoke(runsGet, { runId }), accounts: usage.groups.map(group => group.key) }
+      }),
+    )
+    const names = (yield* sessionsOf(dirs.home)).filter(name => !name.endsWith('.wake.json'))
+    const keepers = yield* Effect.forEach(names, name => KeeperClient.find({ home: dirs.home, runId: name.replace(/\.json$/, '') }))
+
+    return { ...after, keepers: keepers.flatMap(record => (Option.isSome(record) ? [record.value.account] : [])), names, spawns: yield* spawnsOf(files.spawns) }
+  })
+
+describe('a warm Claude Code session whose run a restart ended', () => {
+  live('the next turn, leased on another account, joins the live session and is counted on its account: one keeper, one claude', () =>
+    Effect.gen(function* () {
+      const after = yield* afterRestart(['claude-first'])
+      assert.strictEqual(after.run.state, 'completed', after.run.reason ?? '')
+      assert.deepStrictEqual(after.keepers, ['claude-first'], `one keeper on the thread's session: ${after.names.join(', ')}`)
+      assert.lengthOf(after.spawns, 1, 'one claude answered both runs')
+      assert.notInclude(after.accounts, 'claude-second', 'the joined turn is counted on the account its session runs on')
+    }),
+  )
+
+  live('a live session whose account is now refused makes way for a fresh one on the leased account: still one keeper', () =>
+    Effect.gen(function* () {
+      const after = yield* afterRestart([])
+      assert.strictEqual(after.run.state, 'completed', after.run.reason ?? '')
+      assert.deepStrictEqual(after.keepers, ['claude-second'], `one keeper, on the leased account: ${after.names.join(', ')}`)
+      assert.lengthOf(after.spawns, 2, 'the refused session was stopped and one fresh claude answered')
+      assert.include(after.accounts, 'claude-second')
     }),
   )
 })

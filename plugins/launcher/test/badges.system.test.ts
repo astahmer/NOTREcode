@@ -91,8 +91,8 @@ describe('count badges', () => {
           assert.strictEqual(yield* text(page, '[data-badge="open-notifications"]'), '2')
 
           const small = yield* open(phone)
-          yield* Effect.promise(() => small.getByRole('button', { name: 'Menu' }).click())
-          yield* pillText(small, '[data-badge="open-notifications"]', '2')
+          // A phone's inbox is the bottom bar's Inbox: the same count on its mark.
+          yield* pillText(small, '#phone-nav-inbox', '2')
           yield* paths.shoot(small, 'badges/phone-01-menu.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

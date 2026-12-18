@@ -14,4 +14,5 @@ Long-running processes (dev servers, watchers) under a detached supervisor that 
 
 1. `processes.followPollMs`: how often `processes logs -f` reads new output (default 100 ms).
 2. `processes.requestTimeoutMs` / `processes.spawnTimeoutMs`: bounds on one control request (10 s) and on starting a fresh supervisor (15 s).
-3. `processes.terminalNotifications`: record the notifications programs send with terminal escapes, so they reach the inbox; `processes.notifyPollMs` sets how often the scan reads appended output.
+3. `processes.supervisorIdleExitMs`: a supervisor with nothing running that nobody called for this long stops (default 10 min); the next call starts a fresh one.
+4. `processes.terminalNotifications`: record the notifications programs send with terminal escapes, so they reach the inbox; `processes.notifyPollMs` sets how often the scan reads appended output.

@@ -23,6 +23,7 @@ const panel = {
   plugin: 'inspect',
   id: 'inspect',
   title: 'Inspect',
+  category: 'code',
   icon: 'search',
   multiple: false,
   retargets: true,
@@ -34,8 +35,9 @@ const panel = {
 } satisfies UiContribution
 
 /**
- * Inspect mode as a typed page command: the palette's "Inspect UI" and an agent's `page.inspect.mode { on }` write the
- * same setting (`inspect.outlines`), so the mode is state any client reads back (`inspect.mode`).
+ * Inspect mode as a typed page command: the palette's "Inspect UI" and an agent's `page.inspect.mode { on }` tell this
+ * page's inspect islands (`notre:inspect-mode`, `PageSlots.modeEvent`). The mode is the page's own, so it flips at once
+ * even while the host is busy.
  */
 const modeCommand = {
   _tag: 'PageCommand',
@@ -51,7 +53,7 @@ const modeCommand = {
     additionalProperties: false,
   },
   authority: 'any',
-  run: { _tag: 'Operation', operation: 'config.set', input: { key: 'inspect.outlines', value: '{input.on}' } },
+  run: { _tag: 'PageEvent', event: 'notre:inspect-mode', input: { on: '{input.on}' } },
   palette: [
     { label: 'Inspect UI', icon: 'eye', keywords: 'inspect why devtools provenance outline plugin', input: { on: true } },
     { label: 'Stop inspecting UI', icon: 'close', keywords: 'inspect why devtools provenance outline plugin', input: { on: false }, onQuery: true },

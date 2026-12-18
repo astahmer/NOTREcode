@@ -351,9 +351,10 @@ export const ThreadViewModel = Schema.Struct({
   draftCaret: Schema.optionalKey(Schema.NullOr(DraftCaret)),
   /**
    * What the attachment row's plugin items hold that a message carries without words (the annotations' drafts), by
-   * thread and item (`IslandEvents.SendableChanged`): while this thread's count is above 0, Send works on an empty draft.
+   * thread and item (`IslandEvents.SendableChanged`): while this thread holds any, Send works on an empty draft, and a send
+   * lists them (`annotations`), so a message carries only drafts its own composer showed.
    */
-  sendable: Schema.Array(Schema.Struct({ threadId: Schema.String, item: Schema.String, count: Schema.Number })),
+  sendable: Schema.Array(Schema.Struct({ threadId: Schema.String, item: Schema.String, ids: Schema.Array(Schema.String) })),
   /**
    * Thread settings the new thread's composer items drafted (`IslandEvents.ThreadSettingDrafted`, the tools a new thread
    * starts with), by key: written on the thread when its first message creates it, before that message's turn.
@@ -682,7 +683,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** An item of the composer's attachment row now holds `count` things a message carries without words. */
-  ChangedSendable: { threadId: Schema.String, item: Schema.String, count: Schema.Number },
+  ChangedSendable: { threadId: Schema.String, item: Schema.String, ids: Schema.Array(Schema.String) },
   /** A composer item of the new thread drafted a thread setting; `null` drops it. A thread that exists ignores it. */
   DraftedSetting: { key: Schema.String, value: Schema.NullOr(Schema.String) },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
@@ -927,15 +928,24 @@ const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(Picked
  * path, `fs.readImage` in the thread's workspace (nothing outside it). An http(s) image needs no read: the page draws its
  * URL. A refusal says why, for the preview.
  */
-class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri: Schema.String, threadId: Schema.String }, success: ThreadViewMessage }) {
+class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', {
+  /** `seq`: the agent's message that names a path, which the server copies when the page may not read it. */
+  args: { uri: Schema.String, threadId: Schema.String, seq: Schema.optionalKey(Schema.Int) },
+  success: ThreadViewMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ uri, threadId }) =>
+      return ({ uri, threadId, seq }) =>
         attachmentIo.pipe(
-          Effect.flatMap(io => io.loadImage(client, { uri, threadId, size: 'thumbnail' })),
-          Effect.map(dataUrl => ThreadViewMessage.LoadedThumb({ uri, dataUrl })),
+          Effect.flatMap(io => io.loadImage(client, seq === undefined ? { uri, threadId, size: 'thumbnail' } : { uri, threadId, size: 'thumbnail', seq })),
+          // An empty answer (a stored picture with no bytes left) would read as "being read" forever.
+          Effect.map(dataUrl =>
+            dataUrl === ''
+              ? ThreadViewMessage.UnreadableImage({ uri, reason: 'the server no longer holds this picture' })
+              : ThreadViewMessage.LoadedThumb({ uri, dataUrl }),
+          ),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))),
         )
     }),
@@ -1231,6 +1241,8 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     route: Schema.NullOr(ThreadModelRoute),
     keepRoute: Schema.Boolean,
     files: Schema.Array(Pending),
+    /** The draft annotations the composer shows: the only ones the message carries. */
+    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
     correlationId: Schema.String,
     /** The composer's `sendKey`; `''` makes one. */
     idempotencyKey: Schema.String,
@@ -1248,7 +1260,23 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim, posted, workspace, settings }) => {
+      return ({
+        threadId,
+        text,
+        agentId,
+        model,
+        effort,
+        route,
+        keepRoute,
+        files,
+        annotations,
+        correlationId,
+        idempotencyKey: kept,
+        claim,
+        posted,
+        workspace,
+        settings,
+      }) => {
         const idempotencyKey = kept === '' ? Intent.fresh() : kept
         let messagePosted = posted === true
         return Effect.gen(function* () {
@@ -1261,7 +1289,11 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
             yield* pageSettings.of().setThread({ thread: threadId, key: routeSetting, value: route }).pipe(Effect.provideService(KernelClient, client))
           // The words land before the workspace work: a repository problem can fail the setup, never leave the message unsent.
           if (!messagePosted) {
-            yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
+            yield* client.invoke(
+              messagesSend,
+              { thread: threadId, parts, idempotencyKey, ...(annotations === undefined ? {} : { annotations }) },
+              correlated(correlationId),
+            )
             messagePosted = true
           }
           if (workspace !== undefined)
@@ -1354,6 +1386,8 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     threadId: Schema.String,
     text: Schema.String,
     files: Schema.Array(Pending),
+    /** The draft annotations the composer shows: the only ones the queued message takes. */
+    annotations: Schema.optionalKey(Schema.Array(Schema.String)),
     correlationId: Schema.String,
     claim: Schema.optionalKey(DraftClaim),
     /** A press while the last send is still in flight: its answer leaves that send's own ack to settle the composer. */
@@ -1365,14 +1399,20 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, text, files, correlationId, claim, whileSending }) =>
+      return ({ threadId, text, files, annotations, correlationId, claim, whileSending }) =>
         Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
           const clientId = correlationId === '' ? senderId() : correlationId
           const attachments =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
-          yield* agentReads.of().queue.add(client, { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }) }, correlated(clientId))
+          yield* agentReads
+            .of()
+            .queue.add(
+              client,
+              { threadId, text, clientId, ...(attachments.length === 0 ? {} : { attachments }), ...(annotations === undefined ? {} : { annotations }) },
+              correlated(clientId),
+            )
 
           return whileSending === true ? ThreadViewMessage.QueuedMore() : ThreadViewMessage.QueuedMessage()
         }).pipe(
@@ -1683,7 +1723,13 @@ const pressHeld = (held: ThreadViewModel['held']): ThreadViewMessage =>
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
 
 /** This thread's attachment row holds something a message carries without words: an empty draft sends it alone. */
-const sendsAlone = (model: ThreadViewModel) => model.sendable.some(entry => entry.threadId === model.threadId && entry.count > 0)
+const sendsAlone = (model: ThreadViewModel) => model.sendable.some(entry => entry.threadId === model.threadId && entry.ids.length > 0)
+
+/** The draft ids this thread's attachment row holds: what a send from this composer lists, and the only drafts it carries. */
+const annotationsOf = (model: ThreadViewModel) => {
+  const ids = model.sendable.flatMap(entry => (entry.threadId === model.threadId ? entry.ids : []))
+  return ids.length === 0 ? {} : { annotations: ids }
+}
 
 /** The shared draft's revision a send of `text` claims; none while the composer is this page's own. */
 const claimOf = (model: ThreadViewModel, text: string) =>
@@ -1763,7 +1809,7 @@ const queuedWithFiles = (model: ThreadViewModel, correlationId: string): ThreadV
   if (model.sending !== null || model.threadId === '') return only(model)
   return {
     model: queuingFrom(model, text, model.pending),
-    commands: [QueueTurn.make({ threadId: model.threadId, text, files: model.pending, correlationId, ...claimOf(model, text) })],
+    commands: [QueueTurn.make({ threadId: model.threadId, text, files: model.pending, correlationId, ...annotationsOf(model), ...claimOf(model, text) })],
   }
 }
 
@@ -1904,6 +1950,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
         files: model.pending,
         correlationId,
         idempotencyKey: model.sendKey,
+        ...annotationsOf(model),
         ...(model.setup === null ? {} : { workspace: model.setup }),
         ...claimOf(model, text),
       }),
@@ -2442,7 +2489,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const others = model.sendable.filter(entry => entry.threadId !== message.threadId || entry.item !== message.item)
       return only({
         ...model,
-        sendable: message.count > 0 ? [...others, { threadId: message.threadId, item: message.item, count: message.count }] : others,
+        sendable: message.ids.length > 0 ? [...others, { threadId: message.threadId, item: message.item, ids: message.ids }] : others,
       })
     },
     LoadedThumb: (message): ThreadViewStep => only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } }),
@@ -2477,7 +2524,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (model.sending !== null || text === '' || model.threadId === '') return only(model)
       return {
         model: queuingFrom(model, text, []),
-        commands: [QueueTurn.make({ threadId: model.threadId, text, files: [], correlationId: '', ...claimOf(model, text) })],
+        commands: [QueueTurn.make({ threadId: model.threadId, text, files: [], correlationId: '', ...annotationsOf(model), ...claimOf(model, text) })],
       }
     },
     QueuedMessage: (): ThreadViewStep =>
@@ -3438,12 +3485,21 @@ const imageAction = (input: { readonly action: 'copy' | 'download'; readonly uri
 
 const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/').at(-1) ?? uri, src: uri } : undefined)
 
+/** The latest message an agent, an automation or a service posted that names `uri`: the server copies the paths it names. */
+const namingSeq = (model: ThreadViewModel, uri: string) =>
+  model.messages.findLast(
+    message => ['agent', 'automation', 'service'].includes(message.author.kind) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)),
+  )?.seq
+
 /** Reads the named images not read, being read or refused yet; an http(s) one needs no read. */
 const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadViewStep => {
   const missing = [...new Set(uris)].filter(uri => !httpImage.test(uri) && !(uri in model.thumbs) && !(uri in model.unreadable))
   return {
     model: missing.length === 0 ? model : { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(missing.map(uri => [uri, ''])) } },
-    commands: missing.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+    commands: missing.map(uri => {
+      const seq = uri.startsWith('artifact:') ? undefined : namingSeq(model, uri)
+      return LoadThumb.make(seq === undefined ? { uri, threadId: model.threadId } : { uri, threadId: model.threadId, seq })
+    }),
   }
 }
 

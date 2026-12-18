@@ -1,4 +1,4 @@
-import type { Fields, LocalEntity, Ownership } from '@notrecode/sync/contracts'
+import type { Fields, LocalEntity, Ownership } from '@notrecode/outside-sync/contracts'
 import { Schema } from 'effect'
 import type { RecapItem } from './contracts.ts'
 import type { WorkFile, WorkId } from './markdown.ts'

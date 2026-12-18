@@ -24,6 +24,7 @@ export const phone = boot.phone
 export const modKey = boot.modKey
 export const openSession = boot.openSession
 export const openThreads = boot.openThreads
+export const openRowMenu = boot.openRowMenu
 export const openSettings = boot.openSettings
 export const settingsTab = boot.settingsTab
 export const fill = boot.fill

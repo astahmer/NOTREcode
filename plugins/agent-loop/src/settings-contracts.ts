@@ -342,7 +342,7 @@ export const AgentLoopSettings = Schema.Struct({
    * A model step a rate limit, an overload, a provider or network error or a quota with a known reset stopped: the run
    * waits with a visible countdown and tries again, the provider's retry-after first, else exponential backoff from
    * `baseDelaySeconds` capped at `maxWaitSeconds`; after `maxAttempts`, or for a wait longer than `maxWaitSeconds`, it
-   * parks as resumable. Defaults 8 attempts, 600 s, 5 s; `maxAttempts: 0` turns it off and the step fails as before.
+   * fails with the provider's reason. Defaults 8 attempts, 600 s, 5 s; `maxAttempts: 0` turns it off and the step fails as before.
    * `firstPartTimeoutSeconds` (default 900, `0` off) ends an attempt whose provider streamed nothing that long after it
    * started, and `stepTimeoutSeconds` (default 3600, `0` off) one that runs longer, as stalled: the provider's own stall
    * bounds time only its stream, never a wait in front of it or in the step around it.
@@ -357,7 +357,7 @@ export const AgentLoopSettings = Schema.Struct({
     }),
   ).annotate({
     description:
-      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 turns it off and the turn fails as before), never waiting longer than maxWaitSeconds (default 600) before it parks as resumable; backoff starts at baseDelaySeconds (default 5). One attempt whose provider streamed nothing within firstPartTimeoutSeconds of its start (default 900; 0 turns it off) is ended as stalled and retried up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 turns it off) is ended as stalled and retried once.',
+      'When a rate limit, an overload or a quota with a known reset stops a model step, the run waits with a countdown and retries: maxAttempts tries (default 8; 0 turns it off and the turn fails as before), never waiting longer than maxWaitSeconds (default 600): past either it fails with the provider’s reason; backoff starts at baseDelaySeconds (default 5). One attempt whose provider streamed nothing within firstPartTimeoutSeconds of its start (default 900; 0 turns it off) is ended as stalled and retried up to 3 times; one running longer than stepTimeoutSeconds (default 3600; 0 turns it off) is ended as stalled and retried once.',
   }),
   /** The thread message queue (`agent.queue.*`): sent one per turn after the running turn completes. On by default. */
   queue: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })).annotate({

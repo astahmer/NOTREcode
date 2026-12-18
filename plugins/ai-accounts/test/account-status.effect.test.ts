@@ -14,6 +14,7 @@ import {
   ResizeCards,
   SavePrefs,
   SetEnabled,
+  inUseBy,
   type QuotaChip,
 } from '../src/ui/status.ts'
 
@@ -49,9 +50,12 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
   ...over,
 })
 
-/** The chips a read answered with: every account drawn unless a test asks for the `known` bar (`ai-accounts.statusBar`). */
+/**
+ * The chips a read answered with: every account drawn, the ones turned off included, unless a test asks for the `known`
+ * bar (`ai-accounts.statusBar`).
+ */
 const loaded = (chips: ReadonlyArray<QuotaChip>, hidden: ReadonlyArray<string> = [], bar: 'known' | 'all' = 'all') =>
-  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar })
+  AccountStatusMessage.Loaded({ chips, now, thread: '', prefs: { order: [], pinned: [], hidden, shortNames: true }, edits: 0, bar, off: 'show' })
 
 /** A read with no answer for `ai-accounts.statusBar`: the bar keeps its own default, `known`. */
 const readWithoutSetting = (chips: ReadonlyArray<QuotaChip>) =>
@@ -106,6 +110,14 @@ const mounted = () =>
   )
 
 describe('the status bar account chips', () => {
+  // Owner 2026-12-17: a turned-off account's card read "In use by this thread · Updated 13h ago"; refresh skips it.
+  it('an account the thread last routed to reads in use only while it is on', () => {
+    const routed = [{ account: 'claude-r' }]
+    assert.isTrue(inUseBy({ account: { id: 'claude-r', enabled: true }, routed }))
+    assert.isFalse(inUseBy({ account: { id: 'claude-r', enabled: false }, routed }))
+    assert.isFalse(inUseBy({ account: { id: 'claude-w', enabled: true }, routed }))
+  })
+
   // Owner 2026-12-11: DSH's usage popover is resizable from its corner; ours had one fixed size.
   it.effect('scene: the cards keep the size their corner grip was dragged or nudged to, saved with the chip preferences', () =>
     Effect.gen(function* () {
@@ -410,6 +422,28 @@ describe('the status bar account chips', () => {
     checkedAt: now - 60_000,
   })
 
+  // Owner 2026-12-17: "CO off", "CR off", "CV off"… filled the bar with accounts nothing can route to.
+  it.effect('scene: by default (no ai-accounts.statusBarOff answer) an account turned off has no chip, yet keeps its card', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
+      s.resolve(LoadAccounts, readWithoutSetting([off, mine]))
+        .resolve(RefreshAccounts, readWithoutSetting([off, mine]))
+        .expectMount(FitChips({}))
+        .mounted(FindBar, 'page-statusbar')
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expect(Locator.attr('data-account-chip', 'codex-off'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-part', 'account-overflow'))
+        .toBeAbsent()
+        .click(Locator.attr('data-account-chip', 'codex-work'))
+        .resolve(RefreshAccounts, readWithoutSetting([off, mine]))
+        .resolve(LoadRules, AccountStatusMessage.LoadedRules({ rules: [] }))
+        .expectMount(ResizeCards({}))
+        .expect(Locator.attr('data-account-card', 'codex-off'))
+        .toHaveAttribute('data-disabled', '')
+    }),
+  )
+
   it.effect('scene: chips with a reading come first, then signed-out, and off accounts last, whatever the list order', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountStatusNoDeps, {})
@@ -453,6 +487,7 @@ describe('the status bar account chips', () => {
         prefs: { order: [], pinned: ['codex-off'], hidden: [], shortNames: true },
         edits: 0,
         bar: 'all',
+        off: 'show',
       })
       s.resolve(LoadAccounts, pinned)
         .resolve(RefreshAccounts, pinned)
@@ -474,6 +509,7 @@ describe('the status bar account chips', () => {
         prefs: { order: [], pinned: ['codex-off'], hidden: [], shortNames: true },
         edits: 0,
         bar: 'all',
+        off: 'show',
       })
       s.resolve(LoadAccounts, pinned)
         .resolve(RefreshAccounts, pinned)

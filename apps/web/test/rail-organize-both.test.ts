@@ -6,6 +6,7 @@ import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { RailOrganize } from '../src/web/shell/rail-organize.ts'
+import { toOtherRail } from '../src/web/shell/rail-organize-view.ts'
 import { shellRegistry, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
@@ -51,5 +52,14 @@ describe('Organize rail on the right rail', () => {
     const folded = run(model, 'sidebar.collapse', { side: 'right', collapsed: true })
     assert.isFalse(RailOrganize.propsOf(folded, shellRegistry(), each => each.kind, 'right').shown)
     assert.isTrue(RailOrganize.propsOf(folded, shellRegistry(), each => each.kind, 'left').shown)
+  })
+
+  it("moves a row's view to the other rail with the command its Move button runs", () => {
+    const { model, panel } = onTheRight()
+    const moved = toOtherRail('right', panel)
+    const ran = run(model, moved.id.replace(/^page\./, ''), moved.input)
+    const rowsOf = (side: 'left' | 'right') => RailOrganize.propsOf(ran, shellRegistry(), each => each.kind, side).rows.map(row => row.key)
+    assert.include(rowsOf('left'), panel)
+    assert.notInclude(rowsOf('right'), panel)
   })
 })

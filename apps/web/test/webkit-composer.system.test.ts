@@ -175,12 +175,12 @@ describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playw
             yield* seeAttached(page, '#run-state[data-state="completed"]')
 
             if (viewport.touch === true) {
-              // The phone's drawer: the lead button is a touch target, and tapping the scrim puts the drawer away.
+              // The phone's More sheet: More is a touch target, and tapping the scrim puts the sheet away.
               yield* seeAttached(page, '[data-sidebar="closed"]')
               yield* seeAttached(page, '#open-sidebar')
               yield* Effect.promise(() => page.locator('#open-sidebar').first().tap())
               yield* seeAttached(page, '[data-sidebar="open"]')
-              yield* Effect.promise(() => page.locator('#drawer-new-thread').waitFor({ state: 'visible', timeout: 10_000 }))
+              yield* Effect.promise(() => page.locator('#sidebar [data-wb-phone-more-sheet]').waitFor({ state: 'visible', timeout: 10_000 }))
               const away = yield* scrim(page)
               yield* Effect.promise(() => page.touchscreen.tap(away.x, away.y))
               yield* seeAttached(page, '[data-sidebar="closed"]')

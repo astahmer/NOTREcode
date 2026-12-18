@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Schema, Stdio } from 'effect'
 
 /**
- * `classify.ts <path>`: how the landing resolver treats one conflicted path — the one list `land-line.sh` intake and
+ * `classify.ts <path>`: how the landing resolver treats one conflicted path — the one list `landq.sh stage` intake and
  * `land-queue/land-git.sh` share. Prints one word:
  *
  *   main        take main's side (size budgets)
@@ -63,7 +63,7 @@ const program = Effect.gen(function* () {
   if (path === undefined)
     return yield* new ClassificationUsage({
       message: 'usage: classify.ts <path>',
-      hint: 'Pass one repository-relative conflicted path, as land-line.sh and land-git.sh do.',
+      hint: 'Pass one repository-relative conflicted path, as landq.sh stage and land-git.sh do.',
     })
   const fs = yield* FileSystem.FileSystem
   const captureStampsSplit = yield* fs.exists(captureStampsDirectory).pipe(Effect.orElseSucceed(() => false))

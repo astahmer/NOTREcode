@@ -172,6 +172,26 @@ describe('auto-archive housekeeping', () => {
     5000,
   )
 
+  it.effect('archiveEmptyAfter archives a draft nothing was sent in within a quarter of its delay, and leaves a used thread alone', () =>
+    Effect.gen(function* () {
+      const archived = yield* Queue.unbounded<string>()
+      const kernel = yield* makeKernelWithBus([
+        makeThreadsPlugin({ housekeeping: { ...housekeepingOptions(), archiveEmptyAfter: '1 hour' } }),
+        observeArchives(archived),
+      ])
+      const draft = yield* createThread(kernel, { title: 'New thread' })
+      const used = yield* createThread(kernel, { title: 'Fix login' })
+      yield* send(kernel, used.id, 'hello')
+
+      yield* TestClock.adjust('59 minutes')
+      assert.isTrue(Option.isNone(yield* Queue.poll(archived)), 'an hour has not passed yet')
+      yield* TestClock.adjust('16 minutes')
+      assert.strictEqual(yield* Queue.take(archived), draft.id)
+      yield* TestClock.adjust('1 day')
+      assert.isTrue(Option.isNone(yield* Queue.poll(archived)), 'the thread with a message waits for archiveAfter')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('without housekeeping options there is no sweeper: a thread idle for a year is never archived', () =>
     Effect.gen(function* () {
       const archived = yield* Queue.unbounded<string>()

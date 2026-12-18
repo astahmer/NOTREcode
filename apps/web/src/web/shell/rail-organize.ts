@@ -2,6 +2,7 @@ import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Layouts, type Panel, Rails } from '@notrecode/docklayout/tree'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { css } from '@notrecode/design/css'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import type { RailRow } from './rail-organize-view.ts'
@@ -71,9 +72,12 @@ const propsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Pane
   }
 }
 
+// Side by side once both lists fit their 640 px page, as VS Code's Customize Layout sets its two side bars; one column below.
+const columns = css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', alignItems: 'start' })
+
 /** Both rails, left then right (VS Code's Customize Layout lists the primary and the secondary side bar together). */
 const view = (h: Html.H<ShellMessage>, model: ShellModel, options: { readonly registry: ShellRegistry; readonly title: (panel: Panel) => string }) =>
-  h.div.children(
+  h.div.class(columns).children(
     ...(['left', 'right'] as const).map(side =>
       RailOrganizeChild(h, {
         key: `rail-organize-${side}`,

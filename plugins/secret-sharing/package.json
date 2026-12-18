@@ -8,6 +8,8 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./mask": "./src/mask.ts",
+    "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/secrets": "./src/ui/secrets.ts"
   },
@@ -25,7 +27,14 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/federation": "workspace:*",
+    "@notrecode/secret-stores": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "happy-dom": "catalog:"
+  },
+  "notrecode": {
+    "id": "secret-sharing",
+    "extends": [
+      "./mask"
+    ]
   }
 }

@@ -19,7 +19,7 @@ export const hostOpenBuiltin = {
     tags: ['ui', 'integrations'] as const,
     area: 'general' as const,
     name: 'Open in editor',
-    capabilities: { operations: ['host.editors', 'host.open'] },
+    capabilities: { operations: ['host.editors', 'host.open', 'host.openUrl'] },
     permissions: ['fs', 'process'] as const,
   },
   load: async (config: HostOpenOptions) => {

@@ -98,35 +98,23 @@ describe('what a thread waits on', () => {
     )
   })
 
-  // Owner 2026-12-17: one place per running thing. The processes plugin's card names a supervised process, the turn's
-  // subagent list its subagents, and the harness CLI is the turn itself ("claude-code 2m01s ↗" opened the Host panel).
-  it('leaves supervised processes, the harness CLI and any turn’s subagents to their own places', () => {
+  // Owner 2026-12-17: one place per running thing. The processes plugin's card names a supervised process and the harness
+  // CLI is the turn itself ("claude-code 2m01s ↗" opened the Host panel).
+  it('leaves supervised processes and the harness CLI to their own places', () => {
     const ids = RunningWork.of(input).map(item => item.id)
     assert.notInclude(ids, 'process:web')
     assert.notInclude(ids, 'host:harness:claude')
-    const otherTurn = RunningWork.of({ ...input, subagents: input.subagents.map(row => ({ ...row, turnRunId: 'run-0' })) })
-    assert.isFalse(otherTurn.some(item => item.kind === 'subagent'))
   })
 
-  it('a thread mirroring a CLI subagent runs no turn, so its running children are named here', () => {
-    const mirrored = RunningWork.of({ ...input, runId: '' })
-    assert.includeMembers(
-      mirrored.map(item => item.id),
-      ['subagent:r1', 'subagent:r2'],
-    )
-    assert.deepInclude(
-      mirrored.find(item => item.id === 'subagent:r1'),
-      {
-        detail: 'Bash vitest',
-        open: { _tag: 'Panel', kind: 'thread', params: { threadId: 'child-1' } },
-      },
-    )
-    assert.deepInclude(
-      mirrored.find(item => item.id === 'subagent:r2'),
-      {
-        open: { _tag: 'Command', command: 'timeline.tool.reveal', input: { callId: 'call-2' } },
-      },
-    )
+  // Owner 2026-12-17: a loose "Shell polish … 17m 17s ↗" row stood in for the sticky subagents banner. A running subagent,
+  // delegated in a turn or outside one, under a turn or a mirrored thread, is the delegation banner's, never a row here.
+  it('names no running subagent, whatever started it', () => {
+    const outsideTurn = input.subagents.map(({ turnRunId: _turn, ...row }) => row)
+    for (const each of [input, { ...input, subagents: outsideTurn }, { ...input, runId: '' }, { ...input, runId: '', subagents: outsideTurn }])
+      assert.deepStrictEqual(
+        RunningWork.of(each).map(item => item.id),
+        ['host:test:vitest', 'job:job-1', 'run:tests-1'],
+      )
   })
 
   it('drops a host test runner a thread’s own process already names', () => {

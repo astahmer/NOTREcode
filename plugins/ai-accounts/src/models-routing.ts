@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
 import { Effect, Option, Ref, Result, Stream } from 'effect'
-import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost } from './contracts.ts'
+import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost, type NoAccountAvailable } from './contracts.ts'
 
 type Next = (request: ModelRequest) => Stream.Stream<ModelPart, ModelError | InvokeError, Kernel>
 
@@ -76,7 +76,9 @@ const pinRefusal = (provider: string, view: AccountView, model: string): PinRefu
   if (view.quota?.exhausted === true)
     return {
       reason: 'quota',
-      message: `account ${account.id} is spent${view.quota.reason === null ? '' : `: ${view.quota.reason}`}`,
+      message: `account ${account.id} is spent${view.quota.reason === null ? '' : `: ${view.quota.reason}`}${
+        view.quota.exhaustedUntil === null ? '' : `, until ${new Date(view.quota.exhaustedUntil).toISOString()}`
+      }`,
       hint: 'Wait for the plan window to reset, pin another account, or check notre accounts list. A pinned account is never retried as another.',
     }
   return null
@@ -104,8 +106,23 @@ const managedView = (request: ModelRequest, account: string) =>
     ),
   )
 
-const pinnedError = (request: ModelRequest, refusal: PinRefusal) =>
+const pinnedError = (request: Pick<ModelRequest, 'model'>, refusal: PinRefusal) =>
   new ModelError({ model: request.model, provider: providerOf(request.model), reason: refusal.reason, message: refusal.message, hint: refusal.hint })
+
+/** Every account of a provider skipped: one error naming each and why, never a key. */
+const noUsableAccount = (input: {
+  readonly model: string
+  readonly provider: string
+  readonly reason: 'quota' | 'missing-account'
+  readonly error: NoAccountAvailable
+}) =>
+  new ModelError({
+    model: input.model,
+    provider: input.provider,
+    reason: input.reason,
+    message: `no usable ${input.provider} account: ${input.error.skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}. ${input.error.hint}`,
+    hint: input.error.hint,
+  })
 
 /** An explicit `account` is a pin: it answers on its own terms or fails with why, never on a sibling. */
 const routePinned = (next: Next, request: ModelRequest, account: string): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =>
@@ -150,15 +167,7 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
               })
               .pipe(
                 Effect.catchTag('NoAccountAvailable', error =>
-                  Effect.fail(
-                    new ModelError({
-                      model: request.model,
-                      provider,
-                      reason: exclude.length > 0 ? 'quota' : 'missing-account',
-                      message: `no usable ${provider} account: ${error.skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}. ${error.hint}`,
-                      hint: error.hint,
-                    }),
-                  ),
+                  Effect.fail(noUsableAccount({ model: request.model, provider, reason: exclude.length > 0 ? 'quota' : 'missing-account', error })),
                 ),
                 Effect.catchTag(accountErrorTags, error =>
                   Effect.fail(
@@ -274,11 +283,21 @@ export const aiAccountsModelsPlugin = () =>
                 // because falling through would hand the call to a configured key it was not pinned to.
                 const pinned = (yield* apiAccountRows).find(view => view.account.id === input.account)
                 if (pinned === undefined) return yield* fallThrough
-                // A refused pin resolves to no account: its secret reference is never handed out for a call it cannot pay.
-                return pinRefusal(input.provider, pinned, input.model) === null ? modelAccountOf(pinned.account) : null
+                // A refused pin fails with why: its secret reference is never handed out for a call it cannot pay, and the caller
+                // never reads a spent account as a missing one.
+                const refusal = pinRefusal(input.provider, pinned, input.model)
+                if (refusal !== null) return yield* pinnedError(input, refusal)
+                return modelAccountOf(pinned.account)
               }
               if ((yield* apiAccountsFor(input.provider)).length === 0) return yield* fallThrough
-              const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider, model: input.model }))
+              const selection = yield* kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider, model: input.model }).pipe(
+                Effect.map(Option.some),
+                Effect.catch(error =>
+                  error._tag === 'NoAccountAvailable'
+                    ? Effect.fail(noUsableAccount({ model: input.model, provider: input.provider, reason: 'quota', error }))
+                    : Effect.succeed(Option.none()),
+                ),
+              )
 
               return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
             }),

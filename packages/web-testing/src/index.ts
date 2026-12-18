@@ -7,6 +7,7 @@ export {
   listOption,
   openMenu,
   openPhonePanel,
+  openRowMenu,
   openSettings,
   openThreads,
   pickOption,

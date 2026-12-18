@@ -324,6 +324,30 @@ describe('plugin UI sources on the Effect UI registry', () => {
     expect(registry.slotItems('statusbar.items')).toEqual([])
   })
 
+  // Owner 2026-12-17 (i): keep-awake's own chip and its `notre status` line were both listed as "Keeping awake".
+  it("registers no generic chip for a StatusItem its plugin's own slot item already draws", () => {
+    const registry = createRegistry<IslandParams>()
+    const chip: UiContribution = {
+      _tag: 'SlotItem',
+      plugin: 'keep-awake',
+      slot: 'statusbar.items',
+      id: 'keep-awake.chip',
+      title: 'Keeping awake',
+      source: { _tag: 'Island', module: '@notrecode/keep-awake/ui/chip' },
+    }
+    const status: UiContribution = {
+      _tag: 'StatusItem',
+      plugin: 'keep-awake',
+      id: 'holders',
+      title: 'Keeping awake',
+      query: { operation: 'keepAwake.status', field: 'holders' },
+      label: ['keep awake {count} holding'],
+      drawnBy: 'keep-awake.chip',
+    }
+    PluginUi.registerContributions({ registry, entries: [chip, status], invoke: () => Effect.die('unused') })
+    expect(registry.slotItems('statusbar.items').map(item => item.id)).toEqual(['keep-awake.chip'])
+  })
+
   it('refuses an island the page cannot host, naming the update', async () => {
     const registry = createRegistry<IslandParams>()
     PluginUi.registerContributions({

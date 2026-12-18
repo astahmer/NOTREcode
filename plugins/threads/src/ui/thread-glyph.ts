@@ -25,6 +25,14 @@ const style = css.class({
   },
   '&[data-state="waiting"]': { color: 'warning-ink' },
   '&[data-state="failed"]': { color: 'danger-ink' },
+  // A phone's row is read at arm's length: a larger mark, and a waiting thread as a filled dot in the accent, the colour
+  // of the unread count too: one colour says "look here" (visual council rounds 2 and 3).
+  phone: {
+    width: '18px',
+    height: '18px',
+    '&::before': { fontSize: 'base' },
+    '&[data-state="waiting"]::before': { content: '""', width: '10px', height: '10px', borderRadius: 'full', backgroundColor: 'accent' },
+  },
 })
 
 /** Each state's mark and the words a screen reader reads for it. */

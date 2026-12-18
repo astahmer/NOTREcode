@@ -44,7 +44,11 @@ and send its kickoff prompt with `notre threads send <id> -`. Do not create redu
 4. Never `sleep` or loop a tool to pass time. A long check belongs in a background job or on the fleet
    (`node --run test:remote -- unit <files>`), never a blocking wait; end a turn only with a named wake (question,
    notification, timer or finished run).
-5. Never push. Never restart the live NOTREcode server or touch the user's running installation; use
+5. While a child thread or run works, keep a heartbeat: a reminder no more than 45 minutes out, and a one-line status to
+   the owner at each one. A child that went silent past its heartbeat is checked (`notre threads show`, its last run)
+   and re-dispatched or reported, never left to the owner to notice (owner, 2026-12-17: "why didnt u send an update
+   since 8:44?").
+6. Never push. Never restart the live NOTREcode server or touch the user's running installation; use
    `verify-notrecode`'s scratch instance when runtime proof is needed.
 
 ## Validate and integrate

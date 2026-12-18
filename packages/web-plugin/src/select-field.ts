@@ -111,6 +111,9 @@ const styles = {
   check: css.class({ flex: 'none', color: 'fg-muted' }),
 }
 
+/** The select's trigger, popup and row classes, for a control that draws the same field another way (`combo-field.ts`). */
+export const selectFieldClasses = styles
+
 const SelectFieldDef = Html.component({
   name: 'SelectField',
   props: SelectFieldProps,

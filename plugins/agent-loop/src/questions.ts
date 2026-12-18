@@ -284,6 +284,11 @@ const exposures = exposeTools({
         ],
       },
     },
+    {
+      _tag: 'Internal',
+      operation: questionsWatch.id,
+      reason: 'subscription: an open question form follows it to read its thread again; questions.pending is the exposed read',
+    },
   ],
 })
 
@@ -292,6 +297,12 @@ const exposures = exposeTools({
  * loaded), a timeline card under the `questions.ask` tool row (`src/ui/question-card.ts`, when the web shell is loaded),
  * `notre questions …` and MCP tools. Part of the agent loop (`questions` in its config). Needs the `SqlClient`.
  */
+/** The person reads the recommended choice first (owner, 2026-12-17: "the recommended option comes first"); the rest keep their order. */
+const recommendedFirst = (options: ReadonlyArray<Question['options'][number]>) => [
+  ...options.filter(option => option.recommended === true),
+  ...options.filter(option => option.recommended !== true),
+]
+
 export const questionContributions = Effect.fn('question contributions')(function* (options: QuestionsOptions = {}) {
   const settings = yield* Schema.decodeUnknownEffect(QuestionsOptions)(options)
   const sql = yield* SqlClient.SqlClient
@@ -932,14 +943,33 @@ export const questionContributions = Effect.fn('question contributions')(functio
         })
   }
 
+  /** What a `wait: false` ask answers at once: every question still open, and where its answer will arrive. */
+  const detachedOutcome = (questions: ReadonlyArray<Question>): AskOutcome => ({
+    questionId: questions[0]?.id ?? '',
+    status: 'open',
+    selected: [],
+    custom: null,
+    answers: questions.map(question => ({
+      questionId: question.id,
+      question: question.question,
+      ...(question.header === undefined ? {} : { header: question.header }),
+      status: question.status,
+      selected: question.answer?.selected ?? [],
+      custom: question.answer?.custom ?? null,
+    })),
+    note: 'Stored for the user: their answer arrives in this thread as a message. Continue with what it does not block.',
+  })
+
   const ask = (input: typeof questionsAsk.input.Type) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
+      const detached = input.wait === false
       const threadId = input.threadId ?? invocation.scope.thread ?? null
       const key = callKey({ runId: invocation.correlationId, threadId, questions: input.questions })
       const known = yield* questionsForKey({ runId: invocation.correlationId, threadId, questions: input.questions })
       if (known.length > 0) {
         for (const question of known) yield* (yield* QuestionStored)(question)
+        if (detached) return detachedOutcome(known)
         const outcome = yield* wait(known)
         yield* closeRelay(known, outcome)
         return outcome
@@ -953,7 +983,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       // A subagent asks the agent that delegated its thread first: the person is asked only when that agent cannot answer.
       const timeout = (input.timeoutSeconds ?? defaultTimeout) * 1_000
       // Half the timeout at most, so the person still sees the question before a timeout answers it.
-      const heldBy = parent === null ? undefined : { threadId: parent, until: now + Math.min(parentWindow * 1_000, Math.floor(timeout / 2)) }
+      const heldBy = parent === null || detached ? undefined : { threadId: parent, until: now + Math.min(parentWindow * 1_000, Math.floor(timeout / 2)) }
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
         id: index === 0 ? batchId : WallClock.randomId(),
         askedBy: invocation.participant.id,
@@ -964,7 +994,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ...(heldBy === undefined ? {} : { heldBy }),
         question: asked.question,
         ...(asked.header === undefined ? {} : { header: asked.header }),
-        options: asked.options ?? [],
+        options: recommendedFirst(asked.options ?? []),
         multiSelect: asked.multiSelect ?? false,
         allowCustom: asked.allowCustom ?? true,
         preview: asked.preview ?? null,
@@ -972,6 +1002,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         status: 'open',
         answer: null,
         links: [],
+        ...(detached ? { detached: true } : {}),
         createdAt: now,
         expiresAt: now + timeout,
       }))
@@ -984,6 +1015,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const anchored = yield* anchorAsk(questions, input.questions)
       if (heldBy === undefined) yield* reachPerson(questions)
       else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the parent agent could not be reached' })
+      if (detached) return detachedOutcome(questions)
       const postedRow = relay === null && !anchored && threadId !== null ? yield* postAskRow(questions, threadId) : false
       const outcome = yield* wait(questions).pipe(
         Effect.onInterrupt(() =>
@@ -1028,7 +1060,10 @@ export const questionContributions = Effect.fn('question contributions')(functio
         parts: [
           {
             _tag: 'Text',
-            text: `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
+            text:
+              question.detached === true
+                ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”): ${said}.`
+                : `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
           },
         ],
       })
@@ -1234,7 +1269,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           stored.selected.length === askedSelected.length && [...stored.selected].sort().every((label, index) => label === askedSelected[index])
         if (sameSelected && stored.custom === askedCustom && (stored.fromMessageId ?? undefined) === input.fromMessageId) return question
       }
-      const late = question.status === 'expired' && settings.lateAnswers !== false
+      const late = (question.status === 'expired' || (question.status === 'open' && question.detached === true)) && settings.lateAnswers !== false
       if (question.status !== 'open' && !late)
         return yield* new QuestionRefused({
           message: `question ${question.id} is already ${question.status}`,
@@ -1269,7 +1304,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         status: selected.length === 0 && custom === null ? 'skipped' : 'answered',
         answer: input.fromMessageId === undefined ? recorded : { ...recorded, fromMessageId: input.fromMessageId },
       }
-      if (!(yield* settle(answered, late ? 'expired' : 'open', input.fromMessageId)))
+      if (!(yield* settle(answered, question.status === 'expired' ? 'expired' : 'open', input.fromMessageId)))
         return yield* new QuestionRefused({
           message: `question ${question.id} was answered or expired meanwhile`,
           hint: 'Read it with `notre questions get`.',

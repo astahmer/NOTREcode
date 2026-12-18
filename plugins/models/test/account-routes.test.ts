@@ -21,7 +21,7 @@ const paying: ModelsSettings = {
   accounts: [mathias, mine, bob].map(id => ({ id, provider: 'go', apiKey: 'secret:GO_KEY' })),
 }
 
-type Outcome = 'quota' | 'rate-limited' | 'overloaded' | 'auth'
+type Outcome = 'quota' | 'rate-limited' | 'overloaded' | 'auth' | 'rate-limited-for-days'
 
 /** A provider whose answer depends on the model and account a call was pinned to, recording each call it saw. */
 const byAccount = (answers: Record<string, Outcome | string>) => {
@@ -35,6 +35,7 @@ const byAccount = (answers: Record<string, Outcome | string>) => {
         const call = `${request.model}@${request.account ?? 'none'}`
         seen.push(call)
         const answer = answers[call] ?? answers[request.account ?? 'none'] ?? 'no answer scripted'
+        if (answer === 'rate-limited-for-days') return { fail: 'rate-limited', retryAfterSeconds: 318_635 }
         return answer === 'quota' || answer === 'rate-limited' || answer === 'overloaded' || answer === 'auth' ? { fail: answer } : { text: [answer] }
       },
     ],
@@ -72,6 +73,20 @@ describe('account routes', () => {
       assert(error._tag === 'ModelError')
       assert.strictEqual(error.reason, 'overloaded')
       assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`], 'the other account was never asked')
+    }),
+  )
+
+  it.effect('a rate limit resetting later than the route would wait moves on to the next account, like a spent one', () =>
+    Effect.gen(function* () {
+      // 2026-12-17: every OpenCode Go account answered rate-limited with an 88 h retry-after and the Mistral route never ran.
+      const provider = byAccount({ [mathias]: 'rate-limited-for-days', [mine]: 'rate-limited-for-days', [bob]: 'from bob' })
+      const kernel = yield* modelsKernel([provider.plugin], paying)
+      const parts = yield* collect(
+        kernel,
+        routed({ model: flash, account: mathias }, { model: flash, account: mine }, { model: glm, account: mine }, { model: flash, account: bob }),
+      )
+      assert.strictEqual(textOf(parts), 'from bob')
+      assert.deepStrictEqual(provider.seen, [`${flash}@${mathias}`, `${flash}@${mine}`, `${flash}@${bob}`], 'the account that cannot pay is not asked again')
     }),
   )
 

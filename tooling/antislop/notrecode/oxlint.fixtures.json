@@ -28,6 +28,7 @@
     "notrecode/no-void-then": "error",
     "notrecode/effect-span-name-format": "error",
     "notrecode/no-direct-json-parse": "error",
+    "notrecode/no-compat-name": "error",
     "notrecode/no-raw-response-json-assertion": "error",
     "notrecode/no-database-row-spread": "error",
     "notrecode/no-deeply-nested-ternary": "error",

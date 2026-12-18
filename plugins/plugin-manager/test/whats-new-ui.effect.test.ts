@@ -5,8 +5,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
-import { type ChangeNote, type NoteCursor } from '../src/contracts.ts'
-import { Ack, LoadUnread, WhatsNewMessage, WhatsNewNoDeps } from '../src/ui/whats-new.ts'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { type ChangeNote, type IncomingRevision, type NoteCursor } from '../src/contracts.ts'
+import { Ack, LoadUnread, LoadUpdate, WhatsNewMessage, WhatsNewNoDeps } from '../src/ui/whats-new.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -36,6 +37,9 @@ const reported = (...notes: ReadonlyArray<ChangeNote>) =>
     notes: [...notes],
     read: notes.map(each => ({ plugin: each.plugin, through: null })),
   })
+
+/** `installation.updates` with nothing incoming: the panel shows no update section. */
+const upToDate = WhatsNewMessage.UpdateReported({ behind: 0, incoming: [] })
 
 describe('What’s new panel', () => {
   it.effect(
@@ -67,6 +71,7 @@ describe('What’s new panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WhatsNewNoDeps, {})
       s.resolve(LoadUnread, reported(manager, watchtower))
+        .resolve(LoadUpdate, upToDate)
         .expect(Locator.attr('data-note', 'plugin-manager@0.1.0'))
         .toExist()
         .expect(Locator.attr('data-note', 'watchtower@0.2.0'))
@@ -87,6 +92,7 @@ describe('What’s new panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WhatsNewNoDeps, {})
       s.resolve(LoadUnread, reported(manager, watchtower))
+        .resolve(LoadUpdate, upToDate)
         .click(Locator.inside(Locator.attr('data-note', 'watchtower@0.2.0'), HtmlLocator.role('button', { name: 'Mark read' })))
         .expectExact(Ack.make({ through: '0.2.0' }))
         .resolve(
@@ -107,6 +113,7 @@ describe('What’s new panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WhatsNewNoDeps, {})
       s.resolve(LoadUnread, reported(watchtower, manager))
+        .resolve(LoadUpdate, upToDate)
         .click(HtmlLocator.role('button', { name: 'Mark all read' }))
         // Newest first: the first note's release is what the single press reads through.
         .expectExact(Ack.make({ through: '0.2.0' }))
@@ -125,9 +132,10 @@ describe('What’s new panel', () => {
     Effect.gen(function* () {
       const one = yield* HtmlScene.make(WhatsNewNoDeps, {})
       const two = yield* HtmlScene.make(WhatsNewNoDeps, {})
-      two.resolve(LoadUnread, reported(manager))
+      two.resolve(LoadUnread, reported(manager)).resolve(LoadUpdate, upToDate)
       one
         .resolve(LoadUnread, reported(manager, watchtower))
+        .resolve(LoadUpdate, upToDate)
         .click(Locator.inside(Locator.attr('data-note', 'watchtower@0.2.0'), HtmlLocator.role('button', { name: 'Mark read' })))
         .resolve(Ack, WhatsNewMessage.Marked({ notes: [manager], read: read({ plugin: 'plugin-manager', through: null }) }))
         .expect(Locator.text('Marked read through 0.2.0.'))
@@ -147,10 +155,50 @@ describe('What’s new panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WhatsNewNoDeps, {})
       s.resolve(LoadUnread, WhatsNewMessage.Failed({ message: 'PluginOperationFailed: docs/catalog/changes/greeter.md: has no `---` front matter' }))
+        .resolve(LoadUpdate, upToDate)
         .expect(HtmlLocator.role('alert'))
         .toHaveText('PluginOperationFailed: docs/catalog/changes/greeter.md: has no `---` front matter')
         .expect(Locator.attr('id', 'whats-new-empty'))
         .toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-18: the Update chip said 4 new revisions while this panel said "Nothing new".
+  it.effect('scene: the revisions the Update chip counts fill the panel with their changelog lines', () =>
+    Effect.gen(function* () {
+      const incoming = (short: string, subject: string, changelog?: string): IncomingRevision => ({
+        commit: `${short}${'0'.repeat(32)}`,
+        short,
+        subject,
+        author: 'Ada',
+        at: 1_797_000_000_000,
+        ...(changelog === undefined ? {} : { changelog }),
+      })
+      const s = yield* HtmlScene.make(WhatsNewNoDeps, {})
+      s.resolve(LoadUnread, reported())
+        .resolve(
+          LoadUpdate,
+          WhatsNewMessage.UpdateReported({
+            behind: 3,
+            incoming: [
+              incoming('aaaaaaaa', 'feat(threads): hover the at-work count', 'Hover “at work” to see those threads.'),
+              incoming('bbbbbbbb', 'chore(derived): regenerate', 'none'),
+              incoming('cccccccc', 'fix(rail): one icon per panel'),
+            ],
+          }),
+        )
+        .expect(Locator.attr('data-update-change', 'aaaaaaaa'))
+        .toHaveText(/Hover “at work” to see those threads\./)
+        // `Changelog: none` decided there is nothing to tell a person.
+        .expect(Locator.attr('data-update-change', 'bbbbbbbb'))
+        .toBeAbsent()
+        // No trailer: the subject stands in, as workstream.changelog does.
+        .expect(Locator.attr('data-update-change', 'cccccccc'))
+        .toHaveText(/fix\(rail\): one icon per panel/)
+        .expect(Locator.attr('id', 'whats-new-empty'))
+        .toBeAbsent()
+        .click(HtmlLocator.role('button', { name: 'Update NOTREcode' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'notrecode-update', params: {} }))
     }),
   )
 })

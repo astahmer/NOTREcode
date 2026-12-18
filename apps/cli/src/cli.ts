@@ -106,19 +106,25 @@ const inputOf = (config: { readonly input: Option.Option<string>; readonly input
     () => '{}',
   )
 
+/** Without a target `ops run`/`ops watch` route like a generated command; `--local` keeps the call in this process. */
+const localFlag = Flag.Boolean('local').pipe(
+  Flag.withDefault(false),
+  Flag.withDescription("Run it in this process, even when this installation's `notre serve` or shared daemon would take it."),
+)
+
 /** `ops run` takes the two remote flags too: the operation it names exists on the server as well. */
-const opsRun = Command.make('run', { ...operationInput, ...remoteFlags }, config =>
+const opsRun = Command.make('run', { ...operationInput, ...remoteFlags, local: localFlag }, config =>
   run(
     () => import('./commands/ops.ts'),
-    module => module.ops.run({ operation: config.operation, input: inputOf(config), target: targetOf(config) }),
+    module => module.ops.run({ operation: config.operation, input: inputOf(config), target: targetOf(config), local: config.local }),
   ),
 ).pipe(described('ops run'))
 
 /** `ops watch` takes the two remote flags too: the stream then rides the server's WebSocket transport. */
-const opsWatch = Command.make('watch', { ...operationInput, ...remoteFlags }, config =>
+const opsWatch = Command.make('watch', { ...operationInput, ...remoteFlags, local: localFlag }, config =>
   run(
     () => import('./commands/ops.ts'),
-    module => module.ops.watch({ operation: config.operation, input: inputOf(config), target: targetOf(config) }),
+    module => module.ops.watch({ operation: config.operation, input: inputOf(config), target: targetOf(config), local: config.local }),
   ),
 ).pipe(described('ops watch'))
 

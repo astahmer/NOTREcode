@@ -52,7 +52,7 @@ const usage = (overrides: Partial<RowUsage> = {}): RowUsage => ({
 const parts = (lines: ReadonlyArray<{ readonly part: string; readonly value: string }>) => Object.fromEntries(lines.map(line => [line.part, line.value]))
 
 describe('the thread row hover card lines', () => {
-  it('leads with the running turn, then what runs under it, the model and account, usage with its cache share, and where', () => {
+  it('leads with the running turn in its tone, then what runs under it, the model and account, where, and one usage footer', () => {
     const lines = rowCardLines({
       thread: thread(),
       facts: fact({
@@ -74,14 +74,14 @@ describe('the thread row hover card lines', () => {
       state: 'Running · Using fs.read · 5s',
       children: '2 subagents · 1 job running',
       model: 'deepseek-v4.1-flash · opencode-go-mathias',
-      usage: '2 turns · 5 steps · ≈$0.42',
-      tokens: '12K tok · cache 81%',
       where: 'notrecode',
+      usage: '2 turns · 5 steps · ≈$0.42 · 12K tok · 81% cached',
     })
     assert.deepStrictEqual(
       lines.map(line => line.glyph),
-      ['activity', 'bot', 'maker', 'chart', 'gauge', 'folder'],
+      ['activity', 'bot', 'maker', 'folder', 'chart'],
     )
+    assert.strictEqual(lines[0]?.tone, 'running')
     assert.strictEqual(lines.find(line => line.part === 'model')?.tip, 'opencode-go/deepseek-v4.1-flash')
     assert.strictEqual(lines.find(line => line.part === 'where')?.tip, '/home/me/notrecode')
   })
@@ -98,8 +98,8 @@ describe('the thread row hover card lines', () => {
     })
     assert.deepStrictEqual(parts(lines), {
       state: 'Idle · 16m ago',
-      usage: 'Usage on mini',
       where: 'app · mini (offline)',
+      usage: 'Usage on mini',
     })
   })
 
@@ -108,8 +108,7 @@ describe('the thread row hover card lines', () => {
     assert.strictEqual(parts(rowCardLines({ ...base, usage: undefined })).usage, 'Reading usage…')
     assert.strictEqual(parts(rowCardLines({ ...base, usage: null })).usage, 'Usage unknown')
     const free = parts(rowCardLines({ ...base, usage: usage({ costMicros: 0 }) }))
-    assert.strictEqual(free.usage, '2 turns · 5 steps')
-    assert.strictEqual(free.tokens, '12K tok · cache 81%')
+    assert.strictEqual(free.usage, '2 turns · 5 steps · 12K tok · 81% cached')
     assert.deepStrictEqual(Object.keys(parts(rowCardLines({ ...base, usage: usage({ turns: 0, steps: 0, tokens: 0, cacheHit: null, costMicros: 0 }) }))), [
       'state',
       'where',
@@ -128,17 +127,19 @@ describe('the thread row hover card lines', () => {
     })
     assert.deepStrictEqual(
       lines.map(line => line.part),
-      ['state', 'usage', 'tokens', 'where'],
+      ['state', 'where', 'usage'],
     )
   })
 
-  it('writes a finished turn with its duration and age, and a waiting one with what it waits on', () => {
+  it('writes a finished turn with its duration and age, and a waiting one with what it waits on, each in its tone', () => {
     const base = { thread: thread(), machine: '', offline: false, usage: usage(), remote: false, now }
-    const done = parts(rowCardLines({ ...base, facts: fact({ startedAt: now - 6 * 60_000, endedAt: now - 5 * 60_000 }) }))
-    assert.strictEqual(done.state, 'Done · 1m 00s · 5m ago')
-    const failed = parts(rowCardLines({ ...base, facts: fact({ state: 'failed', startedAt: now - 3_000, endedAt: now - 1_000 }) }))
-    assert.strictEqual(failed.state, 'Failed · 2s · just now')
-    const waiting = parts(rowCardLines({ ...base, facts: fact({ state: 'waiting', waitingOn: 'question', startedAt: now - 2_000 }) }))
-    assert.strictEqual(waiting.state, 'Waiting for you · question · 2s')
+    const state = (facts: ThreadFacts) => rowCardLines({ ...base, facts })[0]
+    const done = state(fact({ startedAt: now - 6 * 60_000, endedAt: now - 5 * 60_000 }))
+    assert.deepStrictEqual([done?.value, done?.tone], ['Done · 1m 00s · 5m ago', 'done'])
+    const failed = state(fact({ state: 'failed', startedAt: now - 3_000, endedAt: now - 1_000 }))
+    assert.deepStrictEqual([failed?.value, failed?.tone], ['Failed · 2s · just now', 'failed'])
+    const waiting = state(fact({ state: 'waiting', waitingOn: 'question', startedAt: now - 2_000 }))
+    assert.deepStrictEqual([waiting?.value, waiting?.tone], ['Waiting for you · question · 2s', 'waiting'])
+    assert.strictEqual(state(fact())?.tone, 'idle')
   })
 })

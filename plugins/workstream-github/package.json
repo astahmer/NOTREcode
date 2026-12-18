@@ -15,10 +15,10 @@
   "dependencies": {
     "@notrecode/backlog": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/outside-sync": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
-    "@notrecode/sync": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "effect": "catalog:"
   },

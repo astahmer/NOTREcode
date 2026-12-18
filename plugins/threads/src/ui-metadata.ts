@@ -11,6 +11,7 @@ export const threadListPanel = {
   plugin: 'threads',
   id: 'threads',
   title: 'Threads',
+  category: 'work',
   icon: 'threads',
   multiple: false,
   description: 'Every thread, grouped by state or project, with search, filters and row actions.',
@@ -68,6 +69,7 @@ export const threadHoldsPanel = {
   plugin: 'threads',
   id: 'threads.holds',
   title: 'Archive holds',
+  category: 'work',
   icon: 'archive',
   multiple: true,
   params: ['threadId'],
@@ -212,13 +214,17 @@ export const searchMessagesFallback = {
   input: { query: 'm:{query}' },
 } satisfies UiContribution
 
-/** The composer's `@t:`: the threads by title, with their project and age, a new thread's composer included. */
+/**
+ * The composer's `@t:`: the threads by title, with their project and age, a new thread's composer included. In a message,
+ * `t:67cd6304` and a bare short id read as the thread's chip once its read finds it.
+ */
 export const threadsMentionSource = {
   _tag: 'MentionSource',
   plugin: 'threads',
   id: 'threads.threads',
   kind: 'thread',
   alias: 't',
+  bareRefs: true,
   title: 'Threads and files',
   icon: 'chat',
   rank: 20,
@@ -232,7 +238,8 @@ export const threadsMentionSource = {
     read: { operation: 'threads.get', input: { thread: '{target}' } },
     label: ['{title}'],
     card: ['{project|tail}', 'Updated {updatedAt|ago}'],
-    open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
+    // The id the read resolved: a short id (`67cd6304`) opens the thread it names.
+    open: { command: 'page.thread.open', input: { threadId: '{id}', newTab: true } },
   },
 } satisfies UiContribution
 

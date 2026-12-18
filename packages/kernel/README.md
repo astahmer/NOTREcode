@@ -263,6 +263,8 @@ The plan cache is per generation: invariant plans (no scope, no match) resolve o
 8. **No composition store.** `arrangeContributions` applies one; where compositions live, their history and who may change them is [`plugins/compositions`](../../plugins/compositions/README.md).
 9. **No `locked` flag.** `force` (rejected below the scope model's force floor) is the only authority escalation; plan 01's explicit lock is not implemented.
 
+What stays here is the bootstrap and the security floor: the dispatcher, plan compiler, generations and drain, pin enforcement, `KernelHandle` and mandatory approval enforcement. A plugin cannot supply the dispatcher that invokes it, and no configurable policy may weaken a `Deny`, trust or an approval. Vocabulary, presentation (codec, hint text), storage and approval UI sit behind seams (`ScopeModel`, `EncodedBoundary`, `DecisionLog`, `planCachePolicy`) or in plugins. Open follow-ups (single-use grants, hint text, `Defer` composition, built-in id claims) are rows in [plans/31](../../plans/31-deferred.md#kernel).
+
 ## Performance
 
 `packages/kernel/bench/invoke.ts` warms up 5,000 iterations, then measures 50,000 calls per row with `performance.now()` inside one Effect program. Run it on an idle machine:

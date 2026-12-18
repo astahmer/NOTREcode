@@ -44,7 +44,9 @@ const regions = {
   'shell.rail-projects': [],
   // The project-scope plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
   'shell.rail-project-apps': [],
-  'shell.phone-lead': ['core:drawer-button'],
+  // The project-scope plugin's chip (VP11) is the phone lead's only item; the shell has none of its own there.
+  'shell.phone-lead': [],
+  'shell.phone-nav': ['core:phone-nav'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
   'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
@@ -403,9 +405,9 @@ describe('the shell’s regions as slots', () => {
     }).pipe(Effect.scoped),
   )
 
-  // VP11: the phone's drawer holds, top to bottom, the views, the bubbles' row, the project's apps, the list and the
-  // global rows; each part is its plugin's, so with either plugin off the drawer is today's minus that part.
-  it.effect('draws the phone drawer’s parts from the plugins filling them, for every combination of the two (VP1, VP11)', () =>
+  // VP11: the phone's More sheet leads with the views, the bubbles' row and the project's apps, then its own rows; each
+  // part is its plugin's, so with either plugin off the sheet is today's minus that part.
+  it.effect('draws the phone More sheet’s parts from the plugins filling them, for every combination of the two (VP1, VP11)', () =>
     Effect.gen(function* () {
       const combinations = [
         { views: false, scope: false },
@@ -424,23 +426,21 @@ describe('the shell’s regions as slots', () => {
         yield* appeared(page.element, '#thread-title')
         page.root.send(ShellMessage.LoadedPluginUi({ entries: 3, enabled: ['threads'] }))
         page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
-        yield* appeared(page.element, '#sidebar [data-drawer-foot]')
+        yield* appeared(page.element, '#sidebar [data-sheet-group="app"]')
         if (combination.views) yield* appeared(page.element, '#sidebar [data-drawer-part="views"] [data-demo]', 'Views')
         if (combination.scope) yield* appeared(page.element, '#sidebar [data-drawer-part="apps"] [data-demo]', 'Apps')
         const parts = [...page.element.querySelectorAll('#sidebar [data-drawer-part]')].map(part => part.getAttribute('data-drawer-part'))
-        const expected = [...(combination.views ? ['views'] : []), ...(combination.scope ? ['projects', 'apps'] : []), 'actions', 'list', 'foot']
+        const expected = [...(combination.views ? ['views'] : []), ...(combination.scope ? ['projects', 'apps'] : [])]
         assert.deepStrictEqual(parts, expected, `views ${String(combination.views)}, project scope ${String(combination.scope)}`)
         if (combination.scope) assert.include(page.element.querySelector('#sidebar [data-drawer-part="projects"]')?.textContent, 'Bubbles')
-        // The drawer's bubbles are a row now, not a headed Projects section.
-        assert.isNull(page.element.querySelector('#sidebar [data-drawer-section="projects"]'))
         conform(page.element)
       }
     }).pipe(Effect.scoped),
   )
 
-  // VP11: on a phone the thread's header leads with the drawer button, then what plugins put in the phone's lead (the
-  // project chip); a wide page's thread header keeps the drawer button alone.
-  it.effect('draws the plugins’ phone lead items beside a thread’s drawer button on a phone only', () =>
+  // VP11: on a phone a strip over the shown panel draws what plugins put in the phone's lead (the project chip); a wide
+  // page draws none.
+  it.effect('draws the plugins’ phone lead items over the shown panel on a phone only', () =>
     Effect.gen(function* () {
       const registry = shellRegistry()
       registry.registerSlotItem({ slot: 'shell.phone-lead', id: projectChip.id, rank: projectChip.rank, body: () => Promise.resolve(demoBody('Chip')) })
@@ -452,7 +452,7 @@ describe('the shell’s regions as slots', () => {
       const lead = page.element.querySelector('[data-ui-region="shell.phone-lead"]')
       assert.deepStrictEqual(
         [...(lead?.children ?? [])].map(item => item.getAttribute('data-ui-item')),
-        ['core:drawer-button', 'project-scope.chip'],
+        ['project-scope.chip'],
       )
       conform(page.element)
     }).pipe(Effect.scoped),
@@ -513,18 +513,14 @@ describe('the shell’s regions as slots', () => {
       if (board instanceof HTMLElement) board.click()
       yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === boardPanel.id))
 
-      // A phone draws no rail: the same items are its menu's rows, the plugins' launchers under its Panels heading in the
-      // same order, and the shell's own controls in its fixed foot, Settings first.
+      // A phone draws no rail: the same items are its More sheet's rows, in the same order.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
       page.root.send(ShellMessage.ToggledSidebar())
       yield* appeared(page.element, '#sidebar #pair-webmcp')
-      const menuItems = (part: string) =>
-        [...page.element.querySelectorAll(`#sidebar ${part} [data-ui-region="shell.rail-foot"] > [data-ui-item]`)].map(item =>
-          item.getAttribute('data-ui-item'),
-        )
-      assert.isNotNull(page.element.querySelector('#sidebar [data-drawer-section="panels"]'), 'the launchers sit under a Panels heading')
-      assert.deepStrictEqual(menuItems('[data-drawer-body]'), ['open-board', 'pair-webmcp'])
-      assert.deepStrictEqual(menuItems('[data-drawer-foot]'), ['core:settings', 'core:theme', 'core:install', 'core:connection'])
+      const menu = [...page.element.querySelectorAll('#sidebar [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
+        item.getAttribute('data-ui-item'),
+      )
+      assert.deepStrictEqual(menu, foot)
       const row = page.element.querySelector('#sidebar #pair-webmcp')
       assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
       assert.isNull(row?.getAttribute('title'), 'nor a native title')
@@ -535,7 +531,7 @@ describe('the shell’s regions as slots', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('draws a phone’s drawer, scrim, lead control and landing list through their slots', () =>
+  it.effect('draws a phone’s More sheet, scrim, bottom bar and landing list through their slots', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
       yield* appeared(page.element, '#thread-title')
@@ -553,10 +549,9 @@ describe('the shell’s regions as slots', () => {
       assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), ['threads:landing'])
       conform(page.element)
 
-      // A panel with no header of its own gets the shell's way back to the drawer, through its slot.
-      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
-      yield* appeared(page.element, '[data-ui-region="shell.phone-lead"] [data-ui-item="core:drawer-button"] #open-sidebar')
-      assert.deepStrictEqual(items(page.element, 'shell.phone-lead'), regions['shell.phone-lead'])
+      // The phone's bottom bar, through its slot: More opens the sheet the drawer region draws.
+      yield* appeared(page.element, '[data-ui-region="shell.phone-nav"] [data-ui-item="core:phone-nav"] #open-sidebar')
+      assert.deepStrictEqual(items(page.element, 'shell.phone-nav'), regions['shell.phone-nav'])
       conform(page.element)
     }).pipe(Effect.scoped),
   )

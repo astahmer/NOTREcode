@@ -9,7 +9,6 @@
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
     "./tui/members": "./src/tui/members.ts",
-    "./ui/approvals": "./src/ui/approvals.ts",
     "./ui/members": "./src/ui/members.ts"
   },
   "dependencies": {
@@ -26,10 +25,6 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "members",

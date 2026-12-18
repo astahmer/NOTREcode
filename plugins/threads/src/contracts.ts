@@ -235,6 +235,9 @@ export const threadsList = defineOperation({
       description: 'Only the threads of one of these project paths (a view’s projects); omit for every project. With `project`, both apply.',
     }),
     includeArchived: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Include archived threads; omitted hides them.' }),
+    parent: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',
+    }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
@@ -293,6 +296,9 @@ export const threadsWatch = defineOperation({
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String),
     includeArchived: Schema.optionalKey(Schema.Boolean),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 200 }))).annotate({
+      description: 'The snapshot holds the newest `limit` threads (0: none, only the changes after it); omitted holds every one.',
+    }),
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),
@@ -647,7 +653,7 @@ export const messagesSend = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. Runs only when the participant asked to post.',
+    'Post a message to a thread as the calling participant, with optional `attachments` (paths, URLs, base64 or text) stored as artifacts. For plain text pass parts: [{ "_tag": "Text", "text": "…" }]. To name a thread in a Text part, write `thread:<id>` (a run: `run:<id>`): the page draws it as that thread’s chip with its state, while a bare id becomes a chip only when it resolves. Runs only when the participant asked to post.',
   input: Schema.Struct({
     thread: Schema.String,
     parts: Schema.Array(MessagePart),
@@ -656,6 +662,12 @@ export const messagesSend = defineOperation({
       Schema.Boolean.annotate({
         description:
           'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
+      }),
+    ),
+    annotations: Schema.optionalKey(
+      Schema.Array(Schema.String).annotate({
+        description:
+          "Ids of the caller's own draft annotations this message carries as quotes, as the composer lists them. A draft not listed is never attached; an id that is not one of the caller's drafts is ignored.",
       }),
     ),
     idempotencyKey: idempotencyKeyField,

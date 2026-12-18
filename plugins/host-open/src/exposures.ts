@@ -4,16 +4,18 @@
  * imports mcp or the CLI (the runtime built-in already depends on both).
  */
 
-/** One exposure entry: a tool every channel gets, with its CLI spelling and the human rendering. */
-export type HostOpenExposureEntry = {
-  readonly _tag: 'Tool'
-  readonly operation: string
-  readonly title: string
-  readonly readOnly: boolean
-  readonly destructive?: boolean
-  readonly cli: { readonly path: ReadonlyArray<string>; readonly positional?: ReadonlyArray<string> }
-  readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
-}
+/** One exposure entry: a tool every channel gets, with its CLI spelling and the human rendering, or why there is none. */
+export type HostOpenExposureEntry =
+  | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
+  | {
+      readonly _tag: 'Tool'
+      readonly operation: string
+      readonly title: string
+      readonly readOnly: boolean
+      readonly destructive?: boolean
+      readonly cli: { readonly path: ReadonlyArray<string>; readonly positional?: ReadonlyArray<string> }
+      readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
+    }
 
 /** `notre host editors`: one row per editor this machine has, the preferred one marked, and the command that opens one. */
 export const hostOpenExposureEntries = [
@@ -43,6 +45,11 @@ export const hostOpenExposureEntries = [
     readOnly: false,
     cli: { path: ['host', 'open'], positional: ['thread', 'editor'] },
     render: { _tag: 'Text', lines: ['opened {target} in {editor}'] },
+  },
+  {
+    _tag: 'Internal',
+    operation: 'host.openUrl',
+    reason: "a link pressed in the installed app; a person's shell has `open`, and an agent must not send addresses to the person's signed-in browser",
   },
   {
     _tag: 'Tool',

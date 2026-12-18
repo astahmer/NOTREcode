@@ -61,6 +61,8 @@ export const PaletteAction = Schema.Union([
     copy: Schema.optionalKey(Schema.String),
     correlationId: Schema.optionalKey(Schema.String),
   }),
+  /** A plugin's page-local command (`PageCommand.run` `PageEvent`): the page tells its islands, the server never hears. */
+  Schema.TaggedStruct('PageEvent', { event: Schema.String, input: Schema.Record(Schema.String, Schema.Json) }),
   /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */
   Schema.TaggedStruct('Page', { name: Schema.String, input: Schema.Json }),
   /**

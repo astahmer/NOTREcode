@@ -12,6 +12,7 @@ export const watchtowerPanel = {
   plugin: 'watchtower',
   id: 'watchtower',
   title: 'Watchtower',
+  category: 'system',
   description: 'What competing harnesses shipped lately.',
   icon: 'eye',
   // The gaps and the sources are worth reading side by side, and each instance keeps its own scroll.

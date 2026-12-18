@@ -232,7 +232,7 @@ describe('secrets.list', () => {
   )
 
   it.live(
-    'Settings › Secrets is the secret-stores section, drawn by its own island',
+    'Secrets is a panel drawn by the secret-stores island, and Settings › Secrets only links to it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -243,16 +243,16 @@ describe('secrets.list', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const entries = yield* kernel.invoke(uiContributions, {})
-            const section = entries.find(entry => entry._tag === 'SettingsSection' && entry.id === 'secrets.settings')
-            assert.isDefined(section, 'the secrets section is contributed as a Settings section')
+            const panel = entries.find(entry => entry._tag === 'PanelKind' && entry.id === 'secrets')
             // `plugins/secret-stores/test/secrets.effect.test.ts` mounts the island with its reads answered.
-            assert.deepInclude(section, {
+            assert.deepInclude(panel, {
               plugin: 'secret-stores',
-              group: 'harness',
               title: 'Secrets',
               icon: 'key',
               source: { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' },
             })
+            const section = entries.find(entry => entry._tag === 'SettingsSection' && entry.id === 'secrets.settings')
+            assert.deepInclude(section, { plugin: 'secret-stores', group: 'harness', title: 'Secrets', opens: 'secrets' })
           }),
         })
       }).pipe(Effect.provide(platform)),

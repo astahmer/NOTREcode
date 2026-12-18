@@ -196,6 +196,10 @@ export const OperationRow = Schema.Struct({
   failures: Schema.Number,
   p50Ms: Schema.Number,
   p95Ms: Schema.Number,
+  /** Absent from a server that does not measure answers yet; `null` when none of the window's calls was measured. */
+  bytesOut: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  p50Bytes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  p95Bytes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 })
 export type OperationRow = typeof OperationRow.Type
 const decodeOperations = Schema.decodeUnknownEffect(Schema.Struct({ operations: Schema.Array(OperationRow) }))

@@ -9,7 +9,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { messagesList } from '@notrecode/threads/contracts'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -17,6 +17,7 @@ import {
   type CheckDefinition,
   type CheckRun,
   CheckIsolationUnavailable,
+  ChecksBusy,
   CheckRunIdInvalid,
   CheckRunNotFound,
   checksDone,
@@ -168,6 +169,28 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
       const declared: ReadonlyArray<CheckDefinition> = settings.checks ?? []
       const afterTurn: AfterTurn = settings.afterTurn ?? 'off'
       const outputTail = settings.outputTail ?? 4_000
+      const maxConcurrentRuns = settings.maxConcurrentRuns ?? 2
+      const runningNow = yield* Ref.make(0)
+      /** Holds one of `maxConcurrentRuns` slots for the run, or refuses at once: more parallel checks overload the host. */
+      const slotted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.acquireUseRelease(
+          Ref.modify(runningNow, running => (running >= maxConcurrentRuns ? [running, running] : [-1, running + 1])).pipe(
+            Effect.flatMap(running =>
+              running < 0
+                ? Effect.void
+                : Effect.fail(
+                    new ChecksBusy({
+                      running,
+                      max: maxConcurrentRuns,
+                      message: `${running} check runs are already running here (maxConcurrentRuns ${maxConcurrentRuns})`,
+                      hint: 'Run the checks on the fleet with `node --run test:remote -- unit --changed --typecheck`, or wait for a running check to finish.',
+                    }),
+                  ),
+            ),
+          ),
+          () => effect,
+          () => Ref.update(runningNow, running => running - 1),
+        )
 
       const threadOf = (input: { readonly threadId?: string | undefined }) =>
         Effect.map(CurrentInvocation, invocation => input.threadId ?? invocation.scope.thread ?? null)
@@ -464,7 +487,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
       const ui = [contributeUi({ plugin: 'project-checks', entries: [checksResultsCard, checksCard] })]
 
       return [
-        contribute(checksRun).impl({ name: 'process', strength: 'default', run: input => run(input, 'manual') }),
+        contribute(checksRun).impl({ name: 'process', strength: 'default', run: input => slotted(run(input, 'manual')) }),
         contribute(checksList).impl({ name: 'config', strength: 'default', run: list }),
         contribute(checksRuns).impl({
           name: 'sqlite',

@@ -41,7 +41,7 @@ export type GrantState = typeof GrantState.Type
 export const Grant = Schema.Struct({
   id: Id,
   secret: Alias,
-  /** The machine's installation key (`did:key:…`), the identity its signed peer requests carry. */
+  /** The machine: its installation key (`did:key:…`) its signed peer requests carry, or `fleet:<worker>` for a fleet worker. */
   machine: Id,
   /** What a person calls the machine (`my-laptop`); the key is what is checked. */
   machineLabel: Schema.NullOr(Schema.String),
@@ -104,7 +104,7 @@ export const secretsGrantsPropose = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Propose sharing one `secret:ALIAS` with one machine (its installation key, `did:key:…`) for one run kind (`scope`: `fleet`, `bridge`, `agent`, a plugin id). The grant waits as `proposed` until a person who owns this installation approves it (`secrets.grants.approve`); proposing the same grant twice answers the existing one. Runs only when the user asked.',
+    'Propose sharing one `secret:ALIAS` with one machine (its installation key, `did:key:…`, or `fleet:<worker>` for a fleet worker) for one run kind (`scope`: `fleet`, `bridge`, `agent`, a plugin id). The grant waits as `proposed` until a person who owns this installation approves it (`secrets.grants.approve`); proposing the same grant twice answers the existing one. Runs only when the user asked.',
   input: Schema.Struct({
     secret: Alias,
     machine: Id,
@@ -192,8 +192,8 @@ export const secretsShareLease = defineOperation({
 
 /** A machine a grant could name, as the share form's picker lists it. */
 export const SecretMachine = Schema.Struct({
-  /** Its installation key; null when the source knows the machine but not its key (a fleet worker). */
-  did: Schema.NullOr(Id),
+  /** The id a grant names: a peer's installation key (`did:key:…`), or `fleet:<worker>` for a worker its join credential vouches for. */
+  id: Id,
   /** What a person calls it: a worker id, or the host a peer publishes. */
   name: Schema.String,
   kind: Schema.Literals(['worker', 'peer']),

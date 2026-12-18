@@ -13,6 +13,7 @@ import {
   remoteStallPartKind,
 } from '../contracts.ts'
 import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
+import { MailTexts } from './mail-text.ts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 
@@ -427,11 +428,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const begun = lastHumanAt === 0 || message.parts.some(part => part._tag === 'Extension' && part.kind === turnTriggerPartKind) ? message.at : lastHumanAt
       runSpan.set(runId, span === undefined ? { start: begun, end: message.at } : { ...span, end: message.at })
     }
-    if (isHuman) {
-      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+    // Another agent's mail is posted by `mail:<sender>`, an automation, yet reads as a message to this thread: its card
+    // (sender, the mail it answers, the body) is drawn on the person's side, not as this thread's own answer.
+    if (isHuman || MailTexts.parse(text) !== null) {
       const files = message.parts.flatMap(part => (part._tag === 'AttachmentRef' ? [fileOf(part)] : []))
       const quotes = Quotes.of(message.parts)
-      const echo = sending !== undefined && !echoed && message.seq > sending.after && (input.me === '' || message.author.id === input.me)
+      const echo = isHuman && sending !== undefined && !echoed && message.seq > sending.after && (input.me === '' || message.author.id === input.me)
       if (echo) echoed = true
       const key = echo ? sentKey : message.id
       if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {

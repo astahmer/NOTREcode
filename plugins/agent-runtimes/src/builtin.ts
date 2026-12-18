@@ -49,7 +49,7 @@ export const AgentRuntimesConfig = Schema.Struct({
     description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
   }),
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
-    description: 'With claudeSessions: how long a running background agent keeps an idle session alive at most. Default 4 h.',
+    description: 'With claudeSessions: how long a running background agent keeps an idle session alive at most. Default 30 min.',
   }),
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:

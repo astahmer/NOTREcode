@@ -91,6 +91,7 @@ import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import type { ServerControl, ServerHandoff } from './server.ts'
+import { startServerUptime } from './server-uptime.ts'
 import type { MountedRoute } from '@notrecode/transport/http-mount'
 import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
@@ -365,6 +366,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         trust: bootTrust === null ? null : trustInfoOf(bootTrust),
         bootMillis: null,
         server: null,
+        uptime: null,
         pendingRestart: [],
       })
 
@@ -524,7 +526,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
-        notificationInstallationLayer(currentConfig),
+        notificationInstallationLayer({ currentConfig, catalog }),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
         // every process on this home (a CLI sees what `notre serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),
@@ -809,6 +811,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // past its probation: a draining server stops them only once its successor proved itself (`stopBackground`), and a
         // successor starts them only then (`startBackground`), so nothing fires or answers twice and a rollback loses none.
         const background = yield* Scope.fork(yield* Effect.scope)
+        let uptimeReloaded: Effect.Effect<void> = Effect.void
         if (profile === 'server') {
           const module = yield* serverModule
           const control = yield* module.startServer({
@@ -821,6 +824,9 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             handoff: options.server?.handoff,
           })
           yield* Ref.set(serverRef, Option.some(control))
+          const uptime = yield* startServerUptime({ home: paths.home, takeover: options.server?.handoff !== undefined })
+          yield* Ref.update(info, current => ({ ...current, uptime: uptime.first }))
+          uptimeReloaded = uptime.reloaded.pipe(Effect.flatMap(next => Ref.update(info, current => ({ ...current, uptime: next }))))
         }
         const backgroundStarted = yield* Ref.make(false)
         const startBackground = Effect.gen(function* () {
@@ -900,6 +906,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                 ? undefined
                 : () => Effect.map(restartForHot, started => `handed over to pid ${started.nextPid}; this one finishes its runs and exits`),
             servingAgain: options.server?.servingAgain,
+            onReload: uptimeReloaded,
           }).pipe(Effect.catchCause(cause => Effect.logWarning('hot: built-in plugin sources are not watched; restart notre serve --hot', cause)))
         }
         // `trust.json` is per home, not per runtime: another process (`notre trust` in a shell, another runtime) may

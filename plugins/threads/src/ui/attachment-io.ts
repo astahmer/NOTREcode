@@ -83,8 +83,8 @@ export class ImageHandles {
 
 export const loadImage = Effect.fn('image load')(function* (
   client: KernelClient['Service'],
-  input: { readonly uri: string; readonly threadId: string; readonly size: 'thumbnail' | 'full' },
-) {
+  input: { readonly uri: string; readonly threadId: string; readonly size: 'thumbnail' | 'full'; readonly seq?: number },
+): Effect.fn.Return<string, unknown> {
   if (input.uri.startsWith('artifact:')) {
     const id = input.uri.slice('artifact:'.length)
     const base = viewer.artifactBase
@@ -92,12 +92,25 @@ export const loadImage = Effect.fn('image load')(function* (
     const found = yield* attachmentReads.of().get(client, { id, include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
     return found.base64 === null ? '' : `data:${found.thumbnail?.mediaType ?? found.artifact.mediaType};base64,${found.base64}`
   }
-  const image = yield* attachmentReads
+  const read = attachmentReads
     .of()
     .readImage(client, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
-    .pipe(Effect.mapError(error => pathReadFailure(error, input.uri)))
-
-  return `data:${image.mediaType};base64,${image.base64}`
+    .pipe(
+      Effect.map(image => `data:${image.mediaType};base64,${image.base64}`),
+      Effect.mapError(error => pathReadFailure(error, input.uri)),
+    )
+  // A path an agent's message names outside this workspace (a bare name under the folder it named, `~/shots/a.png`), in a
+  // message posted before its pictures were copied: the server copies it now, and the page draws the copy.
+  const seq = input.seq
+  if (seq === undefined || input.threadId === '') return yield* read
+  return yield* read.pipe(
+    Effect.catch(() =>
+      attachmentReads
+        .of()
+        .copyNamed(client, { thread: input.threadId, seq, named: input.uri })
+        .pipe(Effect.flatMap(stored => loadImage(client, { uri: stored.uri, threadId: input.threadId, size: input.size }))),
+    ),
+  )
 })
 
 /**

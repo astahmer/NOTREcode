@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { layerStaticTokens } from '@notrecode/transport'
+import { layerStaticTokens, type Authenticated } from '@notrecode/transport'
 import { Effect, Schema } from 'effect'
 import { HttpEffect } from 'effect/http'
 import { makeHttpApp, mcpPlugin } from '../src/index.ts'
@@ -10,6 +10,14 @@ import { services } from './harness.ts'
 
 const token = 'test-token-bob'
 const bob = { participant: { id: 'bob', kind: 'human' as const }, scope: {} }
+const ownerToken = 'test-token-owner'
+const guestToken = 'test-token-guest'
+const credentials = new Map<string, Authenticated>([
+  [token, bob],
+  [ownerToken, { participant: { id: 'owner', kind: 'human' as const }, scope: {}, owner: true }],
+  // Granted the tools but capped by a ceiling that leaves out notes.list, the read behind notrecode://notes.
+  [guestToken, { participant: { id: 'guest:limited', kind: 'human' as const }, scope: {}, ceiling: new Set(['notes.add']) }],
+])
 
 const JsonReply = Schema.Struct({
   result: Schema.optionalKey(Schema.Json),
@@ -27,15 +35,13 @@ const CountResult = Schema.Struct({
  * The MCP endpoint of one installation, served in process: no port, no socket. `makeHttpApp` is the product's own
  * Streamable HTTP app, so its session table is the one a rebind would keep.
  */
-const serving = (kernel: KernelShape) =>
+const serving = (kernel: KernelShape, bearer = token) =>
   Effect.gen(function* () {
-    const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(
-      Effect.provide(layerStaticTokens(new Map([[token, bob]]))),
-    )
+    const app = yield* makeHttpApp({ kernel, onBehalfOf: { id: 'owner', kind: 'human' }, path: '/mcp' }).pipe(Effect.provide(layerStaticTokens(credentials)))
 
     const handler = HttpEffect.toWebHandler(app)
     const headers = {
-      authorization: `Bearer ${token}`,
+      authorization: `Bearer ${bearer}`,
       accept: 'application/json, text/event-stream',
       'content-type': 'application/json',
     }
@@ -114,6 +120,29 @@ describe('MCP over Streamable HTTP', () => {
         const refused = yield* server.post(listTools(2), undefined)
         assert.strictEqual(refused.status, 400)
         assert.match(refused.body, /MCP-Session-Id header is required/)
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
+  it.live('resources/read checks the key’s grant: a limited key is refused a resource outside it, the owner key reads it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin])
+        const read = (bearer: string) =>
+          Effect.gen(function* () {
+            const server = yield* serving(kernel, bearer)
+            const session = (yield* server.post(initialize, undefined)).session
+            yield* server.post(initialized, session)
+            const answer = yield* server.post({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'notrecode://notes' } }, session)
+
+            return Effect.runSync(Schema.decodeUnknownEffect(JsonReply)(JSON.parse(answer.body)))
+          })
+        const refused = yield* read(guestToken)
+        assert.isUndefined(refused.result, 'a key whose grant leaves out notes.list must not read notrecode://notes')
+        assert.match(refused.error?.message ?? '', /notes\.list/u)
+        const owned = yield* read(ownerToken)
+        assert.isUndefined(owned.error)
+        assert.isDefined(owned.result)
       }),
     ).pipe(Effect.provide(services())),
   )

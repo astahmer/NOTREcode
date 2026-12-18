@@ -7,13 +7,14 @@ import { css } from '@notrecode/design/css'
 export const chipStyles = {
   /**
    * DSH's inline reference: accent text in the line's own metrics, a 4 px inset and a tint only on hover, so the text
-   * around it never moves. The label cuts with an ellipsis past 240 px.
+   * around it never moves. The label cuts with an ellipsis past 240 px. The 240 px sits on the label, not here: a percentage
+   * cap counts as none while a bubble sizes to its content, so a long title pushed a phone's bubble past its edge.
    */
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'baseline',
     gap: 0.5,
-    maxWidth: 'min(240px, 100%)',
+    maxWidth: '100%',
     paddingInline: 0.5,
     border: 0,
     borderRadius: 'xs',
@@ -37,5 +38,5 @@ export const chipStyles = {
   face: css.class({ display: 'contents' }),
   icon: css.class({ flex: 'none', alignSelf: 'center', width: '14px', height: '14px' }),
   prefix: css.class({ flex: 'none', fontWeight: 'medium' }),
-  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  label: css.class({ minWidth: 0, maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 }

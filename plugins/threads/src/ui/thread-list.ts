@@ -20,8 +20,8 @@ import {
   threadsUnarchive,
   threadsWatch,
 } from '../contracts.ts'
-import { Array, Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { Array, Clock, Duration, Effect, Layer, Option, Queue, Record, Schema, Stream } from 'effect'
+import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
 import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinMarks, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -36,6 +36,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
+import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -44,6 +45,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ListUrl, type ListUrlState, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { UrlSearch } from './search-writer.ts'
@@ -69,6 +71,11 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-pi
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
+
+/** An opened row's subagent window (`web.subagentsShown`, `web.subagentsMore`): never every subagent at once. */
+const isSubagentWindowSize = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })))
+const defaultSubagentsShown = 8
+const defaultSubagentsMore = 20
 
 /**
  * A row's facts (`@notrecode/threads/facts`), mirrored here so the model can hold them while the contract itself loads with
@@ -107,6 +114,14 @@ const PendingMark = Schema.Struct({
   unread: Schema.optionalKey(Schema.Boolean),
 })
 type PendingMark = typeof PendingMark.Type
+
+/** An opened row's subagent threads read by `threads.list` with `parent`, newest first: how many it draws, the next page. */
+const ChildPage = Schema.Struct({
+  threads: Schema.Array(Thread),
+  next: Schema.NullOr(Schema.String),
+  shown: Schema.Number,
+  loading: Schema.Boolean,
+})
 
 /** The list's counts (`@notrecode/threads/facts`, `threads.counts`), mirrored like the facts. */
 const Counts = Schema.Struct({
@@ -307,6 +322,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledFilters: { open: Schema.Boolean },
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
   ToggledChildren: { threadId: Schema.String },
+  /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
+  ShowMoreChildren: { threadId: Schema.String },
+  ReceivedChildren: { parent: Schema.String, threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) },
+  ChildrenFailed: { parent: Schema.String, message: Schema.String },
+  SubagentWindow: { shown: Schema.Number, more: Schema.Number },
   /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
   ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
   ResetList: {},
@@ -401,6 +421,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
   ToggledProject: { project: Schema.String },
+  /** A phone's summary card pressed: its section unfolds and scrolls to the top of the list. */
+  JumpedToSection: { section: Schema.Literals(['needs-you', 'active', 'done']) },
   /**
    * An item another plugin put in the list (`sidebar.sections`, `threads.list-head`, `threads.list-foot`) asked the page
    * to run a command or open a panel (a DSH session's row opens it, a layout plugin's head + starts a thread): passed on.
@@ -471,6 +493,7 @@ interface ListInput {
   includeArchived?: boolean
   project?: string
   projects?: ReadonlyArray<string>
+  parent?: string
 }
 
 /**
@@ -535,6 +558,40 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     }),
   )
 }
+
+/** One page of a row's subagent threads: only what the opened row draws, never the parent's whole list. */
+const readChildPage = (input: { readonly parent: string; readonly limit: number; readonly cursor?: string | undefined }) => {
+  const request: ListInput = { parent: input.parent, limit: Math.min(input.limit, 200) }
+  if (input.cursor !== undefined) request.cursor = input.cursor
+  return KernelClient.use(client => client.invoke(threadsList, request)).pipe(
+    Effect.map(page => ThreadListMessage.ReceivedChildren({ parent: input.parent, threads: page.threads, next: page.next })),
+    Effect.catch(error => Effect.succeed(ThreadListMessage.ChildrenFailed({ parent: input.parent, message: describeError(error) }))),
+  )
+}
+
+export class LoadChildren extends Command.Service<LoadChildren>()('thread-list-island/LoadChildren', {
+  args: { parent: Schema.String, limit: Schema.Number, cursor: Schema.optionalKey(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return (input: { readonly parent: string; readonly limit: number; readonly cursor?: string }) =>
+        readChildPage(input).pipe(Effect.provideService(KernelClient, client))
+    }),
+  )
+}
+
+/** The web settings that size an opened row's subagent window, now and after each change. */
+const subagentWindow = Stream.suspend(() => pageSettings.of().follow(['web.subagentsShown', 'web.subagentsMore'])).pipe(
+  Stream.map(([shown, more]) =>
+    ThreadListMessage.SubagentWindow({
+      shown: isSubagentWindowSize(shown) ? shown : defaultSubagentsShown,
+      more: isSubagentWindowSize(more) ? more : defaultSubagentsMore,
+    }),
+  ),
+)
 
 /**
  * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
@@ -1111,6 +1168,13 @@ const listBase = {
   paddingTop: 0,
   paddingInline: 1,
   paddingBottom: 1,
+  // A phone: iOS's 16 px margins, room under the last row for the round New button, and one mark for a waiting row
+  // (its dot), not the dot and the inbox's count (visual council round 5).
+  phone: {
+    paddingInline: 2,
+    '&::after': { content: '""', flex: 'none', height: '72px' },
+    '& #section-rows-needs-you [data-part="unread"]': { display: 'none' },
+  },
 } as const
 
 const styles = {
@@ -1159,8 +1223,6 @@ const styles = {
     phone: { height: '44px' },
   }),
   empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
-  phoneOnly: css.class({ display: 'none', phone: { display: 'block' } }),
-  newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0 }),
   groupHeader: css.class({
@@ -1180,12 +1242,47 @@ const styles = {
     fontWeight: 'medium',
     textAlign: 'left',
     cursor: 'pointer',
-    phone: { minHeight: '44px' },
+    // A phone's section heads read as headings over 16 px titles (visual council round 2).
+    phone: { minHeight: '44px', color: 'fg', fontSize: 'lg', fontWeight: 'semibold' },
   }),
   groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
   groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
   // A section's count in a pill, as DSH draws it.
+  /** A phone's summary cards: none on a wide page, whose sections sit in a sidebar already in view. */
+  summary: css.class({
+    display: 'none',
+    phone: {
+      display: 'grid',
+      gridAutoFlow: 'column',
+      gridAutoColumns: 'minmax(0, 1fr)',
+      gap: 1,
+      marginBottom: 1,
+      // A card already counts its section: the section's heading does not count it again (visual council round 9).
+      '& ~ * :is(#section-needs-you, #section-active, #section-done) > [data-part="section-count"]': { display: 'none' },
+    },
+  }),
+  summaryCard: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 0.25,
+    minHeight: '64px',
+    paddingInline: 1.5,
+    paddingBlock: 1,
+    border: 0,
+    borderRadius: 'lg',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    textAlign: 'left',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    _active: { backgroundColor: 'bg-hover' },
+    // What waits on the person reads first: its count in the accent while there is one.
+    '&[data-summary="needs-you"]': { color: 'accent-ink' },
+  }),
+  summaryCount: css.class({ fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'none', fontVariantNumeric: 'tabular-nums' }),
+  summaryLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
   groupCount: css.class({
     flex: 'none',
     minWidth: '18px',
@@ -1195,6 +1292,8 @@ const styles = {
     color: 'fg-muted',
     textAlign: 'center',
     fontVariantNumeric: 'tabular-nums',
+    // A phone's Needs you count is filled in the accent, the colour of every "look here" mark on the row.
+    phone: { '#section-needs-you > &': { backgroundColor: 'accent', color: 'bg', fontWeight: 'semibold' } },
   }),
   threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
@@ -1206,6 +1305,31 @@ const styles = {
     '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
     // The open thread is filled, not outlined (Linear, Zed): an outlined row read as one more card in the sidebar.
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
+    // A phone's swipe toward the start (`rowSwipe`, the shell's `row-press.ts`): the list keeps the vertical scroll, the
+    // row follows the finger, and the uncovered end names the action, filled once a lift would run it.
+    phone: {
+      '&[data-swipe-row]': { touchAction: 'pan-y' },
+      '&[data-swiping]': { overflow: 'hidden' },
+      '&[data-swiping] > *': { transform: 'translateX(var(--swipe-x))' },
+      '&[data-swiping]::after': {
+        content: 'attr(data-swipe-label)',
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        right: 0,
+        width: 'var(--swipe-w)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        paddingRight: 1,
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+        backgroundColor: 'success-subtle',
+        color: 'fg-muted',
+        fontWeight: 'semibold',
+      },
+      '&[data-swiping][data-swipe-armed]::after': { backgroundColor: 'accent', color: 'accent-fg' },
+    },
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
   /** The row hover card: hidden on a touch or phone surface, and it fades in as the context column's peek does. */
@@ -1248,11 +1372,21 @@ const styles = {
   }),
   glyph: ThreadGlyph.style,
   /** The row's two lines: what the thread is, then where and what it does. */
-  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug' }),
+  // A phone reads the rows at arm's length: 14 px titles over 13 px meta, a 56 px row (visual council round 1).
+  lines: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, lineHeight: 'snug', phone: { gap: 0.25, fontSize: 'field' } }),
   line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
-  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs', ...onActiveRow }),
+  meta: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    phone: { fontSize: 'sm' },
+    ...onActiveRow,
+  }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
-  metaIndent: css.class({ flex: 'none', width: '14px' }),
+  metaIndent: css.class({ flex: 'none', width: '14px', phone: { width: '18px' } }),
   metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
   avatar: css.class({
     flex: 'none',
@@ -1290,11 +1424,28 @@ const styles = {
   hostDotDown: css.class({ backgroundColor: 'fg-subtle' }),
   // A subagent's row under its parent: one step in, with a rule the eye follows back up.
   nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
+  // A subagent's own subagent: a step further in, so its rule stands apart from its parent's.
+  nestedDeeper: css.class({ marginLeft: 5 }),
   metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
   metaModel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '50%' }),
   // The word must survive a narrow dock: the machine's name gives way first.
   metaHostOffline: css.class({ maxWidth: '80%' }),
   chevronUp: css.class({ transform: 'rotate(180deg)' }),
+  // `row-subagents`' pager, under the last subagent an opened row draws.
+  childrenMore: css.class({
+    marginLeft: 1,
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  }),
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
@@ -1322,7 +1473,25 @@ const styles = {
   projectList: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
   toolbar: css.class({ display: 'flex', gap: 1, marginBottom: 1, '& > *': { minWidth: 0 } }),
   filtersBox: css.class({ flex: 'none', maxWidth: '50%' }),
-  filtersPopup: css.class({ minWidth: '260px' }),
+  filtersPopup: css.class({
+    minWidth: '260px',
+    // A phone has no room beside the list: its filters are a bottom sheet the whole width, as the folder picker's are, so
+    // the menu never opens past the screen's edge (owner, 2026-12-16: it opened 20 px off the left at 390).
+    phone: {
+      position: 'fixed',
+      right: 0,
+      left: 0,
+      bottom: 0,
+      minWidth: 0,
+      maxHeight: '80dvh',
+      overflowY: 'auto',
+      overscrollBehavior: 'contain',
+      borderBottomWidth: 0,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      paddingBottom: 1.5,
+    },
+  }),
   menuHead: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -1348,6 +1517,7 @@ const styles = {
     '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
   }),
   menuPopup: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
     gap: 'px',
@@ -1413,6 +1583,9 @@ const styles = {
     color: 'fg-subtle',
     cursor: 'pointer',
     _hover: { color: 'fg' },
+    // A phone row keeps one action, its ⋯ (Done is the menu's first row): a second icon cost the title its width, and
+    // a thumb aiming at the ⋯ hit Done (round 2, research/mobile-nav-2026-12-15.md).
+    phone: { display: 'none' },
   }),
   // A failed row's way out of Failed, always shown: the hover Done in words, since a red row asks for it.
   dismiss: css.class({
@@ -1449,7 +1622,33 @@ const styles = {
     _groupHover: { opacity: 1 },
     _groupFocusWithin: { opacity: 1 },
     touch: { opacity: 1 },
-    phone: { opacity: 1 },
+    // A phone opens a row's actions with a long press (the shell's `row-press.ts` sheet; visual council rounds 4–7: a ⋯
+    // on every row is noise). The button stays, unseen, at the row's bottom right: a screen reader and a keyboard keep it.
+    phone: {
+      position: 'absolute',
+      right: '16px',
+      bottom: 0,
+      width: '1px',
+      minWidth: 0,
+      height: '1px',
+      minHeight: 0,
+      padding: 0,
+      overflow: 'hidden',
+      opacity: 0,
+      pointerEvents: 'none',
+      // The touch rule (opacity) and the phone's 44 px target floor match too: the mark itself is what goes.
+      '& > span': { visibility: 'hidden' },
+      _focusVisible: {
+        position: 'static',
+        width: 'auto',
+        minWidth: '28px',
+        height: 'auto',
+        minHeight: '28px',
+        overflow: 'visible',
+        opacity: 1,
+        '& > span': { visibility: 'visible' },
+      },
+    },
   }),
   /** The row while it is renamed: the same box, glyph and padding as the row, so nothing moves (Finder, VS Code). */
   renaming: css.class(selectBase, { boxSizing: 'border-box', paddingBlock: 0.25, paddingRight: 0.5, cursor: 'text' }),
@@ -1569,6 +1768,7 @@ const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threa
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
 
 /** The row's own button: the list's one Tab stop, which J/K and the arrows move from row to row. */
+const sectionHeaderRef = (section: string) => Html.ref(`thread-section-${section}`, 'button')
 const rowSelectRef = (threadId: string) => Html.ref(`thread-row-select-${threadId}`, 'button')
 
 /**
@@ -1747,15 +1947,17 @@ const ThreadListDef = Html.component({
     hosts: Schema.Record(Schema.String, HostLink),
     /** Whether this device has a hovering fine pointer: a phone or touch-only screen gets no row card. */
     canHover: Schema.Boolean,
-    /** The row the pointer or keyboard focus rests on (`''` none). */
-    pointing: Schema.String,
-    /** The row whose hover card is open (`''` none). */
-    card: Schema.String,
+    /** The row the pointer or keyboard focus rests on, and the row whose hover card is open. */
+    hover: HoverIntent,
     /** Each row's usage, read once its card opened; absent while reading, `null` unknown. */
     rowUsage: Schema.Record(Schema.String, Schema.NullOr(RowUsage)),
     filtersOpen: Schema.Boolean,
     /** The rows whose subagents are drawn under them. */
     expandedParents: Schema.Array(Schema.String),
+    /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
+    childPages: Schema.Record(Schema.String, ChildPage),
+    subagentsShown: Schema.Number,
+    subagentsMore: Schema.Number,
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
     facts: Schema.Record(Schema.String, Facts),
     /** Marks waiting for `threads.mark`: their optimistic patch stays over a facts read until the server answers. */
@@ -1859,11 +2061,13 @@ const makeThreadList = (compact: boolean) =>
         counts: null,
         hosts: {},
         canHover: false,
-        pointing: '',
-        card: '',
+        hover: hoverIntent.idle,
         rowUsage: {},
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
+        childPages: {},
+        subagentsShown: defaultSubagentsShown,
+        subagentsMore: defaultSubagentsMore,
         facts: {},
         pendingMarks: {},
         factsVersion: 0,
@@ -1909,6 +2113,11 @@ const makeThreadList = (compact: boolean) =>
         pageScope.viewProjectsChanges.pipe(Stream.map(projects => ThreadListMessage.ViewProjects({ projects: projects ?? null }))),
       ),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
+      Subscription.make('subagent-window', subagentWindow),
+      // An opened row reads its first subagent page once it is loaded: also a row the last visit left opened.
+      ...$.model.expandedParents
+        .filter(parent => $.model.childPages[parent] === undefined && $.model.threads.some(thread => thread.id === parent))
+        .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
       Subscription.make(
         'counts',
         [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
@@ -1918,10 +2127,7 @@ const makeThreadList = (compact: boolean) =>
       Subscription.make(
         'facts',
         [
-          $.model.threads
-            .map(thread => thread.id)
-            .sort()
-            .join(','),
+          [...new Set([...$.model.threads, ...Object.values($.model.childPages).flatMap(page => page.threads)].map(thread => thread.id))].sort().join(','),
           $.model.factsVersion,
         ] as const,
         readFacts,
@@ -1936,18 +2142,14 @@ const makeThreadList = (compact: boolean) =>
         readHosts,
       ),
       $.model.compact ? false : Subscription.make('hover-capable', hoverCapable),
-      $.model.pointing !== '' && $.model.card === ''
-        ? Subscription.make('row-rest', $.model.pointing, threadId =>
-            Stream.fromEffect(Effect.sleep(Duration.millis(450)).pipe(Effect.as(ThreadListMessage.RestedOnRow({ thread: threadId })))),
-          )
-        : false,
-      $.model.pointing === '' && $.model.card !== ''
-        ? Subscription.make('row-linger', $.model.card, () =>
-            Stream.fromEffect(Effect.sleep(Duration.millis(150)).pipe(Effect.as(ThreadListMessage.ClosedRowCard()))),
-          )
-        : false,
-      $.model.card !== '' && ThreadRow.hostOf($.model.card) === ''
-        ? Subscription.make('row-usage', [$.model.card, $.model.factsVersion] as const, readRowUsage)
+      ...hoverIntent.subscriptions({
+        key: 'row',
+        state: $.model.hover,
+        rested: thread => ThreadListMessage.RestedOnRow({ thread }),
+        closed: () => ThreadListMessage.ClosedRowCard(),
+      }),
+      $.model.hover.open !== '' && ThreadRow.hostOf($.model.hover.open) === ''
+        ? Subscription.make('row-usage', [$.model.hover.open, $.model.factsVersion] as const, readRowUsage)
         : false,
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
@@ -1955,7 +2157,7 @@ const makeThreadList = (compact: boolean) =>
       // place: a message in any thread updates its row without re-reading the page (`threads.list` stays quiet).
       Subscription.make(
         'threads',
-        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
+        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, { limit: 0 })))).pipe(
           Stream.drop(1),
           Stream.map(event => ThreadListMessage.Watched({ event })),
           Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
@@ -2219,8 +2421,40 @@ const makeThreadList = (compact: boolean) =>
         const expandedParents = $.model.expandedParents.includes(threadId)
           ? $.model.expandedParents.filter(id => id !== threadId)
           : [...$.model.expandedParents, threadId].slice(-maxOpenedParents)
-        return $.evolve({ expandedParents }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
+        // A fold drops the row's page and an opening reads a fresh one: what changed while it was folded shows.
+        const childPages = Record.remove($.model.childPages, threadId)
+        return $.evolve({ expandedParents, childPages }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
       },
+      ShowMoreChildren: ($, { threadId }) => {
+        const page = $.model.childPages[threadId]
+        if (page === undefined || page.loading) return $.evolve({})
+        const shown = page.shown + $.model.subagentsMore
+        const reads = page.next !== null && page.threads.length < shown
+        const opened = $.evolve({ childPages: { ...$.model.childPages, [threadId]: { ...page, shown, loading: reads } } })
+        return reads && page.next !== null ? opened.run(LoadChildren.make({ parent: threadId, limit: shown - page.threads.length, cursor: page.next })) : opened
+      },
+      ReceivedChildren: ($, { parent, threads, next }) => {
+        if (!$.model.expandedParents.includes(parent)) return $.evolve({})
+        const page = $.model.childPages[parent]
+        return $.evolve({
+          childPages: {
+            ...$.model.childPages,
+            [parent]: { threads: mergePage(page?.threads ?? [], threads), next, shown: page?.shown ?? $.model.subagentsShown, loading: false },
+          },
+        })
+      },
+      ChildrenFailed: ($, { parent, message }) => {
+        if (!$.model.expandedParents.includes(parent)) return $.evolve({})
+        const page = $.model.childPages[parent]
+        return $.evolve({
+          error: message,
+          childPages: {
+            ...$.model.childPages,
+            [parent]: { threads: page?.threads ?? [], next: page?.next ?? null, shown: page?.shown ?? $.model.subagentsShown, loading: false },
+          },
+        })
+      },
+      SubagentWindow: ($, { shown, more }) => $.evolve({ subagentsShown: shown, subagentsMore: more }),
       ArchiveGroup: ($, { threadIds }) => {
         const picked = [...new Set(threadIds)].slice(0, maxSelected)
         return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
@@ -2228,11 +2462,10 @@ const makeThreadList = (compact: boolean) =>
       LoadedCounts: ($, { counts }) => $.evolve({ counts }),
       LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
       HoverCapable: ($, { yes }) => $.evolve({ canHover: yes }),
-      PointedRow: ($, { thread }) =>
-        !$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ pointing: thread, card: $.model.card === '' ? '' : thread }),
-      LeftRow: ($, { thread }) => ($.model.pointing === thread ? $.evolve({ pointing: '' }) : $.evolve({})),
-      RestedOnRow: ($, { thread }) => ($.model.pointing === thread ? $.evolve({ card: thread }) : $.evolve({})),
-      ClosedRowCard: $ => $.evolve({ card: '', pointing: '' }),
+      PointedRow: ($, { thread }) => (!$.model.canHover || $.model.compact ? $.evolve({}) : $.evolve({ hover: hoverIntent.pointed($.model.hover, thread) })),
+      LeftRow: ($, { thread }) => $.evolve({ hover: hoverIntent.left($.model.hover, thread) }),
+      RestedOnRow: ($, { thread }) => $.evolve({ hover: hoverIntent.rested($.model.hover, thread) }),
+      ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
         ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
@@ -2403,6 +2636,21 @@ const makeThreadList = (compact: boolean) =>
       ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
       DismissedToast: $ => $.evolve({ toast: null }),
       SectionAsked: ($, { event }) => $.emit(event),
+      JumpedToSection: ($, { section }) => {
+        const key = `section:${section}`
+        // Unfolded: Done starts folded, so its key in `collapsed` means open; the others' key means folded.
+        const open = foldedSections.includes(section) === $.model.collapsed.includes(key)
+        const collapsed = open
+          ? $.model.collapsed
+          : foldedSections.includes(section)
+            ? [...$.model.collapsed, key]
+            : $.model.collapsed.filter(each => each !== key)
+        const scroll = HtmlCommand.ScrollIntoView.make({ ref: sectionHeaderRef(section), options: { block: 'start', behavior: 'smooth' } }).pipe(Command.asNoop)
+        // A section it unfolds stays unfolded next time, as a tap on its heading does.
+        return open
+          ? $.evolve({ collapsed }).run(scroll)
+          : $.evolve({ collapsed }).run(RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents } }), scroll)
+      },
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
         // A folded group's rows are not drawn, so they leave the batch with the screen.
@@ -2464,13 +2712,26 @@ const makeThreadList = (compact: boolean) =>
       /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
       const loadedIds = new Set(model.threads.map(thread => thread.id))
       const openIds = openThreads(model)
-      const childrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+      const loadedChildrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+      /** The loaded pages' children, then the opened row's own subagent page. */
+      const childrenOf = (threadId: string) => {
+        const loaded = loadedChildrenOf(threadId)
+        const known = new Set(loaded.map(thread => thread.id))
+        return [...loaded, ...(model.childPages[threadId]?.threads ?? []).filter(thread => !known.has(thread.id))]
+      }
+      const busy = (threadId: string) => stateOf(threadId) === 'working' || stateOf(threadId) === 'waiting'
       /**
        * The sub-threads a row nests under it when opened: a running one is already a line of the row's own subagent list
        * (`thread.row.children`), so it is nested only once it settled (owner 2026-12-14: each running subagent read twice).
+       * A sub-thread waiting on a question still runs for that list (owner 2026-12-18: it read twice too).
        */
       const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
-      const nestedOf = (threadId: string) => childrenOf(threadId).filter(child => !(inlineChildren && model.facts[child.id]?.state === 'working'))
+      const nestedOf = (threadId: string) =>
+        childrenOf(threadId)
+          .filter(child => !(inlineChildren && busy(child.id)))
+          .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
+      /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
+      const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)
 
       /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
       const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
@@ -2479,7 +2740,13 @@ const makeThreadList = (compact: boolean) =>
         const facts = model.facts[thread.id]
         const state = stateOf(thread.id)
         const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
-        const what = state === 'failed' ? project : (facts?.activity ?? '') !== '' ? (facts?.activity ?? '') : project
+        // A waiting row says what it waits for (a question, a tool to approve), not again that it waits: its section and
+        // its dot already say so (visual council round 4).
+        const waits = state === 'waiting' ? (facts?.waitingOn ?? '') : ''
+        const asked = waits === '' ? '' : pageApprovalViews.asksQuestion(waits) ? 'Answer its question' : `Approve ${waits}`
+        const activity = facts?.activity ?? ''
+        const said = asked !== '' ? asked : activity
+        const what = state === 'failed' || said === '' ? project : said
         const lives = ThreadRow.hostOf(thread.id)
         // Grouped by machine, the group's header already names where a paired server's row lives and whether it answers.
         const machine = lives === '' ? (facts?.host ?? '') : model.group === 'host' ? '' : lives
@@ -2606,7 +2873,7 @@ const makeThreadList = (compact: boolean) =>
           params: {
             threadId,
             working: String(state === 'working' || state === 'waiting'),
-            subagents: String((model.facts[threadId]?.subagents ?? 0) + childrenOf(threadId).length),
+            subagents: String((model.facts[threadId]?.subagents ?? 0) + loadedChildrenOf(threadId).length),
           },
           key: `children:${threadId}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
@@ -2918,7 +3185,7 @@ const makeThreadList = (compact: boolean) =>
                   .children(...entryBody(item), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
                 sub
                   .positioner(h.div.class(styles.menuPositioner))
-                  .children(sub.popup(h.div.class(styles.menuPopup)).children(...entries.map(each => entry(sub, each)))),
+                  .children(sub.popup(h.div.class(classes(styles.menuPopup, popupHeight))).children(...entries.map(each => entry(sub, each)))),
               ),
           })
         return Menu(h, {
@@ -2945,7 +3212,7 @@ const makeThreadList = (compact: boolean) =>
           view: (menu: RowMenuParts) =>
             menu.positioner(h.div.class(styles.menuPositioner)).children(
               menu
-                .popup(h.div.class(styles.menuPopup))
+                .popup(h.div.class(classes(styles.menuPopup, popupHeight)))
                 .attr('aria-label', thread === undefined ? 'Thread actions' : `Actions for ${thread.title}`)
                 .children(
                   ...(plan === null
@@ -2967,10 +3234,10 @@ const makeThreadList = (compact: boolean) =>
       /**
        * The row's hover card (owner 2026-12-15): the machine, model, account, turn, usage and project of the row the
        * pointer or keyboard focus rested on, placed beside the sidebar by the kit's `PreviewCard`. The row itself is the
-       * anchor; opening and closing ride the model's pointing/card timers, so a passing pointer shows nothing.
+       * anchor; opening and closing ride the shared hover intent (`@notrecode/web-plugin/hover-intent`), so a passing pointer shows nothing.
        */
       const rowCard = () => {
-        const thread = model.threads.find(each => each.id === model.card)
+        const thread = model.threads.find(each => each.id === model.hover.open)
         if (thread === undefined) return null
         const facts = model.facts[thread.id]
         const lives = ThreadRow.hostOf(thread.id)
@@ -2989,10 +3256,10 @@ const makeThreadList = (compact: boolean) =>
           key: 'row-card',
           props: {
             open,
-            triggerId: `select-${model.card}`,
+            triggerId: `select-${model.hover.open}`,
             // Placed against the whole row, past the sidebar's edge: against the row's title it covered the row's own
             // buttons and took their clicks (owner 2026-12-17).
-            anchor: `row-${model.card}`,
+            anchor: `row-${model.hover.open}`,
             side: 'inline-end',
             align: 'start',
             sideOffset: 16,
@@ -3010,17 +3277,18 @@ const makeThreadList = (compact: boolean) =>
                 card.positioner(h.div.class(hoverCard.positioner)).children(
                   card
                     .popup(h.div.class(classes(hoverCard.popup, styles.rowCard)))
-                    .attr('data-row-card', model.card)
+                    .attr('data-row-card', model.hover.open)
                     .children(
                       h.div.class(hoverCard.head).children(...glyphOf(thread), h.span.class(classes(hoverCard.title, truncate)).children(thread.title)),
                       ...lines.map(line =>
                         h.div
-                          .class(hoverCard.line)
+                          .class(classes(hoverCard.line, line.part === 'usage' && hoverCard.foot))
                           .attr('data-row-card-line', line.part)
+                          .attr('data-tone', line.tone)
                           .children(
                             line.glyph === 'maker'
                               ? providerIcon(h, { agent: '', provider: (line.tip ?? '').split('/')[0] ?? '', model: line.tip ?? '' })
-                              : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('aria-hidden', 'true'),
+                              : h.span.class(classes(iconMasks[line.glyph], hoverCard.lineGlyph)).attr('data-line-glyph', '').attr('aria-hidden', 'true'),
                             h.span.class(truncate).attr('data-tip', line.tip).children(line.value),
                           ),
                       ),
@@ -3177,7 +3445,8 @@ const makeThreadList = (compact: boolean) =>
         ]
       }
 
-      const row = (thread: Thread, nested = false) =>
+      /** `parent`: the opened row this one is drawn under, `depth` steps in. */
+      const row = (thread: Thread, parent?: string, depth = 1) =>
         h.li
           .key(thread.id)
           .class(
@@ -3185,18 +3454,21 @@ const makeThreadList = (compact: boolean) =>
               rowClass,
               styles.row,
               stateOf(thread.id) === 'failed' ? styles.rowFailed : false,
-              nested ? styles.nested : false,
+              parent === undefined ? false : styles.nested,
+              parent !== undefined && depth > 1 && styles.nestedDeeper,
               offline(thread.id) ? styles.rowOffline : false,
             ),
           )
-          .attr('data-child-of', nested ? (model.facts[thread.id]?.parent ?? undefined) : undefined)
+          .attr('data-child-of', parent)
           .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
           .attr('data-open', model.menu === thread.id ? 'true' : 'false')
           .attr('data-thread', thread.id)
           .attr('id', `row-${thread.id}`)
-          .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
-          .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
           .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
+          // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
+          .attr('data-press-menu', '')
+          // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
+          .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== thread.id && !model.selecting ? '' : undefined)
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
           // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the row's `⋯`.
@@ -3207,96 +3479,107 @@ const makeThreadList = (compact: boolean) =>
             { preventDefault: true },
           )
           .children(
-            h.div.class(styles.rowMain).children(
-              // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
-              // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
-              ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
-                ? [
-                    h.label
-                      .attr('data-pick', thread.id)
-                      .class(styles.pickTarget)
-                      .children(
-                        h.input
-                          .attr('type', 'checkbox')
-                          .attr('id', `pick-${thread.id}`)
-                          .class(styles.pick)
-                          .attr('aria-label', `Select ${thread.title}`)
-                          .checked(model.selected.includes(thread.id))
-                          .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
-                      ),
-                  ]
-                : []),
-              ...rowBody(thread),
-              ...(model.renaming?.threadId === thread.id
-                ? []
-                : [
-                    // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
-                    ...(thread.archivedAt !== null
-                      ? []
-                      : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
-                        ? [
-                            h.button
-                              .attr('type', 'button')
-                              .attr('tabindex', thread.id === rover ? undefined : '-1')
-                              .class(styles.dismiss)
-                              .attr('data-row-dismiss', thread.id)
-                              .attr('aria-label', `Dismiss: ${thread.title}`)
-                              .attr('data-tip', 'Mark done')
-                              .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
-                              .children('Dismiss'),
-                          ]
+            // The row's own block is the hover target, not the item: the subagent lines a plugin draws under it
+            // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
+            h.div
+              .class(styles.rowMain)
+              .attr('data-row-hover', thread.id)
+              .on('mouseenter', ThreadListMessage.PointedRow({ thread: thread.id }))
+              .on('mouseleave', ThreadListMessage.LeftRow({ thread: thread.id }))
+              .children(
+                // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
+                // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
+                ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
+                  ? [
+                      h.label
+                        .attr('data-pick', thread.id)
+                        .class(styles.pickTarget)
+                        .children(
+                          h.input
+                            .attr('type', 'checkbox')
+                            .attr('id', `pick-${thread.id}`)
+                            .class(styles.pick)
+                            .attr('aria-label', `Select ${thread.title}`)
+                            .checked(model.selected.includes(thread.id))
+                            .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                        ),
+                    ]
+                  : []),
+                ...rowBody(thread),
+                ...(model.renaming?.threadId === thread.id
+                  ? []
+                  : [
+                      // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
+                      ...(thread.archivedAt !== null
+                        ? []
+                        : stateOf(thread.id) === 'failed' && model.facts[thread.id]?.done !== true
+                          ? [
+                              h.button
+                                .attr('type', 'button')
+                                .attr('tabindex', thread.id === rover ? undefined : '-1')
+                                .class(styles.dismiss)
+                                .attr('data-row-dismiss', thread.id)
+                                .attr('aria-label', `Dismiss: ${thread.title}`)
+                                .attr('data-tip', 'Mark done')
+                                .attr('data-swipe-action', 'Done')
+                                .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: 'done' }))
+                                .children('Dismiss'),
+                            ]
+                          : [
+                              h.button
+                                .attr('type', 'button')
+                                .attr('tabindex', thread.id === rover ? undefined : '-1')
+                                .class(classes(styles.rowActions, styles.quickDone))
+                                .attr('data-row-done', thread.id)
+                                .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
+                                .on(
+                                  'click',
+                                  ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
+                                )
+                                .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                                .attr('data-swipe-action', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                                .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                            ]),
+                      // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
+                      ...(childCount(thread.id) === 0
+                        ? []
                         : [
                             h.button
                               .attr('type', 'button')
                               .attr('tabindex', thread.id === rover ? undefined : '-1')
-                              .class(classes(styles.rowActions, styles.quickDone))
-                              .attr('data-row-done', thread.id)
-                              .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
-                              .on(
-                                'click',
-                                ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }),
+                              .class(styles.rowIcon)
+                              .attr('data-row-children', thread.id)
+                              .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
+                              .attr(
+                                'aria-label',
+                                `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childCount(thread.id)} subagent threads of ${thread.title}`,
                               )
-                              .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
-                              .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                              .attr('data-tip', 'Subagents')
+                              .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
+                              .children(
+                                h.span
+                                  .class(classes(iconMasks.chevronDown, model.expandedParents.includes(thread.id) ? styles.chevronUp : false))
+                                  .attr('aria-hidden', 'true'),
+                              ),
                           ]),
-                    // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
-                    ...(nestedOf(thread.id).length === 0
-                      ? []
-                      : [
-                          h.button
-                            .attr('type', 'button')
-                            .attr('tabindex', thread.id === rover ? undefined : '-1')
-                            .class(styles.rowIcon)
-                            .attr('data-row-children', thread.id)
-                            .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
-                            .attr(
-                              'aria-label',
-                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${nestedOf(thread.id).length} subagent threads of ${thread.title}`,
-                            )
-                            .attr('data-tip', 'Subagents')
-                            .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
-                            .children(
-                              h.span
-                                .class(classes(iconMasks.chevronDown, model.expandedParents.includes(thread.id) ? styles.chevronUp : false))
-                                .attr('aria-hidden', 'true'),
-                            ),
-                        ]),
-                    MenuTrigger(h, {
-                      element: h.button
-                        .attr('type', 'button')
-                        .attr('id', `row-actions-${thread.id}`)
-                        .attr('tabindex', thread.id === rover ? undefined : '-1')
-                        .class(classes(styles.rowActions, styles.rowIcon))
-                        .attr('aria-label', `Thread actions for ${thread.title}`)
-                        .attr('data-tip', 'More actions')
-                        .attr('data-row-actions', thread.id)
-                        .ref(rowActionsRef(thread.id)),
-                      props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
-                      onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
-                    }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
-                  ]),
-            ),
-            ...(nested ? [] : rowChildren(thread.id)),
+                      MenuTrigger(h, {
+                        element: h.button
+                          .attr('type', 'button')
+                          .attr('id', `row-actions-${thread.id}`)
+                          .attr('tabindex', thread.id === rover ? undefined : '-1')
+                          .class(classes(styles.rowActions, styles.rowIcon))
+                          .attr('aria-label', `Thread actions for ${thread.title}`)
+                          .attr('data-tip', 'More actions')
+                          .attr('data-row-actions', thread.id)
+                          .ref(rowActionsRef(thread.id)),
+                        props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
+                        onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
+                      }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+                    ]),
+              ),
+            // Its running subagents are the opened list's head (owner 2026-12-17): a closed chevron draws no child at all. A
+            // sub-thread's chevron opens its own the same way (owner 2026-12-17: it flipped and drew nothing).
+            ...(model.expandedParents.includes(thread.id) ? rowChildren(thread.id) : []),
           )
 
       const hitRow = (hit: ThreadSearchHit) =>
@@ -3361,11 +3644,44 @@ const makeThreadList = (compact: boolean) =>
       const sectionOf = (thread: Thread): Section =>
         ThreadSections.sectionOf({ archived: thread.archivedAt !== null, state: stateOf(thread.id), facts: model.facts[thread.id] })
 
-      /** The subagents drawn under a row while it is opened. */
-      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id) : [])
+      /** The subagents drawn under a row while it is opened: running first, then the latest, `web.subagentsShown` of them. */
+      const shownChildren = (threadId: string) => model.childPages[threadId]?.shown ?? model.subagentsShown
+      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id).slice(0, shownChildren(thread.id)) : [])
+      const hidesChildren = (thread: Thread) =>
+        model.expandedParents.includes(thread.id) &&
+        (nestedOf(thread.id).length > shownChildren(thread.id) || (model.childPages[thread.id]?.next ?? null) !== null)
 
-      /** A row, then (opened) the subagents it delegated to, one step in. */
-      const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, true))]
+      /** Show more under an opened row's last drawn subagent, while some are left. */
+      const moreChildren = (thread: Thread, depth: number) =>
+        h.li
+          .key(`more-${thread.id}`)
+          .class(classes(styles.nested, depth > 0 && styles.nestedDeeper))
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(classes(styles.childrenMore, phoneTargets))
+              .attr('data-row-children-more', thread.id)
+              .attr('aria-busy', model.childPages[thread.id]?.loading === true ? 'true' : undefined)
+              .on('click', ThreadListMessage.ShowMoreChildren({ threadId: thread.id }))
+              .children('Show more'),
+          )
+
+      /**
+       * A row, then (opened) the subagents it delegated to, each with its own opened ones, one step further in per level,
+       * and Show more after a level that holds some back.
+       */
+      const openedTree = (
+        thread: Thread,
+        parent?: string,
+        depth = 0,
+      ): ReadonlyArray<{ readonly thread: Thread; readonly parent: string | undefined; readonly depth: number; readonly more: boolean }> => [
+        { thread, parent, depth, more: false },
+        ...expandedChildren(thread).flatMap(child => openedTree(child, thread.id, depth + 1)),
+        ...(hidesChildren(thread) ? [{ thread, parent, depth, more: true }] : []),
+      ]
+
+      const withChildren = (thread: Thread) =>
+        openedTree(thread).map(entry => (entry.more ? moreChildren(entry.thread, entry.depth) : row(entry.thread, entry.parent, entry.depth)))
 
       /**
        * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
@@ -3375,7 +3691,8 @@ const makeThreadList = (compact: boolean) =>
         section === 'active' ? ThreadRow.orderActive(threads, model.sort) : activeFirst(threads, model.activity, model.sort)
 
       /** A group's rows in the order it draws them, each opened row before its subagents. */
-      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) => inOrder(threads, section).flatMap(thread => [thread, ...expandedChildren(thread)])
+      const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) =>
+        inOrder(threads, section).flatMap(thread => openedTree(thread).flatMap(entry => (entry.more ? [] : [entry.thread])))
 
       /** Where a row belongs outside the sections (`threads.counts`' rules): under its loaded parent, its missing parent's group, or a draft. */
       const placeOf = (thread: Thread) =>
@@ -3460,13 +3777,14 @@ const makeThreadList = (compact: boolean) =>
             h.button
               .attr('type', 'button')
               .attr('id', `section-${section}`)
+              .ref(sectionHeaderRef(section))
               .class(classes(styles.groupHeader, styles.sectionHeader))
               .attr('aria-expanded', collapsed ? 'false' : 'true')
               .attr('aria-controls', `section-rows-${section}`)
               .on('click', ThreadListMessage.ToggledProject({ project: key }))
               .children(
                 h.span.class(classes(styles.groupLabel, truncate)).children(sectionTitles[section]),
-                h.span.class(styles.groupCount).children(String(count)),
+                h.span.class(styles.groupCount).attr('data-part', 'section-count').children(String(count)),
                 h.span.class(classes(iconMasks.chevron, collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
               ),
             ...(collapsed
@@ -3676,12 +3994,12 @@ const makeThreadList = (compact: boolean) =>
         const children = nestedOf(thread.id)
         const expanded = model.expandedParents.includes(thread.id)
         if (key === 'ArrowRight') {
-          if (children.length === 0) return undefined
+          if (childCount(thread.id) === 0) return undefined
           if (!expanded) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
           const first = children[0]?.id
           return first !== undefined && order.includes(first) ? ThreadListMessage.MovedCursor({ threadId: first }) : undefined
         }
-        if (expanded && children.length > 0) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
+        if (expanded && childCount(thread.id) > 0) return ThreadListMessage.ToggledChildren({ threadId: thread.id })
         const parent = model.facts[thread.id]?.parent ?? null
         return parent !== null && order.includes(parent) ? ThreadListMessage.MovedCursor({ threadId: parent }) : undefined
       }
@@ -3749,6 +4067,37 @@ const makeThreadList = (compact: boolean) =>
                     .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
                 ]),
           )
+      }
+
+      /**
+       * A phone's three cards over the list (visual council round 7): what waits on the person, what works, what is
+       * done, each a count that takes the list to its section. Slack's Home leads with such cards; the sections stay the
+       * list, so a 200-thread list keeps its density under them.
+       */
+      const summaryView = () => {
+        if (model.compact || model.group !== 'state' || searchActive || !model.factsRead) return null
+        const countIn = (section: Section) => listed.sections.find(entry => entry.section === section)?.count ?? 0
+        // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
+        const card = (section: 'needs-you' | 'active' | 'done', label: string) => {
+          const count = countIn(section)
+          if (count === 0) return null
+          return h.button
+            .key(`summary-${section}`)
+            .attr('type', 'button')
+            .class(styles.summaryCard)
+            .attr('data-summary', section)
+            .attr('data-count', String(count))
+            .attr('aria-label', `${label}: ${count}`)
+            .on('click', ThreadListMessage.JumpedToSection({ section }))
+            .children(h.span.class(styles.summaryCount).children(String(count)), h.span.class(styles.summaryLabel).children(label))
+        }
+        const cards = [card('needs-you', 'Needs you'), card('active', 'Working'), card('done', 'Done')]
+        // One card only repeats the section heading under it: the cards earn their row when they compare two places.
+        if (cards.filter(each => each !== null).length < 2) return null
+        return h.nav
+          .attr('aria-label', 'Threads at a glance')
+          .class(styles.summary)
+          .children(...cards)
       }
 
       /** The bar the mode adds: how many rows the batch holds, and the one button that runs it. */
@@ -3894,19 +4243,12 @@ const makeThreadList = (compact: boolean) =>
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
           !model.compact &&
             h.div.class(styles.toolbar).children(...(headNamesProject || model.scoped !== null ? [] : [projectPicker(), addProject()]), filtersMenu()),
-          // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
-          !!model.startsThreads &&
-            h.div.class(styles.phoneOnly).children(
-              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-                .attr('id', 'new-thread')
-                .class(classes(buttonClasses.ghost, styles.newThread))
-                .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
-            ),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
           ...selectionBar(),
           ...batchView(),
+          summaryView(),
           listView(),
           ...listSlot('threads.list-foot'),
           rowMenu(),
@@ -3945,6 +4287,7 @@ const commandLayers = [
   ExpireToast.layer,
   ReadClock.layer,
   WaitSlowMore.layer,
+  LoadChildren.layer,
 ] as const
 
 export const ThreadList = ThreadListNoDeps.pipe(Component.provide(commandLayers))

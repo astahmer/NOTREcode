@@ -37,7 +37,7 @@ const listsItself = definePlugin({
             const kernel = yield* Kernel
             const self = yield* kernel.invoke(installationInfo, {})
 
-            return [...machines, { did: self.did, name: 'me', kind: 'peer', online: true }]
+            return [...machines, { id: self.did, name: 'me', kind: 'peer', online: true }]
           }),
       }),
     }),
@@ -67,7 +67,7 @@ describe('secrets.machines', () => {
         yield* b.kernel.invoke(capabilitiesAccept, invitation)
 
         const machines = yield* b.kernel.invoke(secretsMachines, {})
-        assert.deepStrictEqual(machines, [{ did: a.did, name: new URL(a.url).host, kind: 'peer', online: null }])
+        assert.deepStrictEqual(machines, [{ id: a.did, name: new URL(a.url).host, kind: 'peer', online: null }])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two real installations, each serving its peer route on loopback.
     30_000,

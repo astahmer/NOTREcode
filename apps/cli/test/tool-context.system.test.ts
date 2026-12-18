@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 
 /**
- * The tool context each channel costs with the real harness catalog (plans/26-tool-context.md): `notre mcp serve` with the
+ * The tool context each channel costs with the real harness catalog (plugins/mcp/README.md (tool surface)): `notre mcp serve` with the
  * `full` profile lists a small core plus tools.search / tools.describe / tools.call to a client without tool search, and
  * every tool to Claude Code; the web page registers the same small surface on `document.modelContext`. A tool neither
  * lists stays reachable: search finds it, describe gives its schema, tools.call runs it, end to end.

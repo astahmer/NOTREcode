@@ -1,9 +1,9 @@
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { Runtime, Secrets, type BuiltinPlugin, local, serverEntries, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
-import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Stdio, type Stream, type Terminal } from 'effect'
+import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Schema, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
 import { diskConfig } from './disk-config.ts'
@@ -96,6 +96,27 @@ const oneShotPluginLoad = <R>(project: string, options: { readonly withPluginHos
     return holdsPlugins.some(Boolean) || (yield* options.withPluginHost) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
+const turnVariable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
+const ThreadAgent = Schema.Struct({ id: Schema.String })
+
+/**
+ * The agent turn whose shell runs this command (`NOTRE_THREAD_ID`): the agent a native turn exports (`NOTRE_AGENT_ID`),
+ * else the thread's own agent (`agents.ofThread`), which an agent CLI's shell inherits without the variable. A boot that
+ * loads no agents cannot name one, and the command keeps the configured participant.
+ */
+const turnCaller = Effect.fn('cli turn caller')(function* (kernel: KernelShape) {
+  const thread = yield* turnVariable('NOTRE_THREAD_ID')
+  if (Option.isNone(thread)) return undefined
+  const exported = yield* turnVariable('NOTRE_AGENT_ID')
+  if (Option.isSome(exported)) return { agent: exported.value, thread: thread.value }
+  const ofThread = yield* kernel
+    .invokeEncoded('agents.ofThread', { thread: thread.value })
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ThreadAgent)), Effect.option)
+
+  return Option.getOrUndefined(Option.map(ofThread, agent => ({ agent: `agent:${agent.id}`, thread: thread.value })))
+})
+
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
 const boot = Effect.fn('cli boot')(function* <A, E>(
   layer: ProfileLayer,
@@ -109,9 +130,17 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
     // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
     yield* Effect.ignore(runtime.recovery)
     // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
-    // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page.
+    // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page. Run from an
+    // agent turn's shell, it is that turn's agent acting for the participant.
+    const turn = yield* turnCaller(kernel)
     return yield* use({ kernel, runtime, project }).pipe(
-      withLocalParticipant({ participant: runtime.config.participant, project, correlationId: WallClock.randomId(), channel: 'cli' }),
+      withLocalParticipant({
+        participant: runtime.config.participant,
+        project,
+        correlationId: WallClock.randomId(),
+        channel: 'cli',
+        ...(turn === undefined ? {} : { turn }),
+      }),
     )
   })
   // The notice channel this process prints through (`notices.ts`). Provided before the layer, so every plugin setup

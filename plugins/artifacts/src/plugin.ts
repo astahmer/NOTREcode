@@ -24,8 +24,10 @@ import {
   type Artifact,
   ArtifactHandleInvalid,
   ArtifactIdInvalid,
+  ArtifactNamedUnread,
   ArtifactNotFound,
   ArtifactRejected,
+  artifactsCopyNamed,
   artifactsGet,
   artifactsList,
   artifactsMaterialize,
@@ -273,6 +275,13 @@ const exposures = exposeTools({
       title: "Release a holder's files",
       cli: { capabilities: [] },
       render: { _tag: 'Text', lines: [{ status: 'released {holder}: removed {removed} file(s), freed {freedBytes} bytes' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: artifactsCopyNamed.id,
+      title: 'Copy a picture a message names',
+      cli: { capabilities: [] },
+      render: { _tag: 'Text', lines: [{ status: 'stored {name} as {uri}' }] },
     },
     {
       _tag: 'Tool',
@@ -540,17 +549,17 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 
       // The pictures an agent's message names, copied as it is posted: they need a filesystem to read them from.
       const named = settings.namedMedia
-      const copiesNamedMedia =
+      const namedCopies =
         named.enabled && Option.isSome(fs) && Option.isSome(path)
-          ? [
-              yield* namedMedia({
-                maxBytes: named.maxBytes,
-                maxPerMessage: named.maxPerMessage,
-                extraRoots: named.extraRoots,
-                store: copy => keep({ bytes: copy.bytes, name: copy.name, declared: copy.mediaType }, { thread: copy.thread, pinned: true }),
-              }).pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value)),
-            ]
-          : []
+          ? yield* namedMedia({
+              maxBytes: named.maxBytes,
+              maxPerMessage: named.maxPerMessage,
+              extraRoots: named.extraRoots,
+              anyFolder: named.anyFolder,
+              store: copy => keep({ bytes: copy.bytes, name: copy.name, declared: copy.mediaType }, { thread: copy.thread, pinned: true }),
+            }).pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value))
+          : undefined
+      const copiesNamedMedia = namedCopies === undefined ? [] : [namedCopies.prepare]
 
       const uploads =
         Option.isSome(fs) && Option.isSome(path)
@@ -825,6 +834,19 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
 
               return { id: artifact.id, path: file.value }
             }).pipe(Effect.withSpan('artifacts reveal')),
+        }),
+        contribute(artifactsCopyNamed).impl({
+          name: 'store',
+          strength: 'default',
+          run: input =>
+            namedCopies === undefined
+              ? Effect.fail(
+                  new ArtifactNamedUnread({
+                    message: 'this server copies no pictures a message names (artifacts.namedMedia is off, or it has no filesystem)',
+                    hint: 'Turn it on with `notre config set artifacts.namedMedia.enabled true`.',
+                  }),
+                )
+              : namedCopies.copyNamed(input),
         }),
         contribute(artifactsRelease).impl({
           name: 'store',

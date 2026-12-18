@@ -6,6 +6,7 @@ import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import type { Aead, Kdf, KeyAgreement, SecureRandom } from 'effect/crypto'
 import type { Grant, GrantState } from './contracts.ts'
 import { SharingFailure } from './contracts.ts'
+import { closeProposed, notifyProposed } from './notification.ts'
 import type { SharingStore } from './store.ts'
 
 /**
@@ -103,6 +104,7 @@ export const makeSharing = (deps: SharingDeps) => {
         lastUsedAt: null,
       }
       yield* deps.store.insertGrant(grant)
+      yield* notifyProposed(grant)
 
       return { grant }
     }).pipe(Effect.withSpan('secret grant propose', { attributes: { secret: input.secret, scope: input.scope } }))
@@ -118,8 +120,10 @@ export const makeSharing = (deps: SharingDeps) => {
           `grant ${grant.id} was revoked`,
           `Propose it again (\`notre secrets grants propose ${grant.secret} --machine ${grant.machine} --scope ${grant.scope}\`), then approve the new one.`,
         )
-      const approved: Grant = { ...grant, state: 'active', approvedAt: yield* deps.now, approvedBy: person }
+      const at = yield* deps.now
+      const approved: Grant = { ...grant, state: 'active', approvedAt: at, approvedBy: person }
       yield* deps.store.saveGrant(approved)
+      yield* closeProposed({ grant: grant.id, at })
 
       return { grant: approved }
     }).pipe(Effect.withSpan('secret grant approve', { attributes: { grant: input.id } }))
@@ -132,6 +136,7 @@ export const makeSharing = (deps: SharingDeps) => {
       const now = yield* deps.now
       const revoked: Grant = grant.state === 'revoked' ? grant : { ...grant, state: 'revoked', revokedAt: now }
       yield* deps.store.saveGrant(revoked)
+      if (grant.state === 'proposed') yield* closeProposed({ grant: grant.id, at: now })
       const leases = yield* deps.store.endLeases({ grant: grant.id, at: now })
 
       return { grant: revoked, leases, applied: true }

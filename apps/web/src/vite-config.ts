@@ -246,7 +246,7 @@ const lazyEffect = [
   '/effect/dist/SchemaRepresentation.js',
   '/effect/dist/internal/schema/fromJsonSchemaDocument.js',
   '/effect/dist/internal/schema/toJsonSchemaDocument.js',
-  // The terminal panel's emulator (`plugins/terminal`, xterm.js and its fit addon): fetched when a terminal mounts.
+  // The terminal panel's emulator (`plugins/terminal`, xterm.js and its addons): fetched when a terminal mounts.
   '/@xterm/',
 ]
 const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(path => id.includes(path))
@@ -303,6 +303,7 @@ const pageDependencies = [
   '@notrecode/whiteboard > react-dom/client',
   // The terminal panel's emulator (`plugins/terminal`).
   '@notrecode/terminal > @xterm/addon-fit',
+  '@notrecode/terminal > @xterm/addon-web-links',
   '@notrecode/terminal > @xterm/xterm',
   '@notrecode/drafts > yjs',
   'yumcss/css',

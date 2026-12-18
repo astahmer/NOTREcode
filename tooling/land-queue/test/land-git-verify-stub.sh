@@ -81,8 +81,8 @@ caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=-1 b
 check "load over the limit: two unit workers here and in the local shard" '[ "$caps" = "2 2" ]'
 caps=$(LAND_SOURCE_ONLY=1 LANDER_MAX_WORKERS_UNDER_LOAD=2 LANDER_LOAD_LIMIT=100000 bash -c '. "$1"; load_cap; echo "$MAX_WORKERS ${SHARD_LOCAL_MAX_WORKERS:-none}"' _ "$LG")
 check "load under the limit: the configured count stays" '[ "$caps" = "4 none" ]'
-# A selection big enough to shard runs like a full one: select.note says FULL before the shards start, so the queue
-# switches the gate to its full budget instead of failing the host at the selected one.
+# A selection big enough to shard says so in select.note before the shards start, and never FULL: the queue keeps its
+# one gate budget (owner, 2026-12-17: no full-gate fallback).
 mkdir -p "$T/sbin" "$T/work/tooling/land-shard" "$T/x/map"; real_node=$(command -v node)
 printf '#!/usr/bin/env bash\ncase "$1" in tooling/test-select/main.ts) echo %s ;; *) exec %s "$@" ;; esac\n' \
   "'{\"_tag\":\"Selected\",\"files\":[\"a.test.ts\"],\"added\":[\"tree-guards\"]}'" "$real_node" >"$T/sbin/node"; chmod +x "$T/sbin/node"
@@ -95,7 +95,7 @@ fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(out + "/rc", "0\\n")
 EOF
 LAND_SOURCE_ONLY=1 LAND_W="$T/work" PATH="$T/sbin:$PATH" bash -c '. "$1"; cd "$2" && unit_tests' _ "$LG" "$T/work" >/dev/null 2>&1
-check "a sharded selection says FULL in select.note before its shards start" 'grep -q "FULL" "$T/note-during-shards"'
+check "a sharded selection says sharding in select.note before its shards start, never FULL" 'grep -q "sharding" "$T/note-during-shards" && ! grep -q "FULL" "$T/note-during-shards"'
 # LANDER_NO_SHARD=1 (the queue host as last resort): a refused selection runs a bounded list here, on
 # LANDER_MAX_WORKERS workers, never the whole unit project and never shard-unit.ts (owner target, 2026-12-13).
 mkdir -p "$T/nbin"; real_node=$(command -v node)

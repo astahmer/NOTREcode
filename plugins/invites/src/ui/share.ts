@@ -2,7 +2,7 @@ import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { type ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsApprovalsSet, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { participantsResolve } from '@notrecode/participants/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -30,8 +30,8 @@ import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesR
  * 40 council): on top, invite one person by name; then General access — Restricted, or anyone with the link and its role
  * (an invitation for anyone, D17); then everyone with access, each with a role named by what it allows (View, Comment,
  * Prompt agents; the owner fixed) whose last choice removes them, and a Needs approval mark where the thread's policy asks
- * (D39); and at the foot a Copy link that only copies, its QR code behind a small button. Who needs approval is the
- * thread's own setting, linked from here. Roles change in place through `threads.share` (an invitation's guests through
+ * (D39); and at the foot who needs approval in this thread (a select) and a Copy link that only copies, its QR code behind
+ * a small button. Roles change in place through `threads.share` (an invitation's guests through
  * their grant pattern); removing a person is `threads.unshare`, a guest or the link `invites.revoke`. Only a person who
  * may manage the thread sees Share.
  */
@@ -58,7 +58,7 @@ const choiceOf = (rights: ReadonlyArray<string>): RoleChoice => {
   return 'viewer'
 }
 
-/** Who needs approval (D39), in the words of its thread panel (members' `thread-approvals`), which Share links to. */
+/** Who needs approval (D39): the thread's own choice, picked in Share's foot; a new thread starts from `members.defaultApprovals`. */
 const policyLabel = { everyone: 'Everyone but the owner', 'by-role': 'People who cannot approve', nobody: 'Nobody' } satisfies Record<ApprovalPolicy, string>
 
 /** Whether this thread's policy makes the agent of someone with these rights wait for the owner (`members` asksApproval). */
@@ -67,6 +67,9 @@ const needsApproval = (rights: ReadonlyArray<string>, policy: ApprovalPolicy): b
   if (policy === 'nobody') return false
   return policy === 'everyone' || !rights.includes('approve')
 }
+
+const approvalOptions = Object.entries(policyLabel).map(([value, label]) => ({ value, label }))
+const decodePolicy = Schema.decodeUnknownOption(ApprovalPolicy)
 
 const anyoneLabel = 'Anyone with the link'
 
@@ -77,6 +80,8 @@ export const ShareChange = Schema.Union([
   /** One guest's invitation, or every live link for anyone (General access back to Restricted). */
   Schema.TaggedStruct('Revoke', { thread: Schema.String, ids: Schema.Array(Schema.String), label: Schema.String }),
   Schema.TaggedStruct('Role', { thread: Schema.String, participant: Schema.String, label: Schema.String, role: RoleChoice }),
+  /** Who needs approval in this thread (D39); Nobody asks first. */
+  Schema.TaggedStruct('Approvals', { thread: Schema.String, policy: ApprovalPolicy }),
 ])
 export type ShareChange = typeof ShareChange.Type
 
@@ -159,8 +164,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   QrReady: { qr: QrCode },
   /** A row's role select: a role, or `remove` (the last choice, Docs' Remove access). */
   PickedRole: { participant: Schema.String, label: Schema.String, value: Schema.String, invite: Schema.NullOr(Schema.String) },
-  /** Who needs approval lives in the thread's settings: this opens its panel. */
-  ClickedApprovals: {},
+  /** The foot's Needs approval select: the thread's policy. */
+  PickedApprovals: { value: Schema.String },
   Asked: { change: ShareChange },
   Confirmed: { change: ShareChange },
   Cancelled: {},
@@ -373,6 +378,12 @@ export class CopyShareLink extends Command.Service<CopyShareLink>()('invites/Cop
 
 /** What the page dialog asks before a change that ends someone's access: its title, its one sentence, its button. */
 const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
+  if (change._tag === 'Approvals')
+    return {
+      title: 'Let everyone’s agent run unasked?',
+      body: 'Agents in other people’s turns will change files and run commands in this thread without waiting for you.',
+      confirmLabel: 'Nobody needs approval',
+    }
   if (change._tag === 'Reset')
     return {
       title: 'Reset the link?',
@@ -395,14 +406,14 @@ const askTextOf = (change: Exclude<ShareChange, { readonly _tag: 'Role' }>) => {
   }
 }
 
-/** Remove, Restrict and Reset link ask first, in the page dialog: someone loses the thread at once. */
+/** Remove, Restrict, Reset link and Nobody needs approval ask first, in the page dialog: someone loses the thread, or every agent runs unasked. */
 export class AskShareChange extends Command.Service<AskShareChange>()('invites/AskShareChange', { args: { change: ShareChange }, success: ShareMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
 
       return ({ change }: { readonly change: ShareChange }) =>
-        change._tag === 'Role'
+        change._tag === 'Role' || (change._tag === 'Approvals' && change.policy !== 'nobody')
           ? Effect.succeed(ShareMessage.Confirmed({ change }))
           : askPerson<ShareMessage>(dialogs, {
               plugin: 'invites',
@@ -422,6 +433,7 @@ const changed = (change: ShareChange): string =>
     Unshare: unshare => `Removed ${unshare.label}.`,
     Revoke: revoke => (revoke.label === anyoneLabel ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
     Role: role => `${role.label}: ${roleOptions.find(option => option.value === role.role)?.label ?? role.role}.`,
+    Approvals: approvals => `Needs approval: ${policyLabel[approvals.policy]}.`,
   })
 
 /** A change the person made; the sheet reads who has access again afterwards. */
@@ -447,6 +459,7 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
             ),
           Unshare: unshare => settled(unshare, client.invoke(threadsUnshare, { thread: unshare.thread, with: unshare.participant })),
           Role: role => settled(role, client.invoke(threadsShare, { thread: role.thread, with: role.participant, rights: [...roleRights[role.role]] })),
+          Approvals: approvals => settled(approvals, client.invoke(threadsApprovalsSet, { thread: approvals.thread, policy: approvals.policy })),
         })
     }),
   )
@@ -1001,7 +1014,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       model.notice !== '' && h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
       qrView(h, model, 'link'),
     ),
-    // Docs' foot: what the sheet adds up to on the left (who needs approval, Change), Copy link on the right — one row,
+    // Docs' foot: what the sheet adds up to on the left (who needs approval, its select), Copy link on the right — one row,
     // so no lone button sits under the list.
     h.div
       .class(styles.foot)
@@ -1011,13 +1024,12 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           .class(styles.footFacts)
           .attr('data-share', 'policy')
           .children(
-            h.span.class(styles.wrapFacts).children(`Needs approval: ${policyLabel[access.approvals]}`),
-            h.button
-              .attr('type', 'button')
-              .class(buttonClasses.ghostSm)
-              .attr('data-share', 'approvals')
-              .on('click', ShareMessage.ClickedApprovals())
-              .children('Change'),
+            h.span.class(styles.wrapFacts).children('Needs approval'),
+            SelectField(h, {
+              key: 'approvals',
+              props: { id: 'share-approvals', label: 'Who needs approval', value: access.approvals, disabled: model.busy, options: approvalOptions },
+              onEmit: ({ value }) => ShareMessage.PickedApprovals({ value }),
+            }),
           ),
         h.span.class(styles.footActions).children(
           linkInHand !== null &&
@@ -1198,10 +1210,11 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         RunShareChange.make({ change: { _tag: 'Role', thread: $.model.threadId, participant, label, role: role.value } }),
       )
     },
-    ClickedApprovals: $ =>
-      $.evolve({ open: false }).emit(
-        IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: $.model.threadId } } }),
-      ),
+    PickedApprovals: ($, { value }) => {
+      const policy = decodePolicy(value)
+      if (policy._tag === 'None' || $.model.busy || policy.value === $.model.access?.approvals) return $
+      return $.evolve({ error: '' }).run(AskShareChange.make({ change: { _tag: 'Approvals', thread: $.model.threadId, policy: policy.value } }))
+    },
     Asked: ($, { change }) => $.evolve({ error: '' }).run(AskShareChange.make({ change })),
     Confirmed: ($, { change }) => $.evolve({ busy: true }).run(RunShareChange.make({ change })),
     Cancelled: $ => $.evolve({}),

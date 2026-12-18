@@ -202,23 +202,25 @@ export const ComposerTray = TrayDef.make({
           .attr('aria-label', `Remove ${file.name}`)
           .on('click', ComposerTrayMessage.RemovedFile({ index }))
           .children(h.span.attr('aria-hidden', 'true').children('×'))
-      if (number > 0)
+      if (number > 0) {
+        const named = Attachments.shownName(file.name)
         return h.li
           .key(file.imageRef ?? `${index}:${file.name}`)
           .class(styles.imageItem)
           .attr('data-part', 'pending-file')
-          .attr('data-tip', `Image ${String(number)} · ${file.name} · ${size}`)
+          .attr('data-tip', [`Image ${String(number)}`, named, size].filter(part => part !== '').join(' · '))
           .attr('data-image-number', String(number))
           .children(
             h.button
               .attr('type', 'button')
               .class(styles.thumbnail)
-              .attr('aria-label', `Open Image ${number}, ${file.name}`)
+              .attr('aria-label', named === '' ? `Open Image ${number}` : `Open Image ${number}, ${named}`)
               .on('click', ComposerTrayMessage.OpenedPending({ index }))
               .children(h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', '')),
             h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number)),
             remove(styles.imageRemove),
           )
+      }
       return h.li
         .key(`${index}:${file.name}`)
         .class(styles.card)

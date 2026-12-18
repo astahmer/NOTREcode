@@ -51,6 +51,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
         ...(config.maxDepth === undefined ? {} : { maxDepth: config.maxDepth }),
         ...(config.reconcileIntervalMillis === undefined ? {} : { reconcileInterval: config.reconcileIntervalMillis }),
         ...(config.restartDelayMillis === undefined ? {} : { restartDelay: config.restartDelayMillis }),
+        ...(config.threadAutomations === undefined ? {} : { threadAutomations: config.threadAutomations }),
         resolveSecret: ref =>
           services.secrets === undefined
             ? Effect.fail('no secrets service')

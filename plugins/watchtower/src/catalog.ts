@@ -63,7 +63,7 @@ const partial = (evidence: string): Curated => ['partial', evidence]
 const no = (evidence: string): Curated => ['no', evidence]
 
 /**
- * The feature catalog and its curated baseline. Evidence sources: VISION.md marks, plans/14-gap-audit.md, plans/26-tool-context.md
+ * The feature catalog and its curated baseline. Evidence sources: VISION.md marks, plans/14-gap-audit.md, plugins/mcp/README.md (tool surface)
  * and the plugin READMEs (notrecode), plans/13-cli.md §2.1 (CLI surfaces), the local checkouts at their *tip* on 2026-11-25/26 —
  * ~/.references/{t3code,opencode,codex,pi,claude-code,goose,paperclip,gascity,symphony,multica,vibe-kanban,
  * temporal-agent-harness,paseo,cmux,emdash,happier,orca,paradev,rat-stack,mischief,peons,rat-king,joelclaw}, <dshfiles>,

@@ -1,4 +1,4 @@
-import { InspectOptions } from './settings.ts'
+import { Schema } from 'effect'
 
 /**
  * The `inspect` built-in entry, as data (the runtime builds it with its own `builtin()`, `distribution-entries.ts`). Off by
@@ -9,7 +9,7 @@ export const inspectBuiltin = {
   id: 'inspect',
   description: '"Why is this here?": Alt+click any item of the page to see the plugin, contribution and config layer behind it (ui.provenance).',
   enabledByDefault: false,
-  config: InspectOptions,
+  config: Schema.Struct({}),
   manifest: {
     tags: ['ui', 'observability'] as const,
     area: 'advanced' as const,
@@ -17,8 +17,8 @@ export const inspectBuiltin = {
     capabilities: { operations: ['ui.provenance', 'inspect.*'] },
   },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
-  load: async (config: InspectOptions) => {
+  load: async () => {
     const { inspectPlugin } = await import('./index.ts')
-    return [inspectPlugin(config)]
+    return [inspectPlugin()]
   },
 }

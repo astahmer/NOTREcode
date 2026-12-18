@@ -2,6 +2,8 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
+import type { SealedEnvelope } from '@notrecode/drop/contracts'
+import { WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   type CoordinatorMessage,
@@ -180,6 +182,11 @@ interface WorkerSession {
    * with buys nothing. Replaced by the next session's own token, because a rejoin spends its token and gets a new one.
    */
   rejoinToken: string | undefined
+  /**
+   * Whether this session joined with a token bound to its id (an enrollment issued for it, or its rejoin token). An
+   * unbound token admits any id that is not live, so only a bound session is trusted with sealed secrets.
+   */
+  readonly bound: boolean
 }
 
 /** An enrollment token: reusable until it expires, or bound to one worker id and spent by its first successful join. */
@@ -577,6 +584,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         status: 'live',
         draining: false,
         rejoinToken: undefined,
+        bound: issued?.workerId === message.workerId,
       }
       // A live session of this id got past the refusal, so it has been silent for more than two heartbeats: the worker
       // that restarted under the id takes it over, and the session it left ends with what that connection still owed.
@@ -919,6 +927,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly cwd: string
     readonly timeoutMs: number | undefined
     readonly collect?: ReadonlyArray<string> | undefined
+    /** Values sealed to the worker's `sealKey` (`sealKeyOf`), opened only in its memory. */
+    readonly secrets?: ReadonlyArray<{ readonly env: string; readonly envelope: SealedEnvelope }> | undefined
     /** The slot this stream was admitted with: verified before the `RunStream` frame is sent. */
     readonly admission?: Admission | undefined
   }) =>
@@ -951,6 +961,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         if (input.setup !== undefined) frame = { ...frame, setup: [...input.setup] }
         if (input.keepStdinOpen === true) frame = { ...frame, keepStdinOpen: true }
         if (input.collect !== undefined) frame = { ...frame, collect: [...input.collect] }
+        if (input.secrets !== undefined) frame = { ...frame, secrets: [...input.secrets] }
         yield* session.connection.send(frame)
         const finished = yield* Ref.make(false)
         const watcher = yield* Effect.forkDetach(watchLease(session).pipe(Effect.catch(error => Queue.failCause(queue, Cause.fail(error)))))
@@ -1138,6 +1149,31 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     })
 
   const address = server.address
+  /**
+   * The key a run's secrets are sealed to: only a live session that joined with a token bound to its id and advertised
+   * one. Anything else is refused, never answered with an empty environment.
+   */
+  const sealKeyOf = (workerId: string) =>
+    Effect.flatMap(liveSession(workerId), session => {
+      if (!session.bound)
+        return Effect.fail(
+          new WorkerNotBound({
+            workerId,
+            message: `worker ${workerId} joined with a token not bound to its id, so no secret is sealed to it`,
+            hint: `Bind or rejoin the worker: issue a token for its id (\`fleet.enroll { workerId: "${workerId}" }\`) and restart it with that token, or let it rejoin with the token its last session got.`,
+          }),
+        )
+      if (session.capabilities.sealKey === undefined)
+        return Effect.fail(
+          new WorkerNotBound({
+            workerId,
+            message: `worker ${workerId} runs a notrecode from before sealed secrets`,
+            hint: 'Upgrade NOTREcode on the worker (`notre upgrade`), then rejoin it.',
+          }),
+        )
+      return Effect.succeed(session.capabilities.sealKey)
+    })
+
   const liveSessions = () => [...sessions.values()].filter(session => session.status === 'live')
   const liveCount = () => liveSessions().length
 
@@ -1372,6 +1408,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     runShard,
     runCommand,
     runStream,
+    sealKeyOf,
     stageWorkspace,
     activateWorkspace,
     runWorkspaceOperation,

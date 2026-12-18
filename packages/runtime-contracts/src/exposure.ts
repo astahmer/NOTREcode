@@ -6,13 +6,16 @@ import { RenderSpec } from './render.ts'
 
 /**
  * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
- * the row field `value` names; a picker shows the row's `label` field (else its title or name).
+ * the row field `value` names; a picker shows the row's `label` field (else its title or name). `value`, `label` and
+ * `mark` are dotted paths into a row (`account.id`). `mark` names the row fields a provider brand is read from (an AI
+ * account's `kind` and `provider`), so the web picker draws that brand's mark before each row.
  */
 export const CompletionSource = Schema.Struct({
   list: Schema.NonEmptyString,
   rows: Schema.optionalKey(Schema.String),
   value: Schema.optionalKey(Schema.String),
   label: Schema.optionalKey(Schema.String),
+  mark: Schema.optionalKey(Schema.Struct({ kind: Schema.optionalKey(Schema.String), provider: Schema.optionalKey(Schema.String) })),
 })
 
 /**

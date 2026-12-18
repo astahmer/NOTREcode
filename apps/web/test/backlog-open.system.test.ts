@@ -63,6 +63,43 @@ const gutter = (page: Page) =>
       }),
   )
 
+/**
+ * What is wrong with the open item's head on this screen: a part drawn over another, past the head's edges, text spilling
+ * out of the breadcrumb (at 390 px the "6 / 11" counter sat over "Backlog › b:f2k5"), or Start agent cut ("tart agen").
+ */
+const sheetHeadFaults = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('#backlog-sheet > :first-child').evaluate(head => {
+      const faults: Array<string> = []
+      const edge = head.getBoundingClientRect()
+      const name = (node: Element) => node.id || node.getAttribute('data-part') || node.getAttribute('aria-label') || node.textContent?.trim() || node.tagName
+      const parts = [...head.children].filter(node => {
+        const box = node.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && node.getAttribute('aria-hidden') !== 'true' && node.childNodes.length > 0
+      })
+      for (const [index, part] of parts.entries()) {
+        const box = part.getBoundingClientRect()
+        if (box.left < edge.left - 0.5 || box.right > edge.right + 0.5) faults.push(`${name(part)} runs past the head`)
+        for (const other of parts.slice(index + 1)) {
+          const next = other.getBoundingClientRect()
+          const apart = box.right <= next.left + 0.5 || next.right <= box.left + 0.5 || box.bottom <= next.top + 0.5 || next.bottom <= box.top + 0.5
+          if (!apart) faults.push(`${name(part)} overlaps ${name(other)}`)
+        }
+      }
+      const crumb = head.querySelector('[data-part="sheet-crumb"]')
+      if (crumb === null) faults.push('no breadcrumb')
+      else {
+        const box = crumb.getBoundingClientRect()
+        for (const piece of crumb.querySelectorAll('*'))
+          if (piece.getBoundingClientRect().right > box.right + 0.5) faults.push(`"${piece.textContent ?? ''}" spills out of the breadcrumb`)
+      }
+      const start = head.querySelector('#backlog-start')
+      if (start === null) faults.push('no Start agent')
+      else if (start.scrollWidth > start.clientWidth) faults.push(`Start agent is cut (${String(start.clientWidth)} of ${String(start.scrollWidth)} px)`)
+      return faults
+    }),
+  )
+
 const waitFor = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ timeout: 15_000 }))
 
 const opened = (browser: Awaited<ReturnType<typeof chromium.launch>>, url: string, viewport: { readonly width: number; readonly height: number }) =>
@@ -140,6 +177,22 @@ describe('a backlog item opens without moving the board', () => {
           const board = yield* Effect.promise(() => phone.locator('#backlog').evaluate(node => node.getBoundingClientRect().width))
           assert.strictEqual(Math.round(sheet), Math.round(board), 'on a phone the item page is as wide as the board')
           yield* shoot(phone, 'backlog-phone-12-page')
+
+          // An unclaimed item's head on a phone: breadcrumb with its tracker key, counter, steps and Start agent, each
+          // whole and apart (at 390 px the counter sat over the breadcrumb and Start agent read "tart agen").
+          const item = yield* opened(browser, `${url}/?scene=backlog-item-phone&viewport=390&scheme=light`, { width: 390, height: 844 })
+          yield* waitFor(item, '#backlog-card-z2q6')
+          yield* Effect.promise(() => item.locator('#backlog-card-z2q6').click())
+          yield* waitFor(item, '#backlog-sheet[data-open="page"] #backlog-start')
+          assert.deepStrictEqual(yield* sheetHeadFaults(item), [], 'the page head draws every part whole and apart at 390 px')
+          yield* shoot(item, 'backlog-phone-14-item-head')
+          // The peek, a whole screen on a phone too, adds its expand button to the same head.
+          yield* Effect.promise(() => item.keyboard.press('Escape'))
+          yield* Effect.promise(() => item.locator('#backlog-sheet').waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* Effect.promise(() => item.locator('#backlog-card-z2q6').focus())
+          yield* Effect.promise(() => item.keyboard.press(' '))
+          yield* waitFor(item, '#backlog-sheet[data-open="peek"] #backlog-sheet-expand')
+          assert.deepStrictEqual(yield* sheetHeadFaults(item), [], 'the peek head draws every part whole and apart at 390 px')
         }),
       180_000, // builds the scene viewer, then drives Chromium at two sizes
     )

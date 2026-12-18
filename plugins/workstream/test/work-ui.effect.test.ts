@@ -44,6 +44,7 @@ const row = (over: Partial<Omit<BoardRow, 'title' | 'label' | 'note'>> & Pick<Bo
   plan: { id: 'pn000001', title: 'Highlighting' },
   threads: [],
   commits: [],
+  writtenAt: null,
   attention: null,
   questions: [],
   waitingQuestions: [],
@@ -76,7 +77,6 @@ const rows: ReadonlyArray<BoardRow> = [
     workstream: { id: 'ws000002', title: 'Asks' },
     plan: null,
     commits: [{ id: 'cccccccc', onTrunk: true, at: now - 50 * hour }],
-    attention: { action: 'close', since: now - 50 * hour },
     stalled: { kind: 'landed-not-closed', since: now - 50 * hour },
   }),
   row({
@@ -88,6 +88,8 @@ const rows: ReadonlyArray<BoardRow> = [
     plan: null,
     stalled: { kind: 'built-not-landed', since: now - 50 * hour },
     threads: [{ id: 't-3', title: 'Wait for the land' }],
+    attention: { action: 'decide' },
+    next: 'decide',
   }),
   row({
     id: 'ak000002',
@@ -206,7 +208,13 @@ describe('Workstreams panel', () => {
       const base = { q: '', stage: 'all', project: '', kind: 'all', needs: '', thread: '' } as const
       assert.deepStrictEqual(
         WorkRows.visible(rows, { ...base, needs: 'yes' }).map(each => each.id),
-        ['ak000001'],
+        ['ak000003'],
+        'a landed ask needs no one: only the un-landed decision is the person’s',
+      )
+      assert.deepStrictEqual(
+        WorkRows.kindOptions.map(option => option.label),
+        ['Items and questions', 'Items', 'Questions'],
+        'an ask is a row of the Questions panel (You asked), so the kind filter says Questions as that panel does',
       )
       assert.deepStrictEqual(
         WorkRows.visible(rows, { ...base, kind: 'ask', project: '/dev/other' }).map(each => each.id),
@@ -253,7 +261,7 @@ describe('Workstreams panel', () => {
         .toHaveText(/Landed\s*2/u)
         .expect(Locator.attr('data-work-group', 'queued'))
         .toHaveText(/Queued\s*1.*Minimap/u)
-        .expect(Locator.attr('data-work-needs', 'close'))
+        .expect(Locator.attr('data-work-needs', 'decide'))
         .toHaveText('You')
         // Owner and age earn the row's space (council round 11): the thread holding a row is its owner.
         .expect(Locator.inside(Locator.attr('data-work-row', 'tm000002'), Locator.attr('data-work-owner')))
@@ -308,7 +316,7 @@ describe('Workstreams panel', () => {
         ['stage', 'source', 'file', 'id'],
         'no owner is invented when no thread holds it and it waits on nobody: the strip drops it',
       )
-      assert.strictEqual(WorkRows.sheetFacts(rowById('ak000001')).find(fact => fact.key === 'owner')?.value, 'You')
+      assert.strictEqual(WorkRows.sheetFacts(rowById('ak000003')).find(fact => fact.key === 'owner')?.value, 'You')
     }),
   )
 
@@ -972,12 +980,12 @@ describe('Workstreams panel', () => {
   it.effect('scene: a row ends on one right-aligned column, its age or bare rank, and its id leads the title', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      // Owner and age sit in the rail (council round 20): the landed ask's You and its age in their fixed slots, not by its title.
-      s.expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000001'), Locator.attr('data-work-meta-owner')), Locator.attr('data-work-needs')))
+      // Owner and age sit in the rail (council round 20): the owed ask's You and its age in their fixed slots, not by its title.
+      s.expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000003'), Locator.attr('data-work-meta-owner')), Locator.attr('data-work-needs')))
         .toExist()
-        .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000001'), Locator.attr('data-work-meta-age')), Locator.attr('data-work-age')))
-        .toHaveText('2d')
-        .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000001'), Locator.attr('data-work-row-chips')), Locator.attr('data-work-age')))
+        .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000003'), Locator.attr('data-work-meta-age')), Locator.attr('data-work-age')))
+        .toHaveText('waiting 2d')
+        .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000003'), Locator.attr('data-work-row-chips')), Locator.attr('data-work-age')))
         .toBeAbsent()
         // Inside its own group a queued row draws no stage glyph: the header says it.
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-status')), Locator.attr('aria-hidden')))
@@ -1291,8 +1299,10 @@ describe('Workstreams panel', () => {
       s.click(Locator.attr('data-work-needs-filter'))
         .expectHas(workUrl.save({ ...workUrl.defaults, needs: 'yes' }))
         .resolve(workUrl.writing, undefined)
-        .expect(Locator.attr('data-work-row', 'ak000001'))
+        .expect(Locator.attr('data-work-row', 'ak000003'))
         .toExist()
+        .expect(Locator.attr('data-work-row', 'ak000001'))
+        .toBeAbsent()
         .expect(Locator.attr('data-work-row', 'tm000003'))
         .toBeAbsent()
         .expect(Locator.attr('data-work-needs-filter'))

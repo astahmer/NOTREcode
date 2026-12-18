@@ -7,7 +7,9 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * A host takes at most `NOTRECODE_TEST_REMOTE_SLOTS` runs at once, whoever sends them: the laptops of two people, or two
  * threads on one, each start their own fleet worker there, so only a lock on the host itself can count them. The test
  * holds the only slot with `flock`, starts the real `worker.sh`, reads that it waits, frees the slot and reads that the
- * shard then runs — no sleep, each step waits on the line before it.
+ * shard then runs — no sleep, each step waits on the line before it. A host whose lander holds its landing lock takes
+ * no run at all: the gate's parallel steps need the whole machine (2026-12-18: three gates on cachyos timed out at
+ * 125 s per step beside a remote test run).
  */
 
 const worker = new URL('../worker.sh', import.meta.url)
@@ -58,7 +60,14 @@ describe('the runs one host takes at once', () => {
         const run = yield* spawner.spawn(
           ChildProcess.make('bash', [script, 'unit'], {
             cwd: workspace,
-            env: { XDG_CACHE_HOME: path.join(root, 'cache-home'), HOME: workspace, CI: '1', NOTRECODE_TEST_REMOTE_SLOTS: '1' },
+            env: {
+              XDG_CACHE_HOME: path.join(root, 'cache-home'),
+              HOME: workspace,
+              CI: '1',
+              NOTRECODE_TEST_REMOTE_SLOTS: '1',
+              // This test itself runs inside a remote worker's try-slot shard; the run it starts must wait instead.
+              NOTRECODE_TEST_REMOTE_TRY_SLOT: '0',
+            },
             extendEnv: true,
             stdin: 'ignore',
           }),
@@ -81,6 +90,63 @@ describe('the runs one host takes at once', () => {
         assert.include(out, shardLine, 'the shard ran once the slot was free')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One real `pnpm install` on a dependency-free scratch workspace.
+    30_000,
+  )
+})
+
+describe('a host whose lander is gating', () => {
+  const runWorker = (input: { readonly lockPid: string }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-lander-' })
+      const workspace = path.join(root, 'workspace')
+      yield* scratchWorkspace(workspace)
+      const lock = path.join(root, 'land-git.lock')
+      yield* fs.makeDirectory(lock)
+      yield* fs.writeFileString(path.join(lock, 'pid'), `${input.lockPid}\n`)
+      const run = yield* spawner.spawn(
+        ChildProcess.make('bash', [yield* path.fromFileUrl(worker), 'unit'], {
+          cwd: workspace,
+          env: {
+            XDG_CACHE_HOME: path.join(root, 'cache-home'),
+            HOME: workspace,
+            CI: '1',
+            NOTRECODE_TEST_REMOTE_TRY_SLOT: '1',
+            NOTRECODE_TEST_REMOTE_LANDER_LOCK: lock,
+          },
+          extendEnv: true,
+          stdin: 'ignore',
+        }),
+      )
+      const [out, err, exitCode] = yield* Effect.all(
+        [Stream.mkString(Stream.decodeText(run.stdout)), Stream.mkString(Stream.decodeText(run.stderr)), run.exitCode],
+        {
+          concurrency: 'unbounded',
+        },
+      )
+
+      return { out, err, exitCode: Number(exitCode) }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+  it.live('answers busy at once, so the coordinator gives the shard to another worker', () =>
+    Effect.gen(function* () {
+      const ran = yield* runWorker({ lockPid: String(process.pid) })
+      assert.strictEqual(ran.exitCode, 75, ran.err)
+      assert.include(ran.err, '[remote] busy: a landing gate runs on this host')
+      assert.notInclude(ran.out, shardLine)
+    }),
+  )
+
+  it.live(
+    "runs the shard when the lock is a dead lander's",
+    () =>
+      Effect.gen(function* () {
+        const ran = yield* runWorker({ lockPid: '2147483646' })
+        assert.strictEqual(ran.exitCode, 0, ran.err)
+        assert.include(ran.out, shardLine)
+      }),
     30_000,
   )
 })

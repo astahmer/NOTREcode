@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { openSession, openThreads, platform, seeAttached, seeText, type Viewport, openRowMenu } from '@notrecode/web-testing'
 
 /**
  * A toast never sits over a control, and leaves no box behind when there is none. Fixed to the window's corner, the
@@ -41,7 +41,7 @@ const settled = (page: Page, selector: string) =>
 /** Archives the one thread from its row menu, which raises the toast with Undo. */
 const archive = (page: Page) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => page.locator('#threads [data-thread] [data-row-actions]').first().click())
+    yield* openRowMenu(page, page.locator('#threads [data-thread]').first())
     // DSH's menu keeps Archive under More ›.
     yield* Effect.promise(() => page.getByRole('menuitem', { name: 'More', exact: true }).click())
     yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Archive', exact: true }).click())
@@ -74,24 +74,28 @@ describe('the archive toast keeps clear of the sidebar footer', () => {
             // Nothing archived: no toast in the DOM, so no invisible box takes the list's bottom corner.
             yield* Effect.promise(() => expect(page.locator('#toast')).toHaveCount(0))
 
-            // The footer holds its status item at the list's last pixel, the toast's corner once there is one.
-            yield* seeAttached(page, statusItem)
+            // A wide page's footer holds its status item at the list's last pixel, the toast's corner once there is one; a
+            // phone keeps its status items on the More sheet, so its toast clears the bottom bar instead.
+            const phone = viewport.width < 768
+            if (!phone) yield* seeAttached(page, statusItem)
             yield* archive(page)
             // The toast slides in with `rise` (a few pixels sideways), so its box is off until that entry finishes: the
             // assertion is about where the toast rests, not where the animation starts.
             yield* settled(page, '#toast')
-            const footer = yield* box(page, statusItem)
+            const footer = yield* box(page, phone ? '#phone-nav' : statusItem)
             const toast = yield* box(page, '#toast')
-            assert.strictEqual(overlap(toast, footer), 0, `the toast is clear of the footer item at ${JSON.stringify(footer)}`)
-            assert.strictEqual(toast.y + toast.height <= footer.y, true, `the toast ends at ${toast.y + toast.height}, above the footer item at ${footer.y}`)
+            assert.strictEqual(overlap(toast, footer), 0, `the toast is clear of ${phone ? 'the bottom bar' : 'the footer item'} at ${JSON.stringify(footer)}`)
+            assert.strictEqual(toast.y + toast.height <= footer.y, true, `the toast ends at ${toast.y + toast.height}, above it at ${footer.y}`)
             assert.ok(toast.x >= 0, `the toast starts at ${toast.x}, inside the viewport`)
             assert.ok(toast.x + toast.width <= viewport.width, `the toast ends at ${toast.x + toast.width}, inside ${viewport.width}px`)
             assert.ok(toast.y >= 0, 'the toast starts inside the viewport')
             assert.ok(toast.y + toast.height <= viewport.height, `the toast ends at ${toast.y + toast.height}, inside ${viewport.height}px`)
 
             // The footer's control answers a click while the toast shows, and the toast's own Undo too.
-            yield* Effect.promise(() => page.locator(statusItem).click({ timeout: 5_000 }))
-            yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
+            if (!phone) {
+              yield* Effect.promise(() => page.locator(statusItem).click({ timeout: 5_000 }))
+              yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
+            }
             yield* Effect.promise(() => page.locator('#toast-undo').click())
             yield* seeText(page, '#threads', `Toast ${viewport.name}`)
             yield* Effect.promise(() => page.close())

@@ -1,6 +1,6 @@
 import { notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { membersSettingsSection, threadApprovalsPanel } from './ui-metadata.ts'
+import { membersSettingsSection } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -14,6 +14,7 @@ import { type AccessState, type CachedSnapshot, makeAccess } from './access.ts'
 import type { MembersOptions } from './config.ts'
 import {
   builtinRoles,
+  defaultApprovalPolicy,
   type Candidate,
   type Membership,
   MembersFailure,
@@ -132,12 +133,14 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const shares = yield* makeShareUntil({ sql, store })
       const installationOwners = new Set(options.owners ?? ['local'])
       const defaultVisibility = options.defaultVisibility ?? 'shared'
+      const defaultApprovals = options.defaultApprovals ?? defaultApprovalPolicy
       const access = makeAccess({
         state,
         // Every decision reads a snapshot through the deadlines: a share past its deadline is gone before it decides.
         store: { ...store, snapshot: shares.prune(store.snapshot) },
         installationOwners,
         defaultVisibility,
+        defaultApprovals,
         cacheMillis: options.cacheMillis ?? defaultCacheMillis,
         operationRights: options.operationRights ?? defaultOperationRights,
       })
@@ -353,7 +356,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             thread: facts.id,
             org: Policy.orgOf(options_.snapshot, facts.project)?.id ?? null,
             visibility: setting.visibility,
-            approvals: Policy.approvalPolicyOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility }),
+            approvals: Policy.approvalPolicyOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility, defaultApprovals }),
             createdBy: facts.createdBy,
             grants: setting.grants,
             rights: Policy.threadRights(decide),
@@ -527,7 +530,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       return [
         ...access.contributions,
         // Settings › Members: this plugin's own section, gone with the plugin.
-        contributeUi({ plugin: 'members', entries: [membersSettingsSection, threadApprovalsPanel] }),
+        contributeUi({ plugin: 'members', entries: [membersSettingsSection] }),
 
         contribute(orgsCreate).impl({
           name: 'sqlite',

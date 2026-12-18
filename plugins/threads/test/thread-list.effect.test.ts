@@ -12,9 +12,11 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
   ArchiveSelected,
   ExpireToast,
+  LoadChildren,
   LoadThreadsPage,
   CopyLink,
   MarkThread,
@@ -147,10 +149,9 @@ describe('a guest’s thread list', () => {
   it.effect('offers no way to start a thread or add a project to an invitation’s guest', () =>
     Effect.gen(function* () {
       const owner = yield* loadedScene([thread('a', 2)])
-      owner.expect(Locator.attr('id', 'new-thread')).toHaveCount(1)
+      owner.expect(Locator.attr('data-add-project')).toExist()
       viewer.participant = Option.some('guest:inv_a:1')
       const guest = yield* loadedScene([thread('a', 2)])
-      guest.expect(Locator.attr('id', 'new-thread')).toBeAbsent()
       guest.expect(Locator.attr('data-project-new')).toBeAbsent()
       guest.expect(Locator.attr('data-add-project')).toBeAbsent()
     }).pipe(Effect.ensuring(Effect.sync(() => void (viewer.participant = Option.none())))),
@@ -322,6 +323,24 @@ describe('the thread list pages and searches', () => {
 })
 
 describe('the thread list tells the shell what was picked', () => {
+  it.effect("a phone's summary card unfolds its section and scrolls the list to it", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2)])
+      // Done starts folded: its key in `collapsed` opens it.
+      s.send(ThreadListMessage.JumpedToSection({ section: 'done' }))
+      s.resolve(RememberListFolds, Component.noop).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.include(s.model.collapsed, 'section:done')
+      // Working starts open, and a second press leaves it open.
+      s.send(ThreadListMessage.ToggledProject({ project: 'section:active' })).resolve(RememberListFolds, Component.noop)
+      s.send(ThreadListMessage.JumpedToSection({ section: 'active' }))
+      s.resolve(RememberListFolds, Component.noop).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.notInclude(s.model.collapsed, 'section:active')
+      s.send(ThreadListMessage.JumpedToSection({ section: 'active' }))
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      assert.notInclude(s.model.collapsed, 'section:active')
+    }),
+  )
+
   it.effect('a picked row selects its thread, in its panel or beside it', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
@@ -534,7 +553,7 @@ describe('the row hover card', () => {
           ],
         }),
       )
-      s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
+      s.fire(Locator.attr('data-row-hover', 'a'), 'mouseenter')
       s.subscription(Subscription.keyOf('row-rest', 'a'), ThreadListMessage.RestedOnRow({ thread: 'a' }))
       s.expect(Locator.attr('data-row-card', 'a')).toExist()
       // The card is placed against the whole row (its anchor), past the sidebar's edge, not over the row's buttons.
@@ -542,6 +561,7 @@ describe('the row hover card', () => {
       s.expect(Locator.attr('data-row-card-line', 'model')).toHaveText('deepseek-v4.1-flash · opencode-go-mathias')
       s.expect(Locator.inside(Locator.attr('data-row-card-line', 'model'), Locator.attr('data-maker', 'opencode'))).toExist()
       s.expect(Locator.attr('data-row-card-line', 'state')).toHaveText(/Running · 5s/u)
+      s.expect(Locator.attr('data-row-card-line', 'state')).toHaveAttribute('data-tone', 'running')
       s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('Reading usage…')
       s.expect(Locator.attr('data-row-card', 'a')).toHaveText(/^(?!.*F2 to rename)/su)
       s.expect(Locator.attr('id', 'select-a')).toHaveAttribute('data-tip', false)
@@ -549,16 +569,26 @@ describe('the row hover card', () => {
         Subscription.keyOf('row-usage', ['a', 0]),
         ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 2, steps: 5, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
       )
-      s.expect(Locator.attr('data-row-card-line', 'tokens')).toHaveText('12K tok · cache 81%')
+      s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('2 turns · 5 steps · ≈$0.42 · 12K tok · 81% cached')
       s.childEmit(PreviewCard, 'row-card', PreviewCardEvents.RequestedClose({ reason: 'escape-key' }))
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-17: the subagent lines a plugin draws inside the row's item are other threads; pointing at one opened
+  // the parent's card. Only the row's own block listens for the pointer.
+  it.effect('scene: the row item around the subagent lines does not listen for the pointer', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3)])
+      s.subscription(Subscription.keyOf('hover-capable'), ThreadListMessage.HoverCapable({ yes: true }))
+      assert.throws(() => s.fire(Locator.attr('data-thread', 'a'), 'mouseenter'), /nothing handles/u)
     }),
   )
 
   it.effect('scene: a touch-only device never opens a row card', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3)])
-      s.fire(Locator.attr('data-thread', 'a'), 'mouseenter')
+      s.fire(Locator.attr('data-row-hover', 'a'), 'mouseenter')
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
   )
@@ -1415,26 +1445,95 @@ describe('the thread list keyboard walk', () => {
 describe("a thread's sub-threads in the list", () => {
   // Owner 2026-12-14: under a working thread each running subagent read twice, a line of its subagent list and a nested
   // thread row. The list's line stays (the owner's pick); a sub-thread nests only once it settled, so each reads once.
-  it.effect("lists a running sub-thread once, on its parent's subagent list, and nests the settled ones", () =>
+  // Owner 2026-12-17: that running list showed under a pinned row with its chevron closed. Closed draws no child at all.
+  // Owner 2026-12-18: a subagent parked on a question (`waiting`) still runs for its parent's list, and read twice too.
+  it.effect("lists a running sub-thread once, on its parent's opened subagent list, and nests the settled ones", () =>
     Effect.gen(function* () {
       const before = pageRegistry.of()
       yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
       pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
-      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1)], { facts: 'pending' })
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      pageSlots.provide({
+        ordered: slot => (slot === 'thread.row.children' ? [{ id: 'delegation.row' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1), thread('sub-c', 1)], { facts: 'pending' })
       s.subscription(
-        Subscription.keyOf('facts', ['lead,sub-a,sub-b', 0]),
+        Subscription.keyOf('facts', ['lead,sub-a,sub-b,sub-c', 0]),
         ThreadListMessage.LoadedFacts({
           facts: [
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
             { ...fact('sub-a', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
             { ...fact('sub-b', false), parent: 'lead' },
+            { ...fact('sub-c', false), state: 'waiting', activity: 'Waiting', parent: 'lead' },
           ],
         }),
       )
-      s.expect(Locator.attr('aria-label', 'Show 1 subagent threads of lead')).toExist()
+      s.expect(Locator.attr('aria-label', 'Show 3 subagent threads of lead')).toExist()
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'sub-c')).toBeAbsent()
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-17 (asked before): opening "92 subagents" drew all 92. An opened row draws `web.subagentsShown` (8),
+  // running first then the latest, and each Show more reads and draws `web.subagentsMore` (20) more from the server.
+  it.effect('draws the first eight subagents, running first, and Show more reads the next page by its cursor', () =>
+    Effect.gen(function* () {
+      const children = Array.from({ length: 12 }, (_, index) => thread(`sub-${String(index + 1).padStart(2, '0')}`, 10 + index))
+      const s = yield* loadedScene([thread('lead', 100), ...children], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', [['lead', ...children.map(child => child.id)].sort().join(','), 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            fact('lead', false),
+            ...children.map(child => ({ ...fact(child.id, false), parent: 'lead', ...(child.id === 'sub-01' ? { state: 'working' as const } : {}) })),
+          ],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(8)
+      s.expect(Locator.attr('data-thread', 'sub-01')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub-06')).toExist()
+      s.expect(Locator.attr('data-thread', 'sub-05')).toBeAbsent()
+      s.subscription(
+        Subscription.keyOf('children:lead', 'lead'),
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: children.slice(4).toReversed(), next: 'page-2' }),
+      )
+      s.click(Locator.attr('data-row-children-more', 'lead'))
+      s.expectExact(LoadChildren.make({ parent: 'lead', limit: 20, cursor: 'page-2' })).resolve(
+        LoadChildren,
+        ThreadListMessage.ReceivedChildren({ parent: 'lead', threads: [...children.slice(0, 4).toReversed(), thread('sub-00', 5)], next: null }),
+      )
+      s.expect(Locator.attr('data-thread', 'sub-00')).toExist()
+      s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(13)
+      s.expect(Locator.attr('data-row-children-more', 'lead')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner 2026-12-17: a sub-thread's own chevron flipped and drew none of its subagents.
+  it.effect("scene: a sub-thread's chevron opens its own subagents under it", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('grandchild', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['grandchild,lead,sub', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [fact('lead', false), { ...fact('sub', false), parent: 'lead' }, { ...fact('grandchild', false), parent: 'sub' }],
+        }),
+      )
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'grandchild')).toBeAbsent()
+      s.click(Locator.attr('data-row-children', 'sub')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-child-of', 'sub')).toHaveAttribute('data-thread', 'grandchild')
     }).pipe(Effect.scoped),
   )
 })

@@ -1,8 +1,11 @@
+import { DropCryptoLayer, openEnvelope } from '@notrecode/drop/seal'
 import { Host } from '@notrecode/host'
 import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { WorkerHold } from '@notrecode/keep-awake/worker-hold'
+import { makeMasker } from '@notrecode/secret-sharing/mask'
 import { Duration, Effect, Exit, FileSystem, Fiber, Match, Option, Path, Queue, Record, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
-import { Digest } from 'effect/crypto'
+import { Digest, KeyAgreement, SecureRandom } from 'effect/crypto'
+import { Base64Url } from 'effect/encoding'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
 import type { CollectedFile, CommandResult } from './contracts.ts'
@@ -224,6 +227,18 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   yield* sample
   const reported = Effect.map(Ref.get(reading), Option.getOrUndefined)
   const joined = yield* reported
+  /**
+   * This session's sealing key: made here, kept only in this process's memory, and gone with the session. A run's
+   * secrets are sealed to its public half, so neither the wire nor the coordinator ever carries a value it can read.
+   */
+  const sealing = yield* Effect.gen(function* () {
+    const privateRaw = yield* (yield* SecureRandom.SecureRandom).randomBytes(32)
+    const privateKey = yield* KeyAgreement.privateKey(KeyAgreement.x25519, privateRaw)
+    const publicKey = yield* (yield* KeyAgreement.KeyAgreement).publicKeyOf(privateKey)
+    const publicRaw = yield* KeyAgreement.toBytes(publicKey)
+
+    return { privateKey: Base64Url.encode(privateRaw), publicKey: Base64Url.encode(publicRaw) }
+  }).pipe(Effect.provide(DropCryptoLayer), Effect.orDie)
   yield* send({
     _tag: 'Hello',
     token: options.token,
@@ -235,6 +250,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       platform: host.platform,
       arch: host.arch,
       streams: true,
+      sealKey: sealing.publicKey,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
     cachedBlobs: [...cached],
@@ -550,13 +566,32 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         yield* send({ _tag: 'Failed', requestId, message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it` })
         return undefined
       }
+      const opened = yield* Effect.result(
+        Effect.forEach(message.secrets ?? [], each =>
+          Effect.map(openEnvelope({ privateKey: sealing.privateKey, envelope: each.envelope }), bytes => ({
+            name: each.env,
+            value: new TextDecoder().decode(bytes),
+          })),
+        ).pipe(Effect.provide(DropCryptoLayer)),
+      )
+      if (opened._tag === 'Failure') {
+        yield* send({ _tag: 'Failed', requestId, message: `could not open the run's secrets: ${opened.failure.message}` })
+        return undefined
+      }
+      const secrets = opened.success
+      const secretEnv = Record.fromEntries(secrets.map(each => [each.name, Redacted.make(each.value)]))
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') =>
-        stream.pipe(
+      const forward = (stream: Stream.Stream<Uint8Array, unknown>, name: 'stdout' | 'stderr') => {
+        const masker = makeMasker(secrets)
+        const emit = (text: string) => (text === '' ? Effect.void : send({ _tag: 'Output', requestId, stream: name, text }))
+
+        return stream.pipe(
           Stream.decodeText(),
-          Stream.runForEach(text => send({ _tag: 'Output', requestId, stream: name, text })),
+          Stream.runForEach(text => emit(masker.push(text))),
+          Effect.andThen(Effect.suspend(() => emit(masker.flush()))),
           Effect.ignore,
         )
+      }
       /**
        * One program in this snapshot: its output forwarded under `stdoutAs`, then its exit. Writing stdin and draining
        * both pipes concurrently keeps a program that writes before it reads from filling a pipe.
@@ -612,7 +647,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         stdin: message.stdin,
         keepStdinOpen: message.keepStdinOpen,
         stdoutAs: 'stdout',
-        env: { ...requested, PWD: directory },
+        env: { ...requested, PWD: directory, ...secretEnv },
         extendEnv: true,
       })
       if (setup !== undefined && setup.length > 0) {
@@ -651,7 +686,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             environment: yield* WorkerClaudeProfile.trustedEnvironment,
           })
 
-          return { ...plain(), binary: resolved.binary, args: resolved.args, env: resolved.env, extendEnv: false }
+          return { ...plain(), binary: resolved.binary, args: resolved.args, env: { ...resolved.env, ...secretEnv }, extendEnv: false }
         }),
       )
       if (launch._tag === 'Failure') {

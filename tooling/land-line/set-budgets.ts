@@ -7,7 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * `set-budgets.ts`: run in a checkout with node_modules installed. Measures the four size budgets on that tree (web
  * entry and initial chunks, docklayout eager chunk, thin TUI import graph, SDK client) and moves every budget within
  * 60 B of its measurement to the next hundred above it, editing the budget files in place. Prints one
- * `Budget-Raise: …` trailer per number it moved, nothing when none moved; the caller commits (`land-line.sh` with jj
+ * `Budget-Raise: …` trailer per number it moved, nothing when none moved; the caller commits (`landq.sh stage` with jj
  * per line, `land-git.sh` with git once per batch, after stacking lines that each raised a budget against main alone).
  */
 const budgetFiles: ReadonlyArray<string> = [

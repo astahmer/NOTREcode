@@ -6,7 +6,7 @@ import { analyticsOperations } from '../src/analytics.ts'
 import { memoryUsageStore, usagePlugin } from '../src/index.ts'
 import type { FinishedSpan } from '../src/tracer-exporter.ts'
 import { makeTraceStore, makeTracingPlugin } from '../src/tracing-entry.ts'
-import { chatPlugin } from './fixtures.ts'
+import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
 
 /**
  * `analytics.operations` reads the stored traces, so the proof is the numbers it reads back: ten calls of one operation
@@ -21,7 +21,13 @@ const services = () => Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ fil
 let sequence = 0
 
 /** One span as the store receives it: an operation call that took `durationMs`, started at an epoch millisecond. */
-const spanOf = (options: { readonly operation: string; readonly startedAt: number; readonly durationMs: number; readonly failed?: boolean }): FinishedSpan => {
+const spanOf = (options: {
+  readonly operation: string
+  readonly startedAt: number
+  readonly durationMs: number
+  readonly failed?: boolean
+  readonly bytes?: number
+}): FinishedSpan => {
   sequence++
   const id = sequence.toString(16).padStart(16, '0')
   return {
@@ -31,7 +37,10 @@ const spanOf = (options: { readonly operation: string; readonly startedAt: numbe
     parentSpanId: undefined,
     startTimeNanos: BigInt(options.startedAt) * 1_000_000n,
     endTimeNanos: BigInt(options.startedAt + options.durationMs) * 1_000_000n,
-    attributes: new Map([['operation.id', options.operation]]),
+    attributes: new Map<string, unknown>([
+      ['operation.id', options.operation],
+      ...(options.bytes === undefined ? [] : [['output.bytes', options.bytes] as const]),
+    ]),
     status: options.failed === true ? 'error' : 'ok',
   }
 }
@@ -54,7 +63,13 @@ describe('analytics.operations', () => {
       yield* seeded([
         // Ten calls of one operation, one millisecond apart in length, two of them failed.
         ...Array.from({ length: 10 }, (_, index) =>
-          spanOf({ operation: 'chat.invoke', startedAt: now - 60_000 + (index + 1) * 1_000, durationMs: index + 1, failed: index === 4 || index === 9 }),
+          spanOf({
+            operation: 'chat.invoke',
+            startedAt: now - 60_000 + (index + 1) * 1_000,
+            durationMs: index + 1,
+            failed: index === 4 || index === 9,
+            bytes: (index + 1) * 100,
+          }),
         ),
         ...Array.from({ length: 4 }, (_, index) => spanOf({ operation: 'usage.record', startedAt: now - 40_000 + (index + 1) * 1_000, durationMs: 2 })),
         // An operation no loaded plugin declares any more, and a span that names none: kept and skipped respectively.
@@ -64,9 +79,43 @@ describe('analytics.operations', () => {
       const kernel = yield* reader()
       const { operations } = yield* kernel.invoke(analyticsOperations, {})
       assert.deepStrictEqual(operations, [
-        { operationId: 'chat.invoke', plugin: 'chat', calls: 10, failures: 2, failureRate: 0.2, p50Ms: 5, p95Ms: 10 },
-        { operationId: 'usage.record', plugin: 'usage', calls: 4, failures: 0, failureRate: 0, p50Ms: 2, p95Ms: 2 },
-        { operationId: 'gone.operation', plugin: null, calls: 1, failures: 0, failureRate: 0, p50Ms: 3, p95Ms: 3 },
+        {
+          operationId: 'chat.invoke',
+          plugin: 'chat',
+          calls: 10,
+          failures: 2,
+          failureRate: 0.2,
+          p50Ms: 5,
+          p95Ms: 10,
+          bytesOut: 5_500,
+          p50Bytes: 500,
+          p95Bytes: 1_000,
+        },
+        // Spans written before sizes were measured: unknown, not zero.
+        {
+          operationId: 'usage.record',
+          plugin: 'usage',
+          calls: 4,
+          failures: 0,
+          failureRate: 0,
+          p50Ms: 2,
+          p95Ms: 2,
+          bytesOut: null,
+          p50Bytes: null,
+          p95Bytes: null,
+        },
+        {
+          operationId: 'gone.operation',
+          plugin: null,
+          calls: 1,
+          failures: 0,
+          failureRate: 0,
+          p50Ms: 3,
+          p95Ms: 3,
+          bytesOut: null,
+          p50Bytes: null,
+          p95Bytes: null,
+        },
       ])
       assert.notInclude(JSON.stringify(operations), 'secret prompt text')
     }).pipe(Effect.provide(services())),
@@ -100,6 +149,21 @@ describe('analytics.operations', () => {
           ['gone.operation', 1],
         ],
       )
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('a traced call stores the UTF-8 size of its answer as JSON, and the report totals it', () =>
+    Effect.gen(function* () {
+      yield* Effect.scoped(
+        Effect.flatMap(makeKernel([makeTracingPlugin({ store: {} }), usagePlugin, chatPlugin]), kernel =>
+          kernel.invoke(chatInvoke, { prompt: 'héllo', costMicros: 1 }).pipe(asBuilder),
+        ),
+      )
+      const kernel = yield* reader()
+      const { operations } = yield* kernel.invoke(analyticsOperations, {})
+      const chat = operations.find(row => row.operationId === 'chat.invoke')
+      // `"answer to: héllo"`: 18 characters, 19 bytes, because é takes two.
+      assert.deepStrictEqual([chat?.bytesOut, chat?.p50Bytes, chat?.p95Bytes], [19, 19, 19])
     }).pipe(Effect.provide(services())),
   )
 })

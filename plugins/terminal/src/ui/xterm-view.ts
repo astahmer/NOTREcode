@@ -1,4 +1,6 @@
+import { openLink } from '@notrecode/web-plugin/open-link'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { excerptOf, type TerminalExcerpt } from './excerpt.ts'
@@ -37,6 +39,12 @@ export const attach = (
   })
   const fit = new FitAddon()
   terminal.loadAddon(fit)
+  // An http(s) address the shell printed opens in a new tab on a click; dragging over one to select it does not.
+  terminal.loadAddon(
+    new WebLinksAddon((_event, url) => {
+      if (!terminal.hasSelection()) openLink(url)
+    }),
+  )
   terminal.open(node)
   terminal.attachCustomKeyEventHandler(event => {
     const send = event.type === 'keydown' && event.shiftKey && (event.metaKey || event.ctrlKey) && event.code === 'KeyE'

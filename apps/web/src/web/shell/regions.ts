@@ -94,6 +94,8 @@ export const ShellRegions = {
    */
   railProjectApps: 'shell.rail-project-apps',
   phoneLead: 'shell.phone-lead',
+  /** The phone's bottom bar (Threads, Inbox, New, Search, More): the shell's own, drawn only at phone width. */
+  phoneNav: 'shell.phone-nav',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',
   /**
@@ -145,7 +147,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.railFoot, 'core:theme', 500),
   coreItem(ShellRegions.railFoot, 'core:settings', 600),
   coreItem(ShellRegions.railFoot, 'core:connection', 700),
-  coreItem(ShellRegions.phoneLead, 'core:drawer-button', 100),
+  coreItem(ShellRegions.phoneNav, 'core:phone-nav', 100),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
   coreItem(ShellRegions.overlays, 'core:palette', 200),

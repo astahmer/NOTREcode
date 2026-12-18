@@ -353,15 +353,16 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
                 : { provider: spec.id, model: request.model, account: request.account },
             ).pipe(
               Effect.map(found => found ?? undefined),
-              Effect.mapError(
-                error =>
-                  new ModelError({
-                    model: request.model,
-                    provider: spec.id,
-                    reason: 'missing-account',
-                    message: `could not choose a ${spec.id} account (${error._tag}); check the account plugin, or configure models.accounts`,
-                    hint: error.hint ?? 'Check the account plugin, or configure models.accounts.',
-                  }),
+              Effect.mapError(error =>
+                error._tag === 'ModelError'
+                  ? error
+                  : new ModelError({
+                      model: request.model,
+                      provider: spec.id,
+                      reason: 'missing-account',
+                      message: `could not choose a ${spec.id} account (${error._tag}); check the account plugin, or configure models.accounts`,
+                      hint: error.hint ?? 'Check the account plugin, or configure models.accounts.',
+                    }),
               ),
             )
           : Effect.succeed(undefined)

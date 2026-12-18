@@ -93,6 +93,7 @@ const open = (options: StorageOpenOptions): Layer.Layer<SqlClient.SqlClient, unk
                 sql`PRAGMA busy_timeout = 5000`,
                 sql`PRAGMA foreign_keys = ON`,
                 options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`,
+                sql`PRAGMA journal_size_limit = 67108864`,
               ],
               { discard: true },
             ),

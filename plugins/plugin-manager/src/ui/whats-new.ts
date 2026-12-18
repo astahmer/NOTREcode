@@ -8,8 +8,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema } from 'effect'
-import { ChangeNote, NoteCursor, pluginsWhatsNew, pluginsWhatsNewAck } from '../contracts.ts'
+import { ChangeNote, IncomingRevision, installationUpdates, NoteCursor, pluginsWhatsNew, pluginsWhatsNewAck } from '../contracts.ts'
 
 /**
  * The What's new panel (Discover G): the change notes of the plugins this installation runs (`plugins.whatsNew`), each
@@ -26,6 +27,8 @@ export const WhatsNewMessage = UiSchema.TaggedEnum({
   ClickedMarkAll: {},
   Marked: { notes: Schema.Array(ChangeNote), read: Schema.Array(NoteCursor) },
   Failed: { message: Schema.String },
+  UpdateReported: { behind: Schema.Int, incoming: Schema.Array(IncomingRevision) },
+  ClickedUpdate: {},
 })
 
 /** `plugins.whatsNew`: what changed in the plugins here, in their own words, that this person has not read. */
@@ -43,6 +46,30 @@ export class LoadUnread extends Command.Service<LoadUnread>()('whats-new-island/
           Effect.match({
             onSuccess: report => WhatsNewMessage.Reported({ notes: report.notes, read: report.read }),
             onFailure: error => WhatsNewMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * `installation.updates`: the revisions the Update chip counts, read without fetching. A read that fails shows nothing
+ * here: the chip and the Update panel own that error.
+ */
+export class LoadUpdate extends Command.Service<LoadUpdate>()('whats-new-island/LoadUpdate', {
+  args: {},
+  success: WhatsNewMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(installationUpdates, {}).pipe(
+          Effect.match({
+            onSuccess: status => WhatsNewMessage.UpdateReported({ behind: status.behind, incoming: status.incoming }),
+            onFailure: () => WhatsNewMessage.UpdateReported({ behind: 0, incoming: [] }),
           }),
         )
     }),
@@ -111,6 +138,9 @@ const WhatsNewModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** Revisions the checkout is behind its remote branch, as last fetched (what the Update chip counts). */
+  behind: Schema.Int,
+  incoming: Schema.Array(IncomingRevision),
 })
 
 type WhatsNewModel = typeof WhatsNewModel.Type
@@ -147,6 +177,38 @@ const cursorView = WhatsNewDef.fragment((h, _model: WhatsNewModel, cursor: Curso
   h.li.attr('data-cursor', cursor.plugin).children(`${cursor.plugin}: ${cursor.through === null ? 'never read' : `read through ${cursor.through}`}`),
 )
 
+/**
+ * What a revision tells a person: its `Changelog:` line, or its subject when it wrote none (as `workstream.changelog`
+ * does); `Changelog: none` decided there is nothing to tell.
+ */
+const changeOf = (revision: IncomingRevision): string | undefined =>
+  revision.changelog === undefined ? revision.subject : revision.changelog.toLowerCase() === 'none' ? undefined : revision.changelog
+
+/** The update waiting: what its revisions change, and the press that opens Update NOTREcode to take it. */
+const updateView = WhatsNewDef.fragment((h, model: WhatsNewModel) => {
+  const changes = model.incoming.flatMap(revision => {
+    const change = changeOf(revision)
+    return change === undefined ? [] : [{ revision, change }]
+  })
+  return h.div
+    .attr('id', 'whats-new-update')
+    .class(styles.note)
+    .children(
+      h.div.class(styles.head).children(h.h3.class(styles.title).children(TextKit.plural({ count: model.behind, one: 'new revision' }))),
+      changes.length === 0
+        ? []
+        : h.ul
+            .class(styles.lines)
+            .children(...changes.map(({ revision, change }) => h.li.key(revision.commit).attr('data-update-change', revision.short).children(change))),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: WhatsNewMessage.ClickedUpdate() })
+          .attr('data-action', 'open-update')
+          .class(buttonClasses.primarySm)
+          .children('Update NOTREcode'),
+      ),
+    )
+})
+
 /** The unread notes, with the single press that reads through all of them. */
 const notesView = WhatsNewDef.fragment((h, model: WhatsNewModel) =>
   h.div.class(styles.block).children(
@@ -164,7 +226,8 @@ const notesView = WhatsNewDef.fragment((h, model: WhatsNewModel) =>
 )
 
 export const WhatsNewNoDeps = WhatsNewDef.make({
-  init: $ => $.set({ notes: [], read: [], marking: '', notice: '', error: '', busy: false }).run(LoadUnread.make()),
+  init: $ =>
+    $.set({ notes: [], read: [], marking: '', notice: '', error: '', busy: false, behind: 0, incoming: [] }).run(LoadUnread.make()).run(LoadUpdate.make()),
   update: {
     Reported: ($, { notes, read }) => $.evolve({ notes, read, marking: '', busy: false, error: '' }),
     ClickedMarkRead: ($, { version }) => $.evolve({ busy: true, marking: version, notice: '', error: '' }).run(Ack.make({ through: version })),
@@ -182,6 +245,8 @@ export const WhatsNewNoDeps = WhatsNewDef.make({
         marking: '',
       }),
     Failed: ($, { message }) => $.evolve({ busy: false, marking: '', error: message }),
+    UpdateReported: ($, { behind, incoming }) => $.evolve({ behind, incoming }),
+    ClickedUpdate: $ => $.emit(IslandEvents.OpenPanel({ kind: 'notrecode-update', params: {} })),
   },
   view: (h, model) =>
     h.section
@@ -191,11 +256,12 @@ export const WhatsNewNoDeps = WhatsNewDef.make({
       .class(panelClasses.pageLane)
       .children(
         PanelParts.header(h, { title: 'What’s new', subtitle: 'Change notes of the plugins here, until you mark them read.' }),
+        model.behind === 0 ? [] : updateView(h, model),
         model.error === '' ? h.p.attr('id', 'whats-new-error') : PanelParts.error(h, { message: model.error, id: 'whats-new-error' }),
         model.notice === '' ? [] : h.p.attr('id', 'whats-new-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.notes.length === 0
           ? // A failed read knows nothing: the alert says why, and no empty state claims the notes are read.
-            model.error === ''
+            model.error === '' && model.behind === 0
             ? h.div
                 .attr('id', 'whats-new-empty')
                 .children(PanelParts.empty(h, { icon: panelIcons.check, title: 'Nothing new', text: 'Every change note of the plugins here is read.' }))
@@ -215,6 +281,6 @@ export const WhatsNewNoDeps = WhatsNewDef.make({
 export const WhatsNewEvents = IslandEvents
 
 /** What's new on Effect UI: its Commands read and acknowledge through the page's connection. */
-export const WhatsNew = WhatsNewNoDeps.pipe(Component.provide([LoadUnread.layer, Ack.layer]))
+export const WhatsNew = WhatsNewNoDeps.pipe(Component.provide([LoadUnread.layer, LoadUpdate.layer, Ack.layer]))
 
 export default { component: WhatsNew, events: WhatsNewEvents } satisfies IslandModule

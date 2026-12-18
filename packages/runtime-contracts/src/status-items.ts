@@ -67,6 +67,11 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
   hiddenByDefault: Schema.optionalKey(Schema.Boolean),
   section: Schema.optionalKey(Schema.NonEmptyString),
   lines: Schema.optionalKey(FieldPath),
+  /**
+   * The plugin's own `statusbar.items` slot item that already draws this fact on the web bar: the bar then registers no
+   * generic chip for this item, so its menu lists the fact once; the TUI and `notre status` still read it.
+   */
+  drawnBy: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type StatusItem = typeof StatusItem.Type
 

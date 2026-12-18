@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { stackRow } from '@notrecode/web-plugin/stack-card'
 import { Effect } from 'effect'
 import { threadRemindersItem } from '../src/ui-metadata.ts'
 import threadRemindersIsland, {
@@ -73,6 +74,8 @@ describe('the thread automations dock item', () => {
       // Folded, it is one line: how many, and the one that fires next; a press unfolds each row with its actions.
       s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveText('Automations3Check the deployin 30m')
       s.expect(Locator.attr('data-reminder', 'w2')).toBeAbsent()
+      // Its chevron sits in the Working row's 28 px fold box, so the stacked rows' chevrons and words share columns.
+      s.expect(Locator.attr('data-part', 'reminders-fold')).toHaveAttribute('class', stackRow.toggle)
       s.click(Locator.attr('data-reminders-action', 'toggle'))
       s.expect(Locator.attr('data-reminders-action', 'toggle')).toHaveAttribute('aria-expanded', 'true')
       s.expect(Locator.attr('data-part', 'reminders-next')).toBeAbsent()

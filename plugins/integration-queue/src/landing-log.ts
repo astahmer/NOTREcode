@@ -21,7 +21,7 @@ const gateDirFrom = (input: { readonly note: string; readonly path: Path.Path; r
   if (raw === '' || raw.startsWith('none') || !input.path.isAbsolute(raw)) return Option.none()
   const normalized = input.path.normalize(raw)
   if (!normalized.split(input.path.sep).includes('gate-logs')) return Option.none()
-  if (!input.path.basename(normalized).endsWith(`-${input.bookmark}`)) return Option.none()
+  if (!normalized.endsWith(`-${input.path.normalize(input.bookmark)}`)) return Option.none()
 
   return Option.some(normalized)
 }

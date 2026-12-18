@@ -219,6 +219,13 @@ export const linkTarget = (raw: string): LinkTarget => {
  */
 const codePathPattern = /^((?:\.{1,2}\/|\/)?(?:[\w@.+-]+\/)*[\w@+-][\w@.+-]*\.[A-Za-z][A-Za-z0-9]{0,9})(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)?$/u
 
+/**
+ * An absolute file path prose names (`/srv/plans/a.md`, `/tmp/a.ts:12`), as one capturing group so `split` keeps
+ * it: under at least one folder, with an extension, never inside a word, a path or a URL. A relative one in prose reads
+ * as often as words (`and/or`, `e.g./i.e.`), so only a code span offers it.
+ */
+export const prosePath = /((?<![\w/.:@~-])\/(?:[\w@.+-]+\/)+[\w@+-][\w@.+-]*\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?![\w/]))/u
+
 export const codePath = (text: string): { readonly path: string; readonly line: number | undefined } | null => {
   const found = codePathPattern.exec(text)
   if (found === null) return null

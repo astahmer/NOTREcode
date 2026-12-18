@@ -10,7 +10,8 @@ import type { Board, Column, Item, Readiness } from '../src/contracts.ts'
  *
  * A moment in a capture never moves: the fixtures were written against one fixed clock. `backlog-loading` declares no
  * fixture on purpose — its read never settles, which is what the loading scene shows. `backlog-phone` draws the populated
- * board at 390 px, where the columns scroll sideways instead of shrinking. `backlog-feed` (and `backlog-feed-phone`) open the same
+ * board at 390 px, where the columns scroll sideways instead of shrinking; `backlog-item-phone` opens an unclaimed item
+ * there, so its head holds Start agent. `backlog-feed` (and `backlog-feed-phone`) open the same
  * board in its Feed layout with the layout's own button: the capture box over the items by last activity, and triage's
  * suggestion.
  *
@@ -242,6 +243,22 @@ const claimedDetail = {
   },
 }
 
+/**
+ * The mirrored item, unclaimed, opened on its page: the head carries the longest breadcrumb (the tracker key after the
+ * id), the counter, the steps and Start agent, which is what `backlog-item-phone` measures at 390 px.
+ */
+const mirroredDetail = {
+  ok: true as const,
+  output: {
+    item: mirrored,
+    comments: [],
+    activity: [{ id: 'a4', item: 'z2q6', at: now - 3 * hour, actor: person, kind: 'created' as const, text: 'created it' }],
+    receipts: [],
+    spent: { calls: 0, tokens: 0, costMicros: 0 },
+    children: [],
+  },
+}
+
 /** What triage would do with the inbox: the feed draws the high bug as a suggestion to accept. */
 const suggestions = {
   ok: true as const,
@@ -350,6 +367,17 @@ export default defineScenes({
         { operation: 'backlog.list', reply: board(populated) },
         { operation: 'backlog.triage', reply: suggestions },
         { operation: 'backlog.get', reply: claimedDetail },
+      ],
+    },
+    {
+      id: 'backlog-item-phone',
+      label: 'An unclaimed item opened on a phone: its breadcrumb, counter and Start agent fit the head',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [
+        { operation: 'backlog.list', reply: board(populated) },
+        { operation: 'backlog.triage', reply: suggestions },
+        { operation: 'backlog.get', reply: mirroredDetail },
       ],
     },
   ],

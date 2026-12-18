@@ -334,6 +334,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         keeperHome === null
           ? null
           : path.join(path.dirname(KeeperClient.recordOf({ path, home: keeperHome, runId: 'any' })), `${wake.keeperId}.${String(wake.after)}.wake.json`)
+      /** The pending wake files this process follows now. */
+      const watching = new Set<string>()
       /**
        * A warm turn settled while its CLI's background tasks run (S10): wait, attached to the session, for the first sign
        * of their end (a `task_notification`, or the CLI's own next result), then start a wake turn that reads the session
@@ -341,10 +343,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * wake (its turn, the session line and the running task ids) is written down first and removed once the wake run
        * exists, and the wake run's id is fixed by the session line, so a restart re-arms it and never starts it twice.
        */
-      const watchBackground = (wake: PendingWake, armedBy?: string) =>
-        Effect.gen(function* () {
-          const file = wakeFile(wake)
-          if (keeperHome === null || file === null) return
+      const watchBackground = (wake: PendingWake, armedBy?: string) => {
+        const file = wakeFile(wake)
+        // Re-armed at the start and at the end of every recovery pass: a wake this process already follows is not followed twice.
+        if (keeperHome === null || file === null || watching.has(file)) return Effect.void
+        watching.add(file)
+        return Effect.gen(function* () {
           yield* fileSystem.writeFileString(file, encodePendingWake({ ...wake, armedPid: host.pid }), { mode: 0o600 })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
@@ -370,7 +374,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 until: text => Effect.succeed(wakesOn(wake.taskIds)(text)),
               }).pipe(
                 Effect.scoped,
-                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 14_400_000)),
+                Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
                 Effect.option,
                 Effect.map(Option.flatten),
               )
@@ -396,9 +400,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
           Effect.catchCause(cause => Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })),
+          Effect.ensuring(Effect.sync(() => watching.delete(file))),
           Effect.forkIn(forkScope),
           Effect.asVoid,
         )
+      }
       /** Every warm session's spool, the one keeper named, or the one spool file named: its keeper id and contents. */
       const sessionSpools = (named: { readonly keeperId?: string | undefined; readonly spool?: string | undefined }) =>
         Effect.gen(function* () {
@@ -632,7 +638,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 /** Ten minutes: dshfiles keeps 30, t3code 2, opencode 5 (plans/work/claude-runtime.md D1). */
                 idleMs: definition.claudeIdleMs ?? 600_000,
                 /** Four hours, as t3code pins a session that still runs background work. */
-                backgroundPinMs: definition.claudeBackgroundPinMs ?? 14_400_000,
+                backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
             : null,
@@ -682,6 +688,44 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (pending === null || unread.length === 0) return
           yield* kernel.invoke(agentRun, { threadId: input.threadId, agent: definition.id })
         }).pipe(Effect.catchCause(cause => Effect.logWarning('a message posted while a turn settled did not start the next turn', { cause })))
+      /** Whether the thread holds input its latest turn of this kind never read; if so, starts the turn that reads it. */
+      const resumeThread = (latest: { readonly runId: string; readonly threadId: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
+          if (Option.isNone(turn)) return false
+          const messages = yield* ExternalThreadHistory.messages(latest.threadId)
+          const after = Math.max(ExternalThreadHistory.lastOwnSeq(messages, definition.id), turn.value.through)
+          if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
+          const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
+
+          return run.started
+        }).pipe(
+          Effect.catchCause(cause =>
+            Effect.as(Effect.logWarning('input a turn never read was not resumed after a handover', { threadId: latest.threadId, cause }), false),
+          ),
+        )
+      /**
+       * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
+       * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the
+       * input waited until someone posted the next message. A thread idle since before the restart lost a message sent
+       * during it the same way. Each recovery pass reads the threads whose latest turn of this kind settled, whenever it
+       * settled, and starts a turn where input is left that turn never read; a turn still waiting on its owner is not
+       * settled and is left alone. `agent.run` claims per thread, so a racing message or a second pass joins that turn or
+       * finds nothing left to run.
+       */
+      const resumeUnread = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const latest = yield* kernel.invoke(runsList, { kind, latestPerThread: true, limit: 200 })
+        const settled = latest.flatMap(run => (run.threadId !== null && RunStates.isTerminal(run.state) ? [{ runId: run.runId, threadId: run.threadId }] : []))
+        if (settled.length === 0) return
+        const started = yield* Effect.forEach(settled, resumeThread, { concurrency: 4 })
+        yield* Effect.logInfo('resumed the input turns left unread across a handover', {
+          kind,
+          settled: settled.length,
+          started: started.filter(Boolean).length,
+        })
+      }).pipe(Effect.catchCause(cause => Effect.logWarning('the input turns left unread across a handover were not resumed', { cause })))
       const start = (input: typeof agentRun.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -896,6 +940,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         path,
         sweepSpools,
         rearmWakes,
+        resumeUnread,
         recoverWarmSessions: warmRecovery,
         isClaudeCode: options.protocol === claudeCodeProtocolId,
       }

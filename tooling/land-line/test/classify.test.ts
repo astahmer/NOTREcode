@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { classifyPath } from '../classify.ts'
 
 /**
- * Parity rows for `classify.ts`, the one list `land-line.sh` (intake) and the lander share, so a wrong row is a wrong
+ * Parity rows for `classify.ts`, the one list `landq.sh stage` (intake) and the lander share, so a wrong row is a wrong
  * resolution on both sides: a picture or a snapshot must take main's side, and every Markdown file goes through the
  * resolver instead of stopping with `UNHANDLED` (READMEs and `VISION.md` were the two hot ones).
  */

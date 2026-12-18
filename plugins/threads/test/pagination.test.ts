@@ -3,14 +3,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { threadsArchive, threadsList, threadsRename } from '../src/contracts.ts'
+import { threadsArchive, threadsLink, threadsList, threadsRename } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
-import { createThread, database } from './harness.ts'
+import { createThread, database, watchThreads } from './harness.ts'
 
 const pageIds = (page: { readonly threads: ReadonlyArray<{ readonly id: string }> }): ReadonlyArray<string> => page.threads.map(thread => thread.id)
 
 /** Walks every page through `next`, so a cursor that skips or repeats a thread fails the caller's assertion. */
-const walk = (kernel: KernelShape, input: { readonly limit: number; readonly includeArchived?: boolean; readonly projects?: ReadonlyArray<string> }) =>
+const walk = (
+  kernel: KernelShape,
+  input: { readonly limit: number; readonly includeArchived?: boolean; readonly projects?: ReadonlyArray<string>; readonly parent?: string },
+) =>
   Effect.gen(function* () {
     const pages: Array<ReadonlyArray<string>> = []
     let cursor: string | null = null
@@ -147,5 +150,43 @@ describe('threads.list pagination', () => {
       const pages = yield* walk(kernel, { limit: 1, projects: ['/home/me/app', '/home/me/lib'] })
       assert.lengthOf(pages.flat(), 2, 'the cursor walks the same subset')
     }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('`parent` pages only the threads made from that one, newest first, without its siblings', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const parent = yield* createThread(kernel, { title: 'parent' })
+      const children = yield* Effect.forEach(['a', 'b', 'c'], title => createThread(kernel, { title }))
+      const unrelated = yield* createThread(kernel, { title: 'unrelated' })
+      yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' }))
+      const pages = yield* walk(kernel, { limit: 2, parent: parent.id })
+      assert.deepStrictEqual(
+        pages.map(page => page.length),
+        [2, 1],
+      )
+      assert.sameMembers(
+        pages.flat(),
+        children.map(child => child.id),
+      )
+      assert.notInclude(pages.flat(), unrelated.id)
+      assert.notInclude(pages.flat(), parent.id)
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('threads.watch snapshot', () => {
+  // Owner 2026-12-17: every page's thread list and shell opened `threads.watch` with a snapshot of every thread; the list
+  // dropped it unread (it reads its own page) and the shell kept the newest 200.
+  it.effect('holds the newest `limit` threads, none with 0, and every one without a limit', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      yield* Effect.forEach(['a', 'b', 'c'], title => createThread(kernel, { title }))
+      const newest = (yield* kernel.invoke(threadsList, { limit: 2 })).threads.map(thread => thread.id)
+      const snapshot = (input: { readonly limit?: number }) =>
+        Effect.map(watchThreads(kernel, input), watch => (watch.first._tag === 'Snapshot' ? watch.first.threads.map(thread => thread.id) : null))
+      assert.deepStrictEqual(yield* snapshot({ limit: 2 }), newest)
+      assert.deepStrictEqual(yield* snapshot({ limit: 0 }), [])
+      assert.lengthOf((yield* snapshot({})) ?? [], 3)
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

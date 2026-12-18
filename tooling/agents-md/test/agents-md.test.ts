@@ -446,4 +446,20 @@ describe('AGENTS.md checks', () => {
       assert.include((rule ?? '').toLowerCase(), 'workspace root', 'the rule bounds edits to the thread workspace root')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  /**
+   * A background shell that polls the land queue keeps its harness session pinned warm while it sleeps: thread 745ca6b0
+   * held one for about 1.5 h on entries 1625, 1632 and 1639 (2026-12-18), and pinned sessions count against the idle cap.
+   */
+  it.effect('the waiting baseline rule sends a land wait to the foreground or a trigger, never a background poll', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../..')
+      const rule = (yield* fs.readFileString(path.join(root, 'AGENTS.md'))).split('\n').find(line => /^5\.\s/.test(line))
+      assert.isDefined(rule, 'AGENTS.md baseline keeps rule 5')
+      for (const wait of ['landq.sh wait', 'landing_queue', 'trigger']) assert.include(rule ?? '', wait, `the rule names ${wait}`)
+      assert.include((rule ?? '').toLowerCase(), 'background shell', 'the rule forbids the background shell poll')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

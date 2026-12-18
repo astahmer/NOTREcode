@@ -204,7 +204,7 @@ const buildCli = Effect.fn('cli build')(function* () {
     yield* fs.writeFileString(path.join(stage, '.source-commit'), `${stamped.value}\n`)
     yield* Console.log(`dist/.source-commit\t${stamped.value.slice(0, 12)}\tsource commit`)
   } else yield* Console.log('dist/.source-commit\tskipped (no Git commit here: a launcher will run the sources)')
-  if (!binaries) return yield* publishDist({ stage, dist })
+  if (!binaries) return yield* publishDist({ stage, dist, build: buildId })
 
   // Bun rebundles the Rolldown output. Keep the dev-only Vite loader external there too, including for an out-of-tree dist,
   // and node-pty: a binary opens terminals through Bun's own PTY (`plugins/processes/src/supervisor/pty.ts`) and never
@@ -262,7 +262,7 @@ const buildCli = Effect.fn('cli build')(function* () {
     const lines = yield* Effect.forEach(names, name => Effect.map(sha256(name), hash => `${hash}  ${name}`))
     yield* fs.writeFileString(path.join(stage, 'SHA256SUMS'), `${lines.join('\n')}\n`)
     yield* Console.log(`dist/SHA256SUMS\t${names.length} file${names.length === 1 ? '' : 's'}\tverify with \`shasum -a 256 -c SHA256SUMS\` in ${dist}`)
-    return yield* publishDist({ stage, dist })
+    return yield* publishDist({ stage, dist, build: buildId })
   }
 
   // Release binary: `bun build --compile --bytecode --format=esm` clears the startup budgets the Node bundle cannot
@@ -291,7 +291,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   yield* Effect.andThen(bun('notre-bun-bytecode', ['--bytecode', '--format=esm']), plainBinary ? bun('notre-bun', []) : Effect.void).pipe(
     Effect.catch(() => Console.log('bun not available (nix run nixpkgs#bun -- node apps/cli/build.ts); skipped the compiled binary')),
   )
-  yield* publishDist({ stage, dist })
+  yield* publishDist({ stage, dist, build: buildId })
 })
 
 // The failure report Node prints carries the message only; the hint is what tells a maintainer how to fix the build.

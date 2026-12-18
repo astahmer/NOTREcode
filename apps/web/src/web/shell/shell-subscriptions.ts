@@ -149,7 +149,10 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
       Effect.tap(chunk => Effect.sync(() => (rowPress = chunk))),
       Effect.map(chunk =>
         Stream.merge(
-          chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed }))),
+          Stream.merge(
+            chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed }))),
+            Stream.mergeAll([chunk.ownMenuLongPress, chunk.rowSwipe, chunk.sheetDrag, chunk.keyboardFlick, chunk.composerHold], { concurrency: 'unbounded' }),
+          ),
           chunk.menuLongPress.pipe(
             Stream.map(pressed =>
               ShellMessage.GotPanelsMessage({
@@ -343,6 +346,9 @@ const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@
 const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
   Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
 )
+
+/** Whether a newer build reloads the page by itself (`web.reloadOnUpdate`), followed live. */
+const reloadOnUpdate = followWebSettings(['web.reloadOnUpdate']).pipe(Stream.map(([on]) => ShellMessage.ReceivedReloadOnUpdate({ on: on === true })))
 
 /** The main area's tab cap (`web.maxTabs`), followed live. */
 const maxTabs = followWebSettings(['web.maxTabs']).pipe(
@@ -568,6 +574,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('max-tabs', connected, on => (on ? maxTabs : Stream.empty)),
+      Subscription.make('reload-on-update', connected, on => (on ? reloadOnUpdate : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       Subscription.make('panel-names', connected, on => (on ? panelNames(options.registry) : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.

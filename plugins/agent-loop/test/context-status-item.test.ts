@@ -15,7 +15,7 @@ const text = (percent: number, hitPercent: number | null) => StatusItems.text({ 
 
 describe('the context status item', () => {
   it('reads the open thread', () => {
-    expect(contextStatusItem.query.input).toEqual({ threadId: '{threadId}' })
+    expect(contextStatusItem.query.input).toEqual({ threadId: '{threadId}', summary: true })
   })
 
   it('is offered off, since the composer meter already shows both shares', () => {

@@ -5,7 +5,8 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { MessageAttachmentFailed, messagesSend, Quotes } from '@notrecode/threads/contracts'
-import { Effect, PubSub } from 'effect'
+import { EventBus } from '@notrecode/events-bus'
+import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   annotationsAdd,
@@ -17,7 +18,7 @@ import {
   annotationsWatch,
   operations,
 } from './contracts.ts'
-import { type DraftChange, makeDrafts } from './drafts.ts'
+import { makeDrafts } from './drafts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
 import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectionLayer } from './ui-metadata.ts'
@@ -25,7 +26,7 @@ import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectio
 /**
  * Annotations, ported from DSH's chat annotations (`@dshfiles/chat`, MIT): draft quotes with comments on a thread, in
  * this plugin's SQLite table, that ride with the person's next message as quote parts. The send path is a contribution
- * to `messages.send`: `prepare` adds the caller's drafts to the message, `finalize` settles them once it is written, so a
+ * to `messages.send`: `prepare` adds the caller's drafts the message lists (`annotations`) to it, `finalize` settles them once it is written, so a
  * send that fails keeps them. The timeline layer, the composer chip and the list are its islands (`./ui/*`).
  */
 export const annotationsPlugin = () =>
@@ -36,9 +37,8 @@ export const annotationsPlugin = () =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'annotations', migrations })
-      const changes = yield* PubSub.unbounded<DraftChange>()
+      const drafts = makeDrafts({ store: makeStore(sql), bus: yield* EventBus })
 
-      const drafts = makeDrafts({ store: makeStore(sql), changes })
       return [
         contribute(annotationsList).impl({ name: 'sqlite', strength: 'default', run: drafts.list }),
         contribute(annotationsAdd).impl({ name: 'sqlite', strength: 'default', run: drafts.add }),
@@ -46,12 +46,12 @@ export const annotationsPlugin = () =>
         contribute(annotationsRemove).impl({ name: 'sqlite', strength: 'default', run: drafts.remove }),
         contribute(annotationsReveal).impl({ name: 'sqlite', strength: 'default', run: drafts.reveal }),
         contribute(annotationsSend).impl({ name: 'sqlite', strength: 'default', run: drafts.send }),
-        contribute(annotationsWatch).impl({ name: 'pubsub', strength: 'default', run: drafts.watch }),
+        contribute(annotationsWatch).impl({ name: 'events-bus', strength: 'default', run: drafts.watch }),
         whenLoaded(
           contribute(messagesSend).prepare({
             name: 'annotations-attach',
             map: input =>
-              drafts.quotesFor(input.thread, Quotes.of(input.parts)).pipe(
+              drafts.quotesFor(input.thread, input.annotations ?? [], Quotes.of(input.parts)).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, parts: [...input.parts, ...quotes] })),
                 // Never a send that silently drops the person's annotations: it fails, and the drafts wait for a retry.
                 Effect.mapError(error => new MessageAttachmentFailed({ message: `the annotations could not be attached: ${error.message}`, hint: error.hint })),
@@ -76,7 +76,7 @@ export const annotationsPlugin = () =>
           contribute(agentQueueAdd).prepare({
             name: 'annotations-queue',
             map: input =>
-              drafts.quotesFor(input.threadId, Quotes.of(input.attachments ?? [])).pipe(
+              drafts.quotesFor(input.threadId, input.annotations ?? [], Quotes.of(input.attachments ?? [])).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, attachments: [...(input.attachments ?? []), ...quotes] })),
                 Effect.mapError(error => new QueueFailure({ message: `the annotations could not be queued: ${error.message}`, hint: error.hint })),
               ),

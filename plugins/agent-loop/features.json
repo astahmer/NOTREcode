@@ -382,7 +382,7 @@
     {
       "id": "rate-limit-wait",
       "title": "A rate limit waits with a countdown and resumes, instead of failing the turn",
-      "summary": "A model step that a rate limit, an overload, a provider or network error, or a quota with a known reset stopped no longer ends the turn with a Retry button (Claude Code, Codex, t3code). The models plugin first walks the agent's fallback chain; when every route failed, the run waits as a durable wait whose reason every surface draws: the web card counts down \"Rate limited · retrying in 42 s · attempt 2 of 8\" with Retry now and Stop, the TUI status line and `notre` print the same line. The wait is the provider's retry-after, else exponential backoff from agent-loop.modelRetry.baseDelaySeconds capped at maxWaitSeconds; a quota waits for its reset. After maxAttempts, or for a longer wait, the run parks as resumable (\"paused after 8 attempts\"): Retry now (page.run.resume, runs.signal) resumes it. Each failed attempt and each wait is journaled, so a run resumed after a restart repeats no model call and no tool call.",
+      "summary": "A model step that a rate limit, an overload, a provider or network error, or a quota with a known reset stopped no longer ends the turn with a Retry button (Claude Code, Codex, t3code). The models plugin first walks the agent's fallback chain; when every route failed, the run waits as a durable wait whose reason every surface draws: the web card counts down \"Rate limited · retrying in 42 s · attempt 2 of 8\" with Retry now and Stop, the TUI status line and `notre` print the same line. The wait is the provider's retry-after, else exponential backoff from agent-loop.modelRetry.baseDelaySeconds capped at maxWaitSeconds; a quota waits for its reset. After maxAttempts, or when the provider asks to wait longer than maxWaitSeconds (a spent quota, a limit resetting hours away), the run fails with the provider's reason, so a delegated run reports to its coordinator instead of waiting silently. Each failed attempt and each wait is journaled, so a run resumed after a restart repeats no model call and no tool call.",
       "surfaces": ["agent"],
       "operations": ["agent.run", "runs.signal"],
       "settings": ["agent-loop.modelRetry"],
@@ -390,7 +390,7 @@
         {
           "kind": "unit",
           "file": "plugins/agent-loop/test/model-retry.test.ts",
-          "test": "waits with its reason, resumes on Retry now without repeating the tool call, then parks as resumable after its attempts"
+          "test": "waits with its reason, resumes on Retry now without repeating the tool call, then fails with the provider's reason after its attempts"
         },
         {
           "kind": "unit",
@@ -405,7 +405,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/rate-limit-wait.system.test.ts",
-          "test": "counts down with Retry now and Stop, parks as resumable after its attempts, and answers once resumed"
+          "test": "counts down with Retry now and Stop, fails with the provider's reason after its attempts, and answers on Retry"
         },
         {
           "kind": "screenshot",

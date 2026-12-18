@@ -9,7 +9,7 @@ import { MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effec
 import { Menu } from '@notrecode/web-plugin/menu'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Effect, Match, Record, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -17,19 +17,22 @@ import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '@notrecode/web-plugin/format'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
+import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { messageCopyPayload, messageCopyTip } from '@notrecode/threads/web/message-copy'
 import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from '@notrecode/threads/web/attachments'
-import { MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
+import { type MentionLabel, MentionChips, MentionLabels } from '@notrecode/threads/web/mention-chips'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { MentionLabelReads } from '@notrecode/threads/web/mention-labels'
 import { AnchorRead, AnchoredPaths } from './anchored-paths.ts'
+import { type MailText, MailTexts } from './mail-text.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { type Embed, InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -96,6 +99,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   QuoteShown: { found: Schema.Boolean },
   /** What the references the person's messages name turned out to be: their chips redraw with it. */
   LabeledMentions: { labels: MentionLabels },
+  /** What the threads the chips name are doing now, by resolved id. */
+  ReadThreadStates: { states: Schema.Record(Schema.String, Schema.String) },
   /** Which files anchored answers name were files at their revision, by message id: their links redraw with it. */
   ReadAnchors: { reads: Schema.Record(Schema.String, AnchorRead) },
 })
@@ -411,6 +416,19 @@ const styles = {
     phone: { minWidth: 0, overflowWrap: 'anywhere', $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  chipState: css.class({
+    flex: 'none',
+    alignSelf: 'center',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'full',
+    '&[data-thread-state="working"]': { backgroundColor: 'accent' },
+    '&[data-thread-state="waiting"]': { backgroundColor: 'warning' },
+    '&[data-thread-state="failed"]': { backgroundColor: 'danger' },
+  }),
+  mailHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  mailIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
+  mailCount: css.class({ paddingInline: 0.75, borderRadius: 'sm', backgroundColor: 'bg-muted', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
   // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
   turnUser: css.class({
     display: 'flex',
@@ -425,12 +443,30 @@ const styles = {
     flexDirection: 'column',
     gap: 1,
     minWidth: 0,
+    // The turn's width is definite: a mail's wide table would otherwise size the card past the turn's start edge.
+    maxWidth: '100%',
+    boxSizing: 'border-box',
     paddingBlock: 1,
     paddingInline: 1.75,
     borderRadius: 'xl',
     backgroundColor: 'bg-muted',
     paneTight: { paddingInline: 1.25 },
   }),
+  // Another agent's mail steers the thread but is not the person's: the left side and a rule down its sender and body, the
+  // way Slack and Telegram set off a forwarded message, keep the filled right-hand bubble for what the person wrote. The
+  // rule is an edge, not a blockquote's hairline, so a quote inside an agent's answer never reads as a mail.
+  turnMail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }),
+  mailRule: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    minWidth: 0,
+    paddingLeft: 1.5,
+    borderLeftWidth: '2px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'field-edge',
+  }),
+  mailBody: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   bubbleText: css.class({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   /** A long message folded to its first lines (DSH's r10-img8): the last of them fade out above "Show all N lines". */
   foldedBubble: css.class({
@@ -774,25 +810,23 @@ const styles = {
     boxShadow: 'popover',
     outline: 'none',
   }),
-  previewImage: css.class({
-    display: 'block',
-    width: '100%',
-    maxHeight: '240px',
-    objectFit: 'contain',
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-  }),
-  previewEmpty: css.class({
+  /**
+   * One box for the read, the picture and the reason it could not be read: the card has its final size from its first
+   * frame, so it is placed once instead of again when the picture decodes (an img has no size until then).
+   */
+  previewFrame: css.class({
     display: 'grid',
     placeItems: 'center',
-    height: '180px',
+    height: '240px',
     paddingInline: 2,
+    overflow: 'hidden',
     borderRadius: 'md',
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
     fontSize: 'sm',
     textAlign: 'center',
   }),
+  previewImage: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }),
   previewName: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
   /** Under a message: its time and Copy, quiet until the message is hovered or focused (always on touch and the last answer). */
@@ -1117,6 +1151,13 @@ const styles = {
 const imageRefPiece = /(@Image\d+)\b/u
 const imageRefPattern = /@Image\d+\b/gu
 
+const ShellCall = Schema.Struct({ command: Schema.NonEmptyString, description: Schema.optionalKey(Schema.String) })
+const decodeShellCall = Schema.decodeUnknownOption(ShellCall)
+
+/** A call of a tool that runs commands ("Ran 3 commands"): its command line, drawn as one (`CommandLines`). */
+const commandOf = (view: ToolView | undefined, input: Schema.Json) =>
+  view?.activity?.verb === 'Ran' ? Option.getOrUndefined(decodeShellCall(input)) : undefined
+
 /** A thought's first non-empty line: what its collapsed row says (DSH's reasoning summary). */
 const firstLine = (text: string): string =>
   text
@@ -1146,6 +1187,8 @@ const TimelineModel = Schema.Struct({
   preview: Preview,
   /** What each reference the person's messages name turned out to be, by `MentionChips.key`. */
   mentionLabels: MentionLabels,
+  /** What each thread a chip names is doing (`idle`, `working`, `waiting`, `failed`), by its resolved id; `''` unknown. */
+  threadStates: Schema.Record(Schema.String, Schema.String),
   /** Each anchored answer's files at its revision, by message id (`vcs.paths`). */
   anchors: Schema.Record(Schema.String, AnchorRead),
 })
@@ -1168,11 +1211,58 @@ const unreadAnchors = (model: typeof TimelineModel.Type) => {
 }
 
 /**
- * A ref written without its `@` whose scheme could be a mention source's one-letter alias (`b:k3f9`): asked like a
- * mention, and drawn as its chip only once its source reads bare refs and finds the target.
+ * A ref written without its `@`, by a mention source's kind (`thread:<id>`) or its one-letter alias (`b:k3f9`): asked
+ * like a mention, and drawn as its chip only once a source finds the target; a scheme no source declares stays text.
  */
-const bareMentionsOf = (text: string): ReadonlyArray<Mention> =>
-  InlineRefs.tokensOf(text).flatMap(token => (/^[a-z]$/u.test(token.scheme) ? [{ kind: token.scheme, target: token.value }] : []))
+const bareMentionsOf = (text: string): ReadonlyArray<Mention> => InlineRefs.tokensOf(text).map(token => ({ kind: token.scheme, target: token.value }))
+
+const threadStateWords: Record.ReadonlyRecord<string, string> = { idle: 'Idle', working: 'Working', waiting: 'Waiting for you', failed: 'Failed' }
+
+/** The thread a found thread chip resolved to (its click's `threadId`): a short id's full one. */
+const resolvedThread = (label: MentionLabel | undefined) => {
+  const thread = label?.found === true ? label.open?.input['threadId'] : undefined
+  return typeof thread === 'string' ? thread : undefined
+}
+
+/** The threads found chips name whose state nobody has read yet. */
+const unstatedThreads = (model: typeof TimelineModel.Type): ReadonlyArray<string> => {
+  const threads = new Set<string>()
+  for (const [key, label] of Object.entries(model.mentionLabels)) {
+    const thread = key.startsWith('thread:') || key.startsWith('t:') ? resolvedThread(label) : undefined
+    if (thread !== undefined && model.threadStates[thread] === undefined) threads.add(thread)
+  }
+  return [...threads]
+}
+
+/** The mail a message another agent sent answers, read as a `mail` reference for its card's "reply to". */
+const mailRepliesOf = (text: string): ReadonlyArray<Mention> => {
+  const replyTo = MailTexts.parse(text)?.replyTo
+  return replyTo === undefined || replyTo === null ? [] : [{ kind: 'mail', target: replyTo }]
+}
+
+/**
+ * The cards consecutive mails with one sender and one body fold into (an agent answering N queued mails with the same
+ * words): the first one's key with its count, and the keys of the rest, which draw nothing.
+ */
+const mailRepeatsOf = (items: ReadonlyArray<Item>) => {
+  const counts = new Map<string, number>()
+  const folded = new Set<string>()
+  let first: { readonly key: string; readonly mail: MailText } | null = null
+  for (const item of items) {
+    const mail = item._tag === 'User' ? MailTexts.parse(item.text) : null
+    if (mail === null) {
+      first = null
+      continue
+    }
+    if (first !== null && MailTexts.repeats(first.mail, mail)) {
+      counts.set(first.key, (counts.get(first.key) ?? 1) + 1)
+      folded.add(item.key)
+      continue
+    }
+    first = { key: item.key, mail }
+  }
+  return { counts, folded }
+}
 
 /**
  * The references the messages name (a person's or an answer's) that the model has no label for yet: their `@` tokens,
@@ -1182,7 +1272,13 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<Mention> =>
   const seen = new Set<string>()
   return model.facts.items.flatMap(item =>
     item._tag === 'User' || (item._tag === 'Prose' && !item.live)
-      ? [...Mentions.spans(item.text), ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : []), ...bareMentionsOf(item.text)].filter(mention => {
+      ? [
+          ...Mentions.spans(item.text),
+          ...(item._tag === 'Prose' ? MentionChips.inCode(item.text) : []),
+          ...bareMentionsOf(item.text),
+          ...mailRepliesOf(item.text),
+          ...InlineRefs.shortIdsOf(item.text).map(target => ({ kind: 'thread', target })),
+        ].filter(mention => {
           const key = MentionChips.key(mention)
           if (model.mentionLabels[key] !== undefined || seen.has(key)) return false
           seen.add(key)
@@ -1313,10 +1409,12 @@ export const Timeline = TimelineDef.make({
       registry: pageRegistry.of().version(),
       preview: { uri: '', name: '', open: false, trigger: null },
       mentionLabels: {},
+      threadStates: {},
       anchors: {},
     }),
   subscriptions: $ => {
     const unread = unlabelled($.model)
+    const unstated = unstatedThreads($.model)
     const anchored = unreadAnchors($.model)
     return [
       Subscription.make('registry', registryChanges),
@@ -1335,6 +1433,13 @@ export const Timeline = TimelineDef.make({
         : Subscription.make(
             `mention-labels:${unread.map(MentionChips.key).join(' ')}`,
             Stream.fromEffect(MentionLabelReads.resolve(unread)).pipe(Stream.map(labels => TimelineMessage.LabeledMentions({ labels }))),
+          ),
+      // What the threads the found chips name are doing: one read, restarted when another chip finds a thread.
+      unstated.length === 0
+        ? false
+        : Subscription.make(
+            `thread-states:${unstated.join(' ')}`,
+            Stream.fromEffect(MentionLabelReads.threadStates(unstated)).pipe(Stream.map(states => TimelineMessage.ReadThreadStates({ states }))),
           ),
       // The files anchored answers name, read at their revisions: one read, restarted when another anchored answer posts,
       // and one retry after a failure; a second failure leaves that answer's links on the current files.
@@ -1356,6 +1461,7 @@ export const Timeline = TimelineDef.make({
             menu: '',
             preview: { uri: '', name: '', open: false, trigger: null },
             mentionLabels: {},
+            threadStates: {},
             anchors: {},
           }),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -1382,6 +1488,7 @@ export const Timeline = TimelineDef.make({
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
+    ReadThreadStates: ($, { states }) => $.evolve({ threadStates: { ...$.model.threadStates, ...states } }),
     ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
   },
   view: (h, model) => {
@@ -1455,12 +1562,19 @@ export const Timeline = TimelineDef.make({
           ]
         },
         token: ({ scheme, value }) => {
+          // A bare short id (`67cd6304`) is a thread's chip once its read found one, and its text otherwise; a prefixed id
+          // (`trg_ae18f58e`) goes on to the plugins (`markdown.inline:id`).
+          if (scheme === 'id' && InlineRefs.isShortId(value)) {
+            const thread = { kind: 'thread', target: value }
+            return model.mentionLabels[MentionChips.key(thread)]?.found === true ? [chipView({ ...thread, start: 0, end: 0 })] : null
+          }
           const named = scheme === 'code' ? MentionChips.ofCode(value) : null
           const label = named === null ? undefined : model.mentionLabels[MentionChips.key(named)]
           // A thread id in inline code is its chip once its read found the thread, and code while the read is out. A bare
           // UUID no thread answered goes on to the plugins (the runs plugin's run chip); a `thread-<id>` stays code.
           if (named !== null && label?.found === true) return [chipView({ ...named, start: 0, end: 0 })]
-          if (named !== null && (label === undefined || value !== named.target)) return null
+          // A short id (`32c2de09`) is as often a revision: while its read is out it goes on to the plugins like one.
+          if (named !== null && ((label === undefined && !InlineRefs.isShortId(value)) || value !== named.target)) return null
           index += 1
           const items = slotItems(h, {
             slot: `markdown.inline:${scheme}`,
@@ -1475,6 +1589,8 @@ export const Timeline = TimelineDef.make({
           return known?.chip === true && known.found ? [chipView({ kind: scheme, target: value, start: 0, end: 0 })] : null
         },
         image: (image, label) => {
+          // A name the server could not find on disk (`image.png` in prose) is words, not a picture to open.
+          if (named.unshown[image.uri] !== undefined) return label
           index += 1
           const uri = resolved(image.uri)
           return [
@@ -1559,10 +1675,11 @@ export const Timeline = TimelineDef.make({
       const src = uri === '' ? '' : sourceOf(facts, uri)
       const problem = facts.unreadable[uri]
       const name = model.preview.name
+      const frame = h.div.class(styles.previewFrame).attr('data-part', 'image-preview-frame')
       const image = () => {
-        if (problem !== undefined) return h.div.class(styles.previewEmpty).attr('role', 'alert').children(problem)
-        if (src === '') return h.div.class(styles.previewEmpty).attr('aria-busy', 'true').children('Reading the image…')
-        return h.img.class(styles.previewImage).attr('src', src).attr('alt', name)
+        if (problem !== undefined) return frame.attr('role', 'alert').children(problem)
+        if (src === '') return frame.attr('aria-busy', 'true').children('Reading the image…')
+        return frame.children(h.img.class(styles.previewImage).attr('src', src).attr('alt', name))
       }
       return [image(), h.p.class(styles.previewName).attr('data-part', 'image-preview-name').children(name)]
     }
@@ -1576,13 +1693,18 @@ export const Timeline = TimelineDef.make({
       if (face === null) return Mentions.token(span)
       const mark = face.icon === '' ? [] : [h.span.class(classes(face.icon, chipStyles.icon)).attr('aria-hidden', 'true')]
       const prefix = face.prefix === '' ? [] : [h.span.class(chipStyles.prefix).children(face.prefix)]
+      // A thread's chip says what it is doing now: a dot on the chip and the word on its card.
+      const thread = span.kind === 'thread' || span.kind === 't' ? resolvedThread(model.mentionLabels[MentionChips.key(span)]) : undefined
+      const state = thread === undefined ? '' : (model.threadStates[thread] ?? '')
+      const stateWord = threadStateWords[state] ?? ''
       return h.button
         .attr('type', 'button')
         .class(classes(chipStyles.chip, face.tone))
         .attr('data-mention-chip', span.kind)
         .attr('data-mention-target', span.target)
         .attr('data-state', face.state)
-        .attr('data-card', face.card.join('\n'))
+        .attr('data-thread-state', state === '' ? undefined : state)
+        .attr('data-card', (stateWord === '' ? face.card : [stateWord, ...face.card]).join('\n'))
         .attr('data-open-command', face.open?.command ?? '')
         .attr('data-open-input', face.open === null ? '' : JSON.stringify(face.open.input))
         .attr('data-actions', face.actions.length === 0 ? undefined : JSON.stringify(face.actions))
@@ -1591,7 +1713,13 @@ export const Timeline = TimelineDef.make({
           h.span
             .attr('data-part', 'chip-face')
             .class(chipStyles.face)
-            .children(...mark, h.span.class(chipStyles.label).children(...prefix, face.label)),
+            .children(
+              ...mark,
+              h.span.class(chipStyles.label).children(...prefix, face.label),
+              ...(state === '' || state === 'idle'
+                ? []
+                : [h.span.class(styles.chipState).attr('data-part', 'chip-state').attr('data-thread-state', state).attr('aria-hidden', 'true')]),
+            ),
         )
     }
 
@@ -1612,7 +1740,8 @@ export const Timeline = TimelineDef.make({
       // A message on its way draws its pictures from the bytes the person picked; keyed by `@ImageN` when it has one, so
       // the picture stays the same node as the server's copy takes its place.
       const thumb = file.uri.startsWith('data:') ? file.uri : facts.thumbs[file.uri]
-      const name = file.imageRef === undefined ? file.name : `${file.imageRef.slice(1)} · ${file.name}`
+      const named = Attachments.shownName(file.name)
+      const name = file.imageRef === undefined || named === '' ? (file.imageRef?.slice(1) ?? file.name) : `${file.imageRef.slice(1)} · ${named}`
       const key = file.imageRef ?? file.uri
       return thumb === undefined || thumb === ''
         ? h.span
@@ -1645,10 +1774,10 @@ export const Timeline = TimelineDef.make({
      */
     const userTextNodes = (text: string, files: ReadonlyArray<FileRef>, refs: MarkdownRefs<typeof TimelineMessage.Type>) => {
       const byRef = new Map(files.flatMap(file => (file.imageRef !== undefined && Attachments.isImage(file.mediaType) ? [[file.imageRef, file] as const] : [])))
-      if (byRef.size === 0) return refNodes(text, refs)
+      if (byRef.size === 0) return refNodes(h, text, refs)
       return text.split(imageRefPiece).flatMap((piece, index) => {
         const file = index % 2 === 1 ? byRef.get(piece) : undefined
-        return file === undefined ? refNodes(piece, refs) : [imageThumb(file, true)]
+        return file === undefined ? refNodes(h, piece, refs) : [imageThumb(file, true)]
       })
     }
 
@@ -1680,6 +1809,7 @@ export const Timeline = TimelineDef.make({
       const label = view === undefined ? Format.toolLabel(row.tool) : view.label
       const summary = view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)
       const titled = view?.title === 'summary' && summary !== ''
+      const command = commandOf(view, row.input)
       const metaSlot = TimelineTools.metaSlot(row.tool)
       // DSH's ToolRow, one line: the tool's glyph (tinted by its state), its kind, a dot, what it did; the duration sits
       // after it in the plugins' meta. The state is a word only where the person must act or read a failure.
@@ -1716,7 +1846,10 @@ export const Timeline = TimelineDef.make({
                   h.span.class(styles.toolName).children(label),
                   ...(summary === ''
                     ? []
-                    : [h.span.class(styles.processSep).attr('aria-hidden', 'true'), h.span.class(classes(styles.toolArgs, truncate)).children(summary)]),
+                    : [
+                        h.span.class(styles.processSep).attr('aria-hidden', 'true'),
+                        h.span.class(classes(styles.toolArgs, truncate)).children(command === undefined ? summary : CommandLines.inline(h, command.command)),
+                      ]),
                   ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
                 ]),
           ...(failedLine === ''
@@ -1796,7 +1929,8 @@ export const Timeline = TimelineDef.make({
                   ...(body.length > 0
                     ? body
                     : [
-                        h.pre.class(styles.toolPre).children(Format.prettyJson(row.input)),
+                        ...(command === undefined ? [] : [CommandLines.block(h, command)]),
+                        h.pre.class(styles.toolPre).children(...linkNodes(h, Format.prettyJson(row.input))),
                         ...(row.result === undefined
                           ? []
                           : [
@@ -1810,7 +1944,9 @@ export const Timeline = TimelineDef.make({
                                     : { ...noNamedMedia, sizes: { [image.uri]: { width: image.width, height: image.height } } },
                                 ).key(`${row.callId}:${image.uri}`),
                               ),
-                              h.pre.class(classes(styles.toolPre, row.result.isError && styles.toolError)).children(Format.prettyJson(row.result.output)),
+                              h.pre
+                                .class(classes(styles.toolPre, row.result.isError && styles.toolError))
+                                .children(...linkNodes(h, Format.prettyJson(row.result.output))),
                             ]),
                       ]),
                 )
@@ -1834,6 +1970,7 @@ export const Timeline = TimelineDef.make({
         const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
         const titled = view?.title === 'summary' && summary !== ''
+        const command = commandOf(view, call.input)
         const metaSlot = TimelineTools.metaSlot(call.tool)
         const failedError = call.status === 'failed' ? TimelineRead.shortError(call.result?.output) : ''
         const meta = slotItems(h, {
@@ -1864,7 +2001,10 @@ export const Timeline = TimelineDef.make({
                       ? []
                       : [
                           h.span.class(styles.processSep).attr('aria-hidden', 'true'),
-                          h.span.class(classes(styles.callText, truncate)).attr('data-part', 'call-text').children(summary),
+                          h.span
+                            .class(classes(styles.callText, truncate))
+                            .attr('data-part', 'call-text')
+                            .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                         ]),
                   ]),
               ...(call.status === 'failed' && view?.outcome !== 'meta'
@@ -1902,7 +2042,7 @@ export const Timeline = TimelineDef.make({
               h.span.class(styles.processSep).attr('aria-hidden', 'true'),
               h.span.class(classes(styles.thoughtLine, truncate)).attr('data-part', 'call-thought-text').children(firstLine(thought.text)),
             ),
-          ...(thought.open ? [h.p.class(styles.thoughtBody).children(thought.text)] : []),
+          ...(thought.open ? [h.p.class(styles.thoughtBody).children(...linkNodes(h, thought.text))] : []),
         )
       // While a call in the burst runs, the head names it in place; the counts of the settled ones follow it.
       const running = group.calls.findLast(call => call.status === 'running')
@@ -2147,55 +2287,112 @@ export const Timeline = TimelineDef.make({
           }),
         )
 
+    const mailRepeats = mailRepeatsOf(facts.items)
+
+    /**
+     * A mail's head over its body: the sender, the mail it answers as that mail's chip once its read found it (its short
+     * id while the read is out or found nothing), and how many identical mails the card stands for.
+     */
+    const mailHead = (mail: MailText, count: number, refs: MarkdownRefs<typeof TimelineMessage.Type>) => {
+      const reply = mail.replyTo === null ? null : { kind: 'mail', target: mail.replyTo }
+      const replyLabel = reply === null ? undefined : model.mentionLabels[MentionChips.key(reply)]
+      return h.p
+        .class(classes(styles.author, styles.mailHead))
+        .attr('data-part', 'mail-head')
+        .children(
+          h.span.class(classes(iconMasks.mail, styles.mailIcon)).attr('aria-hidden', 'true'),
+          h.span.attr('data-part', 'mail-from').children(...refNodes(h, mail.from, refs)),
+          ...(reply === null
+            ? []
+            : [
+                h.span
+                  .attr('data-part', 'mail-reply')
+                  .children(
+                    'reply to ',
+                    replyLabel?.found === true || replyLabel === undefined ? chipView({ ...reply, start: 0, end: 0 }) : reply.target.slice(0, 8),
+                  ),
+              ]),
+          ...(count > 1
+            ? [
+                h.span
+                  .class(styles.mailCount)
+                  .attr('data-part', 'mail-count')
+                  .children(`×${String(count)}`),
+              ]
+            : []),
+        )
+    }
+
     const itemView = (item: Item, triggerOf: Trigger, options?: { readonly sole?: boolean }): View.Children<typeof TimelineMessage.Type> => {
       return Match.valueTags(item, {
         User: item => {
-          const lineCount = item.text.split('\n').length
+          // Another agent's `agents_send`: its sender and the mail it answers head the card, the body is the text, and the
+          // line telling the model how to answer is left out.
+          const mail = MailTexts.parse(item.text)
+          const text = mail?.body ?? item.text
+          const lineCount = text.split('\n').length
           const foldable = lineCount > MessageLines.fold
           const unfolded = facts.expanded.includes(MessageLines.key(item.messageId))
           const textId = id(`msg-${item.messageId}-text`)
           // A picture the text names (`@Image2`) is drawn there; the rest stay in the row under the words.
-          const named = new Set([...item.text.matchAll(imageRefPattern)].map(match => match[0]))
+          const named = new Set([...text.matchAll(imageRefPattern)].map(match => match[0]))
           const belowText = item.files.filter(file => file.imageRef === undefined || !named.has(file.imageRef) || !Attachments.isImage(file.mediaType))
+          // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
+          // the chips they picked, then the files. A message of only files keeps its row and no bubble.
+          const body =
+            text === '' && item.quotes.length === 0
+              ? item.files.length === 0
+                ? []
+                : [filesView(item.files)]
+              : [
+                  h.div
+                    .attr('id', foldable ? textId : undefined)
+                    .class(mail === null ? styles.bubble : styles.mailBody)
+                    .attr('data-part', mail === null ? 'message-bubble' : 'mail-body')
+                    .children(
+                      ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
+                      ...(text === ''
+                        ? []
+                        : [
+                            h.div
+                              .class(classes(styles.bubbleText, mail !== null && prose, foldable && !unfolded && styles.foldedBubble))
+                              .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
+                              .children(
+                                // An agent's mail is an agent's answer: Markdown, as its own thread draws it.
+                                ...(mail === null
+                                  ? userTextNodes(text, item.files, refsOf(item.key, triggerOf))
+                                  : markdownNodes(h, text, { ...refsOf(item.key, triggerOf), breaks: true })),
+                              ),
+                          ]),
+                      ...(belowText.length === 0 ? [] : [filesView(belowText)]),
+                    ),
+                ]
           return [
             h.div
               .key(item.key)
               .attr('id', id(`msg-${item.messageId}`))
-              .class(classes(styles.turnUser, 'group'))
+              .class(classes(mail === null ? styles.turnUser : styles.turnMail, 'group'))
               .attr('data-turn', 'user')
               .attr('data-message-id', item.messageId)
+              .attr('data-mail', mail?.id ?? undefined)
               .children(
-                ...(item.author === undefined
-                  ? []
-                  : [
-                      h.p
-                        .class(styles.author)
-                        .attr('data-tip', item.authorName?.handle ?? undefined)
-                        .children(item.author),
-                    ]),
-                // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
-                // the chips they picked, then the files. A message of only files keeps its row and no bubble.
-                ...(item.text === '' && item.quotes.length === 0
-                  ? item.files.length === 0
-                    ? []
-                    : [filesView(item.files)]
-                  : [
+                ...(mail !== null
+                  ? [
                       h.div
-                        .attr('id', foldable ? textId : undefined)
-                        .class(styles.bubble)
-                        .attr('data-part', 'message-bubble')
-                        .children(
-                          ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
-                          ...(item.text === ''
-                            ? []
-                            : [
-                                h.div
-                                  .class(classes(styles.bubbleText, foldable && !unfolded && styles.foldedBubble))
-                                  .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
-                                  .children(...userTextNodes(item.text, item.files, refsOf(item.key, triggerOf))),
-                              ]),
-                          ...(belowText.length === 0 ? [] : [filesView(belowText)]),
-                        ),
+                        .class(styles.mailRule)
+                        .attr('data-part', 'mail-card')
+                        .children(mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf)), ...body),
+                    ]
+                  : [
+                      ...(item.author === undefined
+                        ? []
+                        : [
+                            h.p
+                              .class(styles.author)
+                              .attr('data-tip', item.authorName?.handle ?? undefined)
+                              .children(item.author),
+                          ]),
+                      ...body,
                     ]),
                 ...(foldable
                   ? [
@@ -2213,7 +2410,7 @@ export const Timeline = TimelineDef.make({
                 // On its way: no message exists yet to copy or act on, and the line says so instead of a bare "Working".
                 ...(item.pending === true
                   ? [h.p.class(styles.steerStatus).attr('data-part', 'message-sending').attr('role', 'status').children('Sending…')]
-                  : [actionsView(item, 'user')]),
+                  : [actionsView(item, mail === null ? 'user' : 'agent')]),
               ),
           ]
         },
@@ -2282,8 +2479,19 @@ export const Timeline = TimelineDef.make({
         },
         Notice: item =>
           item.receipt === true
-            ? [h.p.key(item.key).class(styles.receipt).attr('data-part', 'answer-receipt').children(item.text)]
-            : [h.p.key(item.key).class(styles.notice).children(item.text)],
+            ? [
+                h.p
+                  .key(item.key)
+                  .class(styles.receipt)
+                  .attr('data-part', 'answer-receipt')
+                  .children(...linkNodes(h, item.text)),
+              ]
+            : [
+                h.p
+                  .key(item.key)
+                  .class(styles.notice)
+                  .children(...linkNodes(h, item.text)),
+              ],
         Divider: item => {
           const at = item.after === undefined ? item.at : model.now
           if (item.after !== undefined && !TimelineRead.divides(item.after, at)) return []
@@ -2369,7 +2577,7 @@ export const Timeline = TimelineDef.make({
                   h.span.class(styles.processSep).attr('aria-hidden', 'true'),
                   h.span.class(classes(styles.thoughtLine, truncate)).children(firstLine(item.text)),
                 ),
-              ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
+              ...(item.open ? [h.p.class(styles.thoughtBody).children(...linkNodes(h, item.text))] : []),
             ),
         ],
         // dshfiles' "Message from another agent 13:04 ⌄": closed, it names what started the turn; open, it says what it said.
@@ -2397,7 +2605,10 @@ export const Timeline = TimelineDef.make({
                     h.div
                       .class(styles.thoughtBody)
                       .attr('data-part', 'trigger-body')
-                      .children(h.p.class(styles.triggerLead).children('This started the turn below.'), h.p.class(styles.triggerText).children(item.text)),
+                      .children(
+                        h.p.class(styles.triggerLead).children('This started the turn below.'),
+                        h.p.class(styles.triggerText).children(...linkNodes(h, item.text)),
+                      ),
                   ]
                 : []),
             ),
@@ -2468,7 +2679,9 @@ export const Timeline = TimelineDef.make({
               : []),
             ...TimelineFolds.grouped(facts.items).flatMap(entry =>
               entry._tag === 'Row'
-                ? itemView(entry.item, triggerOf)
+                ? mailRepeats.folded.has(entry.item.key)
+                  ? []
+                  : itemView(entry.item, triggerOf)
                 : [
                     // An open turn's work in one box: its header sticks to the top while its rows scroll under it, and a
                     // Collapse row after them folds the turn back without scrolling up to it (VS Code's sticky scroll).

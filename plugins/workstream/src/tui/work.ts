@@ -15,8 +15,9 @@ const RowData = Schema.Struct({
   id: Schema.String,
   project: Schema.String,
   kind: Schema.Literals(['item', 'ask']),
-  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literals(['decide', 'close']) })),
-  next: Schema.NullOr(Schema.Literals(['decide', 'close'])),
+  stage: Schema.String,
+  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literal('decide') })),
+  next: Schema.NullOr(Schema.Literal('decide')),
 })
 type RowData = typeof RowData.Type
 
@@ -36,10 +37,16 @@ const AskDetail = Schema.Struct({
 
 const dataOf = (row: ScreenRow): RowData => ScreenSpecs.decode(RowData, row.data)
 
-/** A key that only acts on an ask the person owes something: the footer never advertises a key that cannot work here. */
-const needs = (action: 'decide' | 'close') => (row: ScreenRow) => {
+/** A key that only acts on an ask the person owes a decision: the footer never advertises a key that cannot work here. */
+const needsDecision = (row: ScreenRow) => {
   const data = dataOf(row)
-  return data.kind === 'ask' && data.attention?.action === action
+  return data.kind === 'ask' && data.attention !== null
+}
+
+/** Close stays offered on a landed ask, which no longer needs the person but is still theirs to close. */
+const landedAsk = (row: ScreenRow) => {
+  const data = dataOf(row)
+  return data.kind === 'ask' && data.stage === 'landed'
 }
 
 const askOf = (row: ScreenRow) => {
@@ -57,7 +64,14 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
       label: row.title,
       detail: `${row.stageText} · ${row.id}`,
       section: group.title,
-      data: { id: row.id, project: row.project, kind: row.kind, attention: row.attention === null ? null : { action: row.attention.action }, next: row.next },
+      data: {
+        id: row.id,
+        project: row.project,
+        kind: row.kind,
+        stage: row.stage,
+        attention: row.attention === null ? null : { action: row.attention.action },
+        next: row.next,
+      },
     })),
   )
 }
@@ -108,7 +122,7 @@ const workstreamScreen: ScreenSpec = {
       confirm: false,
       human: true,
       after: 'form',
-      appliesTo: needs('close'),
+      appliesTo: landedAsk,
     },
     {
       key: 'x',
@@ -118,7 +132,7 @@ const workstreamScreen: ScreenSpec = {
       confirm: false,
       human: true,
       after: 'form',
-      appliesTo: needs('decide'),
+      appliesTo: needsDecision,
     },
     {
       key: 'd',
@@ -129,7 +143,7 @@ const workstreamScreen: ScreenSpec = {
       confirm: false,
       human: true,
       after: 'form',
-      appliesTo: needs('decide'),
+      appliesTo: needsDecision,
     },
   ],
 }

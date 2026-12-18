@@ -182,6 +182,11 @@ export const notrecodePreset = define.preset(
        */
       paneNarrow: '@container (inline-size < 28rem)',
       paneCompact: '@container (inline-size < 42rem)',
+      /**
+       * A pane too tight for a table's columns: each row folds into a stacked card (name, then its facts on one line), and
+       * the column header hides. Wider than `paneCompact`, because a table's fixed columns and a readable name need 52rem.
+       */
+      paneTable: '@container (inline-size < 52rem)',
       /** A thread pane too tight for the composer's whole row: the folder chip folds into ⋯, the model chip shortens. */
       paneTight: '@container (inline-size < 22rem)',
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
@@ -262,6 +267,15 @@ export const notrecodePreset = define.preset(
         WebkitFontSmoothing: 'antialiased',
       },
       ':focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+      // A phone's open menu or picker (a top-layer popover) blurs and dims the app behind it, as iOS's menus do: the page is
+      // out of reach while it is open, and a tap on it lands outside the menu, which closes it (owner, 2026-12-16). Only a
+      // phone draws the bottom bar (`#phone-nav`), so the rule keys on it: globals take no media condition. A tooltip is a
+      // popover too, and leaves the page as it is.
+      ':root:has(#phone-nav) :popover-open:not([role="tooltip"])::backdrop': {
+        backgroundColor: 'backdrop',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
+      },
       /*
        * Form controls draw in the page's face (owner round 40: "these form components are UGLY"): a browser gives them
        * its own 13.33 px system font. `:where()` keeps these at zero specificity, so a view's class always wins.

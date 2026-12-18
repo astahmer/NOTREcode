@@ -63,8 +63,9 @@ export const url = PanelUrl.make({
     q: Schema.String,
     path: Schema.String,
     selected: PanelUrl.list,
+    collapsed: PanelUrl.list,
   },
-  defaults: { group: 'reason', sort: 'size', reason: '', kind: '', q: '', path: '', selected: [] },
+  defaults: { group: 'reason', sort: 'size', reason: '', kind: '', q: '', path: '', selected: [], collapsed: [] },
 })
 
 export const PanelMessage = UiSchema.TaggedEnum({
@@ -78,6 +79,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
     q: Schema.String,
     path: Schema.String,
     selected: Schema.Array(Schema.String),
+    collapsed: Schema.Array(Schema.String),
   },
   LoadedDetail: { id: Schema.String, detail: Schema.NullOr(LeftoverDetail) },
   Previewed: { receipt: LeftoverPreview },
@@ -89,6 +91,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ToggledSelect: { id: Schema.String },
   SelectGroup: { ids: Schema.Array(Schema.String) },
   ClearedSelection: {},
+  /** Folds or unfolds one section by its group key. */
+  ToggledSection: { key: Schema.String },
   ToggledExpand: { id: Schema.String },
   /** Lists every ignored file of this copy, or (`''`) only the first few again. */
   ShowedAllFiles: { id: Schema.String },
@@ -223,8 +227,8 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
 
 // The layout is GitHub's branches page (plugins/leftovers/README.md): a full-width search, one
 // segmented filter, then one bordered card per section with its own column header, one line per copy, and the row's one
-// verb beside `⋯`. The columns below are the card's; a narrow pane folds each row to two lines.
-const rowColumns = '20px minmax(0, 1fr) 7rem 11rem 8rem 8.5rem'
+// verb beside `⋯`. The columns below are the card's; under `paneTable` each row folds to two lines.
+const rowColumns = '20px minmax(0, 1fr) 6rem 9rem 5.5rem 8.5rem'
 
 const styles = {
   board: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, paddingBottom: 6 }),
@@ -279,8 +283,24 @@ const styles = {
     phone: { marginInlineStart: 0 },
   }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
-  sectionHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, minHeight: '24px' }),
+  sectionHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '24px' }),
   sectionTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  // Linear's group header: the whole title is the fold, its chevron turns, the count stays beside it.
+  sectionToggle: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    minHeight: '28px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'sm' },
+    phone: { minHeight: '44px' },
+  }),
   sectionMeta: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   sectionAction: css.class({ marginInlineStart: 'auto' }),
   card: css.class({
@@ -298,7 +318,7 @@ const styles = {
     display: 'grid',
     gridTemplateColumns: rowColumns,
     alignItems: 'center',
-    columnGap: 2,
+    columnGap: 1.5,
     paddingInline: 2,
     height: '32px',
     marginBottom: -1,
@@ -310,7 +330,7 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'md',
-    paneNarrow: { display: 'none' },
+    paneTable: { display: 'none' },
     phone: { display: 'none' },
   }),
   end: css.class({ textAlign: 'right' }),
@@ -319,7 +339,7 @@ const styles = {
     display: 'grid',
     gridTemplateColumns: rowColumns,
     alignItems: 'center',
-    columnGap: 2,
+    columnGap: 1.5,
     minHeight: '44px',
     paddingBlock: 0.75,
     paddingInline: 2,
@@ -327,7 +347,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     '&[data-selected]': { backgroundColor: 'bg-muted' },
     // Two lines on a narrow pane: the box, the name and the verb; then what it holds, its size and its age.
-    paneNarrow: {
+    paneTable: {
       gridTemplateColumns: '28px minmax(0, 1fr) auto',
       gridTemplateAreas: '"check name actions" "check facts facts"',
       rowGap: 0.5,
@@ -347,7 +367,7 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    paneNarrow: { gridArea: 'check', alignSelf: 'stretch' },
+    paneTable: { gridArea: 'check', alignSelf: 'stretch' },
     phone: { gridArea: 'check', alignSelf: 'stretch', minWidth: '28px', minHeight: '44px' },
   }),
   check: css.class({ width: '16px', height: '16px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
@@ -357,7 +377,7 @@ const styles = {
     alignItems: 'flex-start',
     gap: 0.25,
     minWidth: 0,
-    paneNarrow: { gridArea: 'name' },
+    paneTable: { gridArea: 'name' },
     phone: { gridArea: 'name' },
   }),
   // GitHub's branch name: a quiet tinted label in the mono face, the one accent on the page, and the row's disclosure.
@@ -399,13 +419,11 @@ const styles = {
     fontFamily: 'mono',
     fontSize: 'xs',
   }),
-  verbCell: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25, minWidth: 0 }),
-  consequence: css.class({ color: 'fg-muted', fontSize: '3xs', whiteSpace: 'nowrap' }),
-  copyIcon: css.class({ flex: 'none', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  copyIcon: css.class({ flex: 'none', paneTable: { display: 'none' }, phone: { display: 'none' } }),
   // On a desktop the facts are the row's own columns; on a narrow pane they are one muted line, the work first.
   facts: css.class({
     display: 'contents',
-    paneNarrow: { gridArea: 'facts', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.25, minWidth: 0 },
+    paneTable: { gridArea: 'facts', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.25, minWidth: 0 },
     phone: { gridArea: 'facts', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.25, minWidth: 0 },
   }),
   updated: css.class({
@@ -413,7 +431,7 @@ const styles = {
     fontSize: 'sm',
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
-    paneNarrow: { order: 3, fontSize: 'xs' },
+    paneTable: { order: 3, fontSize: 'xs' },
     phone: { order: 3, fontSize: 'xs' },
   }),
   holds: css.class({
@@ -426,7 +444,7 @@ const styles = {
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
     '&[data-reason="safe"]': { color: 'fg-subtle' },
-    paneNarrow: { order: 1, fontSize: 'xs' },
+    paneTable: { order: 1, fontSize: 'xs' },
     phone: { order: 1, fontSize: 'xs' },
   }),
   holdsText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
@@ -453,7 +471,7 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
     color: 'fg',
     whiteSpace: 'nowrap',
-    paneNarrow: { order: 2, flexDirection: 'row', fontSize: 'xs', color: 'fg-muted' },
+    paneTable: { order: 2, flexDirection: 'row', fontSize: 'xs', color: 'fg-muted' },
     phone: { order: 2, flexDirection: 'row', fontSize: 'xs', color: 'fg-muted' },
   }),
   unknown: css.class({ color: 'fg-subtle' }),
@@ -464,7 +482,7 @@ const styles = {
     borderRadius: 'full',
     backgroundColor: 'bg-muted',
     overflow: 'hidden',
-    paneNarrow: { display: 'none' },
+    paneTable: { display: 'none' },
     phone: { display: 'none' },
   }),
   fill: css.class({ display: 'block', height: '100%', borderRadius: 'full', backgroundColor: 'fg-subtle', marginInlineStart: 'auto' }),
@@ -473,7 +491,7 @@ const styles = {
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 0.5,
-    paneNarrow: { gridArea: 'actions' },
+    paneTable: { gridArea: 'actions' },
     phone: { gridArea: 'actions' },
   }),
   // The opened row's drawer, under it in the same card: inset to the name's column, on the page's own surface.
@@ -488,13 +506,13 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
     backgroundColor: 'bg',
-    paneNarrow: { paddingInline: 1.5 },
+    paneTable: { paddingInline: 1.5 },
     phone: { paddingInline: 1.5 },
   }),
   block: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   blockTitle: css.class({ margin: 0, marginBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   // One held commit per line: the subject leads, the ids and facts follow muted; a narrow pane stacks them.
-  itemHead: css.class({ color: 'fg-muted', fontSize: 'xs', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  itemHead: css.class({ color: 'fg-muted', fontSize: 'xs', paneTable: { display: 'none' }, phone: { display: 'none' } }),
   item: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) 7rem 5rem 5rem 7rem',
@@ -504,7 +522,7 @@ const styles = {
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    paneNarrow: { display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 },
+    paneTable: { display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 },
     phone: { display: 'flex', flexWrap: 'wrap', columnGap: 1.5, rowGap: 0.25 },
   }),
   subject: css.class({
@@ -513,7 +531,7 @@ const styles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     color: 'fg',
-    paneNarrow: { flex: '1 1 100%' },
+    paneTable: { flex: '1 1 100%' },
     phone: { flex: '1 1 100%' },
   }),
   muted: css.class({ color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
@@ -586,7 +604,7 @@ const styles = {
     fontSize: 'xs',
     paddingBlock: 0.5,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
+    paneTable: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.25 },
   }),
   clip: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -598,17 +616,17 @@ const styles = {
     display: 'grid',
     gridTemplateColumns: rowColumns,
     alignItems: 'center',
-    columnGap: 2,
+    columnGap: 1.5,
     minHeight: '44px',
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    paneNarrow: { gridTemplateColumns: '20px minmax(0, 1fr) 5rem' },
+    paneTable: { gridTemplateColumns: '20px minmax(0, 1fr) 5rem' },
     phone: { gridTemplateColumns: '20px minmax(0, 1fr) 5rem' },
   }),
   skeletonBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
   skeletonShort: css.class({ width: '40%' }),
   skeletonMid: css.class({ width: '65%' }),
-  skeletonWide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  skeletonWide: css.class({ paneTable: { display: 'none' }, phone: { display: 'none' } }),
 }
 
 const groupLabels = { reason: 'Reason', kind: 'Kind', project: 'Project' } as const
@@ -631,6 +649,8 @@ const PanelModel = Schema.Struct({
   q: Schema.String,
   path: Schema.String,
   selected: Schema.Array(Schema.String),
+  /** The sections folded to their header, by group key. */
+  collapsed: Schema.Array(Schema.String),
   expanded: Schema.String,
   /** The copy whose ignored files are all listed; the others show the first few. */
   allFiles: Schema.String,
@@ -774,6 +794,7 @@ const holdsOf = (item: Leftover): string => {
     (item.commits ?? 0) === 0 ? null : TextKit.plural({ count: item.commits ?? 0, one: 'commit' }),
     (item.ignoredFiles ?? 0) === 0 ? null : TextKit.plural({ count: item.ignoredFiles ?? 0, one: 'ignored file' }),
     Reasons.of(item).includes('unreadable') ? 'not readable' : null,
+    item.gone === true ? 'checkout gone' : null,
   ].filter((part): part is string => part !== null)
   if (parts.length === 0) return 'nothing'
   const [first = '', ...rest] = parts
@@ -797,18 +818,12 @@ const verbConsequences = {
   remove: 'deletes the folder; cannot be undone',
 } as const
 
-/** The verb's consequence in two words, under it in the row: Land and Remove must never look alike. */
-const verbNotes = { land: 'keeps a bookmark', abandon: 'undoable', rescue: 'copies them out', remove: 'cannot be undone' } as const
-
 /** The row's own action, as GitHub's trash-and-`⋯`: the one verb its state points at, then the drawer. */
 const rowActions = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, item: Leftover) => {
   const verb = verbFor(item, Reasons.of(item))
   const open = model.expanded === item.id
   return h.div.class(styles.actions).children(
-    verb !== undefined &&
-      h.span
-        .class(styles.verbCell)
-        .children(verbButton(h, model, item, verb), h.span.attr('data-consequence', verb).class(styles.consequence).children(verbNotes[verb])),
+    verb !== undefined && verbButton(h, model, item, verb),
     Button(h, { props: { type: 'button' }, onPress: PanelMessage.ToggledExpand({ id: open ? '' : item.id }) })
       .attr('data-row-action', 'expand')
       .attr('aria-label', `${open ? 'Hide' : 'Show'} what ${item.title} holds`)
@@ -995,10 +1010,11 @@ const rowView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.T
             ),
           h.span
             .attr('data-leftover-size', hasSize ? String(item.sizeBytes) : 'unknown')
-            .attr('data-tip', hasSize ? '' : 'Nothing measured it: the Storage panel is off')
+            .attr('data-tip', hasSize ? '' : 'Not measured yet: Rescan in the Storage panel measures it')
+            .attr('aria-label', hasSize ? undefined : 'Size not measured')
             .class(classes(styles.size, hasSize ? false : styles.unknown))
             .children(
-              hasSize ? bytes(item.sizeBytes) : 'not measured',
+              hasSize ? bytes(item.sizeBytes) : '?',
               hasSize &&
                 h.span
                   .attr('aria-hidden', 'true')
@@ -1201,6 +1217,7 @@ const columnHeader = (h: Html.H<typeof PanelMessage.Type>) =>
 const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, group: RowGroup, largest: number) => {
   const total = totalOf(group.items)
   const safe = model.group === 'reason' && group.key === 'safe'
+  const folded = model.collapsed.includes(group.key)
   return h.section
     .key(group.key)
     .attr('data-leftover-group', group.key)
@@ -1208,9 +1225,24 @@ const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
     .class(styles.section)
     .children(
       h.div.class(styles.sectionHead).children(
-        h.h3.class(styles.sectionTitle).children(group.label),
-        h.span.class(styles.sectionMeta).children(`${String(group.items.length)}${total === null ? '' : ` · ${bytes(total)}`}`),
-        !(group.items.length < 2) &&
+        h.h3.class(styles.sectionTitle).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-section-toggle', group.key)
+            .attr('aria-expanded', folded ? 'false' : 'true')
+            .class(styles.sectionToggle)
+            .on('click', () => PanelMessage.ToggledSection({ key: group.key }))
+            .children(
+              h.span
+                .attr('aria-hidden', 'true')
+                .class(classes(styles.chevron, folded ? false : styles.chevronOpen))
+                .children('▸'),
+              group.label,
+              h.span.class(styles.sectionMeta).children(`${String(group.items.length)}${total === null ? '' : ` · ${bytes(total)}`}`),
+            ),
+        ),
+        !folded &&
+          !(group.items.length < 2) &&
           h.span.class(styles.sectionAction).children(
             Button(h, { props: { type: 'button' }, onPress: PanelMessage.SelectGroup({ ids: group.items.map(item => item.id) }) })
               .attr('data-group-header', group.key)
@@ -1219,25 +1251,26 @@ const sectionView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
               .children('Select all'),
           ),
       ),
-      h.div
-        .class(styles.card)
-        .attr('role', 'list')
-        .attr('aria-label', group.label)
-        .children(
-          ...group.items.flatMap(item => rowView(h, model, item, largest)),
-          safe &&
-            group.items.length > 1 &&
-            h.div.class(styles.foot).children(
-              Button(h, {
-                props: { type: 'button', disabled: model.busy },
-                onPress: PanelMessage.AskedFor({ action: 'remove', ids: group.items.map(item => item.id) }),
-              })
-                .attr('data-bulk-action', 'remove-safe')
-                .attr('data-tip', verbConsequences.remove)
-                .class(classes(buttonClasses.dangerGhost, phoneTargets))
-                .children(`Remove all ${String(group.items.length)}${total === null ? '' : ` · ${bytes(total)}`}…`),
-            ),
-        ),
+      !folded &&
+        h.div
+          .class(styles.card)
+          .attr('role', 'list')
+          .attr('aria-label', group.label)
+          .children(
+            ...group.items.flatMap(item => rowView(h, model, item, largest)),
+            safe &&
+              group.items.length > 1 &&
+              h.div.class(styles.foot).children(
+                Button(h, {
+                  props: { type: 'button', disabled: model.busy },
+                  onPress: PanelMessage.AskedFor({ action: 'remove', ids: group.items.map(item => item.id) }),
+                })
+                  .attr('data-bulk-action', 'remove-safe')
+                  .attr('data-tip', verbConsequences.remove)
+                  .class(classes(buttonClasses.dangerGhost, phoneTargets))
+                  .children(`Remove all ${String(group.items.length)}${total === null ? '' : ` · ${bytes(total)}`}…`),
+              ),
+          ),
     )
 }
 
@@ -1298,6 +1331,7 @@ export const PanelNoDeps = PanelDef.make({
       q: '',
       path: '',
       selected: [],
+      collapsed: [],
       expanded: '',
       allFiles: '',
       details: {},
@@ -1319,6 +1353,7 @@ export const PanelNoDeps = PanelDef.make({
         q: values.q,
         path: values.path,
         selected: [...values.selected],
+        collapsed: [...values.collapsed],
       }),
     LoadedDetail: ($, { id, detail }) => $.evolve({ details: { ...$.model.details, [id]: detail }, busy: false }),
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
@@ -1352,6 +1387,10 @@ export const PanelNoDeps = PanelDef.make({
       return $.evolve({ selected }).run(url.save({ selected }))
     },
     ClearedSelection: $ => $.evolve({ selected: [] }).run(url.save({ selected: [] })),
+    ToggledSection: ($, { key }) => {
+      const collapsed = $.model.collapsed.includes(key) ? $.model.collapsed.filter(each => each !== key) : [...$.model.collapsed, key]
+      return $.evolve({ collapsed }).run(url.save({ collapsed }))
+    },
     ToggledExpand: ($, { id }) => {
       if (id === '') return $.evolve({ expanded: '' })
       return $.evolve({ expanded: id, busy: true }).run(InspectLeftovers.make({ id }))

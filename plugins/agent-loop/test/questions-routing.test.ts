@@ -341,6 +341,11 @@ describe('a timeout with a recommended option', () => {
         assert.include(outcome.note, 'Which cache? → None (recommended, applied on timeout)')
         const stored = yield* kernel.invoke(questionsGet, { id: outcome.questionId }).pipe(withInvocation(alice))
         assert.deepNestedInclude(stored, { status: 'answered', 'answer.via': 'recommended', 'answer.by': 'agent-loop' })
+        assert.deepStrictEqual(
+          stored.options.map(option => option.label),
+          ['None', 'Redis'],
+          'the recommended option reads first',
+        )
       }),
     ),
   )

@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { Effect } from 'effect'
 import type { delegationThreadSubagents } from '../src/contracts.ts'
+import * as metadata from '../src/ui-metadata.ts'
 import { subagentsCard } from '../src/ui-metadata.ts'
 
 type Row = (typeof delegationThreadSubagents.output.Type)['rows'][number]
@@ -102,6 +103,18 @@ describe("the context column's Subagents card", () => {
           threadId: 'parent',
         }),
       )
+    }),
+  )
+})
+
+describe('delegation contributes no Subagents panel', () => {
+  // Owner 2026-12-18: "Subagents panel: I don't see the point, remove it." The context card is the one place.
+  it.effect('its UI metadata declares cards and slot items, never a panel kind', () =>
+    Effect.sync(() => {
+      const tags = Object.values(metadata)
+        .flat()
+        .map((entry): string => entry._tag)
+      assert.notInclude(tags, 'PanelKind')
     }),
   )
 })

@@ -4,6 +4,7 @@ import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
+import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
@@ -94,6 +95,8 @@ export const ShellModel = Schema.Struct({
   reconnected: Schema.Boolean,
   /** A newer build is served whose shell this page cannot swap in place (`build-skew.ts`): the bar offers the reload. */
   updateReady: Schema.Boolean,
+  /** `web.reloadOnUpdate`: the page reloads by itself onto a newer build instead of offering the reload (off by default). */
+  reloadOnUpdate: Schema.Boolean,
   /** The connection dropped and came back since this page booted: a build offered after that came from a restarted server. */
   restarted: Schema.Boolean,
   /**
@@ -272,6 +275,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   RetriedConnection: {},
   /** A newer build needs a reload (`build-skew.ts`): the connection bar offers it, and its button reloads. */
   ReceivedUpdate: {},
+  /** `web.reloadOnUpdate`, followed live. */
+  ReceivedReloadOnUpdate: { on: Schema.Boolean },
   /** The "Back online" moment ended: the card goes away. */
   SettledReconnect: {},
   /** The drop outlasted its grace: the card shows it. */
@@ -415,7 +420,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   LocatedUi: { slot: Schema.String, item: Schema.optionalKey(Schema.String) },
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
   /** A panel kind's badge query answered: how many things wait in that view now. */
-  ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: Schema.Literals(['accent', 'danger']) },
+  ReceivedBadge: { kind: Schema.String, count: Schema.Int, tone: PanelBadgeTone },
   ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
   PressedInstall: {},
   AnsweredInstall: { outcome: Schema.String },
@@ -435,6 +440,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ReloadedLayout: { operation: Schema.NullOr(Schema.String), input: Schema.Record(Schema.String, Schema.Json) },
   /** The layout `page.layout.reload` read (or why it could not), applied as the layout's own message. */
   LayoutReloaded: { message: LayoutMessage },
+  /** A row of the phone's More sheet (`part: 'phone-more'`): the layout's message, then the sheet makes way for what it showed. */
+  PickedSheetRow: { message: LayoutMessage },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */
   RanTabMenu: { panel: Schema.String, command: PaletteCommand },
   ToggledTabSubmenu: { submenu: Schema.String },

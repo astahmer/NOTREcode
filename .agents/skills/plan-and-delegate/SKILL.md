@@ -53,7 +53,10 @@ Load them into every executor prompt; a rule the executor cannot read is a rule 
    design (layout, styling, visual language) or makes a significant UX decision (a new flow, a new interaction model,
    moving where things live) is reviewed by a Claude model before dispatch, and its landed result gets a Claude review
    with desktop and phone screenshots. Small UI additions on existing patterns (a button, a field, a row) need none.
-5. **Depth over breadth (owner, 2026-12-02).** Run few orders at a time and finish them well; do not open new batches
+5. **Decisions nobody made go to the council, not the owner (owner, 2026-12-15).** A plan step that needs a product,
+   UX or default-value choice the owner did not make runs `ask-rephrased`, `replicate-best` and `ask-council`, and
+   reports the verdict for a veto. Only outward-facing, destructive, money or owner-taste calls block on the owner.
+6. **Depth over breadth (owner, 2026-12-02).** Run few orders at a time and finish them well; do not open new batches
    while started ones are still landing or failing.
 
 ## 3. Workspaces (one per agent)

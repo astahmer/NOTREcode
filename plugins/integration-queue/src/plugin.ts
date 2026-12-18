@@ -30,6 +30,7 @@ import {
   IntegrationSourcePinConflict,
   IntegrationWorkspaceUnavailable,
   integrationsCancel,
+  integrationsDismiss,
   integrationsEnqueue,
   integrationsList,
   integrationsMove,
@@ -879,6 +880,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             note: submitOnly ? waitForServe : null,
             expectedSourceCommit: input.expectedSourceCommit ?? null,
           }
+          // A new landing of the thread supersedes what its last one left on the Landing card.
+          yield* store.dismiss(input.thread, entry.enqueuedAt)
           yield* store.insert(entry)
           yield* PubSub.publish(changes, entry)
           // A one-shot boot records the entry and stops there: a pump forked into it would die with the process and leave
@@ -1003,6 +1006,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           return moved
         })
 
+      /** Each dismissed entry is published, so the thread's Landing card reads its list again and drops them. */
+      const dismiss = (input: typeof integrationsDismiss.input.Type) =>
+        Effect.gen(function* () {
+          const dismissed = yield* store.dismiss(input.thread, yield* Clock.currentTimeMillis)
+          yield* Effect.forEach(dismissed, each => PubSub.publish(changes, each), { discard: true })
+
+          return dismissed
+        })
+
       const watch = (input: typeof integrationsWatch.input.Type) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -1087,6 +1099,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         contribute(integrationsCancel).impl({ name: 'sqlite', strength: 'default', run: cancel }),
         contribute(integrationsRetry).impl({ name: 'sqlite', strength: 'default', run: retry }),
         contribute(integrationsMove).impl({ name: 'sqlite', strength: 'default', run: move }),
+        contribute(integrationsDismiss).impl({ name: 'sqlite', strength: 'default', run: dismiss }),
         contribute(integrationsWatch).impl({ name: 'pubsub', strength: 'default', run: watch }),
         ...runKind({
           kind: runKindId,

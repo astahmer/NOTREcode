@@ -21,7 +21,7 @@ import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shor
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
-import { PickOption, ToolCatalog } from './palette-tool-catalog.ts'
+import { PickMark, PickOption, ToolCatalog } from './palette-tool-catalog.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 import { descriptionNodes, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
 import { captureItems } from './palette-capture.ts'
@@ -234,6 +234,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks',
     rows: Schema.optionalKey(Schema.String),
     value: Schema.optionalKey(Schema.String),
     label: Schema.optionalKey(Schema.String),
+    mark: Schema.optionalKey(PickMark),
   },
   success: PaletteMessage,
 }) {
@@ -250,6 +251,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks',
         readonly rows?: string
         readonly value?: string
         readonly label?: string
+        readonly mark?: typeof PickMark.Type
       }) =>
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.readPicks(client, source)),
@@ -1558,7 +1560,7 @@ export const PaletteNoDeps = PaletteDef.make({
             id: fieldId(path),
             label: field.label,
             value: chosen,
-            placeholder: field.placeholder === '' ? `Pick a ${field.label.toLowerCase()}` : field.placeholder,
+            placeholder: field.placeholder === '' ? ToolCatalog.pickPrompt(field.label) : field.placeholder,
             wide: true,
             options: [...(field.required ? [] : [{ value: '', label: field.placeholder === '' ? 'None' : field.placeholder }]), ...picks],
           },

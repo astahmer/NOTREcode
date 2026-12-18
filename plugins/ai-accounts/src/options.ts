@@ -42,6 +42,10 @@ export const AiAccountsOptions = Schema.Struct({
   }),
   /** A recorded auth status is re-read after this. Default 5 minutes. */
   statusTtlMs: Schema.optionalKey(Millis).annotate({ description: 'A recorded auth status is re-read after this. Default 5 minutes.' }),
+  /** An API key that resolved is re-read after this; `accounts.status` still checks it at once. Default 6 hours. */
+  keyStatusTtlMs: Schema.optionalKey(Millis).annotate({
+    description: 'An API key that resolved is re-read after this; `accounts.status` still checks it at once. Default 6 hours.',
+  }),
   /** A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes. */
   quotaTtlMs: Schema.optionalKey(Millis).annotate({
     description: 'A recorded quota is re-read after this, or as soon as one of its plan windows resets. Default 5 minutes.',
@@ -72,6 +76,12 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       'Which accounts the status bar draws: `known` (the default) keeps one chip per account whose quota it can name — a percentage, "limit", the "off" a person set, or the "sign in" an account that needs action asks for — and leaves out the ones that read nothing. `all` draws every account.',
     default: 'known',
+  }),
+  /** Whether the status bar draws a chip for an account that is turned off: `hide` (the default) or `show` ("off"). */
+  statusBarOff: Schema.optionalKey(Schema.Literals(['hide', 'show'])).annotate({
+    description:
+      'Whether the status bar draws a chip for an account that is turned off: `hide` (the default) leaves it out, `show` draws it as "off". The account cards list it either way, with its switch.',
+    default: 'hide',
   }),
   /** How long a runtime-reported exhaustion lasts when the provider reported no reset. Default 15 minutes. */
   exhaustedCooldownMs: Schema.optionalKey(Millis).annotate({

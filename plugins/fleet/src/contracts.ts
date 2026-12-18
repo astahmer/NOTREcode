@@ -118,7 +118,19 @@ export class FleetFailure extends Schema.TaggedError<FleetFailure>()('FleetFailu
   hint: Schema.String,
 }) {}
 
-const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
+const EnvName = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/u), Schema.isMaxLength(120))
+
+/**
+ * A run asked for secrets on a worker whose session did not join with a token bound to its id: any holder of an unbound
+ * join token could claim that id, so nothing is sealed to it.
+ */
+export class WorkerNotBound extends Schema.TaggedError<WorkerNotBound>()('WorkerNotBound', {
+  workerId: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure, WorkerNotBound])
 type FleetError = typeof FleetError.Type
 
 /**
@@ -555,6 +567,15 @@ export const FleetExecInput = Schema.Struct({
         'Relative paths read from the run directory after the program ends on its own, each up to 1 MiB, sent back as one Collected event before Applied and never part of the patch.',
     }),
   ),
+  secrets: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ secret: EnvName, env: Schema.optionalKey(EnvName) }))
+      .check(Schema.isMinLength(1), Schema.isMaxLength(20))
+      .annotate({
+        description:
+          'Secrets this installation shares with the worker (an approved grant for `fleet:<workerId>` and `scope`), sealed to the worker and put in the program environment under `env` (default: the secret name), masked in its output. The run stops when the grant is revoked. The worker must have joined with a token bound to its id.',
+      }),
+  ),
+  scope: Schema.optionalKey(Schema.String.annotate({ description: 'The run kind the grants name. Default `fleet`.' })),
 })
 export type FleetExecInput = typeof FleetExecInput.Type
 

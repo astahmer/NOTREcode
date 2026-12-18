@@ -18,6 +18,8 @@ export const dropBuiltin = {
   enabledByDefault: false,
   config: DropOptions,
   manifest: { tags: ['remote'] as const, area: 'general' as const, name: 'Drop', requires: { plugins: ['members'] }, capabilities: { operations: ['drop.*'] } },
+  // Read by the runtime whether or not the entry is enabled; the plugin module stays unloaded.
+  notificationKinds: async () => (await import('./notification.ts')).dropNotificationKinds,
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async (config: DropOptions) => {
     const { makeDropPlugin } = await import('./plugin.ts')

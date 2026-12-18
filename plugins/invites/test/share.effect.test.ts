@@ -3,7 +3,6 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@notrecode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { Invite } from '../src/contracts.ts'
@@ -24,8 +23,8 @@ import { shareButton } from '../src/ui-metadata.ts'
  * The thread header's Share (multiplayer M8; rebuilt for owner round 38, split as Google Docs for the round 40 council):
  * Invite by name on top, then General access (Restricted, or anyone with the link and its role), then everyone with
  * access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) and a Needs approval mark where
- * the thread's policy asks, and a plain Copy link at the foot that only copies. Who needs approval is a thread setting
- * Share links to (D39). Only a manager sees it.
+ * the thread's policy asks, and at the foot who needs approval (D39) and a plain Copy link that only copies. Only a
+ * manager sees it.
  */
 
 const now = 1_796_490_000_000
@@ -274,14 +273,21 @@ describe('Share', () => {
     }),
   )
 
-  it.effect('who needs approval is a thread setting: the sheet names it and Change opens its panel (D39)', () =>
+  // Owner 2026-12-18: a panel for one choice was odd; the choice sits in Share's foot, the installation default in Settings.
+  it.effect('who needs approval is picked in the foot: a choice applies, Nobody asks first (D39)', () =>
     Effect.gen(function* () {
       const s = yield* openSheet
-      s.expect(Locator.attr('data-share', 'policy')).toHaveText(/Needs approval: Everyone but the owner/)
-      s.click(Locator.attr('data-share', 'approvals')).emitted(
-        IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'thread-approvals', params: { threadId: 't1' } } }),
-      )
-      s.expect(sheet).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'policy')).toHaveText('Needs approval')
+      s.childEmit(SelectField, 'approvals', SelectFieldEvents.Changed({ value: 'by-role' }))
+      const byRole = { _tag: 'Approvals', thread: 't1', policy: 'by-role' } as const
+      s.expectHas(AskShareChange.make({ change: byRole }))
+      s.resolve(AskShareChange, ShareMessage.Confirmed({ change: byRole }))
+      s.expectHas(RunShareChange.make({ change: byRole }))
+      s.resolve(RunShareChange, ShareMessage.ChangeFailed({ message: 'Disconnected. Try again.' }))
+      s.childEmit(SelectField, 'approvals', SelectFieldEvents.Changed({ value: 'nobody' }))
+      s.expectHas(AskShareChange.make({ change: { _tag: 'Approvals', thread: 't1', policy: 'nobody' } }))
+      s.resolve(AskShareChange, ShareMessage.Cancelled())
+      s.expect(sheet).toExist()
     }),
   )
 
@@ -350,7 +356,7 @@ describe('Share', () => {
       const s = yield* openSheet
       const foot = Locator.attr('data-share', 'foot')
       s.expect(Locator.inside(foot, Locator.attr('data-share', 'copy-link'))).toHaveText(/Copy link/)
-      s.expect(Locator.inside(foot, Locator.attr('data-share', 'policy'))).toHaveText(/Needs approval: Everyone but the owner/)
+      s.expect(Locator.inside(foot, Locator.attr('data-share', 'policy'))).toHaveText('Needs approval')
       s.expect(Locator.inside(Locator.attr('data-share', 'invite-row'), Locator.attr('data-share', 'invite'))).toHaveText('Invite')
     }),
   )

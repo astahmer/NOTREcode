@@ -113,7 +113,9 @@ export class ReadResults extends Command.Service<ReadResults>()('results-notice/
         Effect.map(Clock.currentTimeMillis, now =>
           Option.match(reportsFromParams(params), {
             onNone: () =>
-              ResultsNoticeMessage.Failed({ message: 'This report of the subagents could not be read: open the Subagents panel for their results.' }),
+              ResultsNoticeMessage.Failed({
+                message: 'This report of the subagents could not be read: open the Subagents card beside the thread for their results.',
+              }),
             onSome: reports => ResultsNoticeMessage.Loaded({ reports: [...reports], now }),
           }),
         )

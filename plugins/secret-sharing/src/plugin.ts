@@ -19,6 +19,7 @@ import {
   secretsShareResolve,
   sharingOperations,
 } from './contracts.ts'
+import { ownerMachineStore } from './owner-backend.ts'
 import { makeRun } from './run.ts'
 import type { SecretSharingOptions } from './settings.ts'
 import { makeSharing } from './sharing.ts'
@@ -73,7 +74,11 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
         defaultWaitMs: options.waitMs ?? 600_000,
         leaseCheckMs: options.leaseCheckMs ?? 30_000,
       })
+      const ownerMachine = options.ownerMachine
       return [
+        ...(ownerMachine === undefined
+          ? []
+          : ownerMachineStore({ crypto, url: ownerMachine.url, secrets: ownerMachine.secrets, scope: ownerMachine.scope ?? 'bridge' })),
         contribute(secretsGrantsList).impl({ name: 'sqlite', strength: 'default', run: sharing.list }),
         contribute(secretsGrantsPropose).impl({ name: 'sqlite', strength: 'default', run: sharing.propose }),
         contribute(secretsGrantsApprove).impl({ name: 'sqlite', strength: 'default', run: sharing.approve }),
@@ -89,7 +94,7 @@ export const makeSecretSharingPlugin = (options: SecretSharingPluginOptions = {}
             Effect.gen(function* () {
               const self = yield* ownDid
 
-              return Option.isNone(self) ? machines : machines.filter(machine => machine.did !== self.value)
+              return Option.isNone(self) ? machines : machines.filter(machine => machine.id !== self.value)
             }),
         }),
         contribute(secretsShareResolve).impl({ name: 'sqlite', strength: 'default', run: sharing.resolve }),

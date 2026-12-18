@@ -6,6 +6,7 @@ export const secretsPanel = {
   plugin: 'secret-sharing',
   id: 'secrets',
   title: 'Secrets',
+  category: 'people',
   description: 'Every secret this installation knows, and the machines each one is shared with.',
   icon: 'key',
   multiple: true,

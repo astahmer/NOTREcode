@@ -67,6 +67,7 @@ describe('Runs on Effect UI', () => {
         plugin: 'runs',
         id: 'runs',
         title: 'Runs',
+        category: 'work',
         description: 'Every durable run: turns, jobs and workflows.',
         icon: 'clock',
         multiple: true,

@@ -65,7 +65,8 @@ const WorkspaceRow = Schema.Struct({ thread: Schema.String, path: Schema.String,
 const ThreadRow = Schema.Struct({ id: Schema.String, title: Schema.String })
 const ProcessRow = Schema.Struct({ name: Schema.String, cwd: Schema.String, status: Schema.String, pid: Schema.NullOr(Schema.Int) })
 const HostDisk = Schema.Struct({ disk: Schema.NullOr(Schema.Struct({ path: Schema.String, totalBytes: Schema.Number, availableBytes: Schema.Number })) })
-const ThreadListAnswer = Schema.Struct({ threads: Schema.Array(ThreadRow) })
+const ThreadListAnswer = Schema.Struct({ threads: Schema.Array(ThreadRow), next: Schema.NullOr(Schema.String) })
+const titlePagesCap = 50
 const WorkspaceList = Schema.Array(WorkspaceRow)
 const ProcessList = Schema.Array(ProcessRow)
 
@@ -184,13 +185,25 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           return { path: home, ...parsed }
         })
 
+      /** Every local thread's title, page by page: a workspace's thread is rarely among the 200 most recent. */
       const titleMap = () =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const answer = yield* kernel.invokeEncoded('threads.list', { includeArchived: true, limit: 200 }).pipe(Effect.option)
+          const titles = new Map<string, string>()
+          let cursor: string | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page needs the previous page's cursor
+          for (let page = 0; page < titlePagesCap; page++) {
+            const answer: Option.Option<unknown> = yield* kernel
+              .invokeEncoded('threads.list', { includeArchived: true, localOnly: true, limit: 200, ...(cursor === null ? {} : { cursor }) })
+              .pipe(Effect.option)
+            const decoded: typeof ThreadListAnswer.Type | undefined = decodeOr(answer, ThreadListAnswer)
+            if (decoded === undefined) return titles
+            for (const thread of decoded.threads) titles.set(thread.id, thread.title)
+            if (decoded.next === null) return titles
+            cursor = decoded.next
+          }
 
-          const decoded = decodeOr(answer, ThreadListAnswer)
-          return new Map((decoded?.threads ?? []).map(thread => [thread.id, thread.title]))
+          return titles
         })
 
       const knownCaches = () =>
@@ -495,10 +508,22 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
 
       const floorOf = (volumeValue: { totalBytes: number }) => Math.max(settings.floorBytes, Math.round((volumeValue.totalBytes * settings.percentFloor) / 100))
 
+      /** The thread roots whose folder is gone, read now rather than from the last walk: a forgotten one leaves at once. */
+      const goneOf = (roots: ReadonlyArray<DiskRoot>) =>
+        Effect.forEach(
+          roots.filter(root => root.kind === 'thread' && root.thread !== undefined),
+          root =>
+            Effect.map(fs.exists(root.path).pipe(Effect.orElseSucceed(() => true)), exists =>
+              exists ? [] : [{ thread: root.thread ?? '', title: root.label, path: root.path }],
+            ),
+          { concurrency: 16 },
+        ).pipe(Effect.map(found => found.flat()))
+
       const usage = (): Effect.Effect<DiskUsage, DiskFailure, Kernel> =>
         Effect.gen(function* () {
           const volumeValue = yield* volume()
           const roots = yield* resolveRoots()
+          const gone = yield* goneOf(roots)
           const loaded = yield* store.load()
           if (loaded === undefined && settings.scan) yield* startScan()
           const snapshot = loaded ?? (yield* store.load())
@@ -512,6 +537,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               threads: [],
               stores: [],
               unattributed: [],
+              gone,
               scan: {
                 state: current.state,
                 mode: 'cached',
@@ -535,12 +561,19 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (stale && settings.scan) yield* startScan()
           const rows = yield* processes()
           const current = yield* Ref.get(scanState)
+          const gonePaths = new Set(gone.map(row => row.path))
+          // Titles are read now, so a thread renamed or a title the walk missed shows without a rescan.
+          const labels = new Map(roots.map(root => [root.id, root.label]))
+          const threads = snapshot.threads
+            .filter(thread => !gonePaths.has(thread.path))
+            .map(thread => ({ ...thread, title: labels.get(thread.rootId) ?? thread.title }))
 
           return {
             volume: { ...volumeValue, floorBytes: floorOf(volumeValue) },
-            threads: withLiveness(snapshot.threads, rows, now),
+            threads: withLiveness(threads, rows, now),
             stores: snapshot.stores,
             unattributed: snapshot.unattributed,
+            gone,
             scan: {
               state: current.state === 'idle' ? (stale ? 'partial' : 'done') : current.state,
               mode: 'cached',

@@ -55,18 +55,11 @@ describe('web: the notification center', () => {
           yield* seeVisible(page, '#notification-inbox', 30_000)
 
           const small = yield* open(phone)
-          yield* click(small, 'button', 'Menu')
-          yield* Effect.promise(() => small.locator('#open-notifications:visible').click())
-          yield* Effect.promise(() => small.locator('[data-inbox-popover][role="dialog"] [data-inbox-filter="agents"]').click())
-          yield* Effect.promise(() =>
-            small.locator('[data-inbox-popover][role="dialog"] [data-inbox-row]').first().waitFor({ state: 'visible', timeout: 15_000 }),
-          )
-          const sheet = yield* Effect.promise(() => small.locator('[data-inbox-popover]').boundingBox())
-          assert.strictEqual(Math.round(sheet?.width ?? 0), 390, 'the sheet spans the phone')
-          assert.isAtLeast(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0)), 843, 'the sheet rises from the bottom edge')
+          // A phone has no bell: the bottom bar's Inbox opens the Notifications page itself (phone-nav.system covers the bar).
+          yield* Effect.promise(() => small.locator('#phone-nav-inbox').click())
+          yield* seeVisible(small, '#notification-inbox', 30_000)
+          assert.strictEqual(yield* Effect.promise(() => small.locator('#phone-nav-inbox').getAttribute('aria-current')), 'page')
           yield* paths.shoot(small, 'chrome/inbox-01-popover-phone.png')
-          yield* pressKey(small, 'Escape')
-          yield* Effect.promise(() => small.locator('[data-inbox-popover]').waitFor({ state: 'detached', timeout: 5_000 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium, two scripted turns and two viewports.

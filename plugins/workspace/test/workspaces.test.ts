@@ -7,7 +7,7 @@ import { fsWrite, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Cause, Effect, Exit, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { workspacesCreate, workspacesGet, workspacesList, workspacesRemove } from '../src/contracts.ts'
+import { workspacesCreate, workspacesGet, workspacesList, workspacesRemove, workspacesStatus } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
 import { makeStore } from '../src/store.ts'
 import { asThread, autoWorkspaceKernel, installationRoot, services, workspaceKernel } from './harness.ts'
@@ -115,6 +115,20 @@ describe('workspace records', () => {
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't2', confirm: true })))._tag, 'WorkspaceNotFound')
       // A refused removal changes nothing.
       assert.deepStrictEqual(yield* store.get('t1'), recorded)
+    }).pipe(Effect.provide(services)),
+  )
+
+  it.live('a folder that lost its checkout reads as gone, so a status names the recovery instead of a VCS error', () =>
+    Effect.gen(function* () {
+      const kernel = yield* workspaceKernel()
+      const store = makeStore(yield* SqlClient.SqlClient)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped()
+      yield* fs.makeDirectory(path.join(directory, '.tmp'))
+      yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] })
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesStatus, { thread: 't1' })))._tag, 'WorkspaceMissingDirectory')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true })))._tag, 'WorkspaceMissingDirectory')
     }).pipe(Effect.provide(services)),
   )
 

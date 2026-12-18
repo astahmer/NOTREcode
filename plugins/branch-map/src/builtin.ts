@@ -21,7 +21,7 @@ export const branchMapBuiltin = {
     tags: ['ui', 'vcs'] as const,
     area: 'general' as const,
     name: 'Branch map',
-    capabilities: { operations: ['branchMap.read'] },
+    capabilities: { operations: ['branchMap.read', 'branchMap.counts'] },
   },
   load: async (config: BranchMapConfig) => {
     const { branchMapPlugin } = await import('./plugin.ts')

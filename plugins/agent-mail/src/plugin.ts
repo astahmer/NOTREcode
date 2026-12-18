@@ -39,7 +39,7 @@ import {
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
-import { messagesPanel } from './ui-metadata.ts'
+import { mailMentionSource, messagesPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface AgentMailOptions {
@@ -53,6 +53,8 @@ export interface AgentMailOptions {
   readonly maxAnswers?: number
 }
 
+const nativeTurnKind = 'agent.turn'
+const externalTurnPrefix = 'agent.external.'
 const TurnInput = Schema.Struct({ agent: Schema.optionalKey(Schema.String) })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
 const decodeInvitation = Schema.decodeUnknownOption(Invitation)
@@ -147,18 +149,25 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const asMailer = (from: Participant, invocation: Invocation) =>
         withInvocation({ ...invocation, participant: { id: `mail:${from.id}`, kind: 'automation', onBehalfOf: from } })
 
-      /** The agent a thread's last turn ran, and that turn's run id. */
+      /**
+       * The agent a thread's last turn ran, and that turn's run id. A CLI runtime's turn runs as
+       * `agent.external.<agent>`, not `agent.turn`: missing it left an idle Claude Code thread looking agentless, so its
+       * mail was posted and no turn started.
+       */
       const lastTurn = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const [latest] = yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId, limit: 1 }).pipe(Effect.orElseSucceed(() => []))
-          if (latest === undefined) return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()
-          const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
+          const runs = yield* kernel.invoke(runsList, { threadId, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
+          for (const run of runs) {
+            if (run.kind !== nativeTurnKind && !run.kind.startsWith(externalTurnPrefix)) continue
+            const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: run.runId }))
+            const agent = Option.getOrUndefined(
+              Option.flatMap(detail, found => Option.flatMap(decodeTurnInput(found.input), input => Option.fromUndefinedOr(input.agent))),
+            )
+            if (run.kind === nativeTurnKind || run.kind === `${externalTurnPrefix}${agent}`) return Option.some({ runId: run.runId, agent })
+          }
 
-          const agent = Option.getOrUndefined(
-            Option.flatMap(detail, run => Option.flatMap(decodeTurnInput(run.input), input => Option.fromUndefinedOr(input.agent))),
-          )
-          return Option.some({ runId: latest.runId, agent })
+          return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()
         })
 
       const mailboxFor = (address: string, title: string) =>
@@ -937,7 +946,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             ],
           }),
         ),
-        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel] }),
+        contributeUi({ plugin: 'agent-mail', entries: [messagesPanel, mailMentionSource] }),
       ]
     }),
   })

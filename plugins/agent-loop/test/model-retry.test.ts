@@ -4,8 +4,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ModelError, modelsInvoke } from '@notrecode/models/contracts'
-import { runsApprove, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { runsApprove, runsRetry, runsSignal, runsWatch, RunWaits } from '@notrecode/runs'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Option, Ref, Result, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { ModelRetry, modelRetryDefaults } from '../src/model-retry.ts'
@@ -15,8 +15,8 @@ import { fixtureApproval, type RecordedCall, scratch, session } from './harness.
 /**
  * Owner round 52 (Claude Code, Codex, t3code): a rate limit, an overload or a quota with a known reset no longer ends the
  * turn with a Retry button. The run waits with a reason every surface draws as a countdown, retries on the provider's
- * retry-after (else exponential backoff with a cap), parks as resumable after its attempts, and resumes from its journal
- * without running a tool call or a model call it already finished.
+ * retry-after (else exponential backoff with a cap), fails with the provider's reason after its attempts or for a wait past
+ * the cap, and resumes from its journal without running a tool call or a model call it already finished.
  */
 
 const limited = (reason: string, retryAfterMillis: number | null) => ({
@@ -53,6 +53,7 @@ describe('the retry plan', () => {
       },
     )
     const wait = ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    assert(wait._tag === 'Wait')
     assert.deepStrictEqual(wait.reason, {
       label: 'Rate limited',
       detail: 'opencode-go rate-limited the request',
@@ -63,23 +64,22 @@ describe('the retry plan', () => {
     })
   })
 
-  it('parks as resumable after its attempts or when asked to wait longer than the max, and says how to keep working', () => {
+  it("fails with the provider's reason after its attempts or when asked to wait longer than the max", () => {
     const last = ModelRetry.plan({ limited: limited('rate-limited', null), attempt: 8, settings: modelRetryDefaults, retryNow, jitter: 0 })
-    assert.strictEqual(last._tag, 'Park')
-    assert.match(last.reason.hint ?? '', /^Retry later or configure a fallback chain/u)
-    assert.strictEqual(RunWaits.line({ reason: last.reason, until: null, now: 0 }), 'Rate limited · paused after 8 attempts')
-    assert.strictEqual(
-      RunWaits.line({
-        reason: ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 }).reason,
-        until: 42_000,
-        now: 0,
-      }),
-      'Rate limited · retrying in 42 s · attempt 2 of 8',
-    )
-    assert.strictEqual(
-      ModelRetry.plan({ limited: limited('rate-limited', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag,
-      'Park',
-    )
+    assert(last._tag === 'Fail')
+    assert.deepInclude(last.error, { reason: 'rate-limited', message: 'opencode-go rate-limited the request (gave up after 8 attempts)' })
+    assert.match(last.error.hint, /^Retry later or configure a fallback chain/u)
+    const wait = ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    assert(wait._tag === 'Wait')
+    assert.strictEqual(RunWaits.line({ reason: wait.reason, until: 42_000, now: 0 }), 'Rate limited · retrying in 42 s · attempt 2 of 8')
+    // 2026-12-17: an opencode-go plan spent for days answered rate-limited with a 88 h retry-after; the run sat parked 3 h.
+    const days = ModelRetry.plan({ limited: limited('rate-limited', 318_635_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    assert(days._tag === 'Fail')
+    assert.deepInclude(days.error, {
+      reason: 'rate-limited',
+      message: 'opencode-go rate-limited the request (it asked to wait 5311 min, over the 10 min limit)',
+      retryAfterMillis: 318_635_000,
+    })
   })
 
   it('a stalled stream is a limited step that waits, labelled Provider stalled', () => {
@@ -94,17 +94,18 @@ describe('the retry plan', () => {
     assert.deepInclude(step, { _tag: 'Limited', reason: 'stalled' })
     if (step === undefined) return
     const plan = ModelRetry.plan({ limited: step, attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    assert(plan._tag === 'Wait')
     assert.strictEqual(plan.reason.label, 'Provider stalled')
   })
 
-  it('a quota that names its reset waits for it however far; one that does not, and an auth failure, are no wait', () => {
-    assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 }), {
-      _tag: 'Wait',
-      waitMillis: 3_600_000,
-    })
-    assert.deepInclude(ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 }).reason, {
-      label: 'Quota exhausted',
-    })
+  it('a quota that resets within the max wait waits for it; one resetting later fails the run with its reason', () => {
+    const soon = ModelRetry.plan({ limited: limited('quota', 300_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    assert(soon._tag === 'Wait')
+    assert.strictEqual(soon.waitMillis, 300_000)
+    assert.deepInclude(soon.reason, { label: 'Quota exhausted' })
+    const later = ModelRetry.plan({ limited: limited('quota', 3_600_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })
+    assert(later._tag === 'Fail')
+    assert.strictEqual(later.error.reason, 'quota')
   })
 })
 
@@ -124,18 +125,18 @@ describe('the retry plan after a stall', () => {
     assert.isAtMost(spread.waitMillis, 25_000)
   })
 
-  it('retries a step its provider never streamed to three times, then parks it', () => {
+  it('retries a step its provider never streamed to three times, then fails it', () => {
     const firstPart = {
       ...limited('stalled', null),
       message: 'opencode-go/glm gave no answer within 900s (no first part from the provider, waits before the call included)',
     }
     assert.strictEqual(ModelRetry.plan({ limited: firstPart, attempt: 3, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Wait')
-    assert.strictEqual(ModelRetry.plan({ limited: firstPart, attempt: 4, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Park')
+    assert.strictEqual(ModelRetry.plan({ limited: firstPart, attempt: 4, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Fail')
   })
 
-  it('retries a step that hit its ceiling once, then parks it instead of spending hours more', () => {
+  it('retries a step that hit its ceiling once, then fails it instead of spending hours more', () => {
     assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Wait')
-    assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Park')
+    assert.strictEqual(ModelRetry.plan({ limited: ceiling, attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag, 'Fail')
     assert.strictEqual(
       ModelRetry.plan({ limited: limited('stalled', null), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })._tag,
       'Wait',
@@ -222,7 +223,7 @@ const nextIn = (runId: string, states: ReadonlyArray<string>, after: number) =>
 
 describe('a model step a rate limit stops', () => {
   it.live(
-    'waits with its reason, resumes on Retry now without repeating the tool call, then parks as resumable after its attempts',
+    "waits with its reason, resumes on Retry now without repeating the tool call, then fails with the provider's reason after its attempts",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -246,7 +247,7 @@ describe('a model step a rate limit stops', () => {
               },
               () => {
                 modelCalls += 1
-                return { text: ['recorded and answered'] }
+                return { text: ['Back after the rate limit.'] }
               },
             ],
           },
@@ -266,31 +267,50 @@ describe('a model step a rate limit stops', () => {
             assert.isNotNull(wait?.until ?? null, 'a countdown has a deadline')
             assert.approximately((wait?.until ?? 0) - first.at, 120_000, 5_000, 'the provider’s retry-after sets it')
 
-            // Retry now: the second attempt is limited too, and with maxAttempts 2 the run parks with no deadline.
+            // Retry now: the second attempt is limited too, and with maxAttempts 2 the run fails instead of parking.
             yield* kernel.invoke(runsSignal, { runId: started.runId, event: ModelRetry.retryNowEvent(started.runId) })
-            const parked = yield* nextIn(started.runId, ['waiting', 'failed'], first.cursor)
-            assert.strictEqual(parked.event.state, 'waiting')
-            assert.isNull(parked.event.pendingWait?.until ?? null, 'parked as resumable: nothing wakes it but a person')
-            const parkedReason = parked.event.pendingWait?.reason
-            assert.strictEqual(
-              parkedReason === undefined ? '' : RunWaits.line({ reason: parkedReason, until: null, now: 0 }),
-              'Rate limited · paused after 2 attempts',
-            )
-
-            // Resumed, the step answers; the approved tool call ran once and no finished model call ran again.
-            yield* kernel.invoke(runsSignal, { runId: started.runId, event: ModelRetry.retryNowEvent(started.runId) })
-            const done = yield* nextIn(started.runId, ['completed', 'failed'], parked.cursor)
-            assert.strictEqual(done.event.state, 'completed', done.event.reason ?? '')
+            const failed = yield* nextIn(started.runId, ['waiting', 'completed', 'failed'], first.cursor)
+            assert.strictEqual(failed.event.state, 'failed')
+            assert.include(failed.event.reason ?? '', 'gave up after 2 attempts')
             assert.lengthOf(yield* Ref.get(calls), 1, 'the tool call before the rate limit is not repeated')
-            assert.strictEqual(modelCalls, 3, 'one call per attempt: two limited, one answered')
-            const texts = (yield* kernel.invoke(messagesList, { thread: threadId })).messages.flatMap(message =>
-              message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
-            )
-            assert.include(texts, 'recorded and answered')
+            assert.strictEqual(modelCalls, 2, 'one call per attempt, both limited')
+
+            // Retry: the failed attempts replay from the journal and the model is asked once more.
+            yield* kernel.invoke(runsRetry, { runId: started.runId })
+            const retried = yield* nextIn(started.runId, ['completed', 'failed'], failed.cursor)
+            assert.strictEqual(retried.event.state, 'completed', retried.event.reason ?? '')
+            assert.strictEqual(modelCalls, 3, 'one more call, not a replayed failure')
+            assert.lengthOf(yield* Ref.get(calls), 1, 'the tool call is still not repeated')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime profile and drives one scripted turn through an approval, a wait and a park.
+    // Boots the local runtime profile and drives one scripted turn through an approval, a wait and a failure.
+    20_000,
+  )
+
+  it.live(
+    'fails at once when the provider asks to wait longer than the max, instead of parking with no deadline',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { agents: [{ id: 'default', model: 'scripted/default', tools: [] }] },
+            turns: [{ fail: 'rate-limited', retryAfterSeconds: 318_635 }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = (yield* kernel.invoke(threadsCreate, { title: 'spent for days' })).id
+            yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'hello' }] })
+            const started = yield* kernel.invoke(agentRun, { threadId, wait: false })
+            const settled = yield* nextIn(started.runId, ['waiting', 'completed', 'failed'], 0).pipe(Effect.timeout('8 seconds'))
+            assert.strictEqual(settled.event.state, 'failed', JSON.stringify(settled.event.pendingWait))
+            assert.include(settled.event.reason ?? '', 'over the 10 min limit')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
   )
 

@@ -26,9 +26,9 @@ const exhaustedKey = `${sentinel}-exhausted`
  * A provider that refuses one key for quota and answers with the alias of every other one: who paid is visible. Every
  * call it starts is recorded in `hits`, so a test can prove a refused pin sends it nothing at all.
  */
-const keyed = (hits: Array<string> = []) =>
+const keyed = (hits: Array<string> = [], id = 'keyed') =>
   defineProvider({
-    id: 'keyed',
+    id,
     version: '1.0.0',
     needsAccount: true,
     catalog: [{ name: 'm' }],
@@ -198,6 +198,25 @@ describe('models.invoke through API-key accounts', () => {
     }),
   )
 
+  it.effect('models.account names a spent account and its reset, pinned or not, never "no account is configured"', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyed(), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_A', priority: 0 })
+      const until = Date.UTC(2026, 11, 21)
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'Weekly limit', until })
+      const pinned = yield* Effect.flip(kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'key-a' }))
+      assert(pinned._tag === 'ModelError')
+      assert.strictEqual(pinned.reason, 'quota')
+      assert.include(pinned.message, 'key-a is spent')
+      assert.include(pinned.message, new Date(until).toISOString())
+      const routed = yield* Effect.flip(kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m' }))
+      assert(routed._tag === 'ModelError')
+      assert.include(routed.message, 'key-a')
+      assert.notInclude(`${pinned.message} ${routed.message}`, 'is configured')
+      assert.notInclude(`${pinned.message} ${routed.message}`, 'secret:KEY_A')
+    }),
+  )
+
   it.effect('a thread keeps its account while usable and moves only when it is spent, staying there after it returns', () =>
     Effect.gen(function* () {
       const hits: Array<string> = []
@@ -291,8 +310,10 @@ describe('native account routing stays on this installation', () => {
       assert.deepStrictEqual(hits, [])
       assert.notInclude(`${error.message} ${error.hint}`, sentinel)
       assert.notInclude(`${error.message} ${error.hint}`, 'secret:KEY_B')
-      // A pinned id known on another host answers null, as any other refused pin: never the configured key.
-      assert.isNull(yield* kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'vibe-linux-key' }))
+      // A pinned id known on another host is refused with why, as any other refused pin: never the configured key.
+      const refused = yield* Effect.flip(kernel.invoke(modelsAccount, { provider: 'keyed', model: 'keyed/m', account: 'vibe-linux-key' }))
+      assert(refused._tag === 'ModelError')
+      assert.match(refused.message, /vibe-linux/)
     }),
   )
 
@@ -435,6 +456,33 @@ describe('API-key account model allow-lists', () => {
       const listed = yield* kernel.invoke(modelsList, {})
       assert.isTrue(listed.every(model => model.available))
       assert.deepStrictEqual(hits, ['key-a', 'key-a'])
+    }),
+  )
+})
+
+describe('agent routes across providers', () => {
+  it.effect('every account of the first model spent: the route on another provider pays with its own account and model', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), keyed(), keyed([], 'other'), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'key-a', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsAdd, { id: 'key-b', kind: 'api', provider: 'keyed', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsAdd, { id: 'other-1', kind: 'api', provider: 'other', secret: 'secret:KEY_B' })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-a', refusal: 'quota', message: 'weekly limit' })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'key-b', refusal: 'quota', message: 'weekly limit' })
+      const request: ModelRequest = {
+        model: 'keyed/m',
+        messages: [{ role: 'user', content: 'hi' }],
+        routes: [
+          { model: 'keyed/m', account: 'key-a' },
+          { model: 'keyed/m', account: 'key-b' },
+          { model: 'other/m', account: 'other-1' },
+        ],
+      }
+      const parts = Array.from(yield* Stream.runCollect(kernel.stream(modelsInvoke, request)).pipe(withEnv(env)))
+      assert.strictEqual(parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''), 'paid by other-1')
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.strictEqual(finish.model, 'other/m')
     }),
   )
 })

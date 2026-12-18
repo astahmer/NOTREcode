@@ -12,7 +12,7 @@ import { LandingQueueUnavailable, LandingWriteFailed } from './contracts.ts'
 const rebaseCommand = 'jj rebase -d main@origin'
 const mainRef = 'refs/remotes/origin/main'
 
-const run = (input: {
+export const run = (input: {
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   readonly command: string
   readonly args: ReadonlyArray<string>
@@ -23,7 +23,7 @@ const run = (input: {
   )
 
 /** The git store behind the jj checkout `repo`: a colocated `.git` or the store inside `.jj`. */
-const gitDirOf = Effect.fn('mergeability git dir')(function* (input: {
+export const gitDirOf = Effect.fn('mergeability git dir')(function* (input: {
   readonly spawner: Context.Service.Shape<typeof ChildProcessSpawner.ChildProcessSpawner>
   readonly repo: string
 }) {

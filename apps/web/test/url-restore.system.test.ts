@@ -96,10 +96,10 @@ describe('the URL restores what it names', () => {
             assert.isNotNull(thread, 'opening a thread puts it in the URL')
             assert.isNotNull(yield* param(page, 'panel'), 'the focused panel is in the URL')
             yield* openSettings(page, viewport)
-            yield* settingsTab(page, 'Usage')
+            yield* settingsTab(page, 'Models')
             // The page writes its place after the update that chose the section: wait for that write, bounded.
-            yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('settings') === 'plugin:usage', { timeout: 5_000 }).catch(() => undefined))
-            assert.strictEqual(yield* param(page, 'settings'), 'plugin:usage', 'the Settings section is in the URL')
+            yield* Effect.promise(() => page.waitForURL(url => url.searchParams.get('settings') === 'plugin:models', { timeout: 5_000 }).catch(() => undefined))
+            assert.strictEqual(yield* param(page, 'settings'), 'plugin:models', 'the Settings section is in the URL')
             yield* paths.shoot(page, `url-state-${viewport.name}-01-settings.png`)
 
             // A reload lands on the same view: the thread, a panel drawing it, and the Settings section.
@@ -114,12 +114,12 @@ describe('the URL restores what it names', () => {
             const shownPanel = yield* param(page, 'panel')
             assert.isNotNull(shownPanel, 'the reload kept a panel in the URL')
             assert.isAtLeast(yield* Effect.promise(() => page.locator(`[data-wb-body="${shownPanel ?? ''}"]`).count()), 1, 'the URL panel is drawn')
-            assert.strictEqual(yield* settingsSection(page), 'plugin:usage', 'the reload restored the Settings section')
+            assert.strictEqual(yield* settingsSection(page), 'plugin:models', 'the reload restored the Settings section')
             yield* paths.shoot(page, `url-state-${viewport.name}-02-reloaded.png`)
 
             // Back is the place before: the URL moves off that section, and reloading it opens the section it names.
             yield* Effect.promise(() => page.goBack())
-            assert.notStrictEqual(yield* param(page, 'settings'), 'plugin:usage', 'Back moves the URL off the section')
+            assert.notStrictEqual(yield* param(page, 'settings'), 'plugin:models', 'Back moves the URL off the section')
             yield* paths.shoot(page, `url-state-${viewport.name}-03-back.png`)
             assert.strictEqual(yield* reload(page), 'general', 'Back left the section before, and it restores')
             assert.strictEqual(yield* settingsSection(page), 'general', 'the Back URL opens that section')
@@ -127,8 +127,8 @@ describe('the URL restores what it names', () => {
 
             // Forward returns to the section the page was on.
             yield* Effect.promise(() => page.goForward())
-            assert.strictEqual(yield* reload(page), 'plugin:usage', 'Forward returns to the section the page was on')
-            assert.strictEqual(yield* settingsSection(page), 'plugin:usage', 'the Forward URL opens the section')
+            assert.strictEqual(yield* reload(page), 'plugin:models', 'Forward returns to the section the page was on')
+            assert.strictEqual(yield* settingsSection(page), 'plugin:models', 'the Forward URL opens the section')
             assert.strictEqual(yield* param(page, 'thread'), thread, 'the thread survives the forward step')
             yield* paths.shoot(page, `url-state-${viewport.name}-04-forward.png`)
             yield* Effect.promise(() => page.close())

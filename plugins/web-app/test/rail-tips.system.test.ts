@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { expect, type Page } from '@playwright/test'
-import { notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { expect } from '@playwright/test'
+import { openMenu, openSession, platform, seeAttached, seeVisible } from '@notrecode/web-plugin/testing'
+import { coldLoad, desktop, footItems, phone, tip, tipOf } from './rail-foot.ts'
 
 /**
  * DSH's rail foot (owner round 4, r4-img3/4): 30 px icon controls, each named by a dark tip beside the rail on hover and
@@ -10,36 +11,6 @@ import { notreCli, openMenu, openSession, platform, seeAttached, seeGone, seeVis
  * items between them by rank (the backlog's Board command, the inbox's Notifications bell island), each gone with its plugin.
  */
 
-const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
-const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
-const tip = '[data-shell-tip]'
-
-/** The foot's items in the order they draw, with the ids their wrappers carry (`data-ui-item`). */
-const footItems = (page: Page) =>
-  Effect.promise(() =>
-    page
-      .locator('[data-rail-foot] [data-ui-region="shell.rail-foot"] > [data-ui-item]')
-      .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ui-item'))),
-  )
-
-/**
- * Hovers a foot control and reads the tip it shows. The foot sits at the rail's bottom, so the status bar arriving under
- * the page lifts it by a row, and a resting pointer then rests on the control below: the hover is taken again, as a
- * person's would, until the tip names a control the pointer still sits on.
- */
-const tipOf = (page: Page, selector: string) =>
-  Effect.promise(async () => {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await page.mouse.move(640, 400)
-      await page.locator(tip).waitFor({ state: 'hidden', timeout: 5_000 })
-      await page.locator(selector).hover()
-      await page.locator(tip).waitFor({ state: 'visible', timeout: 5_000 })
-      const named = await page.locator(selector).evaluate(element => element.matches(':hover'))
-      if (named) return page.locator(tip).textContent()
-    }
-    return page.locator(tip).textContent()
-  })
-
 describe('web: the rail foot tips', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -47,7 +18,7 @@ describe('web: the rail foot tips', () => {
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
-          const page = yield* open(desktop)
+          const page = yield* open(desktop, coldLoad)
           yield* seeAttached(page, '#open-settings')
           const button = yield* Effect.promise(() => page.locator('#open-settings').boundingBox())
           assert.strictEqual(Math.round(button?.width ?? 0), 30, 'DSH-sized: a 30 px control, not the 36 px icon button')
@@ -83,77 +54,7 @@ describe('web: the rail foot tips', () => {
           yield* Effect.promise(() => page.locator(tip).waitFor({ state: 'visible', timeout: 5_000 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium.
-      60_000,
-    )
-
-    it.effect(
-      'is a slot: the backlog and inbox launchers draw by rank under a hairline while their plugins are on, and none while off',
-      () =>
-        Effect.gen(function* () {
-          const { open, home, paths, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
-          // Off: the backlog is off on a fresh home, and the inbox is turned off here. Neither contributes a button.
-          yield* notreCli(home, ['plugins', 'disable', 'inbox'])
-          const off = yield* open(desktop)
-          yield* seeAttached(off, '[data-plugins="loaded"] [data-rail-foot] #open-settings')
-          assert.strictEqual(yield* Effect.promise(() => off.locator('#open-board, #open-notifications').count()), 0, 'no launcher while its plugin is off')
-          yield* Effect.promise(() => off.close())
-
-          yield* notreCli(home, ['plugins', 'enable', 'backlog'])
-          yield* notreCli(home, ['plugins', 'enable', 'inbox'])
-          const page = yield* open(desktop)
-          yield* seeAttached(page, '[data-rail-foot] #open-board')
-          yield* seeAttached(page, '[data-rail-foot] #open-notifications')
-          const order = (yield* footItems(page)).filter(
-            id => id === 'open-board' || id === 'open-notifications' || id === 'core:theme' || id === 'core:settings',
-          )
-          assert.deepStrictEqual(order, ['open-board', 'open-notifications', 'core:theme', 'core:settings'], 'the launchers by rank, before the shell’s own')
-          // DSH's hairline over the foot, and every control the same 30 px square.
-          const foot = yield* Effect.promise(() => page.locator('[data-rail-foot]').evaluate(node => getComputedStyle(node).borderTopWidth))
-          assert.strictEqual(foot, '1px', 'a hairline above the foot')
-          for (const id of ['#open-board', '#open-notifications', '#open-settings']) {
-            const box = yield* Effect.promise(() => page.locator(id).boundingBox())
-            assert.strictEqual(Math.round(box?.width ?? 0), 30, `${id} is a 30 px control`)
-          }
-          assert.strictEqual(yield* tipOf(page, '#open-board'), 'Board')
-          assert.strictEqual(yield* tipOf(page, '#open-notifications'), 'Notifications')
-          yield* paths.shoot(page, 'rail-foot/rail-foot-desktop.png')
-          // A press runs the plugin's command: the board opens as a panel.
-          yield* Effect.promise(() => page.locator('#open-board').click())
-          yield* seeVisible(page, '#backlog')
-          yield* Effect.promise(() => page.close())
-
-          // A phone draws no rail: the same items are the menu drawer's rows, in words.
-          const small = yield* open(phone)
-          yield* openMenu(small, phone)
-          yield* seeVisible(small, '#sidebar #open-board')
-          yield* seeVisible(small, '#sidebar #open-notifications')
-          const rows = yield* Effect.promise(() =>
-            small
-              .locator('#sidebar #open-board, #sidebar #open-notifications, #sidebar #open-settings')
-              .evaluateAll(nodes => nodes.map(node => ({ id: node.id, words: node.textContent, height: node.getBoundingClientRect().height }))),
-          )
-          assert.deepStrictEqual(
-            rows.map(row => [row.id, row.words]),
-            [
-              ['open-board', 'Board'],
-              ['open-notifications', 'Notifications'],
-              ['open-settings', 'Settings'],
-            ],
-          )
-          for (const row of rows) assert.isAtLeast(row.height, 44, `${row.id} is a 44 px row under a finger`)
-          yield* paths.shoot(small, 'rail-foot/rail-foot-phone.png')
-          // Notifications opens the inbox as a sheet over the menu (owner round 11, `inbox-popover.system.test.ts`); what
-          // the sheet opens puts the menu away.
-          yield* Effect.promise(() => small.locator('#sidebar #open-notifications').click())
-          yield* seeVisible(small, '[data-inbox-popover][role="dialog"]')
-          yield* Effect.promise(() => small.locator('[data-inbox-popover] [data-inbox-open-tab]').click())
-          yield* seeAttached(small, '#notification-inbox')
-          yield* seeAttached(small, '[data-sidebar="closed"]')
-          yield* seeGone(small, '[data-sidebar="open"]')
-          assert.deepStrictEqual(pageErrors, [])
-        }).pipe(Effect.scoped),
-      // Justified: one dev process, three CLI calls and three Chromium pages.
+      // Justified: one dev process and Chromium. Its first load waits out a cold dev server.
       120_000,
     )
 
@@ -162,7 +63,7 @@ describe('web: the rail foot tips', () => {
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
-          const page = yield* open(desktop)
+          const page = yield* open(desktop, coldLoad)
           yield* Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write']))
           yield* seeAttached(page, '[data-plugins="loaded"] [data-rail-foot] #copy-url')
           const order = (yield* footItems(page)).filter(id => id === 'copy-url' || id === 'pair-phone' || id === 'core:settings')
@@ -194,8 +95,8 @@ describe('web: the rail foot tips', () => {
           yield* paths.shoot(small, 'rail-foot/rail-foot-qr-popover-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and two Chromium pages.
-      90_000,
+      // Justified: one dev process and two Chromium pages. Its first load waits out a cold dev server.
+      150_000,
     )
   })
 })

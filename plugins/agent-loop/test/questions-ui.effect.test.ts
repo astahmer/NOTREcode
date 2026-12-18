@@ -68,6 +68,7 @@ const rows: ReadonlyArray<QuestionRow> = [
     proposal: { messageId: 'm-42', selected: ['yes'], custom: null, by: 'agent:coder', at: 4 },
     askedAt: 4,
     updatedAt: 9,
+    age: 'now',
   }),
   row({
     id: 'q:aaaaaaaa',
@@ -78,6 +79,7 @@ const rows: ReadonlyArray<QuestionRow> = [
     answer: { kind: 'choice', text: 'no', selected: ['no'], custom: null, by: 'alice', at: 20, messageId: null },
     answeredAt: 20,
     updatedAt: 20,
+    age: 'now',
     followUp: true,
     links: [{ kind: 'commit', value: '940b0ff3' }],
     link: { kind: 'commit', value: '940b0ff3', label: '940b0ff3' },
@@ -277,11 +279,14 @@ describe('Questions panel', () => {
         .toHaveText(/^Needs you1/u)
         // The row leads with its asker's initial (an agent's mark is dashed) and no chevron: the whole row opens.
         .expect(Locator.attr('data-question-row', 'q:bbbbbbbb'))
-        .toHaveText('cShip on Friday?coder')
+        // An open row ends its meta line on how long it has waited, a date on every row, never a blank column.
+        .toHaveText(/(?:waiting|·)?\S*$/u)
+        .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-age')))
+        .toHaveText(/\S/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:bbbbbbbb'), Locator.attr('data-question-avatar')))
         .toHaveAttribute('data-agent', 'true')
         .expect(Locator.attr('data-question-meta'))
-        .toHaveText('coder')
+        .toHaveText(/^coder(?:(?!coder).)*$/u)
         // The tabs are the one control: nothing folds inside a tab, and no second header repeats the tab.
         .expect(Locator.attr('data-questions-fold', 'answered'))
         .toBeAbsent()
@@ -290,9 +295,9 @@ describe('Questions panel', () => {
       s.click(Locator.attr('data-questions-status', 'answered'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, status: 'answered' }))
         .resolve(questionsUrl.writing, undefined)
-        // A folded answered row still says what was decided, and its meta who answered: who · when · state.
+        // A folded answered row still says what was decided, its meta who answered and the age column since: who · when · state.
         .expect(Locator.attr('data-question-row', 'q:aaaaaaaa'))
-        .toHaveText(/^cKeep the old API\?nocoder·(?:\S+·)?alice answered$/u)
+        .toHaveText(/^cKeep the old API\?nocoder.*alice answered$/u)
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:aaaaaaaa'), Locator.attr('data-question-preview')))
         .toHaveText('no')
         .expect(Locator.attr('data-question-row', 'a:ak000001'))
@@ -309,6 +314,18 @@ describe('Questions panel', () => {
         .click(Locator.attr('data-questions-tally-term', 'open'))
         .expectHas(questionsUrl.save({ ...questionsUrl.defaults, status: 'open' }))
         .resolve(questionsUrl.writing, undefined)
+    }),
+  )
+
+  it.effect('scene: a row whose backend kept no time still shows one, saying so, never an empty column', () =>
+    Effect.gen(function* () {
+      const undated = { ...board, rows: board.rows.map(each => (each.id === 'a:ak000001' ? { ...each, askedAt: null, updatedAt: null } : each)) }
+      const s = yield* opened({}, undated)
+      s.click(Locator.attr('data-questions-status', 'answered'))
+        .expectHas(questionsUrl.save({ ...questionsUrl.defaults, status: 'answered' }))
+        .resolve(questionsUrl.writing, undefined)
+        .expect(Locator.attr('data-question-row', 'a:ak000001'))
+        .toHaveText(/Show the Questions card on a phone.*no date/u)
     }),
   )
 

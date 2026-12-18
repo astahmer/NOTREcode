@@ -9,9 +9,8 @@ import { rowSubagentsItem } from '../src/ui-metadata.ts'
 import { LoadRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../src/ui/row-subagents.ts'
 
 /**
- * A working thread's subagents under its row in the thread list (owner 2026-12-11, dshfiles' list): the running ones
- * first, newest first, one page of three shown, "Show N more", "Show all N running" and "Show less"; a delegation opens
- * its thread, a CLI subagent its parent.
+ * A working thread's running subagents under its opened row in the thread list (owner 2026-12-11, dshfiles' list),
+ * newest first; a delegation opens its thread, a CLI subagent its parent.
  */
 
 const base = { finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null, task: 'task', parent: null, depth: 0 } as const
@@ -36,13 +35,13 @@ const rows: ReadonlyArray<TurnChild> = [
   child('crashed', { state: 'failed', startedAt: 500 }),
 ]
 
-const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild> }) =>
+const loaded = (input: { readonly working: boolean; readonly rows: ReadonlyArray<TurnChild>; readonly now?: number }) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RowSubagentsNoDeps, {})
 
     s.expectHas(LoadRowSubagents.make()).resolve(
       LoadRowSubagents,
-      RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: 0 }),
+      RowSubagentsMessage.Loaded({ threadId: 'parent', working: input.working, rows: input.rows, now: input.now ?? 0 }),
     )
     return s
   })
@@ -57,58 +56,34 @@ describe('the running subagents under a thread row', () => {
     }),
   )
 
-  it.effect('shows the running ones first, most recent first, three at a time, then pages through the rest', () =>
+  // Owner 2026-12-17: the row's running preview paged itself ("Show 1 more", "Show all 4 running") beside the list's own
+  // pager. It is the head of the opened list now: every running child, newest first, and nothing settled, no pager.
+  it.effect('draws every running child, newest first, no settled one and no pager of its own', () =>
     Effect.gen(function* () {
-      const s = yield* loaded({ working: true, rows })
-      s.expect(row('pears')).toExist()
-      s.expect(row('cli-map')).toExist()
-      s.expect(row('apples')).toExist()
-      s.expect(row('crashed')).toBeAbsent()
+      const running = Array.from({ length: 5 }, (_, index) => child(`run-${String(index + 1)}`, { startedAt: (index + 1) * 100 }))
+      const s = yield* loaded({ working: true, rows: [...rows, ...running] })
+      s.expect(Locator.attr('data-row-subagents', '8')).toHaveText(/run-5.*pears.*run-4.*Map the plugin.*run-3.*apples.*run-2.*run-1/su)
       s.expect(row('done-a')).toBeAbsent()
+      s.expect(row('crashed')).toBeAbsent()
       s.expect(Locator.inside(row('cli-map'), Locator.text('haiku'))).toExist()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 2 more')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'active')).toBeAbsent()
-      s.click(Locator.attr('data-row-subagents-toggle', 'more'))
-      s.expect(row('crashed')).toExist()
-      s.expect(row('done-a')).toExist()
-      s.expect(row('crashed')).toHaveAttribute('data-state', 'failed')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toHaveText('Show less')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toBeAbsent()
+      s.expect(Locator.attr('data-row-subagents-toggle')).toBeAbsent()
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 'parent'), 'poll'], 'it reads again while a child runs')
     }),
   )
 
-  // Owner 2026-12-16: dozens of subagents dumped all of them under the row at once.
-  it.effect('pages a long list three at a time, offers every running child at once, and folds back to one page', () =>
+  // Owner 2026-12-17: pointing at a subagent line showed the parent thread's card.
+  it.effect("pointing at a line names the subagent's own task, current step, model and account", () =>
     Effect.gen(function* () {
-      const running = Array.from({ length: 5 }, (_, index) => child(`run-${String(index + 1)}`, { startedAt: (index + 1) * 100 }))
-      const finished = [
-        child('done-1', { state: 'finished', startedAt: 50 }),
-        child('done-2', { state: 'finished', startedAt: 100 }),
-        child('done-3', { state: 'finished', startedAt: 150 }),
-      ]
-      const s = yield* loaded({ working: true, rows: [...finished, ...running] })
-      s.expect(row('run-5')).toExist()
-      s.expect(row('run-4')).toExist()
-      s.expect(row('run-3')).toExist()
-      s.expect(row('run-2')).toBeAbsent()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 3 more')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'active')).toHaveText('Show all 5 running')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toBeAbsent()
-      s.click(Locator.attr('data-row-subagents-toggle', 'active'))
-      s.expect(row('run-1')).toExist()
-      s.expect(row('done-3')).toBeAbsent()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'active')).toBeAbsent()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 3 more')
-      s.expect(Locator.attr('data-row-subagents-toggle', 'less')).toHaveText('Show less')
-      s.click(Locator.attr('data-row-subagents-toggle', 'less'))
-      s.expect(row('run-2')).toBeAbsent()
-      s.click(Locator.attr('data-row-subagents-toggle', 'more'))
-      s.expect(row('done-3')).toExist()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toHaveText('Show 2 more')
-      s.click(Locator.attr('data-row-subagents-toggle', 'more'))
-      s.expect(row('done-1')).toExist()
-      s.expect(Locator.attr('data-row-subagents-toggle', 'more')).toBeAbsent()
+      const mapping = child('cli-map', {
+        source: 'cli',
+        name: 'Map the plugin',
+        task: 'Map every route',
+        current: 'Run rg route',
+        model: 'haiku',
+        account: 'Claude Alex',
+      })
+      const s = yield* loaded({ working: true, rows: [mapping] })
+      s.expect(row('cli-map')).toHaveAttribute('data-tip', 'Map the plugin\nMap every route\nRun rg route\nhaiku · Claude Alex')
     }),
   )
 
@@ -133,7 +108,8 @@ describe('the running subagents under a thread row', () => {
     Effect.gen(function* () {
       const s = yield* loaded({
         working: true,
-        rows: [child('long', { model: 'claude-code/claude-opus-5-5', state: 'finished', startedAt: 0, finishedAt: 125_000 })],
+        rows: [child('long', { model: 'claude-code/claude-opus-5-5', startedAt: 0 })],
+        now: 125_000,
       })
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('claude-opus-5-5')
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'duration'))).toHaveText('2m 05s')

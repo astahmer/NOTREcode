@@ -51,6 +51,31 @@
           "test": "takes the first line, without a label, emphasis or quotes around it"
         }
       ]
+    },
+    {
+      "id": "agent-named-without-title-model",
+      "title": "Without a title model, the answering agent names the thread",
+      "summary": "When threads.suggestTitle has no model to call (no thread-titles.model and models.recommend recommends none, as on an installation with only CLI subscriptions), the first turn of a thread a person started carries a brief asking the agent to call threads.rename once with a short title, the way a coordinator names a subagent. A CLI turn gets it appended to its instructions (runs.start of an agent.external.* kind); a native loop step gets it as a notification entry of agent.context.inject. It stops once the thread is renamed or answered, and spends no model call of its own.",
+      "surfaces": ["agent"],
+      "operations": ["threads.rename", "agent.context.inject", "runs.start"],
+      "vision": ["5.29"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/agent-named.test.ts",
+          "test": "asks the first CLI turn and loop step to name the thread, after the profile brief"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/agent-named.test.ts",
+          "test": "stops asking once the thread is renamed or answered"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/agent-named.test.ts",
+          "test": "asks nothing of the agent when a title model can name the thread"
+        }
+      ]
     }
   ]
 }

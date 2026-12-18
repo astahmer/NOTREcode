@@ -6,9 +6,9 @@ import type { makeLandingVerdicts } from './landing-verdicts.ts'
 
 /**
  * One batch on one lane (integration-queue-step2 S6b), decision for decision as `landq.sh lane_land`: the push lock and
- * token, the gate on the lander (ssh, or bash for a host that runs here) with its wake inhibitor and FULL sharding, a
- * FULL upgrade read from the lander's select note, the deadline the lander lands what it has on and the kill past the
- * grace, a host that answered nothing (its probe forgotten, marked down, the batch requeued as a host failure), the push
+ * token, the gate on the lander (ssh, or bash for a host that runs here) with its wake inhibitor and a heavy line's
+ * sharding, one budget for every gate (owner, 2026-12-17: never a full-gate fallback), the deadline the lander lands what
+ * it has on and the kill past the grace, naming the steps still running, a host that answered nothing (its probe forgotten, marked down, the batch requeued as a host failure), the push
  * mutex, verification and publication, gate records, the delete-landed hook, one re-gate when the other lane moved main,
  * two failed verifications refusing, and the verdicts recorded. Where the shell would run `record_verdicts`, the
  * output's copy is left in a trailer file for the shell's post-record steps (hooks, mirror) until S9 moves them.
@@ -23,14 +23,13 @@ interface BatchLine {
   readonly branch: string
 }
 
-type GateMode = 'selected' | 'full'
+/** `alone`: a heavy line gated by itself, its selection sharded from the first file; same budget as any gate. */
+type GateMode = 'selected' | 'alone'
 
 interface LaneLimits {
-  /** `MAX_SELECTED`, `MAX_FULL`, `MAX_BATCH_FULL`. */
-  readonly selected: number
-  readonly full: number
-  readonly batchFull: number
-  /** `POLL`: seconds between FULL and budget checks. */
+  /** `LANDQ_MAX_SELECTED`: every gate's budget in seconds. */
+  readonly budget: number
+  /** `POLL`: seconds between budget checks. */
   readonly pollSeconds: number
   /** `LANDQ_GRACE`: seconds the lander gets to land what it has after the deadline. */
   readonly graceSeconds: number
@@ -56,6 +55,8 @@ interface LaneInput {
   readonly limits: LaneLimits
   /** `rssh`: one short script on the lander; ok is its exit 0. */
   readonly run: (script: string) => Effect.Effect<boolean>
+  /** One short script on the lander: its trimmed output, empty when it failed. */
+  readonly read: (script: string) => Effect.Effect<string>
   /** `rpath <lander> <clone>`: where the verified commits are fetched from. */
   readonly remote: (path: string) => string
   /** Appends lines to a lander-side file (`append_gate_records`). */
@@ -71,9 +72,45 @@ interface LaneInput {
 
 /** The lane's text rules. */
 export class LaneGate {
-  /** `budget_of "mode=<mode>"`. */
-  static budget(mode: GateMode, limits: LaneLimits) {
-    return mode === 'full' ? limits.full : limits.selected
+  /**
+   * The lander script naming the steps a gate killed at its budget was still in: each `<step>.cmd` land-git wrote at the
+   * step's start with no `<step>.rc` yet, and its seconds so far; none when every step had ended.
+   */
+  static runningSteps(gates: string) {
+    return `cd '${gates}' 2>/dev/null && now=$(date +%s) && for f in *.cmd; do [ -f "$f" ] || continue; n=\${f%.cmd}; [ -f "$n.rc" ] && continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); printf '%s %ss, ' "$n" "$((now - t))"; done`
+  }
+
+  /**
+   * The lander script naming the tests a gate killed at its budget had already seen fail: per `system` and `tests` step
+   * that ended red (an `.rc` other than 0, not one the deadline killed), `<step>\t<count>\t<first failing id>\t<checked>`
+   * from its log's FAIL lines (the parse `failing_ids` in land-git.sh makes), less the ids the lander's known reds hold
+   * red on main. Without a known-reds file the ids stay unchecked; a step left with no id prints nothing.
+   */
+  static redSteps(input: { readonly gates: string; readonly knownReds: string }) {
+    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; kr='${input.knownReds}'; for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; ids=$(sed 's/\x1b\[[0-9;]*m//g' "$n.log" | grep -E '^ FAIL ' | sed -E 's/^ FAIL +(\|?[a-z]+\|? +)?//; s/ +\[ [^]]* \]$//; s/ +[0-9]+ms$//' | grep -E '^[^ ]+\.test\.[cm]?[jt]sx?( > |$)' | sort -u); c=no; if [ -n "$kr" ] && [ -f "$kr" ]; then ids=$(printf '%s\n' "$ids" | awk 'NR == FNR { if (sub(/^red /, "")) k[$0] = 1; next } $0 != "" && !($0 in k)' "$kr" -); c=yes; fi; [ -n "$ids" ] || continue; printf '%s\t%s\t%s\t%s\n' "$n" "$(printf '%s\n' "$ids" | wc -l | tr -d ' ')" "$(printf '%s\n' "$ids" | head -1 | cut -c1-200)" "$c"; done`
+  }
+
+  /** A lone line's refusal for the red tests its gate had named when the budget ran out; none when it named none. */
+  static redAtBudget(input: { readonly budget: number; readonly host: string; readonly reds: string }) {
+    const steps = Array.flatMap(input.reds.split('\n'), line => {
+      const [step = '', count = '', first = '', checked = ''] = line.split('\t')
+      if (step === '' || first === '') return []
+      const more = Number(count) > 1 ? `+${String(Number(count) - 1)} more, ` : ''
+      const against = checked === 'yes' ? 'not red on main' : 'not checked against main'
+
+      return [`${step} ${first} (${more}gate-logs/${step}.log on ${input.host}; ${against})`]
+    })
+    if (Array.isReadonlyArrayEmpty(steps)) return Option.none<string>()
+
+    return Option.some(`red before its ${String(input.budget)} s budget ran out: ${steps.join('; ')}`)
+  }
+
+  /** The budget kill's reason: the step it timed out at, or that every step had ended. */
+  static over(budget: number, running: string) {
+    const steps = running.replace(/,\s*$/u, '')
+    const at = steps === '' ? 'after every step ended' : `timed out at step ${steps}`
+
+    return `gate over its ${String(budget)} s budget, ${at}, after landing what it had`
   }
 
   /** The gate's command line on the lander, byte for byte as the shell builds it. */
@@ -81,7 +118,7 @@ export class LaneGate {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
     const awake = `$(command -v systemd-inhibit >/dev/null 2>&1 && systemd-inhibit --what=sleep:idle --mode=block true >/dev/null 2>&1 && echo systemd-inhibit --what=sleep:idle --who=notrecode-lander --why=${why} --mode=block)`
-    const shard = input.mode === 'full' ? 'LAND_SHARD_ABOVE=0 ' : ''
+    const shard = input.mode === 'alone' ? 'LAND_SHARD_ABOVE=0 ' : ''
 
     return `LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${shard}${awake} ${input.host.command} ${list}`
   }
@@ -123,11 +160,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.orElseSucceed(() => -1),
     )
 
-  /** The gate: its exit, the budget kill (`OVER`) and the mode it ended in. */
-  const gate = Effect.fnUntraced(function* (token: string, initial: GateMode, lines: ReadonlyArray<BatchLine>, out: string) {
+  /** The gate: its exit and the budget kill (`OVER`). */
+  const gate = Effect.fnUntraced(function* (token: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, out: string) {
     const started = yield* seconds
-    let mode = initial
-    let budget = LaneGate.budget(mode, limits)
+    const budget = limits.budget
     const command = LaneGate.command({ token, host, mode, branches: lines.map(line => line.branch) })
     const argv = host.local
       ? ['-c', 'exec bash -c "$1" >"$2" 2>&1', 'landq-gate', command, out]
@@ -150,15 +186,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         while (true) {
           yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
           const ended = yield* Ref.get(done)
-          if (Option.isSome(ended)) return { code: ended.value, over: '', mode }
+          if (Option.isSome(ended)) return { code: ended.value, over: '', reds: '' }
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
-          // A batch the lander turns into a full run keeps the batch budget: only a line gated alone gets the hour.
-          if (mode === 'selected' && (yield* input.run(`grep -q FULL '${gates}/select.note'`))) {
-            mode = 'full'
-            budget = lines.length > 1 ? limits.batchFull : limits.full
-          }
           if (now - started <= budget || Option.isSome(yield* Ref.get(done))) continue
           if (deadlineAt === 0) {
             deadlineAt = now + limits.graceSeconds
@@ -166,10 +197,11 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             continue
           }
           if (now < deadlineAt && Option.isNone(yield* Ref.get(done))) continue
-          const over = `gate over its ${String(budget)} s budget (${mode}), after landing what it had`
+          const over = LaneGate.over(budget, yield* input.read(LaneGate.runningSteps(gates)))
+          const reds = yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') }))
           yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
           yield* handle.kill().pipe(Effect.ignore)
-          return { code: 143, over, mode }
+          return { code: 143, over, reds }
         }
       }),
     )
@@ -193,7 +225,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   })
 
   /** `lane_land`: the batch, start to verdicts; the trailer file when the shell's post-record steps should run. */
-  const land = Effect.fn('landing lane')(function* (initial: GateMode, lines: ReadonlyArray<BatchLine>) {
+  const land = Effect.fn('landing lane')(function* (mode: GateMode, lines: ReadonlyArray<BatchLine>) {
     const first = lines[0]
     if (first === undefined) return Option.none<string>()
     const stamp = String(yield* Clock.currentTimeMillis)
@@ -201,15 +233,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     const trailer = path.join(input.directory, `.trailer.lane${String(input.lane)}.${stamp}`)
     const branches = lines.map(line => `${line.branch} `).join('')
     const verifyFails = path.join(input.directory, `.verify-fails.${String(first.seq)}`)
-    let mode = initial
     let regated = false
     let result = Option.none<string>()
     let token = ''
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one gate at a time: a re-gate starts only after the previous gate and its push ended
     while (true) {
-      token = yield* input.pusher.begin(first.seq, host.name, branches, LaneGate.budget(mode, limits))
+      token = yield* input.pusher.begin(first.seq, host.name, branches, limits.budget)
       const ran = yield* gate(token, mode, lines, out)
-      mode = ran.mode
       const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
       // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
       if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
@@ -218,6 +248,12 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* forget
           yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
           yield* fs.writeFileString(path.join(input.directory, 'down', host.name), `${String(yield* seconds)} ssh ${String(ran.code)}\n`).pipe(Effect.ignore)
+        }
+        // A lone line whose own test went red is refused for it; a batch's red cannot be pinned on one line, so it splits.
+        const red = lines.length === 1 ? LaneGate.redAtBudget({ budget: limits.budget, host: host.name, reds: ran.reds }) : Option.none<string>()
+        if (Option.isSome(red)) {
+          yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', red.value))
+          break
         }
         yield* each(lines, line => input.verdicts.hostFailed(line.seq, line.branch, why, lines.length))
         break

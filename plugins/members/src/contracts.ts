@@ -574,7 +574,7 @@ export const threadsApprovalsSet = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (the default: every other person's turn asks), `by-role` (it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the user asked.",
+    "Sets who must approve an agent's workspace change (a file edit, a command) in a turn someone other than the thread's sharer started: `everyone` (every other person's turn asks; the default unless `members.defaultApprovals` says otherwise), `by-role` (it asks unless that person may approve on the thread) or `nobody`. The sharer's own turns never ask for this. A person who manages the thread decides, never an agent. Runs only when the user asked.",
   input: Schema.Struct({
     thread,
     policy: ApprovalPolicy.annotate({

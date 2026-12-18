@@ -11,7 +11,9 @@ const linkToken = new RegExp(String.raw`^\[([^\]\n]*)\]\(${target}\)$`)
 const embedToken = new RegExp(String.raw`^!\[([^\]\n]*)\]\(${target}\)$`)
 /** Splits plain text around each whole `![alt](target)`, kept by `split`: a person's message is drawn without Markdown. */
 const embedPiece = new RegExp(String.raw`(!\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
-const inlineToken = new RegExp(String.raw`(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|!?\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
+/** `<https://…>`, CommonMark's autolink: the address without its brackets. */
+const autolinkToken = /^<(https?:\/\/[^\s<>]+)>$/
+const inlineToken = new RegExp(String.raw`(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|<https?:\/\/[^\s<>]+>|!?\[[^\]\n]*\]\(${target.replace('(<', '(?:<')}\))`)
 
 const scheme = /^[a-z][a-z0-9+.-]*:/i
 
@@ -41,12 +43,21 @@ const tokenRef = /^([a-z][a-z0-9-]*):([A-Za-z0-9](?:[\w.@/+-]*[\w@])?)$/
 const globPart = /[*?[\]{}]/u
 
 /**
- * The refs a plain run of text holds, as one capturing group so `split` keeps them: an image URL, an artifact uri, an
- * image path, then a token. A path or token never starts inside a word, a path or a URL (the look-behind), so
- * `src/a.ts:12` and the middle of `https://…` stay text.
+ * An http(s) address as prose, a log or JSON writes one, ending where GitHub ends it: before the sentence's punctuation
+ * and an unmatched `)`, while `…/Foo_(bar)` keeps its own. A backslash ends it too: `\\n` follows an address in JSON.
  */
-const bareRef =
-  /((?<![\w/.:@-])https?:\/\/[^\s<>()`"']+\.(?:png|jpe?g|webp|gif)\b|(?<![\w/.:@-])artifact:(?:sha256:[0-9a-f]{8,64}\b|[\w-]{8,})|(?<![\w/.:@~-])(?:~|\.{1,2})?\/?(?:[\w@.-]+\/)*[\w@-][\w@.-]*\.(?:png|jpe?g|webp|gif)\b|(?<![\w/.:@-])[a-z][a-z0-9-]*:[A-Za-z0-9](?:[\w.@/+-]*[\w@])?)/
+const urlPattern = String.raw`(?<![\w/])https?:\/\/(?:[^\s<>()\x60"'\\]|\([^\s<>()\x60"'\\]*\))*(?:[^\s<>()\x60"'\\.,:;!?*_~|\]}”’»…]|\([^\s<>()\x60"'\\]*\))`
+const bareUrl = new RegExp(`(${urlPattern})`)
+const wholeUrl = new RegExp(`^${urlPattern}$`)
+
+/**
+ * The refs a plain run of text holds, as one capturing group so `split` keeps them: an http(s) address (an image's or
+ * a page's), an artifact uri, an image path, then a token. A path or token never starts inside a word, a path or a URL
+ * (the look-behind), so `src/a.ts:12` stays text, and a token's value is never an address (`url:https://…`).
+ */
+const bareRef = new RegExp(
+  String.raw`(${urlPattern}|(?<![\w/.:@-])artifact:(?:sha256:[0-9a-f]{8,64}\b|[\w-]{8,})|(?<![\w/.:@~-])(?:~|\.{1,2})?\/?(?:[\w@.-]+\/)*[\w@-][\w@.-]*\.(?:png|jpe?g|webp|gif)\b|(?<![\w/.:@-])[a-z][a-z0-9-]*:(?!https?:\/\/)[A-Za-z0-9](?:[\w.@/+-]*[\w@])?)`,
+)
 
 /** The last segment of a path or URL, decoded: what a preview and the gallery name an image by. */
 const nameOf = (uri: string): string => {
@@ -199,6 +210,61 @@ const localMediaOf = (text: string): ReadonlyArray<string> => {
   return [...new Set([...imageRefsOf(text).map(image => image.uri), ...videos].filter(local))]
 }
 
+/** A folder a text names: an absolute or `~/` path that ends in `/` (`They are in ~/shots/:`). */
+const folderRef = /(?<![\w/.:@~-])((?:~\/|\/)(?:[\w@.-]+\/)+)(?![\w@.-])/gu
+
+/** Where a text first names `named` on its own, not as the tail of a longer path (`2.png` inside `/a/12.png`). */
+const standaloneAt = (text: string, named: string): number =>
+  new RegExp(`(?<![\\w@./~-])${named.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}`, 'u').exec(text)?.index ?? text.indexOf(named)
+
+/**
+ * Each local file a text names as media, with where it is: a bare or relative name (`4-board.png`) sits under the last
+ * folder the text named before it, the way a person reads "They are in ~/shots/:" followed by a list of names. That
+ * folder is one written as such (ending in `/`), or, for a bare name only, the folder of an absolute or `~/` picture the
+ * text shows or writes (`![](/tmp/shots/1.png)` then `2.png`); a relative path (`shots/b.png`) stays under the workspace. A name with no folder before it, and an absolute or `~/` path, is where it says.
+ */
+const placedMediaOf = (text: string): ReadonlyArray<{ readonly named: string; readonly path: string }> => {
+  const media = localMediaOf(text)
+  const absolute = (named: string) => named.startsWith('/') || named.startsWith('~/')
+  const folders = [
+    ...[...text.matchAll(folderRef)].map(match => ({ at: match.index, folder: match[1] ?? '', bareOnly: false })),
+    ...media.filter(absolute).map(named => ({ at: text.indexOf(named), folder: named.slice(0, named.lastIndexOf('/') + 1), bareOnly: true })),
+  ].toSorted((left, right) => left.at - right.at)
+  return media.map(named => {
+    if (absolute(named)) return { named, path: named }
+    const at = standaloneAt(text, named)
+    const bare = !named.includes('/')
+    const folder = folders.findLast(each => each.at < at && (bare || !each.bareOnly))?.folder
+    return { named, path: folder === undefined ? named : `${folder}${named.replace(/^\.\//u, '')}` }
+  })
+}
+
+/**
+ * A bare short id as agents write one (`67cd6304`): eight hex characters with a digit and a letter, standing alone. A page
+ * asks what it names and draws its chip only once a read found it; any other stays text.
+ */
+const shortId = /((?<![\w/.:@#-])(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}(?![\w-]))/u
+const wholeShortId = /^(?=[0-9a-f]{0,7}[a-f])(?=[0-9a-f]{0,7}[0-9])[0-9a-f]{8}$/u
+
+/**
+ * A bare prefixed id as a plugin mints one (`trg_ae18f58e`): a short lower-case prefix, `_`, then eight or more hex
+ * characters, standing alone. Offered as an `id` token; a plugin whose `markdown.inline:id` item matches it draws it.
+ */
+const prefixedId = /((?<![\w/.:@#-])[a-z]{2,8}_[0-9a-f]{8,32}(?![\w-]))/u
+
+/** Every bare short id a text's prose names, in order, once each; code spans, links and refs are left out. */
+const shortIdsOf = (text: string): ReadonlyArray<string> => {
+  const found = new Set<string>()
+  for (const piece of text.split(inlineToken)) {
+    if (piece.startsWith('`') || embedToken.test(piece) || linkToken.test(piece)) continue
+    piece.split(bareRef).forEach((part, index) => {
+      if (index % 2 === 1) return
+      part.split(shortId).forEach((id, at) => (at % 2 === 1 ? found.add(id) : undefined))
+    })
+  }
+  return [...found]
+}
+
 /** The inline tokens and refs of a message, for the Markdown renderer and the thread view's gallery. */
 export class InlineRefs {
   /** A whole Markdown link: its label and its target. */
@@ -209,13 +275,27 @@ export class InlineRefs {
   static readonly embedOf = embedOf
   static readonly embedsOf = embedsOf
   static readonly localMediaOf = localMediaOf
+  static readonly placedMediaOf = placedMediaOf
   /** Splits a line into code spans, `**strong**` and links, kept by `split`. */
   static readonly inline = inlineToken
   static readonly bare = bareRef
+  /** Splits plain text around each http(s) address, kept by `split`. */
+  static readonly url = bareUrl
+  /** A text that is one http(s) address and nothing else: what a code span must be to open. */
+  static readonly wholeUrl = wholeUrl
+  /** A whole `<https://…>`: its address. */
+  static readonly autolink = autolinkToken
   static readonly imageOf = imageRefOf
   static readonly of = inlineRefOf
   static readonly imagesOf = imageRefsOf
   static readonly tokensOf = tokensOf
+  /** Splits plain text around its bare short ids, kept by `split` at the odd indexes. */
+  static readonly shortId = shortId
+  /** Splits plain text around its bare prefixed ids (`trg_ae18f58e`), kept by `split` at the odd indexes. */
+  static readonly prefixedId = prefixedId
+  /** Whether a whole code span is a short id. */
+  static readonly isShortId = (text: string) => wholeShortId.test(text)
+  static readonly shortIdsOf = shortIdsOf
   /** The local image patterns a message names, for an expansion against the workspace (the media index). */
   static readonly imagePatternsOf = imagePatternsOf
 }

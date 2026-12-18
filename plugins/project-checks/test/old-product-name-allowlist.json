@@ -2,7 +2,6 @@
   "externalNames": [
     ".agents/skills/quality-session/references/setup.md",
     ".github/workflows/release-cli.yml",
-    "plugins/webmcp/artifacts/page-cli-revoked.txt",
     "plans/work/chat-bots.md",
     "plugins/chat-bridge/artifacts/live-2026-12-05-cli.txt",
     "plugins/chat-bridge/artifacts/live-2026-12-05-discord-thread.txt",

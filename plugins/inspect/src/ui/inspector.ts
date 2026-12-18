@@ -1,12 +1,12 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Effect, Queue, Schema, Stream } from 'effect'
+import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { inspectHide, ItemProvenance, uiProvenance } from '../contracts.ts'
 import { PageSlots, Rect, Target } from './page-slots.ts'
 
@@ -112,14 +112,26 @@ class HideItem extends Command.Service<HideItem>()('inspect/Hide', {
   )
 }
 
-const mode = PageSlots.modeChanges.pipe(Stream.map(outlines => InspectMessage.ModeRead({ outlines })))
+const modeHeard = HtmlSubscription.onCustomEvent(PageSlots.modeEvent, ({ detail }) =>
+  Option.getOrUndefined(Option.map(PageSlots.decodeMode(detail), mode => InspectMessage.ModeRead({ outlines: mode.on }))),
+)
+
+// Escape closes the popover first, then ends the mode (Chrome's picker, VS Code's Inspect Context Keys).
+const escapes = HtmlSubscription.onDocument('keydown', ({ key }) => (key === 'Escape' ? InspectMessage.Escaped() : undefined))
+
+export const PublishMode = Command.make('inspect/PublishMode', { args: { on: Schema.Boolean } }, ({ on }) =>
+  PageSlots.publishMode(on).pipe(Effect.as(Component.noop)),
+)
+
+/** The mode the page is in when the picker's chunk loads: a palette row may have turned it on before. */
+export const ReadMode = Command.make('inspect/ReadMode', { args: {} }, () => Effect.sync(() => InspectMessage.ModeRead({ outlines: PageSlots.modeOn() })))
 
 const popoverPart = 'inspect-popover'
 
 /**
  * The page-wide picker. Alt+click always pins; with the mode on, a plain click or tap pins too and the pointer's item
  * is reported for the hover outline. The press under a pick is swallowed, so the control under it never opens a menu.
- * With a popover open, a plain press outside it closes it. Escape anywhere closes the popover, then ends the mode.
+ * With a popover open, a plain press outside it closes it.
  */
 const picks = (state: string) =>
   Stream.callback<InspectMessage>(queue =>
@@ -164,21 +176,16 @@ const picks = (state: string) =>
             }),
           )
         }
-        const onKey = (event: KeyboardEvent) => {
-          if (event.key === 'Escape') Queue.offerUnsafe(queue, InspectMessage.Escaped())
-        }
         document.addEventListener('click', onClick, true)
         document.addEventListener('pointerdown', onPress, true)
         document.addEventListener('mousedown', onPress, true)
         document.addEventListener('pointermove', onMove, true)
-        document.addEventListener('keydown', onKey)
         Queue.offerUnsafe(queue, InspectMessage.Listening({ picking: outlines ? 'mode' : 'alt' }))
         return () => {
           document.removeEventListener('click', onClick, true)
           document.removeEventListener('pointerdown', onPress, true)
           document.removeEventListener('mousedown', onPress, true)
           document.removeEventListener('pointermove', onMove, true)
-          document.removeEventListener('keydown', onKey)
         }
       }),
       remove => Effect.sync(remove),
@@ -269,8 +276,6 @@ const popoverStyle = (rect: Rect) => ({
 const Def = Html.component({ name: 'Inspector', model: Model, message: InspectMessage, events: IslandEvents })
 type H = Html.H<InspectMessage>
 
-const modeCommand = (on: boolean) => IslandEvents.RunCommand({ command: 'inspect.mode', input: { on } })
-
 const fact = (h: H, term: string, value: string, marker?: string) => [
   h.dt.class(styles.term).children(term),
   h.dd
@@ -352,9 +357,10 @@ const popoverView = (h: H, model: { readonly owners: Readonly<Record<string, str
 }
 
 export const InspectorNoDeps = Def.make({
-  init: $ => $.set({ outlines: false, picking: 'none', owners: {}, hover: null, pin: null }),
+  init: $ => $.set({ outlines: false, picking: 'none', owners: {}, hover: null, pin: null }).run(ReadMode.make()),
   subscriptions: ({ model }) => [
-    Subscription.make('mode', mode),
+    modeHeard,
+    escapes,
     Subscription.make('picks', `${model.outlines ? 'mode' : 'alt'}:${model.pin === null ? 'closed' : 'open'}`, picks),
   ],
   update: {
@@ -411,10 +417,9 @@ export const InspectorNoDeps = Def.make({
       return $.evolve({ pin: null }).emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'inspect', params: { ...pin.target } } }))
     },
     Dismissed: $ => $.evolve({ pin: null }),
-    // Escape closes the popover first, then ends the mode (Chrome's picker, VS Code's Inspect Context Keys).
     Escaped: $ => {
       if ($.model.pin !== null) return $.evolve({ pin: null })
-      return $.model.outlines ? $.evolve({ hover: null }).emit(modeCommand(false)) : $
+      return $.model.outlines ? $.evolve({ outlines: false, hover: null }).run(PublishMode.make({ on: false })) : $
     },
   },
   view: (h, model) =>

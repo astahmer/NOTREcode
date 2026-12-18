@@ -153,11 +153,11 @@ describe('a message with pictures sent while a turn runs', () => {
 
   // Owner 2026-12-14: a draft of one annotation and no words could not be queued while a turn ran.
   it('a draft of annotations alone is queued while a turn runs, by Enter, Now and the queue button', () => {
-    const annotated: ThreadViewModel = { ...running(), draft: '', pending: [], sendable: [{ threadId: 't1', item: 'annotations', count: 1 }] }
+    const annotated: ThreadViewModel = { ...running(), draft: '', pending: [], sendable: [{ threadId: 't1', item: 'annotations', ids: ['a1'] }] }
     for (const message of [ThreadViewMessage.Submitted({}), ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SubmittedQueue()]) {
       const step = send(annotated, message)
       assert.strictEqual(step.commands[0]?.name, 'QueueTurn', `${message._tag} queues the annotations`)
-      assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: '', files: [] })
+      assert.deepInclude(argsOf(step.commands[0]), { threadId: 't1', text: '', files: [], annotations: ['a1'] })
     }
   })
 

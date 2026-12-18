@@ -6,7 +6,7 @@ import { Context, Effect, Option, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
 
 /** The variables a turn's shell commands see, so a nested `notre` call targets the same thread, run and project by default. */
-export const contextVariables = ['NOTRE_THREAD_ID', 'NOTRE_RUN_ID', 'NOTRE_PROJECT', 'NOTRE_WORKSPACE', 'NOTRE_HOME', 'NOTRE_CLI'] as const
+export const contextVariables = ['NOTRE_THREAD_ID', 'NOTRE_AGENT_ID', 'NOTRE_RUN_ID', 'NOTRE_PROJECT', 'NOTRE_WORKSPACE', 'NOTRE_HOME', 'NOTRE_CLI'] as const
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
@@ -65,6 +65,8 @@ export const contextEnv = Effect.fn('context env')(function* (options: { readonl
         const root = yield* kernel.invoke(workspaceRoot, {}).pipe(Effect.option)
         const values: ReadonlyArray<readonly [string, string | undefined]> = [
           ['NOTRE_THREAD_ID', invocation.scope.thread],
+          // The agent whose turn runs the command, so a nested `notre` call acts as that agent rather than as the person.
+          ['NOTRE_AGENT_ID', invocation.participant.kind === 'agent' ? invocation.participant.id : undefined],
           ['NOTRE_RUN_ID', Option.getOrUndefined(Option.map(run, scope => scope.runId))],
           ['NOTRE_PROJECT', invocation.scope.project ?? options.project],
           ['NOTRE_WORKSPACE', Option.getOrUndefined(Option.map(root, found => found.root))],

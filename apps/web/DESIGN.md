@@ -113,7 +113,10 @@ its 65ch measure. A page wider than its lane centers the lane, it does not grow 
 "Narrow" is the pane's width, never the window's: a 360 px dock pane on a 1280 px desktop takes the 12 px inset, the
 phone's density table row and the plain-word status, because that is the box it draws in. A layout that reads
 `window.innerWidth` (or a `phone`/`wide` condition) to decide an inset is measuring the wrong box. Every pane body is an
-inline-size container, so a view answers `paneTight` (< 22rem), `paneNarrow` (< 28rem) and `paneCompact` (< 42rem) for the box it is drawn in;
+inline-size container, so a view answers `paneTight` (< 22rem), `paneNarrow` (< 28rem), `paneCompact` (< 42rem) and `paneTable` (< 52rem) for the box it is drawn in;
+a table (a column header over rows on one grid) folds each row into a stacked card under `paneTable`: the name on the
+first line, its facts on one muted line under it, the row's verb beside the name, and the header hidden. A table that
+folds later would squeeze its name column to nothing between 28rem and its columns' sum;
 `test/dock-fit.system.test.ts` opens every launcher view in the left and right sidebars, a stacked half and the centre
 and fails on a row past the pane's edge, a sentence wrapped into a column under 120 px or a squeezed field.
 

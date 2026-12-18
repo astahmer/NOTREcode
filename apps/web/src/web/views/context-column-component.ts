@@ -4,10 +4,11 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
-import { uiContextCards } from '@notrecode/runtime-contracts/ui'
+import { uiContextCards, uiContextCardsChanges } from '@notrecode/runtime-contracts/ui'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { hoverCard } from '@notrecode/web-plugin/hover-card'
+import { HoverIntent, hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
@@ -108,8 +109,16 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   PressedPlace: { action: Schema.String },
   /** A place picked in that menu: the action's command runs with `to` set. */
   PickedPlace: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
-  /** The folded strip: the pointer or the focus rests on a card's icon (its card floats beside it), or left (`''`). */
-  Peeked: { card: Schema.String },
+  /** The folded strip: the pointer came onto a card's icon or its floating card. */
+  PointedStrip: { card: Schema.String },
+  /** The folded strip: keyboard focus came onto a card's icon, which floats its card at once. */
+  FocusedStrip: { card: Schema.String },
+  /** The folded strip: the pointer left a card's icon and its floating card. */
+  LeftStrip: { card: Schema.String },
+  /** The folded strip: the pointer stayed on a card's icon long enough to float its card. */
+  RestedOnStrip: { card: Schema.String },
+  /** The folded strip: nothing pointed at the floating card for its linger, so it closes. */
+  ClosedPeek: {},
   /** The folded strip: a card's icon pressed pins the column open with that card unfolded. */
   PressedStripIcon: { card: Schema.String },
   /** The column's edge dragged (`null`: its default width). */
@@ -145,8 +154,8 @@ const ContextColumnModel = Schema.Struct({
   unfolded: Schema.Array(Schema.String),
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
   answeredInPlace: Schema.Boolean,
-  /** The folded strip's card that floats beside it (VS Code's activity bar peek), `''` for none. */
-  peek: Schema.String,
+  /** The folded strip's card that floats beside it (VS Code's activity bar peek), and the icon the pointer is on. */
+  peek: HoverIntent,
   /** The widest its edge may be dragged to in the room it has, once measured (`null`: not yet). */
   widest: Schema.NullOr(Schema.Number),
   /** The `[threadId, since]` whose cards were drawn from `rememberedCards` at mount: its first read is skipped. */
@@ -201,7 +210,21 @@ const changes = (threadId: string) =>
     Stream.catch(() => Stream.empty),
   )
 
-/** What another plugin changed without a tool call (a subagent's run, a check another page ran): every 30 s. */
+/** A change a card watches (a draft annotation added, a landing settled): read again at once, at most every half second. */
+const watched = (threadId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(uiContextCardsChanges, { threadId })))).pipe(
+    Stream.debounce('500 millis'),
+    Stream.map(() => ContextColumnMessage.Refresh()),
+    Stream.catch(() => Stream.empty),
+  )
+
+/** A card the server had no time for is read again soon, quietly, instead of waiting for the next change or the 30 s tick. */
+const unreadRetry = Stream.tick('10 seconds').pipe(
+  Stream.drop(1),
+  Stream.map(() => ContextColumnMessage.Refresh()),
+)
+
+/** What another plugin changed without a tool call or a watch (a subagent's run, a check another page ran): every 30 s. */
 const every30s = Stream.tick('30 seconds').pipe(
   Stream.drop(1),
   Stream.map(() => ContextColumnMessage.Refresh()),
@@ -1553,12 +1576,13 @@ const stripIconView = (
   const failed = card.rows.some(row => markTone(row.state) === 'failed')
   const flag = card.needs !== null ? 'needs' : failed ? 'failed' : undefined
   const name = [card.title, card.needs ?? card.summary ?? ''].filter(each => each !== '').join(': ')
-  const peeking = model.peek === card.id
+  const peeking = model.peek.open === card.id
   return h.div
     .key(`strip:${card.id}`)
     .class(styles.stripSlot)
     .attr('data-part', 'context-strip-slot')
-    .on('mouseleave', ContextColumnMessage.Peeked({ card: '' }))
+    .attr('data-strip-slot', card.id)
+    .on('mouseleave', ContextColumnMessage.LeftStrip({ card: card.id }))
     .children(
       h.button
         .attr('type', 'button')
@@ -1568,8 +1592,8 @@ const stripIconView = (
         .attr('data-flag', flag)
         .attr('aria-label', name)
         .attr('aria-expanded', peeking ? 'true' : 'false')
-        .on('mouseenter', ContextColumnMessage.Peeked({ card: card.id }))
-        .on('focus', ContextColumnMessage.Peeked({ card: card.id }))
+        .on('mouseenter', ContextColumnMessage.PointedStrip({ card: card.id }))
+        .on('focus', ({ focusVisible }) => (focusVisible ? ContextColumnMessage.FocusedStrip({ card: card.id }) : undefined))
         .on('click', ContextColumnMessage.PressedStripIcon({ card: card.id }))
         .children(
           h.span.class(classes(styles.stripGlyph, icon)).attr('aria-hidden', 'true'),
@@ -1579,6 +1603,7 @@ const stripIconView = (
         h.div
           .class(classes(hoverCard.popup, styles.peek))
           .attr('data-part', 'context-peek')
+          .on('mouseenter', ContextColumnMessage.PointedStrip({ card: card.id }))
           .attr('role', 'dialog')
           .attr('aria-label', card.title)
           .children(
@@ -1826,7 +1851,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       copied: '',
       unfolded: [],
       answeredInPlace: false,
-      peek: '',
+      peek: hoverIntent.idle,
       widest: null,
       seeded: '',
     }
@@ -1848,7 +1873,9 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
           )
         : false,
       $.props.part === 'column' ? Subscription.make('changes', $.props.threadId, changes) : false,
+      $.props.part === 'column' ? Subscription.make('watched', $.props.threadId, watched) : false,
       $.props.part === 'column' ? Subscription.make('every', every30s) : false,
+      $.props.part === 'column' && $.model.cards.some(card => card.unread === true) ? Subscription.make('unread', unreadRetry) : false,
       $.props.part === 'column'
         ? Subscription.make('answering', $.props.answering, answering => Stream.make(ContextColumnMessage.AnsweringChanged({ answering })))
         : false,
@@ -1863,16 +1890,23 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
         : false,
       timed ? Subscription.make('tick', ticks) : false,
       // The places menu closes itself on Escape (the kit's menu); this one is the sheet's.
-      $.model.sheet || $.model.peek !== '' ? Subscription.make('escape', escapes) : false,
+      $.model.sheet || $.model.peek.open !== '' ? Subscription.make('escape', escapes) : false,
+      ...hoverIntent.subscriptions({
+        key: 'peek',
+        state: $.model.peek,
+        rested: card => ContextColumnMessage.RestedOnStrip({ card }),
+        closed: () => ContextColumnMessage.ClosedPeek(),
+      }),
     ]
   },
   update: {
     Loaded: ($, { threadId, cards }) => {
       // An answer for the thread the column showed before: the current one is read now.
       if (threadId !== $.props.threadId) return settled($, { ...$.model, stale: true })
-      cardChannels.of($.props.panel).publish(cards)
       const model = withCards($.model, cards)
-      rememberedCards.set(rememberedKey($.props), { since: $.props.since, cards, order: model.order })
+      // The kept views, not the raw answer: a strip or a re-mounted column must not get back a card the server had no time for.
+      cardChannels.of($.props.panel).publish(model.cards)
+      rememberedCards.set(rememberedKey($.props), { since: $.props.since, cards: model.cards, order: model.order })
       return settled($, model)
     },
     LoadFailed: ($, { threadId, message }) => settled($, { ...$.model, stale: $.model.stale || threadId !== $.props.threadId, failure: message }),
@@ -1903,13 +1937,17 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: false }).run(focusSheet(open)),
     ToggledSheet: $ => $.evolve({ sheetTall: !$.model.sheetTall }),
     PressedKey: $ => {
-      if ($.model.peek !== '') return $.evolve({ peek: '' })
+      if ($.model.peek.open !== '') return $.evolve({ peek: hoverIntent.closed() })
       return $.model.placing !== '' ? $.evolve({ placing: '' }) : $.evolve({ sheet: false }).run(focusSheet(false))
     },
-    Peeked: ($, { card }) => $.evolve({ peek: card }),
+    PointedStrip: ($, { card }) => $.evolve({ peek: hoverIntent.pointed($.model.peek, card) }),
+    FocusedStrip: ($, { card }) => $.evolve({ peek: hoverIntent.focused(card) }),
+    LeftStrip: ($, { card }) => $.evolve({ peek: hoverIntent.left($.model.peek, card) }),
+    RestedOnStrip: ($, { card }) => $.evolve({ peek: hoverIntent.rested($.model.peek, card) }),
+    ClosedPeek: $ => $.evolve({ peek: hoverIntent.closed() }),
     // Pinned open on the card pressed: unfolded, then the column shown.
     PressedStripIcon: ($, { card }) =>
-      $.evolve({ peek: '' })
+      $.evolve({ peek: hoverIntent.closed() })
         .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false } }))
         .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } })),
     Resized: ($, { width }) => $.emit(ContextColumnEvents.Ran({ command: 'context.width', input: { width } })),

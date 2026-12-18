@@ -79,7 +79,7 @@ never green.
 
 ## The fleet queue's preflight stamp
 
-`notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it hands the line to `qadd.sh`. A green
+`notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it queues the line in the ledger. A green
 `node --run test:remote -- preflight` writes `.notrecode/preflight/<merged tree>.json` in the workspace it ran from. The
 key is the tree the landing would test: `@` merged onto main@origin. The stamp also binds main@origin's commit, a hash of
 the check plan (the files `checks.select` picks, every tree guard and the static steps) and a hash of the toolchain
@@ -197,9 +197,24 @@ checkout its `checkout=` key names (or `LANDQ_CHECKOUT`), then runs
 binds the consumer's host steps itself (`src/landing-host-steps.ts`: drift read and auto-deploy, lander choice, lanes,
 hooks, mirror). Every `host` line is a candidate, in order; there is no last resort.
 
+The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). While work
+waits it reads its checkout against main@origin every `LANDQ_SELF_UPDATE_EVERY` seconds (60). When main is ahead it
+starts no new batch; once both lanes are idle it fast-forwards the checkout (a jj workspace keeps its working-copy
+change), reinstalls when `pnpm-lock.yaml` changed, and ends. It records `consumer re-exec: …` on the next queued line,
+and a fresh consumer on the new code takes the lease. The old consumer then watches for `LANDQ_HANDOVER_WATCH` seconds
+(60) and records on that line and in `land-queue.log` which pid took the lease and whether it still runs at the end,
+or a `WARNING consumer handover: …` when none took it or it is gone; then the old consumer takes a fresh lease and keeps
+landing, so a failed launch never leaves the queue without a consumer. A dirty checkout, a commit that is not on main, or a failed
+install leaves the checkout as it was, with a `WARNING self-update … skipped` line in `land-queue.log`. It only moves
+the checkout landq.conf names, and only when that is the code running. `LANDQ_SELF_UPDATE=0` turns it off.
+
 ```text
 enqueue <branch>... [--by <who>]   `QUEUED <seq> <branch>`, or `QUEUED <seq> <branch> (already <state>)`; then starts
                                    the consumer in the background (LANDQ_NO_START=1: not)
+stage <tip> <bookmark>             rebase the line at commit <tip> onto main@origin, resolve its routine conflicts
+  [--repo <ws>] [--forget-workspace <name>] [--by <who>]
+                                   (src/landing-staging.ts, tooling/land-line/README.md), push it as <bookmark>,
+                                   then enqueue it as above; exit 1 unreadable tip, 2 a real conflict, 4 push refused
 cancel <seq|branch> [--by <who>]   `CANCELLED <seq> <branch>`; exit 1 when nothing is queued or it is running
 wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown entry, 2 on timeout
 status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in
@@ -210,6 +225,8 @@ run                                the consumer: the lease and the loop (the lau
 landers                            each candidate probed now: can-land, stale (older land-git.sh), skipped, never-lands
 refused [<branch>]                 the branches with a refusal note, or one branch's note (its verdict, gate-log
                                    directory and repro); exit 1 while any is unresolved
+log <seq>                          every red step's full log from the entry's last refusal, task records as plain
+                                   text, and the gate-log folder; a refused row names it (`full reds: landq.sh log <seq>`)
 stats [args]                       landq.conf's stats_cmd with the arguments appended
 ```
 
@@ -271,6 +288,60 @@ branch, an enqueue `--by` detail that says `fix`, or a line that changes a red t
 queue, or when it touches none of X's inputs. Any other line moves to the ledger state `held`; it wakes once, oldest
 first, when a later sha ran its red files green, and dispatches anyway after `LANDQ_HOLD_MAX` seconds (7200) with a note.
 A line whose files no lander can answer, or a red file the test map does not know, holds.
+
+### The lander CLI
+
+`land-git.sh` hands its decisions to `node plugins/integration-queue/src/lander-main.ts <command> <arg>...`
+(one-landing-path P16). A missing input file reads as empty.
+
+```text
+failing-ids <log>      the failing test ids, one per line, sorted
+ran-files <log>...     the test files the logs ran, one per line, sorted; a missing log adds nothing
+complete <log>         exit 0 when vitest printed its summary, else 1
+kr-drop-passed <known reds> <log>...
+                       drop the known reds whose file ran in the logs without that test failing; no file, no change
+repro <gate> <gates dir> <reds> <max workers> <sha> [<test file>...]
+                       `<sha> <command>` that reruns each red step after an install, or nothing
+log-tail <gate> <gates dir> <reds>
+                       the last 40 lines of the red steps' logs, colors stripped
+kr-reds <known reds>   the red ids whose test file still exists (relative to the working directory), one per line
+kr-for-main <known reds> <main sha> <time>
+                       start the list over for a new main, carrying the reds whose file still exists
+kr-unchecked <known reds> <failing ids>
+                       the failing ids' files nothing checked on this main, one per line
+kr-record <known reds> <record answers>
+                       mark the files main-check answered green or red checked; print the ones it could not answer
+kr-rerun <known reds> <log> <test file>...
+                       after a finished rerun on main: drop what passed, mark the files checked, add the reds
+kr-main-reds <known reds> <record answers>
+                       the reds main owns: a red whose file main-check ran green is not one
+known-flaky <flakes> <gates dir> <gate> <cut day> [<test file>...]
+                       move `<gate>.new` ids flakes.txt recorded since the cut day to `<gate>.flaky`
+triage-new <gates dir> <gate>
+                       write `<gate>.new`: the `<gate>.failing` ids `reds.main` does not hold
+triage-rerun <gates dir> <gate> <rerun exit code>
+                       read `<gate>-rerun.log`: what failed again stays in `<gate>.new`, the rest goes to `<gate>.flaky`
+triage-flakes <gates dir> <gate> <flakes> <time> <line branches>
+                       append one flakes.txt row per `<gate>.flaky` id
+triage-verdict <gates dir> <gate> <strict 0|1>
+                       print the notes of a gate triage passes; exit 1 when it does not pass
+triage-skip <gates dir>
+                       the first red static step (typecheck, lint) the host did not kill, or nothing: no test red reruns
+host-death <step> <gates dir>
+                       exit 0 when that step's log shows the host killed its child (a signal, memory exhausted), else 1
+derived-owned <gates dir>
+                       exit 0 when the only red steps are the generated output derived_fix repairs, else 1
+red-line <gate> <gates dir>
+                       the one line a refusal names that red step by
+budget-slow <results.json> <max seconds> <gates dir> <test file>...
+                       print the files recorded at most that long; write the others to `slow.files`
+budget-full <results.json> <gates dir> <guards file> <budget> <max files> <overhead> <unknown cost> <changed> <file>...
+                       print what a bounded gate runs; write `deferred.full` and `deferred.unknown`
+budget-note <gates dir> <unknown cost> <budget>
+                       the `; untested N …` clause of a bounded gate, or an empty line
+floor-split <gates dir> <guards> <changed> <test file>...
+                       write `floor.files` (the guards and the line's tests among them) and `extra.files`
+```
 
 ## The post-merge backstop (X1)
 

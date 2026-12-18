@@ -20,6 +20,14 @@ const tailLines = (text: string) =>
     .slice(-transcriptLines)
     .map(line => line.slice(0, 240))
 
+const appliedLine = (applied: { readonly changed: number; readonly conflicts: ReadonlyArray<string>; readonly truncated: boolean }) =>
+  [
+    `[remote] wrote ${String(applied.changed)} file${applied.changed === 1 ? '' : 's'} the shard changed back into this workspace`,
+    ...(applied.truncated ? [' (cut at the size cap: run the rest again)'] : []),
+    ...(applied.conflicts.length === 0 ? [] : [`; left ${applied.conflicts.join(', ')} as they were: this workspace changed them meanwhile`]),
+    '\n',
+  ].join('')
+
 /** Emits complete lines from a chunked stream; the caller flushes a partial tail when the stream ends. */
 const lineScanner = (onLine: (line: string) => void) => {
   let pending = ''
@@ -84,6 +92,8 @@ export const runOnWorker = Effect.fn('remote tests stream')(function* <E, R>(inp
         if (event.text.includes(shardStartedMarker)) return Deferred.succeed(started, undefined).pipe(Effect.andThen(input.stderr(event.text)), Effect.asVoid)
         return input.stderr(event.text)
       }
+      // What the shard rewrote (a `NOTRECODE_SCREENSHOTS=1` recording) is already back in this workspace: say so.
+      if (event._tag === 'Applied' && (event.changed > 0 || event.conflicts.length > 0)) return input.stderr(appliedLine(event))
       return Effect.void
     }),
   )

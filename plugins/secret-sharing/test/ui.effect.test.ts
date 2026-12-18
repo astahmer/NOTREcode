@@ -161,7 +161,7 @@ describe('Secrets page', () => {
 
   // Lead-decided (2026-12-05): the machine field is a picker over the fleet's workers and the federation peers, like
   // GitHub's "Selected repositories" list; a pasted key stays under Other….
-  it.effect('scene: Share picks a peer or a worker from the list, and a worker asks for the key it never advertised', () =>
+  it.effect('scene: Share picks a peer or a worker from the list, and a worker is shared by its fleet id with no key to paste', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       const peer = `peer:${worker}`
@@ -171,36 +171,37 @@ describe('Secrets page', () => {
           LoadMachines,
           SecretsMessage.MachinesLoaded({
             machines: [
-              { did: worker, name: 'build-box', kind: 'peer', online: null },
-              { did: null, name: 'mini', kind: 'worker', online: true },
+              { id: worker, name: 'build-box', kind: 'peer', online: null },
+              { id: 'fleet:mini', name: 'mini', kind: 'worker', online: true },
             ],
           }),
         )
         .expect(Locator.attr('data-share-machine', peer))
         .toHaveText(/build-box.*peer/)
-        .expect(Locator.attr('data-share-machine', 'worker:mini'))
+        .expect(Locator.attr('data-share-machine', 'worker:fleet:mini'))
         .toHaveText(/mini.*worker/)
-        .expect(Locator.inside(Locator.attr('data-share-machine', 'worker:mini'), Locator.attr('data-online', 'true')))
+        .expect(Locator.inside(Locator.attr('data-share-machine', 'worker:fleet:mini'), Locator.attr('data-online', 'true')))
         .toExist()
         .expect(Locator.attr('data-share-machine', 'other'))
         .toHaveText('Other…')
         .expect(Locator.attr('id', 'share-machine'))
         .toBeAbsent()
-        .click(Locator.attr('data-share-machine', 'worker:mini'))
-        .expect(Locator.attr('data-share-machine', 'worker:mini'))
-        .toHaveAttribute('aria-pressed', 'true')
-        .expect(Locator.attr('data-share-problem'))
-        .toHaveText('Paste the key of mini: run notre federation id on mini to print it.')
-        .expect(Locator.attr('id', 'share-machine'))
-        .toExist()
         .click(Locator.attr('data-share-machine', peer))
+        .expect(Locator.attr('id', 'share-machine'))
+        .toBeAbsent()
+        .click(Locator.attr('data-share-machine', 'worker:fleet:mini'))
+        .expect(Locator.attr('data-share-machine', 'worker:fleet:mini'))
+        .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('id', 'share-machine'))
         .toBeAbsent()
         .expect(Locator.attr('data-share-problem'))
         .toBeAbsent()
         .fire(Locator.attr('id', 'secret-share-form'), 'submit')
-        .expectExact(ShareSecret.make({ draft: { secret: 'OPENAI_API_KEY', machine: worker, label: 'build-box', scope: 'bridge' } }))
-        .resolve(ShareSecret, SecretsMessage.Shared({ grant: grant({ id: 'sgr_peer', secret: 'OPENAI_API_KEY' }) }))
+        .expectExact(ShareSecret.make({ draft: { secret: 'OPENAI_API_KEY', machine: 'fleet:mini', label: 'mini', scope: 'bridge' } }))
+        .resolve(
+          ShareSecret,
+          SecretsMessage.Shared({ grant: grant({ id: 'sgr_mini', secret: 'OPENAI_API_KEY', machine: 'fleet:mini', machineLabel: 'mini' }) }),
+        )
     }),
   )
 
@@ -208,7 +209,7 @@ describe('Secrets page', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(inRow('OPENAI_API_KEY', Locator.attr('data-secret-action', 'share')))
-        .resolve(LoadMachines, SecretsMessage.MachinesLoaded({ machines: [{ did: null, name: 'mini', kind: 'worker', online: false }] }))
+        .resolve(LoadMachines, SecretsMessage.MachinesLoaded({ machines: [{ id: 'fleet:mini', name: 'mini', kind: 'worker', online: false }] }))
         .click(Locator.attr('data-share-machine', 'other'))
         .type(Locator.attr('id', 'share-machine'), worker)
         .type(Locator.attr('id', 'share-label'), 'laptop')

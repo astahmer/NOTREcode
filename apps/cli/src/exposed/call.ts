@@ -11,11 +11,10 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
-import type { ServerTarget } from '../server-call.ts'
+import { onServer, ownedByTheInstallation } from '../on-server.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
-import { version } from '../version.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import { unlessWidened } from './widened.ts'
 import type { GeneratedCommand } from './plan.ts'
@@ -185,46 +184,6 @@ const readWatchHint = (output: unknown) =>
  */
 export type CallTarget = RemoteTarget | { readonly _tag: 'Remote'; readonly url: string; readonly token: string }
 
-/** A `Remote` target either way: the token-less one reads the installation's server or a paired one, the other already names one. */
-type RemoteCallTarget = { readonly _tag: 'Remote'; readonly url: string | undefined; readonly server?: string | undefined; readonly token?: string | undefined }
-
-/** The server an explicit target names, built without a runtime: a thin client has none to resolve the installation's. */
-const explicitServer = (target: { readonly url: string; readonly token: string }): ServerTarget => ({
-  url: target.url.replace(/\/$/u, ''),
-  token: target.token,
-  client: { kind: 'cli', name: 'notre', version },
-})
-
-/**
- * Runs `use` against the installation's running server. Its address and token come from the config files and the secret
- * store (`thinServerTarget`), with no runtime; only a token a backend store keeps (keychain, 1Password) boots the core
- * profile to reach it. `../remote.ts` and `../runtime.ts` are imported on demand so that a thin client's bundle never
- * contains a project runtime: its own target branch below reads no configuration at all.
- */
-const onServer = <A>(
-  target: RemoteCallTarget,
-  use: (server: ServerTarget) => Effect.Effect<A, CliFailure, CliRequirements>,
-): Effect.Effect<A, CliFailure, CliRequirements> => {
-  if (target.token !== undefined) return use(explicitServer({ url: target.url ?? '', token: target.token }))
-  const booted = Effect.flatMap(
-    Effect.promise(() => import('../runtime.ts')),
-    runtime =>
-      runtime.withCoreRuntime(
-        () =>
-          Effect.flatMap(
-            Effect.promise(() => import('../remote.ts')),
-            remote => Effect.flatMap(remote.serverTarget({ url: target.url, server: target.server }), use),
-          ),
-        // The server target resolves a `secret:` reference, which only this profile's store can answer.
-        { pluginLoad: 'off', secrets: true },
-      ),
-  )
-  return Effect.flatMap(
-    Effect.promise(() => import('../remote.ts')),
-    remote => Effect.flatMap(remote.thinServerTarget({ url: target.url, server: target.server }), thin => (Option.isSome(thin) ? use(thin.value) : booted)),
-  )
-}
-
 /**
  * Runs `use` in this process's runtime. Imported on demand for the same reason as `onServer`: the profile and the runtime
  * layer are exactly what a thin client must not load, and a generated command reached from a shared server never runs here.
@@ -250,12 +209,6 @@ const locally = Effect.fn('cli locally')(function* <A>(options: {
   const runtime = yield* Effect.promise(() => import('../runtime.ts'))
   return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
 })
-
-/**
- * The two queue mutations an installation's own pump must receive. A landing is a durable run plus a claimed target: forked
- * into a one-shot `notre` it dies with the process, and the entry it claimed waits for a restart that may never come.
- */
-const ownedByTheInstallation: ReadonlySet<string> = new Set(['integrations.enqueue', 'integrations.cancel'])
 
 /**
  * Where a queue mutation runs. This installation's `notre serve` owns the pump, so when one answers for this home the call

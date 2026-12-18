@@ -9,6 +9,7 @@ export const evalsPanel = {
   plugin: 'evals',
   id: 'evals',
   title: 'Evals',
+  category: 'work',
   description: 'Eval tasks and their scores per configuration.',
   icon: 'check',
   multiple: false,

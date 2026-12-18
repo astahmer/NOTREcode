@@ -1,4 +1,4 @@
-import type { Proposal } from '@notrecode/sync/contracts'
+import type { Proposal } from '@notrecode/outside-sync/contracts'
 import { Array, Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WorkstreamFailure } from './contracts.ts'

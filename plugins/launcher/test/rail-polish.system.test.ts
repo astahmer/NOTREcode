@@ -113,16 +113,17 @@ describe('rail polish', () => {
           )
           yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-folder]', 10_000)
           yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
-          yield* seeVisible(page, '[data-wb-switcher] [data-wb-rail-add="left"]', 30_000)
-          yield* Effect.promise(() => page.locator('[data-wb-switcher] [data-wb-rail-add="left"]').click())
-          const section = `${list} [data-wb-rail-section]`
+          yield* seeVisible(page, '#open-sidebar', 30_000)
+          yield* Effect.promise(() => page.locator('#open-sidebar').click())
+          const sheet = '#sidebar [data-wb-phone-more-sheet]'
+          const section = `${sheet} [data-wb-rail-section]`
           yield* seeVisible(page, section, 30_000)
           assert.strictEqual(yield* count(page, `${section} [data-wb-rail-row]`), 2, 'the folder holds Threads and Traces')
           yield* Effect.promise(() => page.locator(`${section} [data-wb-rail-section-head]`).click())
           yield* seeVisible(page, `${section} [data-wb-rail-row] >> nth=1`)
           const rows = yield* Effect.promise(() =>
             page
-              .locator(`${list} [data-wb-rail-row], ${list} [data-wb-rail-section-head]`)
+              .locator(`${sheet} [data-wb-rail-row], ${sheet} [data-wb-rail-section-head]`)
               .evaluateAll(items => items.map(item => item.getBoundingClientRect().height)),
           )
           assert.isAtLeast(Math.min(...rows), 44, '44 px rows on a phone')

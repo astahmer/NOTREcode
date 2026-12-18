@@ -4,9 +4,12 @@ import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result } from 
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { successorHotFlags } from './serve-hot.ts'
 
-/** Node launches the source or bundle entry; a compiled binary launches itself. */
-const entryWords = (host: HostShape) =>
-  host.script === undefined || host.script.includes('/$bunfs/') || host.script.includes('/snapshot/') ? [host.execPath] : [host.execPath, host.script]
+/** Node launches the source or bundle entry; a compiled binary launches itself. A serve that runs out of heap writes
+ * snapshots of it first, so the next out-of-memory crash names its retainer instead of only its size. */
+const entryWords = (host: HostShape, diagnostics: string) =>
+  host.script === undefined || host.script.includes('/$bunfs/') || host.script.includes('/snapshot/')
+    ? [host.execPath]
+    : [host.execPath, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
 
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
@@ -24,9 +27,11 @@ export const startSuccessor = Effect.fn('serve restart start')(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const address = new URL(options.url)
     const log = path.join(options.home, 'logs', 'serve.log')
+    const diagnostics = path.join(options.home, 'diagnostics')
     yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
+    yield* fs.makeDirectory(diagnostics, { recursive: true, mode: 0o700 })
     const words = [
-      ...entryWords(host),
+      ...entryWords(host, diagnostics),
       'serve',
       '--successor',
       '--port',

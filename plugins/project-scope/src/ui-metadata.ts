@@ -32,14 +32,13 @@ export const projectApps = {
   source: { _tag: 'Island', module: '@notrecode/project-scope/ui/apps' },
 } satisfies UiContribution
 
-/** The phone's project chip beside its drawer button (`shell.phone-lead`, VP11, VP12): the scoped project, or All. */
+/** The phone's project chip over the shown panel (`shell.phone-lead`, VP11, VP12): the scoped project, or All. */
 export const projectChip = {
   _tag: 'SlotItem',
   plugin: 'project-scope',
   slot: 'shell.phone-lead',
   id: 'project-scope.chip',
   title: 'Project',
-  // After the shell's drawer button (100), as M1 draws it.
   rank: 200,
   requires: ['projects.list'],
   source: { _tag: 'Island', module: '@notrecode/project-scope/ui/chip' },

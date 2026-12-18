@@ -1,7 +1,8 @@
 import { Host } from '@notrecode/host'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
-import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
+import { HttpClient, HttpClientRequest } from 'effect/http'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
@@ -168,7 +169,7 @@ const answers = (url: string) =>
 
     return Option.isSome(response) && response.value.status === 200
   }).pipe(
-    Effect.provide(FetchHttpClient.layer),
+    Effect.provide(NodeHttpClient.layerNodeHttp),
     Effect.orElseSucceed(() => false),
   )
 

@@ -29,6 +29,7 @@ const waiting: UpdateStatus = {
   },
   behind: 2,
   ahead: 0,
+  restart: 0,
   incoming: [
     revision('yxvllqnt', 'fix(ui): align the backdrop fade', 'neolectron', now - 3 * 60 * 60_000),
     revision('tnwrytty', 'feat(ui): add the Koi Pond theme', 'Josselin', now - 2 * 24 * 60 * 60_000),
@@ -38,6 +39,7 @@ const waiting: UpdateStatus = {
   fetchedAt: now - 3 * 60 * 60_000,
   canApply: true,
   blocked: null,
+  changed: [],
   commands: ['cd /srv/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
 }
@@ -51,5 +53,14 @@ describe('installation updates, as every channel prints it', () => {
     ])
     assert.strictEqual(lines[0], '/srv/notrecode (git) at a1b2c3d4, following origin/main')
     assert.strictEqual(lines[1], '2 new revision(s) · 14 files changed · fetched 2025-12-03T19:13:20.000Z')
+  })
+
+  it('names the revisions the checkout holds that the server does not run yet, and the restart that runs them', () => {
+    const text = (output: UpdateStatus) => (renderOutput({ spec: installationUpdatesRender, output, now })?.lines ?? []).map(line => line.text)
+    assert.include(
+      text({ ...waiting, behind: 0, incoming: [], restart: 3 }),
+      '3 revision(s) in the checkout this server does not run yet: `notre serve --restart` runs them.',
+    )
+    assert.notInclude(text(waiting).join('\n'), 'does not run yet')
   })
 })

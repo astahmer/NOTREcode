@@ -5,6 +5,7 @@
 #   landq.sh status [--json] [--all]            queued and running entries, the consumer, the lander it picked
 #   landq.sh cancel <seq|branch>                cancel a queued entry (a running one finishes its gate)
 #   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
+#   landq.sh log <seq>                          the full output of each red step of an entry's last refusal
 #   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers
 #   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
 #   landq.sh stats [args]                       gate times, through landq.conf's stats_cmd

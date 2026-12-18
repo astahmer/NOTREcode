@@ -3,10 +3,10 @@ import { Option, Schema } from 'effect'
 
 /**
  * What the thread works on long enough to wait for, as its turn live view names it: a test runner host-monitor
- * attributes to the thread (a `vitest` child of its CLI), the CLI's background commands, a running subagent no turn
- * lists, and the thread's remote test runs. One row each, with the name, how long it has been running and where a press
+ * attributes to the thread (a `vitest` child of its CLI), the CLI's background commands and the thread's remote
+ * test runs. One row each, with the name, how long it has been running and where a press
  * opens it. Each running thing has one place in the thread (owner 2026-12-17): a supervised process is the processes
- * plugin's card above the composer, a turn's subagents are the delegation plugin's list under that turn, and the
+ * plugin's card above the composer, every running subagent is the delegation plugin's one banner above the composer, and the
  * harness CLI running the thread is the turn itself, never something it waits on. Read from the operations that already
  * own those facts; nothing here starts, stops or reads a process tree itself.
  */
@@ -29,19 +29,6 @@ const HostProcess = Schema.Struct({
   owner: Schema.NullOr(Schema.Struct({ kind: Schema.String, label: Schema.String, thread: Schema.NullOr(Schema.String) })),
 })
 const HostProcesses = Schema.Struct({ processes: Schema.Array(HostProcess) })
-
-const SubagentRow = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  task: Schema.String,
-  state: Schema.String,
-  current: Schema.NullOr(Schema.String),
-  startedAt: Schema.Number,
-  threadId: Schema.NullOr(Schema.String),
-  callId: Schema.NullOr(Schema.String),
-  turnRunId: Schema.optionalKey(Schema.String),
-})
-const Subagents = Schema.Struct({ rows: Schema.Array(SubagentRow) })
 
 const BackgroundRow = Schema.Struct({
   callId: Schema.String,
@@ -68,7 +55,7 @@ const WorkOpen = Schema.Union([
 
 const WorkItem = Schema.Struct({
   id: Schema.String,
-  kind: Schema.Literals(['command', 'subagent', 'test', 'run']),
+  kind: Schema.Literals(['command', 'test', 'run']),
   name: Schema.String,
   detail: Schema.String,
   startedAt: Schema.Number,
@@ -77,11 +64,9 @@ const WorkItem = Schema.Struct({
 
 type Process = (typeof ProcessRow)['Type']
 type HostRow = (typeof HostProcess)['Type']
-type Subagent = (typeof SubagentRow)['Type']
 type Background = (typeof BackgroundRow)['Type']
 type Run = (typeof RunRow)['Type']
 type Item = (typeof WorkItem)['Type']
-type Open = (typeof WorkOpen)['Type']
 
 interface Input {
   readonly threadId: string
@@ -90,7 +75,6 @@ interface Input {
   readonly now: number
   readonly processes: ReadonlyArray<Process>
   readonly hostProcesses: ReadonlyArray<HostRow>
-  readonly subagents: ReadonlyArray<Subagent>
   readonly backgroundJobs: ReadonlyArray<Background>
   readonly runs: ReadonlyArray<Run>
 }
@@ -164,27 +148,6 @@ const of = (input: Input): ReadonlyArray<Item> => {
     })
   }
 
-  for (const row of input.subagents) {
-    if (row.state !== 'running') continue
-    // A turn's subagents are its own list (under it while it runs, in its footer after): a thread mirroring a CLI
-    // subagent runs no turn (`runId` ''), so its children are named here.
-    if (input.runId !== '' && row.turnRunId !== undefined) continue
-    const open: Open =
-      row.threadId !== null
-        ? { _tag: 'Panel', kind: 'thread', params: { threadId: row.threadId } }
-        : row.callId !== null
-          ? { _tag: 'Command', command: 'timeline.tool.reveal', input: { callId: row.callId } }
-          : { _tag: 'Panel', kind: 'subagents', params: { threadId: input.threadId } }
-    items.push({
-      id: `subagent:${row.id}`,
-      kind: 'subagent',
-      name: row.name,
-      detail: oneLine(row.current ?? row.task, 200),
-      startedAt: row.startedAt,
-      open,
-    })
-  }
-
   for (const row of input.runs) {
     if (row.runId === input.runId) continue
     if (row.state === 'completed' || row.state === 'failed' || row.state === 'cancelled') continue
@@ -207,7 +170,6 @@ export class RunningWork {
   static readonly Item = WorkItem
   static readonly decodeProcesses = Schema.decodeUnknownOption(Processes)
   static readonly decodeHostProcesses = Schema.decodeUnknownOption(HostProcesses)
-  static readonly decodeSubagents = Schema.decodeUnknownOption(Subagents)
   static readonly decodeBackgroundJobs = Schema.decodeUnknownOption(BackgroundJobs)
   static readonly decodeRuns = Schema.decodeUnknownOption(Runs)
 

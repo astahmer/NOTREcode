@@ -31,6 +31,9 @@
   },
   "notrecode": {
     "id": "drop",
+    "extends": [
+      "./seal"
+    ],
     "cli": [
       {
         "path": [

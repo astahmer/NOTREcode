@@ -101,7 +101,7 @@ const program = Effect.gen(function* () {
   if (file === undefined)
     return yield* new ResolveUsage({
       message: 'usage: resolve.ts <path>',
-      hint: 'Pass one conflicted repository-relative path, as land-line.sh does.',
+      hint: 'Pass one conflicted repository-relative path, as landq.sh stage does.',
     })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path

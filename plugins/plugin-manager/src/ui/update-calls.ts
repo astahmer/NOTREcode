@@ -3,7 +3,7 @@ import type { KernelClient } from '@notrecode/web-plugin/client'
 import type { PageDialog } from '@notrecode/web-plugin/dialog'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect } from 'effect'
-import { installationFetchUpdates, installationUpdate, installationUpdates } from '../contracts.ts'
+import { installationDropLocalChanges, installationFetchUpdates, installationKeepLocalChanges, installationUpdate, installationUpdates } from '../contracts.ts'
 import { UpdateSignal } from './update-signal.ts'
 
 /**
@@ -22,6 +22,30 @@ export class UpdateCalls {
   /** `installation.update`: the fast-forward the person confirmed. */
   static readonly apply = (client: typeof KernelClient.Service) =>
     client.invoke(installationUpdate, { confirm: true }).pipe(Effect.tap(applied => UpdateSignal.publish(applied.status.behind)))
+
+  /** `installation.keepLocalChanges`: the checkout's local changes set aside, never dropped. */
+  static readonly keep = (client: typeof KernelClient.Service) =>
+    client.invoke(installationKeepLocalChanges, {}).pipe(Effect.tap(kept => UpdateSignal.publish(kept.status.behind)))
+
+  /** `installation.dropLocalChanges`: the drop the person confirmed. */
+  static readonly drop = (client: typeof KernelClient.Service) =>
+    client.invoke(installationDropLocalChanges, { confirm: true }).pipe(Effect.tap(dropped => UpdateSignal.publish(dropped.status.behind)))
+
+  /** Drop asks first, in the page dialog: a git checkout cannot bring dropped changes back. */
+  static readonly askDrop = <Message>(
+    dialogs: typeof PageDialog.Service,
+    options: { readonly files: ReadonlyArray<string>; readonly yes: Message; readonly no: Message; readonly busy: (message: string) => Message },
+  ) =>
+    askPerson<Message>(dialogs, {
+      plugin: 'plugin-manager',
+      title: `Drop the local changes in ${TextKit.plural({ count: options.files.length, one: 'file' })}?`,
+      body: options.files.join('\n'),
+      confirmLabel: 'Drop',
+      tone: 'danger',
+      yes: options.yes,
+      no: options.no,
+      busy: options.busy,
+    })
 
   /** Update asks first, in the page dialog: it moves the checkout the server runs from. */
   static readonly ask = <Message>(

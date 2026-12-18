@@ -1,11 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { placeLabels, segmentDistance, type Tip } from '../src/labels.ts'
 import {
+  clampCamera,
+  fitCap,
   frame,
   joint,
   type Layout,
   type LayoutBranch,
   layoutBranches,
+  mapMargins,
   orient,
   type Point,
   ray,
@@ -195,6 +198,86 @@ describe('orientation', () => {
         assert.isTrue(x >= -1 && x <= viewport.width + 1 && y >= -1 && y <= viewport.height + 1, `${orientation} ${x},${y}`)
       }
     }
+  })
+})
+
+describe('Fit and the pan limits', () => {
+  it('frames a lone short branch at its natural size instead of blowing it up', () => {
+    const lone = layoutBranches([branch('conflicted', null, 3, 2, true)])
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      const fitted = frame(orientation, { width: 1280, height: 720 }, lone.bounds)
+      assert.isAtMost(fitted.k, fitCap, orientation)
+      const [x, y] = toScreen(orientation, fitted, [(lone.bounds.left + lone.bounds.right) / 2, (lone.bounds.top + lone.bounds.bottom) / 2])
+      const margins = mapMargins({ orientation, viewport: { width: 1280, height: 720 }, labelRoom: 220 })
+      assert.closeTo(x, (margins.left + 1280 - margins.right) / 2, 1e-6, `${orientation} centred across`)
+      assert.closeTo(y, (margins.top + 720 - margins.bottom) / 2, 1e-6, `${orientation} centred along`)
+    }
+  })
+
+  it('keeps room for the names on both sides of a portrait phone map pushed to either edge', () => {
+    const layout = layoutBranches(morning)
+    const phone = { width: 390, height: 800 }
+    for (const x of [-1e5, 1e5]) {
+      const held = clampCamera('portrait', phone, layout.bounds, { k: 1, x, y: 0 })
+      const across = [toScreen('portrait', held, [0, layout.bounds.top])[0], toScreen('portrait', held, [0, layout.bounds.bottom])[0]]
+      const [low, high] = [Math.min(...across), Math.max(...across)]
+      if (x > 0) assert.isAtLeast(low, 120, 'the live names left of the leftmost tips still show')
+      else assert.isAtMost(high, phone.width - 120, 'the parked names right of the rightmost tips still show')
+    }
+  })
+
+  it('lets a map in a narrow rail be dragged until the widest name shows whole', () => {
+    const layout = layoutBranches(morning)
+    const rail = { width: 216, height: 686 }
+    const labelRoom = 200
+    const margins = mapMargins({ orientation: 'portrait', viewport: rail, labelRoom })
+    const reach = mapMargins({ orientation: 'portrait', viewport: rail, labelRoom, share: 1 })
+    const fitted = frame('portrait', rail, layout.bounds, margins)
+    for (const x of [-1e5, 1e5]) {
+      const held = clampCamera('portrait', rail, layout.bounds, { ...fitted, x }, margins, reach)
+      const across = [toScreen('portrait', held, [0, layout.bounds.top])[0], toScreen('portrait', held, [0, layout.bounds.bottom])[0]]
+      if (x > 0) assert.isAtLeast(Math.min(...across), labelRoom - 1e-6, 'the live names left of the leftmost tips show whole')
+      else assert.isAtMost(Math.max(...across), rail.width - labelRoom + 1e-6, 'the parked names right of the rightmost tips show whole')
+    }
+  })
+})
+
+describe('clampCamera', () => {
+  const layout = layoutBranches(morning)
+  const viewport = { width: 1280, height: 720 }
+  const corners = [
+    [layout.bounds.left, layout.bounds.top],
+    [layout.bounds.right, layout.bounds.bottom],
+  ] as const
+
+  it('keeps Fit as it is and never zooms out past it', () => {
+    for (const orientation of ['landscape', 'portrait'] as const) {
+      const fitted = frame(orientation, viewport, layout.bounds)
+      assert.deepStrictEqual(clampCamera(orientation, viewport, layout.bounds, fitted), fitted)
+      assert.closeTo(clampCamera(orientation, viewport, layout.bounds, { ...fitted, k: fitted.k / 4 }).k, fitted.k, 1e-9)
+    }
+  })
+
+  it('stops a pan that would leave the map beside the viewport, at any zoom', () => {
+    for (const orientation of ['landscape', 'portrait'] as const)
+      for (const k of [frame(orientation, viewport, layout.bounds).k, 2.5])
+        for (const [x, y] of [
+          [-1e5, 0],
+          [1e5, 0],
+          [0, -1e5],
+          [0, 1e5],
+        ] as const) {
+          const held = clampCamera(orientation, viewport, layout.bounds, { k, x, y })
+          const screen = corners.map(corner => toScreen(orientation, held, corner))
+          const [x0, x1] = [Math.min(screen[0]![0], screen[1]![0]), Math.max(screen[0]![0], screen[1]![0])]
+          const [y0, y1] = [Math.min(screen[0]![1], screen[1]![1]), Math.max(screen[0]![1], screen[1]![1])]
+          const { left, right, top, bottom } = mapMargins({ orientation, viewport, labelRoom: 220 })
+          const label = `${orientation} k=${k} pushed ${x},${y}`
+          const along = (low: number, high: number, start: number, end: number, size: number) =>
+            high - low > size - start - end ? low <= start + 1e-6 && high >= size - end - 1e-6 : low >= start - 1e-6 && high <= size - end + 1e-6
+          assert.isTrue(along(x0, x1, left, right, viewport.width), `${label}: x ${x0}..${x1}`)
+          assert.isTrue(along(y0, y1, top, bottom, viewport.height), `${label}: y ${y0}..${y1}`)
+        }
   })
 })
 

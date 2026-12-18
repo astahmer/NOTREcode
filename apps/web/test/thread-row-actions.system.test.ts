@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { listOption, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { listOption, openSession, openThreads, platform, seeAttached, seeText, type Viewport, openRowMenu } from '@notrecode/web-testing'
 
 /**
  * The thread list's row actions (plans/plugin-ui.md K, QA #6, #13, #14, #25): rename from the row (F2 or
@@ -148,19 +148,18 @@ describe('thread row actions and the archive toast', () => {
           yield* seeText(shared, '[data-wb-tab]', 'Renamed from the row')
           assert.strictEqual(new URL(shared.url()).searchParams.get('thread'), threadId, 'the shared page keeps the thread in its URL')
 
-          // Phone: the row's `⋯` reads without hover (a tap cannot hover), and the toast shows there too.
+          // Phone: no `⋯` on the row; a finger held on it opens the same menu, and the toast shows there too.
           const mobile = yield* open(phone)
           yield* openThreads(mobile, phone)
           yield* Effect.promise(() => mobile.locator('#threads [data-thread]').first().waitFor({ state: 'attached', timeout: 0 }))
           const phoneRow = mobile.locator('#threads [data-thread]').filter({ hasText: 'Renamed from the row' }).first()
-          const actions = phoneRow.locator('[data-row-actions]')
-          assert.strictEqual(yield* Effect.promise(() => actions.isVisible()), true, 'the row actions show on a phone without hover')
-          yield* Effect.promise(() => actions.click())
+          assert.isFalse(yield* Effect.promise(() => phoneRow.locator('[data-row-actions] > span').isVisible()), 'no ⋯ drawn on a phone row')
+          yield* openRowMenu(mobile, phoneRow)
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Rename', exact: true }).click())
           yield* Effect.promise(() => mobile.locator('#threads input[aria-label^="Rename "]').waitFor({ timeout: 0 }))
           yield* paths.shoot(mobile, 'thread-actions-phone-00-renaming.png')
           yield* Effect.promise(() => mobile.locator('#threads input[aria-label^="Rename "]').press('Escape'))
-          yield* Effect.promise(() => actions.click())
+          yield* openRowMenu(mobile, phoneRow)
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'More', exact: true }).click())
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Archive', exact: true }).waitFor({ timeout: 0 }))
           yield* paths.shoot(mobile, 'thread-actions-phone-01-menu.png')

@@ -237,15 +237,15 @@ describe('thread view messages', () => {
   it('an empty draft sends what the attachment row holds alone, for its own thread only, and nothing once it is gone', () => {
     const model = threadViewInitial('t1', 'Fix login')
     assert.lengthOf(send(model, { _tag: 'Submitted' }).commands, 0, 'nothing to send')
-    const other = send(model, ThreadViewMessage.ChangedSendable({ threadId: 't2', item: 'annotations.chip', count: 2 })).model
+    const other = send(model, ThreadViewMessage.ChangedSendable({ threadId: 't2', item: 'annotations.chip', ids: ['b1', 'b2'] })).model
     assert.isFalse(ThreadViewPart.sendsAlone(other), "another thread's drafts do not ride here")
-    const held = send(other, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', count: 1 })).model
+    const held = send(other, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', ids: ['a1'] })).model
     assert.isTrue(ThreadViewPart.sendsAlone(held))
     const sent = send(held, { _tag: 'Submitted' })
     assert.strictEqual(sent.commands[0]?.name, 'SendMessage')
-    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't1', text: '', files: [] })
+    assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't1', text: '', files: [], annotations: ['a1'] }, 'the send lists only this thread’s drafts')
     assert.isTrue(ThreadViewPart.sendsAlone(openThread(held, 't1', 'Fix login', undefined)), 'a reopen keeps what the mounted chip said')
-    const settled = send(held, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', count: 0 })).model
+    const settled = send(held, ThreadViewMessage.ChangedSendable({ threadId: 't1', item: 'annotations.chip', ids: [] })).model
     assert.isFalse(ThreadViewPart.sendsAlone(settled))
   })
 

@@ -7,6 +7,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
@@ -374,7 +375,10 @@ const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment,
           .attr('datetime', new Date(comment.createdAt).toISOString())
           .children(TextKit.age({ now: model.now, at: comment.createdAt, style: 'detail' })),
       ),
-      h.p.class(styles.text).attr('data-comment-text', '').children(comment.text),
+      h.p
+        .class(styles.text)
+        .attr('data-comment-text', '')
+        .children(...linkNodes(h, comment.text)),
     )
 
 const discussionView = (h: Html.H<CommentsMessage>, model: Model, discussion: { readonly root: Comment; readonly replies: ReadonlyArray<Comment> }) => {

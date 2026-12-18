@@ -121,7 +121,7 @@ export const artifactsPut = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
+    'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. To show a picture or video already on disk, name each one in your message by its absolute path (`![shot](/abs/path/shot.png)`), never a bare file name: it is copied for every page; a bare name is only guessed, under the folder of the last absolute path before it. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
   output: Artifact,
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
@@ -320,6 +320,27 @@ export const artifactsMedia = defineOperation({
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadsInvalidCursor, ArtifactStorageFailure]),
 })
 
+/** A path a posted message names that `artifacts.copyNamed` did not copy: why, and what to do instead. */
+export class ArtifactNamedUnread extends Schema.TaggedError<ArtifactNamedUnread>()('ArtifactNamedUnread', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const artifactsCopyNamed = defineOperation({
+  id: 'artifacts.copyNamed',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Copy a picture or video an agent's posted message names by path (a bare name sits under the folder the message names before it) into the store, pinned to the thread, and return the stored file. Reads only a path that message names, under the same rules as the copy made when a message is posted. The page runs it to show a picture of a message posted before that copy ran; an agent runs it only when the user asked.",
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'The thread the message was posted in.' }),
+    seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The seq of the message that names the path.' }),
+    named: Schema.NonEmptyString.annotate({ description: 'The path as the message writes it.' }),
+  }),
+  output: Schema.Struct({ uri: Schema.String, mediaType: Schema.String, name: Schema.String, size: Bytes }),
+  error: Schema.Union([ArtifactNamedUnread, ArtifactStorageFailure]),
+})
+
 export const operations = [
   artifactsPut,
   artifactsGet,
@@ -331,4 +352,5 @@ export const operations = [
   artifactsReveal,
   artifactsOpen,
   artifactsMedia,
+  artifactsCopyNamed,
 ] as const

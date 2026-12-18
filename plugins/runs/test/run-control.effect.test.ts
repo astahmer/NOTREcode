@@ -69,8 +69,19 @@ describe('the run control card draws the run the thread panel publishes', () => 
       s.expect(Locator.attr('id', 'approve')).toHaveText('Allow once')
       s.click(Locator.attr('id', 'approve')).emitted(RunControlEvents.Approve())
       s.click(Locator.attr('id', 'approve-thread')).emitted(RunControlEvents.ApproveForThread())
-      s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject())
+      s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject({ reason: '' }))
       s.keydown(Locator.attr('id', 'approval'), 'Enter', { meta: true }).emitted(RunControlEvents.Approve())
+    }),
+  )
+
+  // Orca's deny with words (owner, 2026-12-16): the field under the answers goes with Reject, and Reject says so.
+  it.effect('a reason typed under the answers goes with Reject, and Enter in the field rejects with it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-reason', parked)
+      s.type(Locator.attr('id', 'reject-reason'), 'Use the staging bucket')
+      s.expect(Locator.attr('id', 'reject')).toHaveText('Reject with reason')
+      s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject({ reason: 'Use the staging bucket' }))
+      s.keydown(Locator.attr('id', 'reject-reason'), 'Enter').emitted(RunControlEvents.Reject({ reason: 'Use the staging bucket' }))
     }),
   )
 
@@ -326,18 +337,24 @@ describe('an approval binds to the request the card showed (multiplayer M6)', ()
     const approve = RunControlPart.update(waiting, PartMessage.Approve())
     assert.deepStrictEqual(
       approve.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
-      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: false }],
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: false, reason: '' }],
     )
     const forThread = RunControlPart.update(waiting, PartMessage.ApproveForThread())
     assert.deepStrictEqual(
       forThread.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
-      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: true }],
+      [{ runId: 'run-1', approval: 'approval-1', approve: true, request: 'd-1', remember: true, reason: '' }],
       'Allow for this thread approves the same request and remembers it (D49)',
     )
-    const reject = RunControlPart.update(waiting, PartMessage.Reject())
+    const reject = RunControlPart.update(waiting, PartMessage.Reject({ reason: '' }))
     assert.deepStrictEqual(
       reject.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
-      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null, remember: false }],
+      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null, remember: false, reason: '' }],
+    )
+    // The words typed under the answers go with the rejection, for the agent to read (Orca's deny with a reason).
+    const said = RunControlPart.update(waiting, PartMessage.Reject({ reason: 'Use the staging bucket' }))
+    assert.deepStrictEqual(
+      said.commands.map(command => (command._tag === 'Interrupt' ? command.name : command.args)),
+      [{ runId: 'run-1', approval: 'approval-1', approve: false, request: null, remember: false, reason: 'Use the staging bucket' }],
     )
   })
 

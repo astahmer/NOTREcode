@@ -3,15 +3,15 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 import { type Backlog, connect, type StreamLag } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, type ProtocolRange, serve } from '../src/index.ts'
 import { negotiate } from '../src/protocol.ts'
-import { burst, flood, itemsGet, makeFixtures, whoami } from './fixtures.ts'
+import { burst, flood, itemsGet, makeFixtures, sharedFeed, whoami } from './fixtures.ts'
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const expose = ['test.whoami', 'items.get', 'test.flood', 'test.burst']
+const expose = ['test.whoami', 'items.get', 'test.flood', 'test.burst', 'test.shared.feed']
 
 const window = 8
 const buffer = 16
@@ -121,6 +121,49 @@ describe('transport flow control', () => {
           assert.deepStrictEqual(Array.from(received), seqs(200))
           assert.strictEqual(yield* Ref.get(lags), 0)
           assert.isAtMost(yield* Ref.get(largest), window)
+        }),
+      socketTimeout,
+    )
+
+    it.effect(
+      'a stalled listener of a shared feed holds its credit, so the source never runs a second window ahead',
+      () =>
+        Effect.gen(function* () {
+          const installation = yield* start()
+          const client = yield* connect(installation.server.wsUrl, { token: 'alice-token', streamWindow: window })
+          assert.strictEqual(yield* client.protocol, 2)
+          const release = yield* Deferred.make<void>()
+          // The stalled listener takes one element and never asks for a second: it never earns that credit back.
+          yield* client.stream(sharedFeed, {}).pipe(
+            Stream.tap(() => Deferred.await(release)),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          )
+          yield* Deferred.await(installation.shared.started)
+
+          const seen: Array<number> = []
+          const keeping = yield* client.stream(sharedFeed, {}).pipe(
+            Stream.tap(value => Effect.sync(() => seen.push(value))),
+            Stream.take(4 * window),
+            Stream.runDrain,
+            Effect.forkScoped,
+          )
+          // A live feed delivers to the listeners attached when it publishes, so offer until the one that keeps up is full.
+          let offered = 0
+          let turns = 0
+          while (turns++ < 2_000) {
+            offered += 1
+            yield* PubSub.publish(installation.shared.bus, offered)
+            yield* Effect.yieldNow
+            if (offered > 8 * window) break
+          }
+          // The shared source is read no faster than its slowest listener: the one that keeps up gets at most a window.
+          assert.isAtMost(seen.length, window, 'the shared feed handed the listener that keeps up at most its window')
+          assert.deepStrictEqual(seen, seqs(seen.length), 'and what it read arrived in order, without a gap')
+
+          yield* Deferred.succeed(release, undefined)
+          yield* Fiber.join(keeping)
         }),
       socketTimeout,
     )

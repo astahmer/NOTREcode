@@ -117,7 +117,8 @@
       "./facts",
       "./projects",
       "./seen",
-      "./thread-sections"
+      "./thread-sections",
+      "./web/start-memory"
     ],
     "cli": [
       {

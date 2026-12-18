@@ -25,3 +25,5 @@ an audit row without the value. Off by default: enable it with `notre plugins en
 2. `secret-sharing.leaseTtlMs`: how long one resolution stays live (default 24 hours).
 3. `secret-sharing.leaseCheckMs`: how often a running process checks its lease (default 30 seconds).
 4. `secret-sharing.waitMs` and `secret-sharing.retryMs`: how long and how often a worker waits for an unreachable owner.
+5. `secret-sharing.ownerMachine`: `{ url, secrets, scope }`, read the listed aliases from the owner machine when no local
+   store holds them (a chat bridge's bot token); scope defaults to `bridge`.

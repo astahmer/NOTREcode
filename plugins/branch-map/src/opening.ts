@@ -45,7 +45,8 @@ const boundsOf = (points: ReadonlyArray<Point>): Bounds => ({
   bottom: Math.max(...points.map(point => point[1])),
 })
 
-const fitOf = (orientation: Orientation, viewport: Viewport, points: ReadonlyArray<Point>) => frame(orientation, viewport, boundsOf(points), padding, padding)
+const fitOf = (orientation: Orientation, viewport: Viewport, points: ReadonlyArray<Point>) =>
+  frame(orientation, viewport, boundsOf(points), { left: padding, right: padding, top: padding, bottom: padding })
 
 /** Now at a comfortable zoom, toward the end time runs to. */
 const atNow = (layout: Layout, orientation: Orientation, viewport: Viewport): Camera =>

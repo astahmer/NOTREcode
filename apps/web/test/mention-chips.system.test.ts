@@ -51,6 +51,9 @@ const chipsIn = (page: Page, selector: string) =>
 
 const Created = Schema.Struct({ id: Schema.String })
 
+/** Long enough that its chip cuts at 240 px: plans/17 W19, a long chip pushed a phone's bubble past the screen's edge. */
+const otherTitle = 'Fix the login flow before a long reference chip runs off a phone'
+
 describe('web: picked @ references are chips', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -77,10 +80,8 @@ describe('web: picked @ references are chips', () => {
                   '---\nname: release-notes\ndescription: Write release notes by area.\n---\nGroup by area.\n',
                 )
                 // No version control pane: on a phone the dock's view can take the one pane while the person types.
-                yield* notreCli(home, ['plugins', 'disable', 'workspace-jj'])
-                const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
-                  yield* notreCli(home, ['threads', 'new', 'Fix the login flow', '--json']),
-                )
+                yield* notreCli(home, ['plugins', 'disable', 'workspace'])
+                const other = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(yield* notreCli(home, ['threads', 'new', otherTitle, '--json']))
                 // The person's own thread in that project, opened by its address: a phone's New thread page turning into the thread's
                 // tab is the shell's, not what this proves.
                 const mine = Schema.decodeUnknownSync(Schema.fromJsonString(Created))(
@@ -120,12 +121,12 @@ describe('web: picked @ references are chips', () => {
                 // What the person reads is what each reference names, at its own width: no token, no gap after it.
                 assert.strictEqual(
                   (yield* Effect.promise(() => page.locator(field).innerText())).replaceAll(/\s+/gu, ' ').trim(),
-                  `compare Fix the login flow with /release-notes ${(yield* Effect.promise(() => page.locator(`${field} [data-mention-chip="agent"]`).innerText())).trim()} mention-chips.ts`,
+                  `compare ${otherTitle} with /release-notes ${(yield* Effect.promise(() => page.locator(`${field} [data-mention-chip="agent"]`).innerText())).trim()} mention-chips.ts`,
                 )
                 const threadWidth = yield* Effect.promise(() =>
                   page.locator(`${field} [data-mention-chip="thread"]`).evaluate(node => node.getBoundingClientRect().width),
                 )
-                assert.isBelow(threadWidth, 200, 'the thread reads as its title, not as its 44-character token')
+                assert.isBelow(threadWidth, 280, 'the thread reads as its title cut at 240 px, not as its 44-character token')
                 yield* shoot('01-composer')
                 yield* paths.shoot(page, `follow-ups/01-thread-chip-${viewport.name}.png`)
 
@@ -170,6 +171,24 @@ describe('web: picked @ references are chips', () => {
                 yield* Effect.promise(() =>
                   page.locator(`${sent} [data-mention-chip="thread"][data-state="known"]`, { hasText: 'Fix the login flow' }).waitFor({ timeout: 15_000 }),
                 )
+                // A percentage cap on the chip counted as none while the right-aligned bubble sized to its content: on a phone the
+                // long title pushed the bubble 116 px past the screen's left edge.
+                const box = yield* Effect.promise(() =>
+                  page
+                    .locator(sent, { has: page.locator('[data-mention-chip="thread"]') })
+                    .last()
+                    .evaluate(turn => {
+                      const bubble = turn.querySelector('[data-part="message-bubble"]')
+                      if (bubble === null) return undefined
+                      const outer = turn.getBoundingClientRect()
+                      const inner = bubble.getBoundingClientRect()
+                      return { turnLeft: outer.left, turnRight: outer.right, bubbleLeft: inner.left, bubbleRight: inner.right }
+                    }),
+                )
+                assert.isDefined(box, 'the sent message draws a bubble')
+                assert.isAtLeast(box.bubbleLeft, 0, `the bubble starts on screen: ${JSON.stringify(box)}`)
+                assert.isAtLeast(box.bubbleLeft, box.turnLeft, `the bubble starts inside its turn: ${JSON.stringify(box)}`)
+                assert.isAtMost(box.bubbleRight, box.turnRight, `the bubble ends inside its turn: ${JSON.stringify(box)}`)
                 // The page's own "Sending…" copy stays until the run takes the message: count the stored one alone.
                 yield* Effect.promise(() => page.locator('#messages [data-part="message-sending"]').waitFor({ state: 'detached', timeout: 15_000 }))
                 assert.deepStrictEqual(

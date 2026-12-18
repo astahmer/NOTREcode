@@ -113,6 +113,9 @@ export const DiskUsage = Schema.Struct({
       hint: Schema.String,
     }),
   ),
+  gone: Schema.Array(Schema.Struct({ thread: Schema.String, title: Schema.String, path: Schema.String })).annotate({
+    description: 'Thread workspaces whose folder is gone: records that cost nothing on disk, for Leftovers to forget.',
+  }),
   scan: DiskScan,
   ledger: Schema.Array(DiskLedgerRow).annotate({ description: 'The last reclaims: what was promised and what was freed.' }),
   roots: Schema.Array(DiskRoot),

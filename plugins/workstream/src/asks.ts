@@ -11,6 +11,7 @@ import type { AskLine, WorkId } from './markdown.ts'
 export interface CaptureMessage {
   readonly seq: number
   readonly text: string
+  readonly reason?: string | undefined
 }
 
 export interface CaptureAnnotation extends CaptureMessage {
@@ -28,6 +29,7 @@ interface CaptureProposal {
   readonly state: 'open'
   readonly seen: string
   readonly dupe: WorkId | null
+  readonly reason: string | null
 }
 
 /** Lower-case Crockford base32, the alphabet the hierarchy's ids use. */
@@ -81,15 +83,18 @@ const normalize = (text: string) =>
 
 const bulletMark = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/u
 
-/** One bullet is one ask; a message without bullets gives one ask per sentence (never per clause). */
-const chunksOf = (text: string): ReadonlyArray<string> => {
-  const bullets = text
+const bulletsOf = (text: string): ReadonlyArray<string> =>
+  text
     .split(/\r?\n/u)
     .flatMap(line => {
       const match = bulletMark.exec(line)
       return match?.[1] === undefined ? [] : [match[1].trim()]
     })
     .filter(chunk => chunk.length > 0)
+
+/** One bullet is one ask; a message without bullets gives one ask per sentence (never per clause). */
+const chunksOf = (text: string): ReadonlyArray<string> => {
+  const bullets = bulletsOf(text)
   if (bullets.length > 0) return bullets
   return text
     .split(/(?<=[.!?])\s+|\r?\n+/u)
@@ -103,6 +108,7 @@ const shortestAsk = 12
 const proposalFor = (input: {
   readonly text: string
   readonly seen: string
+  readonly reason: string | null
   readonly taken: Set<string>
   readonly canonicals: Array<{ readonly id: WorkId; readonly text: string }>
 }): CaptureProposal => {
@@ -112,7 +118,7 @@ const proposalFor = (input: {
     .sort((left, right) => right.score - left.score)[0]
   const id = idFor(`${input.seen}:${input.text.toLowerCase()}`, input.taken)
   input.taken.add(id)
-  const proposal: CaptureProposal = { id, text: input.text, state: 'open', seen: input.seen, dupe: canonical?.id ?? null }
+  const proposal: CaptureProposal = { id, text: input.text, state: 'open', seen: input.seen, dupe: canonical?.id ?? null, reason: input.reason }
   if (canonical === undefined) input.canonicals.push({ id, text: input.text })
   return proposal
 }
@@ -129,7 +135,7 @@ export const proposeCaptures = (input: {
   const captured = new Set(input.existing.flatMap(ask => (ask.seen === null ? [] : [`${ask.seen}\u0000${normalize(ask.text)}`])))
   const proposals: Array<CaptureProposal> = []
   let skipped = 0
-  const capture = (seq: number, text: string) => {
+  const capture = (seq: number, text: string, reason: string | null) => {
     for (const chunk of chunksOf(text)) {
       if (chunk.length < shortestAsk) continue
       const seen = `#${String(seq)}`
@@ -137,11 +143,12 @@ export const proposeCaptures = (input: {
         skipped += 1
         continue
       }
-      proposals.push(proposalFor({ text: chunk, seen, taken, canonicals }))
+      proposals.push(proposalFor({ text: chunk, seen, reason, taken, canonicals }))
     }
   }
   for (const annotation of [...input.annotations].sort((left, right) => left.seq - right.seq))
-    if (annotation.seq > cursor) capture(annotation.seq, annotation.text)
-  for (const message of [...input.messages].sort((left, right) => left.seq - right.seq)) if (message.seq > cursor) capture(message.seq, message.text)
+    if (annotation.seq > cursor) capture(annotation.seq, annotation.text, annotation.reason ?? null)
+  for (const message of [...input.messages].sort((left, right) => left.seq - right.seq))
+    if (message.seq > cursor) capture(message.seq, message.text, message.reason ?? null)
   return { proposed: proposals, skipped }
 }

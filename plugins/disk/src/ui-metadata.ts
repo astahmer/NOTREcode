@@ -11,6 +11,7 @@ const diskPanel = {
   plugin: 'disk',
   id: 'disk',
   title: 'Storage',
+  category: 'system',
   description: 'What the threads and the shared caches cost, and what reclaiming them would really free.',
   icon: 'package',
   rail: true,

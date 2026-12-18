@@ -1,7 +1,8 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Effect, PubSub, Stream } from 'effect'
+import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import {
   type Annotation,
   type AnnotationDrafts,
@@ -10,6 +11,7 @@ import {
   AnnotationNotFound,
   type annotationsAdd,
   AnnotationSendFailed,
+  type AnnotationStorageFailure,
   AnnotationThreadUnknown,
   type annotationsRemove,
   type annotationsReveal,
@@ -20,11 +22,16 @@ import {
 import type { DraftOwner, DraftStore } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
-/** One change a watcher of `owner` receives. */
-export interface DraftChange {
-  readonly owner: DraftOwner
-  readonly event: AnnotationEvent
-}
+/**
+ * What changed for one owner, on the event bus so a CLI or an agent writing in another process reaches an open card. Only
+ * the owner and the draft's id travel: the watcher reads the drafts from the store, so no quote or comment lands in the
+ * shared bus table.
+ */
+const DraftChange = Schema.Union([
+  Schema.TaggedStruct('Drafts', { thread: Schema.String, participant: Schema.String }),
+  Schema.TaggedStruct('Reveal', { thread: Schema.String, participant: Schema.String, id: Schema.String, at: Schema.Number }),
+])
+const changesTopic = EventTopic.make({ name: 'annotations.changes', schema: DraftChange })
 
 const sameOwner = (left: DraftOwner, right: DraftOwner) => left.thread === right.thread && left.participant === right.participant
 
@@ -70,13 +77,13 @@ const notFound = (id: string) =>
  * The drafts as operations: every write answers the owner's drafts and tells the owner's watchers, so the composer's
  * chip, the list and the marks in the timeline of every tab follow one write.
  */
-export const makeDrafts = (input: { readonly store: DraftStore; readonly changes: PubSub.PubSub<DraftChange> }) => {
-  const { store, changes } = input
+export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: EventBusShape }) => {
+  const { store, bus } = input
 
   const answer = (owner: DraftOwner) =>
     Effect.gen(function* () {
       const annotations = yield* store.list(owner)
-      yield* PubSub.publish(changes, { owner, event: { _tag: 'Drafts', annotations } })
+      yield* bus.publish(changesTopic, { _tag: 'Drafts', ...owner })
 
       return { threadId: owner.thread, annotations } satisfies AnnotationDrafts
     })
@@ -148,7 +155,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
   const reveal = Effect.fn('annotations reveal')(function* (request: typeof annotationsReveal.input.Type) {
     const owner = yield* ownerOf(request.threadId)
     const annotation = yield* find(owner, request.id)
-    yield* PubSub.publish(changes, { owner, event: { _tag: 'Reveal', annotation, at: yield* Clock.currentTimeMillis } })
+    yield* bus.publish(changesTopic, { _tag: 'Reveal', ...owner, id: annotation.id, at: yield* Clock.currentTimeMillis })
 
     return annotation
   })
@@ -157,28 +164,44 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     Stream.unwrap(
       Effect.gen(function* () {
         const owner = yield* ownerOf(request.threadId)
-        const subscription = yield* PubSub.subscribe(changes)
-        const first: AnnotationEvent = { _tag: 'Drafts', annotations: yield* store.list(owner) }
+        const deliveries = yield* bus.subscribe(changesTopic)
+        const drafts = Effect.map(store.list(owner), (annotations): AnnotationEvent => ({ _tag: 'Drafts', annotations }))
+        const first = yield* drafts
 
         return Stream.concat(
           Stream.make(first),
-          Stream.fromSubscription(subscription).pipe(
-            Stream.filter(change => sameOwner(change.owner, owner)),
-            Stream.map(change => change.event),
+          deliveries.pipe(
+            // A `Lagged` may have dropped this owner's change: the drafts read again are the truth either way.
+            Stream.filter(delivery => delivery._tag === 'Lagged' || sameOwner(delivery.value, owner)),
+            Stream.mapEffect((delivery): Effect.Effect<ReadonlyArray<AnnotationEvent>, AnnotationStorageFailure> => {
+              if (delivery._tag === 'Lagged' || delivery.value._tag === 'Drafts') return Effect.map(drafts, event => [event])
+              const change = delivery.value
+              // A draft sent or deleted before the reveal arrived has nothing left to reveal.
+              return Effect.map(store.list(owner), annotations =>
+                annotations
+                  .filter(annotation => annotation.id === change.id)
+                  .map((annotation): AnnotationEvent => ({ _tag: 'Reveal', annotation, at: change.at })),
+              )
+            }),
+            Stream.flattenIterable,
           ),
         )
       }),
     )
 
   /**
-   * The parts a message the caller sends to `thread` gains: one quote per draft it does not carry already (a queued
-   * message took its drafts with it), in order. The drafts stay until the message is written (`sent`), so a send that
-   * fails keeps them.
+   * The parts a message the caller sends to `thread` gains: one quote per draft it lists and does not carry already (a
+   * queued message took its drafts with it), in order. Only a listed draft rides: a send from anywhere but the person's
+   * composer (an agent's `notre ops run messages.send` under the owner's identity) lists none and takes none. The drafts
+   * stay until the message is written (`sent`), so a send that fails keeps them.
    */
-  const quotesFor = Effect.fn('annotations attach')(function* (thread: string, carried: ReadonlyArray<Quote> = []) {
+  const quotesFor = Effect.fn('annotations attach')(function* (thread: string, listed: ReadonlyArray<string>, carried: ReadonlyArray<Quote> = []) {
+    if (listed.length === 0) return []
     const owner = yield* ownerOf(thread)
+    const wanted = new Set(listed)
     const left = [...carried]
     const annotations = (yield* store.list(owner)).filter(annotation => {
+      if (!wanted.has(annotation.id)) return false
       const at = left.findIndex(quote => carries(quote, annotation))
       if (at < 0) return true
       left.splice(at, 1)
@@ -273,6 +296,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     const message = yield* kernel
       .invoke(messagesSend, {
         thread: target.id,
+        annotations: drafts.map(draft => draft.id),
         parts: request.text === undefined || request.text.trim() === '' ? [] : [{ _tag: 'Text', text: request.text.trim() }],
       })
       .pipe(

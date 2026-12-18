@@ -1,23 +1,15 @@
 import { WireError } from '@notrecode/kernel/errors'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { ServerCalls, serverTarget } from './remote.ts'
-import { invokeServer } from './server-call.ts'
 import type { RemoteTarget } from './remote-flags.ts'
-import { type CliEnvironment, type CliRequirements, type CliRuntimeOptions, withCliRuntime, withCoreRuntime } from './runtime.ts'
+import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from './runtime.ts'
 
 import type { CallerShape as Caller } from '@notrecode/cli-plugin'
 export type { CallerShape as Caller } from '@notrecode/cli-plugin'
 
 const isWireError = Schema.is(WireError)
-
-/** The operation's own error when the wire carries it (`OperationFailed`), else the failure a command prints. */
-const typedFailure = <E>(operation: { readonly error?: Schema.Codec<E, unknown> }, error: WireError | CliFailure): CliFailure | E => {
-  if (!isWireError(error)) return error
-  if (error._tag !== 'OperationFailed' || operation.error === undefined) return cliErrors.renderCommandError(error)
-  return Option.getOrElse(Schema.decodeUnknownOption(Schema.toCodecJson(operation.error))(error.error), () => cliErrors.renderCommandError(error))
-}
 
 /** This process's kernel behind a `Caller`, for a command that can also run the same calls on a server. */
 export const callerOf = (kernel: KernelShape): Caller => ({
@@ -46,24 +38,16 @@ export const withCaller = <A, E = never>(
   profile: CliRuntimeOptions,
   use: (caller: Caller) => Effect.Effect<A, CliFailure | E, CliEnvironment>,
 ): Effect.Effect<A, CliFailure | E, CliRequirements> =>
-  target._tag === 'Remote'
-    ? withCoreRuntime(
-        () =>
-          Effect.flatMap(serverTarget({ url: target.url, server: target.server }), server =>
-            use({
-              remote: true,
-              invoke: (operation, input) => ServerCalls.rendered(server, operation, input),
-              invokeTyped: (operation, input) => ServerCalls.wire(server, operation, input).pipe(Effect.mapError(error => typedFailure(operation, error))),
-              invokeEncoded: (operationId, input) =>
-                invokeServer(server, { id: operationId, output: Schema.Unknown }, input, { renderError: cliErrors.renderWireError }).pipe(
-                  Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Json)(output)),
-                  Effect.mapError(cliErrors.renderError),
-                ),
-              stream: (operation, input) => ServerCalls.stream(server, operation, input),
-              streamEncoded: (operationId, input) => ServerCalls.streamEncoded(server, operationId, input),
-            }),
-          ),
-        // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
-        { pluginLoad: 'off', secrets: true },
-      )
-    : withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile)
+  // Imported on demand: a command that routes to a server through `onServer` imports this module and must load no runtime.
+  Effect.flatMap(
+    Effect.promise(() => import('./runtime.ts')),
+    runtime =>
+      target._tag === 'Remote'
+        ? runtime.withCoreRuntime(
+            ({ runtime: booted }) =>
+              Effect.flatMap(serverTarget({ url: target.url, server: target.server, config: booted.config }), server => use(ServerCalls.caller(server))),
+            // The paired token is a `secret:` reference: this profile resolves it, so it needs the store behind it.
+            { pluginLoad: 'off', secrets: true },
+          )
+        : runtime.withCliRuntime(({ kernel }) => use(callerOf(kernel)), profile),
+  )

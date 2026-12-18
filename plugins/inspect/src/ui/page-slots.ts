@@ -1,7 +1,8 @@
 import { css } from '@notrecode/design/css'
+import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Schema, Stream } from 'effect'
-import { dockRegion, inspectMode } from '../contracts.ts'
+import { Effect, Option, Schema } from 'effect'
+import { dockRegion } from '../contracts.ts'
 import type { SlotNode } from '../slot-tree.ts'
 
 /**
@@ -125,16 +126,24 @@ const ownerOf = (owners: Readonly<Record<string, string>>, target: { readonly re
   return target.itemId.startsWith('core:') ? 'shell' : (owners[target.itemId] ?? '?')
 }
 
-/** The mode as the plugin's config says, read again on every generation (a `config.set` swaps one in). */
-const modeChanges = Stream.unwrap(
-  KernelClient.use(client =>
-    Effect.succeed(
-      Stream.concat(Stream.make(0), client.generations).pipe(
-        Stream.mapEffect(() => client.invoke(inspectMode, {}).pipe(Effect.map(answer => answer.outlines))),
-      ),
-    ),
-  ),
-).pipe(Stream.catchCause(() => Stream.empty))
+/**
+ * Inspect mode is the page's own state, never the server's: entering and leaving it is a `CustomEvent` on `document`
+ * that every inspect island hears at once, so the mode flips while the host is busy (owner, 2026-12-18: the rail icon and
+ * Escape waited on a `config.set` round trip). The palette's Inspect UI rows send the same event (`PageEvent` run). Its
+ * last detail stays on `<html>` (`PageCommandRuns.pageEventAttribute`), so an island whose chunk loads after the event,
+ * as the picker does on a fresh page, starts in the mode the page is in.
+ */
+const modeEvent = 'notre:inspect-mode'
+const modeAttribute = PageCommandRuns.pageEventAttribute(modeEvent)
+const Mode = Schema.Struct({ on: Schema.Boolean })
+const decodeMode = Schema.decodeUnknownOption(Mode)
+const decodeKeptMode = Schema.decodeUnknownOption(Schema.fromJsonString(Mode))
+const modeOn = () => Option.match(decodeKeptMode(document.documentElement.getAttribute(modeAttribute)), { onNone: () => false, onSome: mode => mode.on })
+const publishMode = (on: boolean) =>
+  Effect.sync(() => {
+    document.documentElement.setAttribute(modeAttribute, JSON.stringify({ on }))
+    document.dispatchEvent(new CustomEvent(modeEvent, { detail: { on } }))
+  })
 
 const boxStyles = {
   box: css.class({
@@ -176,7 +185,10 @@ export class PageSlots {
   static readonly findTarget = findTarget
   static readonly readOwners = readOwners
   static readonly ownerOf = ownerOf
-  static readonly modeChanges = modeChanges
+  static readonly modeEvent = modeEvent
+  static readonly decodeMode = decodeMode
+  static readonly modeOn = modeOn
+  static readonly publishMode = publishMode
   static readonly boxStyles = boxStyles
   static readonly boxStyle = boxStyle
 }

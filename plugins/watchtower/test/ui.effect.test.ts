@@ -85,6 +85,7 @@ describe('the Watchtower panel', () => {
         plugin: 'watchtower',
         id: 'watchtower',
         title: 'Watchtower',
+        category: 'system',
         description: 'What competing harnesses shipped lately.',
         icon: 'eye',
         // Two panels are useful side by side (the gaps and the sources), each with its own scroll.

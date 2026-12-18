@@ -2,7 +2,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { browserPanel } from '@notrecode/agent-browser/ui-metadata'
 import { boardLauncher } from '@notrecode/backlog/ui-metadata'
 import { bestOfPanel } from '@notrecode/best-of/ui-metadata'
-import { subagentsPanel } from '@notrecode/delegation/ui-metadata'
 import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { dropsPanel } from '@notrecode/drop/ui-metadata'
 import { notificationsLauncher, pushSettingsSection } from '@notrecode/inbox/ui-metadata'
@@ -34,7 +33,6 @@ const againstContract = <Entry extends UiContribution>(entry: Entry): Entry => e
 /** The eight hand-written entries, by the plugin whose folder they point the shell at. */
 const entries = [
   ['best-of', bestOfPanel],
-  ['delegation', subagentsPanel],
   ['drop', dropsPanel],
   ['inbox', againstContract(pushSettingsSection)],
   ['leftovers', againstContract(leftoversPanel)],
@@ -90,7 +88,7 @@ describe('ui-metadata entries', () => {
   // Owner round 9: a view of one thread that does not say so opens from the palette and the new tab's launcher with no
   // thread, and draws only "open it for a thread". Declaring the param makes the palette fill the focused thread.
   it('declare threadId on the panels that show one thread, so they open on the focused thread', () => {
-    for (const entry of [subagentsPanel, pullRequestPanel, browserPanel]) assert.deepStrictEqual(entry.params, ['threadId'], entry.id)
+    for (const entry of [pullRequestPanel, browserPanel]) assert.deepStrictEqual(entry.params, ['threadId'], entry.id)
   })
 
   it('refuse a command on a panel kind and a command that is not a page command', () => {

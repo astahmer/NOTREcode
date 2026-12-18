@@ -336,7 +336,7 @@ export const runsRetry = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. `rePin: true` retries on the current plugins. Runs only when the user asked.',
+    'Retries a failed run: committed activities are skipped, the failed one runs again, a rejection that failed the run is asked again. It runs on the current plugins: a retry is a new attempt, so an update since the failure does not block it; `rePin: false` keeps the plugins the run was pinned to. Runs only when the user asked.',
   input: Schema.Struct({ runId: Schema.String, rePin }),
   output: RunSummary,
   error: RunError,
@@ -501,9 +501,12 @@ export const runsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Lifecycle and activity events of one run (or of all runs), oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
+    'Lifecycle and activity events of one run, of one thread’s runs and the runs they started, or of all runs, oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only the runs of this thread and the runs they started (its subagents); ignored when `runId` is given.',
+    }),
     after: Schema.optionalKey(Schema.Number),
     /** Without `after`: skip the journal's past and start with the next event. */
     fromNow: Schema.optionalKey(Schema.Boolean),

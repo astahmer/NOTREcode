@@ -98,6 +98,13 @@ const start = Effect.fn('keeper start')(function* (
   const command = yield* keeperCommand
   if (command === undefined) return yield* keeperFailure('this build cannot start a keeper process')
   const [program = '', ...args] = command
+  // A thread workspace deleted outside NOTREcode stays the thread's root (no silent fallback into the project checkout),
+  // so the spawn would fail with a bare NotFound and a Retry that can never succeed: name the folder and the recovery.
+  if (!(yield* fs.exists(spec.cwd).pipe(Effect.orElseSucceed(() => false))))
+    return yield* new ExternalAgentFailure({
+      message: `the folder this turn runs in is gone: ${spec.cwd}`,
+      hint: "If it was this thread's workspace, drop its record with workspaces.remove (force: true) so the next turn runs in the thread's project, or pick another folder for the thread (notre threads set-project).",
+    })
   const record = recordOf({ path, home: spec.home, runId: spec.runId })
   const spool = spoolOf({ path, home: spec.home, runId: spec.runId })
   yield* fs.remove(record).pipe(Effect.ignore)

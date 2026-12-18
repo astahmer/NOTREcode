@@ -1286,8 +1286,32 @@ const styles = {
     paneCompact: { paddingInline: 2 },
     phone: { paddingInline: 1.5 },
   }),
-  crumb: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, color: 'fg-muted', whiteSpace: 'nowrap' }),
-  position: css.class({ marginLeft: 1, color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  // The breadcrumb gives way first: its id is cut with an ellipsis, never drawn on under the counter beside it.
+  crumb: css.class({
+    display: 'inline-flex',
+    flex: '0 1 auto',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    overflow: 'hidden',
+    color: 'fg-muted',
+    whiteSpace: 'nowrap',
+    phone: { flex: '1 1 auto' },
+  }),
+  crumbId: css.class({
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    color: 'fg-subtle',
+    whiteSpace: 'nowrap',
+  }),
+  position: css.class({ flex: 'none', marginLeft: 1, color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  // A phone's sheet head is two lines: the breadcrumb and the counter, then the steps and the actions, each at its full
+  // size (at 390 px one line left the counter over the breadcrumb and cut Start agent to "tart agen").
+  headBreak: css.class({ display: 'none', phone: { display: 'block', flexBasis: '100%', height: 0 } }),
+  headAction: css.class({ flex: 'none' }),
   flipped: css.class({ transform: 'rotate(180deg)' }),
   sheetHead: css.class({
     position: 'sticky',
@@ -1304,7 +1328,7 @@ const styles = {
     borderBottomColor: 'border',
     color: 'fg-subtle',
     fontSize: 'xs',
-    phone: { paddingInline: 1.5 },
+    phone: { flexWrap: 'wrap', columnGap: 0.5, rowGap: 0, paddingInline: 1.5, paddingTop: 1 },
   }),
   sheetBody: css.class({ display: 'flex', flexDirection: 'column' }),
   /** The item's own title, wrapped rather than clipped: a long name never pans the board sideways. */
@@ -2789,15 +2813,31 @@ const sheet = ({ h, model }: Board) => {
     .children(
       h.div.class(styles.sheetHead).children(
         // Linear's breadcrumb and its ↑ ↓ through the view's issues (`k` and `j` do the same from the keyboard).
-        h.span.class(styles.crumb).children('Backlog', h.span.attr('aria-hidden', 'true').children('›'), h.span.class(styles.cardId).children(`b:${item.id}`)),
-        ...(item.external === null ? [] : [h.span.class(styles.cardId).children(`· ${item.external.key}`)]),
-        ...(index === -1 ? [] : [h.span.class(styles.position).children(`${index + 1} / ${order.length}`), stepButton(-1), stepButton(1)]),
+        h.span
+          .attr('data-part', 'sheet-crumb')
+          .class(styles.crumb)
+          .children(
+            'Backlog',
+            h.span.attr('aria-hidden', 'true').children('›'),
+            h.span.class(styles.crumbId).children(`b:${item.id}`),
+            ...(item.external === null ? [] : [h.span.class(styles.crumbId).children(`· ${item.external.key}`)]),
+          ),
+        ...(index === -1
+          ? []
+          : [
+              h.span
+                .attr('data-part', 'sheet-position')
+                .class(styles.position)
+                .children(`${index + 1} / ${order.length}`),
+            ]),
+        h.span.class(styles.headBreak).attr('aria-hidden', 'true').children(),
+        ...(index === -1 ? [] : [stepButton(-1), stepButton(1)]),
         h.span.class(styles.spacer).children(),
         ...(startable
           ? [
               Button(h, { props: { type: 'button', disabled: model.busy || model.starting === item.id }, onPress: BacklogMessage.Started({ id: item.id }) })
                 .attr('id', 'backlog-start')
-                .class(buttonClasses.primarySm)
+                .class(classes(buttonClasses.primarySm, styles.headAction))
                 .children('Start agent'),
             ]
           : []),

@@ -1,10 +1,22 @@
-import { Caller, CliSettings, cliKernel, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
+import {
+  Caller,
+  type CliPreparation,
+  CliSettings,
+  cliKernel,
+  defineCliCommand,
+  failure,
+  LiveServe,
+  Output,
+  projectPath,
+  render,
+  type ServeConnection,
+} from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { titleProcess } from '@notrecode/host'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Config, Deferred, Effect, Layer, Option, Schema } from 'effect'
-import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Config, Deferred, Effect, Layer, Option, Redacted, Schema, Stdio, Stream } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ToolCatalog } from '../catalog.ts'
 import { mcpServersAdd, mcpServersLogin, mcpServersLoginComplete, type ServerConfig, toolsIds } from '../contracts.ts'
 
@@ -24,10 +36,75 @@ const warnUnmatchedExposes = Effect.fn('warn unmatched exposes')(function* (kern
       yield* out.status(`warning: --expose ${pattern} matches no loaded tool; use notre ops list to check the id.`)
 })
 
+/** The NOTRE_THREAD_ID an agent CLI's turn (agent-runtimes) spawns this server with, like every shell command of a turn. */
+const turnThread = Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
 /**
- * `notre mcp serve`: the harness as an MCP server on stdin/stdout. Every capability boots (exposed tools may come from any
- * of them) — the manifest row omits `capabilities` — and plugin files load as configured; stdout carries only MCP
- * messages, diagnostics go to stderr. The client spawned this process, so its calls run on this process's kernel.
+ * The running `notre serve` this command pipes its client to, and how to find it again after it moved. `undefined` while
+ * the serve that holds the home restarts and answers nowhere yet.
+ */
+interface Forwarding {
+  readonly connection: ServeConnection | undefined
+  readonly reconnect: Effect.Effect<Option.Option<ServeConnection>>
+}
+
+const forward = Effect.fn('mcp serve forward')(function* (options: {
+  readonly forwarding: Forwarding
+  readonly include: ReadonlyArray<string>
+  readonly exclude: ReadonlyArray<string>
+}) {
+  const stdio = yield* Stdio.Stdio
+  const project = yield* projectPath
+  const thread = yield* turnThread
+  const { forwardStdio, httpPost } = yield* Effect.promise(() => import('../forward.ts'))
+  const client = yield* HttpClient.HttpClient
+  return yield* forwardStdio({
+    connection: options.forwarding.connection,
+    reconnect: options.forwarding.reconnect,
+    wait: '60 seconds',
+    claim: {
+      scope: Option.match(thread, { onNone: () => ({ project }), onSome: id => ({ project, thread: id }) }),
+      ...(options.include.length === 0 ? {} : { include: options.include }),
+      ...(options.exclude.length === 0 ? {} : { exclude: options.exclude }),
+    },
+    post: httpPost(client),
+    input: stdio.stdin.pipe(Stream.decodeText(), Stream.splitLines),
+    output: stdio.stdout(),
+  })
+}, Effect.provide(FetchHttpClient.layer))
+
+/**
+ * How the serve answers MCP on `/mcp` with this token. A serve that predates the endpoint or has it off
+ * (`mcp.http.enabled: false`) answers 404 or 405, one that refuses the token 401 or 403 (`refuses`); a serve that is
+ * restarting fails the request or answers 5xx (`silent`). The probe carries no `initialize`, so it opens no session.
+ */
+const notServing = new Set([401, 403, 404, 405])
+
+const mcpAnswer = Effect.fn('mcp serve probe')(
+  function* (connection: ServeConnection) {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(
+      HttpClientRequest.post(`${connection.url}/mcp`).pipe(
+        HttpClientRequest.setHeaders({ authorization: `Bearer ${Redacted.value(connection.token)}`, accept: 'application/json, text/event-stream' }),
+        HttpClientRequest.bodyText('{}', 'application/json'),
+      ),
+    )
+
+    if (notServing.has(response.status)) return 'refuses' as const
+    return response.status < 500 ? ('serves' as const) : ('silent' as const)
+  },
+  Effect.orElseSucceed(() => 'silent' as const),
+  Effect.provide(FetchHttpClient.layer),
+)
+
+/**
+ * `notre mcp serve`: the harness as an MCP server on stdin/stdout. While a `notre serve` holds this home, the command
+ * boots nothing: it pipes its client to that server's MCP endpoint, whose kernel runs every call, so a turn's tool call
+ * never drives a second copy of the thread here — a second kernel would start its own keeper for a warm session the
+ * serve already keeps — and a child older than the server runs the server's code. A child born while that serve
+ * restarts waits for it on its first message. Only a home no serve holds boots every capability here (exposed tools
+ * may come from any of them) — the manifest row omits `capabilities` — and plugin files load as configured. Stdout
+ * carries only MCP messages, diagnostics go to stderr.
  */
 export const serve = defineCliCommand({
   args: Schema.Struct({}),
@@ -35,29 +112,48 @@ export const serve = defineCliCommand({
     expose: repeated('Also serve this operation id or prefix.*; plugins mark the rest.'),
     exclude: repeated('Never serve this operation id or prefix.*.'),
   }),
-  prepare: () => Effect.succeed({ pluginLoad: 'config' as const, value: undefined }),
-  run: ({ flags }) =>
-    Effect.flatMap(cliKernel, services =>
-      Effect.gen(function* () {
-        // The long-lived half of `notre mcp`: an editor's process list shows which server it started.
-        titleProcess('notre mcp serve')
-        const expose = flags.expose ?? []
-        if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
-        const mcp = yield* Effect.promise(() => import('../index.ts'))
-        // An agent CLI's turn (agent-runtimes) spawns this server with its thread in NOTRE_THREAD_ID, like every shell
-        // command of a turn: its calls then run in that thread, under the thread's own approval mode and settings.
-        const thread = yield* Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-        return yield* Layer.launch(
-          mcp.layerStdio({
-            kernel: services.kernel,
-            onBehalfOf: services.participant,
-            scope: Option.match(thread, { onNone: () => ({ project: services.project }), onSome: id => ({ project: services.project, thread: id }) }),
-            ...(expose.length === 0 ? {} : { include: expose }),
-            ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
-          }),
+  prepare: () =>
+    Effect.gen(function* () {
+      const live = yield* LiveServe
+      const found = yield* live.connection
+      const answer = Option.isSome(found) ? yield* mcpAnswer(found.value) : ('silent' as const)
+      const forwarding = (connection: ServeConnection | undefined): CliPreparation<Forwarding | undefined> => ({
+        boot: 'none',
+        value: { connection, reconnect: live.connection },
+      })
+      if (Option.isSome(found) && answer === 'serves') return forwarding(found.value)
+      if (answer === 'refuses' && Option.isSome(found))
+        return yield* failure(
+          `notre serve at ${found.value.url} answers no MCP here, and a second kernel beside it would drive its threads twice`,
+          'Run notre serve --restart, or notre config set mcp.http.enabled true if it is off.',
+          'server_unreachable',
         )
-      }),
-    ),
+      if (yield* live.held) return forwarding(undefined)
+      const ownKernel: CliPreparation<Forwarding | undefined> = { pluginLoad: 'config', value: undefined }
+
+      return ownKernel
+    }),
+  run: ({ flags, prepared }) =>
+    Effect.gen(function* () {
+      // The long-lived half of `notre mcp`: an editor's process list shows which server it started.
+      titleProcess('notre mcp serve')
+      const expose = flags.expose ?? []
+      if (prepared !== undefined) return yield* forward({ forwarding: prepared, include: expose, exclude: flags.exclude ?? [] })
+      const services = yield* cliKernel
+      if (expose.length > 0) yield* warnUnmatchedExposes(services.kernel, expose)
+      const mcp = yield* Effect.promise(() => import('../index.ts'))
+      // Its calls then run in the turn's thread, under the thread's own approval mode and settings.
+      const thread = yield* turnThread
+      return yield* Layer.launch(
+        mcp.layerStdio({
+          kernel: services.kernel,
+          onBehalfOf: services.participant,
+          scope: Option.match(thread, { onNone: () => ({ project: services.project }), onSome: id => ({ project: services.project, thread: id }) }),
+          ...(expose.length === 0 ? {} : { include: expose }),
+          ...(flags.exclude === undefined || flags.exclude.length === 0 ? {} : { exclude: flags.exclude }),
+        }),
+      )
+    }),
 })
 
 const pairs = (values: ReadonlyArray<string>, flag: string) =>

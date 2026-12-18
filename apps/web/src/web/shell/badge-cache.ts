@@ -1,6 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import type { BadgeCount } from '@notrecode/docklayout/ui/view'
 import { Effect, Schema } from 'effect'
+import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 
 /**
@@ -9,7 +10,7 @@ import { deviceStore } from '@notrecode/web-plugin/device-store'
  * each live answer replaces its own; a kind that answers 0 drops its pill as before.
  */
 
-export const BadgeCounts = Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, tone: Schema.Literals(['accent', 'danger']) }))
+export const BadgeCounts = Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, tone: PanelBadgeTone }))
 
 const store = deviceStore('notrecode.panel-badges', BadgeCounts, {})
 

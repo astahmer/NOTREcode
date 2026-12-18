@@ -2,6 +2,7 @@ import type { Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema, type Types } from 'effect'
 import type { BuiltinManifest, BuiltinPlugin, BuiltinProfile, BuiltinServe, RuntimeServices } from './builtins.ts'
 import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
+import type { ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 
 type BuiltinOptions<A> = {
   readonly id: string
@@ -16,6 +17,7 @@ type BuiltinOptions<A> = {
   readonly profiles?: ReadonlyArray<BuiltinProfile>
   readonly serves?: ReadonlyArray<BuiltinServe>
   readonly exposes?: ReadonlyArray<string>
+  readonly notificationKinds?: () => Promise<ReadonlyArray<ProducedNotificationKind>>
 } & (
   | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
   /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
@@ -98,6 +100,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
   if (options.profiles !== undefined) entry.profiles = options.profiles
   if (options.serves !== undefined) entry.serves = options.serves
   if (options.exposes !== undefined) entry.exposes = options.exposes
+  if (options.notificationKinds !== undefined) entry.notificationKinds = options.notificationKinds
 
   return entry
 }

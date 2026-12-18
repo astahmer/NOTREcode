@@ -11,8 +11,9 @@ export const operationsPanel = {
   plugin: 'compositions',
   id: 'compositions.operations',
   title: 'Operations',
+  category: 'work',
   description: 'Every operation, what implements it and contributes to it.',
-  icon: 'plan',
+  icon: 'bolt',
   multiple: false,
   /** `operation`: the one the panel opens on, filtered to it with its plan open (an operation chip, `page.compositions.operation`). */
   params: ['operation'],
@@ -58,8 +59,9 @@ export const compositionsPanel = {
   plugin: 'compositions',
   id: 'compositions',
   title: 'Compositions',
+  category: 'work',
   description: 'Proposed changes to how operations compose, and every version.',
-  icon: 'plan',
+  icon: 'compose',
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/compositions/ui/compositions' },
 } satisfies UiContribution

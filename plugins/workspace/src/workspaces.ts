@@ -201,8 +201,13 @@ export const workspaceContributions = ({
   // An unreadable folder is treated as missing: the recovery is the same (`workspaces.remove` with `force: true`).
   const directoryExists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false))
 
+  // A folder that lost its checkout (deleted, then recreated by a tool writing scratch files into it) is as gone as a
+  // missing one: every VCS call inside it fails with "no repo here".
+  const checkoutExists = (workspace: Workspace) =>
+    workspace.vcs === 'multi' ? directoryExists(workspace.path) : directoryExists(path.join(workspace.path, workspace.vcs === 'jj' ? '.jj' : '.git'))
+
   const requireDirectory = (workspace: Workspace) =>
-    Effect.flatMap(directoryExists(workspace.path), exists => (exists ? Effect.void : Effect.fail(missingDirectory(workspace))))
+    Effect.flatMap(checkoutExists(workspace), exists => (exists ? Effect.void : Effect.fail(missingDirectory(workspace))))
 
   const resolve = (project: string): Effect.Effect<ResolvedProject, WorkspaceProjectNotFound> => resolveProject({ fs, path }, project)
 
@@ -1695,7 +1700,8 @@ export const workspaceContributions = ({
       run: input =>
         Effect.gen(function* () {
           const workspace = yield* load(input.thread)
-          const exists = yield* directoryExists(workspace.path)
+          const present = yield* directoryExists(workspace.path)
+          const exists = present && (yield* checkoutExists(workspace))
           if (!exists && input.force !== true) return yield* Effect.fail(missingDirectory(workspace))
           if (exists && input.force !== true) {
             const pending = yield* pendingRevisions(workspace)
@@ -1730,7 +1736,7 @@ export const workspaceContributions = ({
                 )
             }
           }
-          if (exists) yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(workspace.path)))
+          if (present) yield* fs.remove(workspace.path, { recursive: true, force: true }).pipe(Effect.mapError(ioFailure(workspace.path)))
           yield* store.remove(workspace.thread)
           // The slot goes with the workspace: the next one of this project may reuse it.
           yield* recipes.remove(workspace.thread)

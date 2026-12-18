@@ -1,4 +1,3 @@
 $ notre page call page.state --remote --pairing <pairing> (after Revoke WebMCP)
-[00:15:11.964] WARN (#53): project triggers in <home>/dev/maocode-threads/agent-x-webmcp-1/.notrecode are not loaded: the project is not trusted (notre trust grant)
 error: This tab pairing is missing, revoked, expired or from an earlier kernel generation.
 hint: In the intended browser tab, click Pair WebMCP and use its exact pairing id from a session with the same identity and grant.

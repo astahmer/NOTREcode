@@ -18,7 +18,7 @@ import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
-import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure } from '@notrecode/runtime-contracts/serve-restart'
+import { serveRestart, type ServeRestarted, ServeRestartFailed, serveRestartFailure, ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
 import { RestartFailures } from './restart-failure.ts'
 import { entries as catalogRows } from './runtime-exposures.ts'
 import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
@@ -41,6 +41,8 @@ export const RuntimeInfo = Schema.Struct({
   /** Milliseconds from loading config to a ready kernel with storage, plugins and recovery started. `null` while booting. */
   bootMillis: Schema.NullOr(Schema.Number),
   server: Schema.NullOr(Schema.Struct({ url: Schema.String, wsUrl: Schema.String })),
+  /** How long the server has served and the updates it took in since its cold start; `null` in a process that serves nothing. */
+  uptime: Schema.NullOr(ServerUptime),
   /** Settings saved since boot that this process keeps at their old value until it restarts (`dataDir`, `sqlite`, …). */
   pendingRestart: Schema.Array(PendingRestart),
 })
@@ -51,7 +53,7 @@ export const runtimeInfo = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address and settings waiting for a restart.',
+    'Describes the running installation: profile, home, project, the participant local calls run as, database file, plugin sources, enabled built-ins, approval mode, project trust, boot time, server address, server uptime with the restarts and hot reloads since its cold start, and settings waiting for a restart.',
   input: Schema.Struct({}),
   output: RuntimeInfo,
 })

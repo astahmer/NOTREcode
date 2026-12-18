@@ -18,7 +18,7 @@ import {
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { foldDashboard } from './usage-dashboard.ts'
-import { threadMeter, usageCommand, usagePanel, usageSettingsSection } from './ui-metadata.ts'
+import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
 /** The most turns one thread's meter counts: `runs.list`'s own ceiling. */
@@ -411,7 +411,7 @@ export const usagePlugin = definePlugin({
           }
         }),
       }),
-      contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsSection, threadMeter, usageCommand] }),
+      contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsLink, threadMeter, usageCommand] }),
     ]
   }),
 })

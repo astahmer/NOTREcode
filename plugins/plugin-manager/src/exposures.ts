@@ -15,6 +15,7 @@ export const installationUpdatesRender: RenderSpec = {
     { each: 'incoming', lines: ['  {short} {subject|brief:72} — {author} · {at|ago}'] },
     { when: '{blocked|present:x}', lines: ['{blocked}'] },
     { when: '{canApply|yes:x}', lines: ['`notre installation update --confirm` brings the checkout onto them.'] },
+    { when: '{restart|unless:0}', lines: ['{restart} revision(s) in the checkout this server does not run yet: `notre serve --restart` runs them.'] },
   ],
 }
 

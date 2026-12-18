@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
 import { contributeUi, UiContribution, uiContextCards } from '../src/ui.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
@@ -541,7 +541,7 @@ describe('reading the context cards', () => {
 
   // Live clock: the budget is the input's, so the read answers within it instead of waiting on the hung card. Owner
   // 2026-12-16: a slow query keeps its card with a quiet marker, so the card set never changes with load.
-  it.live('keeps a card whose query never answers, marked Could not read now, so the card set stays the same', () =>
+  it.live('keeps a card whose query never answers, marked unread with no words, so the card set stays the same', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
       const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 50 })
@@ -551,7 +551,7 @@ describe('reading the context cards', () => {
           ['demo.plan', 'Step 2 of 3', false],
           ['demo.where', 't9', false],
           // Marked, so a client keeps the card's last view instead of a header that contradicts its own body.
-          ['demo-hang.hang', 'Could not read now', true],
+          ['demo-hang.hang', null, true],
         ],
       )
     }).pipe(Effect.scoped),
@@ -567,5 +567,25 @@ describe('reading the context cards', () => {
         'the cards that answered are drawn, and the one that died is left out',
       )
     }).pipe(Effect.scoped),
+  )
+})
+
+describe('ContextCards.changes', () => {
+  // Owner 2026-12-17 (follow-up c): a draft annotation added shows its card at once, not on the column's 30 s timer.
+  it.effect("emits a card's id on each event of its declared watch, with the card's own query input", () =>
+    Effect.gen(function* () {
+      const watched = { ...checks, id: 'watched', query: { operation: 'checks.done', input: { threadId: '{threadId}' }, watch: 'checks.watch' } }
+      const inputs: Array<Schema.Json> = []
+      const events = yield* ContextCards.changes(
+        (operation, input) => {
+          inputs.push(input)
+          return operation === 'checks.watch' ? Stream.make(1, 2) : Stream.fail('no such watch')
+        },
+        [checks, watched, { ...watched, id: 'broken', query: { ...watched.query, watch: 'gone.watch' } }],
+        't1',
+      ).pipe(Stream.runCollect)
+      assert.deepStrictEqual(events, [{ card: 'project-checks.watched' }, { card: 'project-checks.watched' }])
+      assert.deepStrictEqual(inputs, [{ threadId: 't1' }, { threadId: 't1' }])
+    }),
   )
 })

@@ -474,6 +474,39 @@ describe.concurrent('durable runs across in-process restarts', () => {
       assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
     }).pipe(Effect.provide(platform)),
   )
+
+  it.live('runs.retry after an update runs the failed run on the current plugins unless rePin is false', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const broken = definePlugin({
+        id: 'broken',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(fixtureAppend).around({ name: 'broken', wrap: next => input => (input.line === 'B' ? Effect.die('disk full') : next(input)) }),
+        ]),
+      })
+      const failed = yield* restart({ db, plugins: [broken], use: session => session.kernel.invoke(runsStart, lines(file, 'A', 'B')) })
+      assert.strictEqual(failed.state, 'failed')
+
+      const pinned = yield* restart({ db, version: '2.0.0', use: session => Effect.flip(session.kernel.invoke(runsRetry, { runId: 'run-1', rePin: false })) })
+      assert.strictEqual(pinned._tag, 'PlanDrift', 'rePin: false keeps the pinned plugins')
+
+      const retried = yield* restart({
+        db,
+        version: '2.0.0',
+        use: session =>
+          Effect.gen(function* () {
+            const run = yield* session.kernel.invoke(runsRetry, { runId: 'run-1' })
+            const detail = yield* session.kernel.invoke(runsGet, { runId: 'run-1' })
+
+            return { state: run.state, plugins: detail.pin.plugins }
+          }),
+      })
+      assert.strictEqual(retried.state, 'completed')
+      assert.include(retried.plugins, 'fixture-lines@2.0.0')
+      assert.deepStrictEqual(yield* fileLines(file), ['run-1/line:A\tA', 'run-1/line:B\tB'])
+    }).pipe(Effect.provide(platform)),
+  )
 })
 
 describe.concurrent('runs operations', () => {
@@ -511,6 +544,39 @@ describe.concurrent('runs operations', () => {
             assert.deepStrictEqual(
               rest.map(entry => entry.cursor),
               events.slice(4, 7).map(entry => entry.cursor),
+            )
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a thread watch carries its runs and the runs they started, never another thread’s', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      yield* restart({
+        db,
+        use: session =>
+          Effect.gen(function* () {
+            const start = (runId: string, threadId: string, parentRunId?: string) =>
+              session.kernel.invoke(runsStart, {
+                kind: 'fixture.lines',
+                input: { path: file, lines: [runId] },
+                runId,
+                threadId,
+                ...(parentRunId === undefined ? {} : { parentRunId }),
+              })
+            yield* start('run-mine', 'thread-mine')
+            yield* start('run-other', 'thread-other')
+            yield* start('run-subagent', 'thread-subagent', 'run-mine')
+            const events = yield* Stream.runCollect(session.kernel.stream(runsWatch, { threadId: 'thread-mine' }).pipe(Stream.take(10)))
+            assert.deepStrictEqual([...new Set(events.map(entry => entry.runId))], ['run-mine', 'run-subagent'])
+            const after = events.at(-1)?.cursor ?? 0
+            const live = yield* Effect.forkChild(Stream.runCollect(session.kernel.stream(runsWatch, { threadId: 'thread-mine', after }).pipe(Stream.take(1))))
+            yield* start('run-other-2', 'thread-other')
+            yield* start('run-mine-2', 'thread-mine')
+            assert.deepStrictEqual(
+              (yield* Fiber.join(live)).map(entry => entry.runId),
+              ['run-mine-2'],
             )
           }),
       })

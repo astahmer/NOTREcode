@@ -1,22 +1,23 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
-import { messagesWatch } from '@notrecode/threads/contracts'
+import { wallSeconds } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, inlineError } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { delegationThreadSubagents, ThreadSubagent } from '../contracts.ts'
 import { SubagentList } from './subagent-list.ts'
+import { threadChanges } from './thread-changes.ts'
 
 /**
  * The Subagents card's body in the thread's context column (`context.card:delegation.subagents`, owner 2026-12-16):
- * the same rows the composer's expanded list draws (`subagent-list.ts`) — each active subagent with its live step,
- * model and elapsed time, and its own ↗ to open it — plus the finished count from `delegation.threadSubagents`. The
- * card's header carries the running and finished counts; the body lists what runs now, or the finished count alone
- * once nothing runs. Re-read when the coordinator's thread gains a message, every 2 s while one runs (every 15 s
+ * the same rows the composer's expanded list draws (`subagent-list.ts`) — each subagent with its live step or outcome,
+ * model and elapsed time, and its own ↗ to open it — from `delegation.threadSubagents`: the running ones first, then the
+ * recent settled ones (owner 2026-12-17: "25 subagents finished" alone said nothing). The thread list's window caps it:
+ * `web.subagentsShown` rows, then Show more for `web.subagentsMore` more. The card's header carries the counts. Re-read when the coordinator's thread gains a message, every 2 s while one runs (every 15 s
  * otherwise) and on a live wall-second tick while one runs. Each thread's last answer is kept for the page's life: the
  * card mounts again with every tab switch, and draws that answer at once while it reads again (owner 2026-12-17).
  */
@@ -39,6 +40,9 @@ export const SubagentsCardMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Refresh: {},
   Ticked: { now: Schema.Number },
+  /** The page's subagent window settings, now and after each change. */
+  Windowed: { shown: Schema.Number, more: Schema.Number },
+  ShowMore: {},
   OpenedThread: { threadId: Schema.String },
   RevealedCall: { callId: Schema.String },
 })
@@ -102,19 +106,39 @@ export class LoadCard extends Command.Service<LoadCard>()('subagents-card/Load',
   )
 }
 
-const watchThread = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-    Stream.map(() => SubagentsCardMessage.Refresh()),
-    Stream.catchCause(() => Stream.empty),
-  )
+const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
 
-const fastPolls = Stream.tick('2 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
-const slowPolls = Stream.tick('15 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
+/** A subagent no run journals and no message of the thread announces still settles within this. */
+const polls = Stream.tick('15 seconds').pipe(Stream.map(() => SubagentsCardMessage.Refresh()))
 const ticks = wallSeconds.pipe(Stream.map(now => SubagentsCardMessage.Ticked({ now })))
+
+/** The thread list's subagent window (`web.subagentsShown`, `web.subagentsMore`), so both lists cap alike. */
+const isWindowSize = Schema.is(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })))
+const defaultShown = 8
+const defaultMore = 20
+const subagentWindow = Stream.suspend(() => pageSettings.of().follow(['web.subagentsShown', 'web.subagentsMore'])).pipe(
+  Stream.map(([shown, more]) =>
+    SubagentsCardMessage.Windowed({ shown: isWindowSize(shown) ? shown : defaultShown, more: isWindowSize(more) ? more : defaultMore }),
+  ),
+)
 
 const styles = {
   card: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
-  finished: css.class({ margin: 0, paddingInline: 1, color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  more: css.class({
+    alignSelf: 'flex-start',
+    marginLeft: 1,
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  }),
 }
 
 const Model = Schema.Struct({
@@ -125,12 +149,20 @@ const Model = Schema.Struct({
   error: Schema.String,
   /** A read answered on this mount: a kept answer recalled after it is older and changes nothing. */
   read: Schema.Boolean,
+  /** The window's first rows and each Show more's (`web.subagentsShown`, `web.subagentsMore`), and the presses so far. */
+  shown: Schema.Number,
+  more: Schema.Number,
+  pressed: Schema.Number,
 })
 
 const Def = Html.component({ name: 'SubagentsCard', model: Model, message: SubagentsCardMessage, events: IslandEvents })
 
 export const SubagentsCardNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', rows: [], finished: 0, now: 0, error: '', read: false }).run(RecallCard.make(), LoadCard.make()),
+  init: $ =>
+    $.set({ threadId: '', rows: [], finished: 0, now: 0, error: '', read: false, shown: defaultShown, more: defaultMore, pressed: 0 }).run(
+      RecallCard.make(),
+      LoadCard.make(),
+    ),
   update: {
     Loaded: ($, { threadId, rows, finished, now }) => $.evolve({ threadId, rows: [...rows], finished, now, error: '', read: true }),
     Recalled: ($, { threadId, rows, finished, now }) => ($.model.read ? $ : $.evolve({ threadId, rows: [...rows], finished, now })),
@@ -138,6 +170,8 @@ export const SubagentsCardNoDeps = Def.make({
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => $.run(LoadCard.make()),
     Ticked: ($, { now }) => $.evolve({ now }),
+    Windowed: ($, { shown, more }) => $.evolve({ shown, more }),
+    ShowMore: $ => $.evolve({ pressed: $.model.pressed + 1 }),
     OpenedThread: ($, { threadId }) => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
     RevealedCall: ($, { callId }) => $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId } })),
   },
@@ -145,12 +179,14 @@ export const SubagentsCardNoDeps = Def.make({
     const running = model.rows.some(row => row.mark === 'running')
     return [
       model.threadId === '' ? false : Subscription.make('thread', model.threadId, watchThread),
-      running ? Subscription.make('poll', 'fast', () => fastPolls) : Subscription.make('poll', 'slow', () => slowPolls),
+      Subscription.make('poll', polls),
       running ? Subscription.make('tick', 'clock', () => ticks) : false,
+      Subscription.make('window', 'settings', () => subagentWindow),
     ]
   },
   view: (h, model) => {
     const active = model.rows.filter(row => row.mark === 'running')
+    const drawn = model.shown + model.pressed * model.more
     const onOpen = (row: ThreadSubagent) =>
       row.threadId !== null
         ? SubagentsCardMessage.OpenedThread({ threadId: row.threadId })
@@ -164,13 +200,14 @@ export const SubagentsCardNoDeps = Def.make({
       .attr('data-subagents-finished', String(model.finished))
       .children(
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
-        active.length > 0 && SubagentList(h, { rows: active, now: model.now, onOpen, label: 'Active subagents', stacked: true }),
-        active.length === 0 &&
-          model.finished > 0 &&
-          h.p
-            .class(classes(styles.finished))
-            .attr('data-part', 'subagents-finished-count')
-            .children(`${TextKit.plural({ count: model.finished, one: 'subagent' })} finished`),
+        model.rows.length > 0 && SubagentList(h, { rows: model.rows.slice(0, drawn), now: model.now, onOpen, label: 'Subagents', stacked: true }),
+        model.rows.length > drawn &&
+          h.button
+            .attr('type', 'button')
+            .class(classes(styles.more, phoneTargets))
+            .attr('data-part', 'subagents-more')
+            .on('click', SubagentsCardMessage.ShowMore())
+            .children('Show more'),
       )
   },
 })

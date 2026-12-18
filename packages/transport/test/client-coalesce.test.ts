@@ -225,5 +225,20 @@ describe('the client merges identical calls in flight', () => {
         yield* Fiber.interrupt(second)
       }),
     )
+
+    it.effect('a read by id that asks to be remembered is drawn again from memory, a write included, while it reads again', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'a' }), undefined)
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
+        yield* t.client.invokeById('coalesce.read', { key: 'b' }, { readOnly: true })
+        yield* t.client.invoke(write, { key: 'a' })
+        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'a' }), 'value of a')
+        assert.strictEqual(t.client.remembered?.('coalesce.read', { key: 'b' }), undefined, 'a read that did not ask is not kept')
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'remembering never stands in for the read')
+      }),
+    )
   })
 })

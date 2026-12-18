@@ -28,7 +28,8 @@ export interface OpenableView {
     readonly operation: string
     readonly input?: Readonly<Record<string, Schema.Json>>
     readonly field?: string
-    readonly tone?: 'accent' | 'danger'
+    readonly tone?: 'accent' | 'danger' | 'success'
+    readonly otherwise?: { readonly field: string; readonly tone: 'accent' | 'danger' | 'success' }
   }
 }
 

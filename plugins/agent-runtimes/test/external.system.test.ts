@@ -1,13 +1,13 @@
 import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsGet, agentSteer, agentsList, isAgentProgress } from '@notrecode/agent-loop'
 import { agentQueueList } from '@notrecode/agent-loop/queue'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { usageThread } from '@notrecode/observability/usage'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } from '@notrecode/runs'
+import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { interruptPartKind, messagesSend, messagesWatch, type Message, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
@@ -64,6 +64,31 @@ const refusedFirstStart = (kind: string) => {
   })
 }
 
+/** Refuses every `runs.start` while `draining.on` holds, as the drain gate of a handed-off `notre serve` does. */
+const drainGate = (draining: { on: boolean }) =>
+  definePlugin({
+    id: 'test-drain-gate',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(runsStart).admit({
+        name: 'handed-off',
+        guard: () => Effect.succeed(draining.on ? Verdict.deny('this server handed its port to a successor and starts no new run') : Verdict.allow),
+      }),
+    ]),
+  })
+
+/** The thread's turns of this kind once `count` of them exist and every one settled. */
+const settledTurns = (threadId: string, count: number) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(runsList, { threadId, kind: claudeTurnKind, limit: 10 }).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced('100 millis'),
+        until: runs => runs.length >= count && runs.every(run => ['completed', 'failed', 'cancelled'].includes(run.state)),
+      }),
+      Effect.timeout('20 seconds'),
+    ),
+  )
+
 /**
  * Whether the hang CLI said it is awake. A watch subscribes after the run starts, so a message the CLI already wrote
  * arrives in its snapshot, not as a delta: a case reads both.
@@ -93,6 +118,30 @@ describe.concurrent('external agent runtimes', () => {
           assert.isTrue(followUp._tag === 'Some')
           const text = textOf(yield* messagesOf(threadId))
           assert.include(text, 'prompt:and a follow-up resume:sess-1', 'the steering message is the next turn, resuming the CLI session')
+        }),
+      ),
+    spawns(2),
+  )
+
+  live(
+    'mail to an idle claude-code thread starts the turn that answers it, resuming the CLI session',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('first task')
+          yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+          // agents.send by id: this package does not depend on agent-mail, which the runtime loads as a built-in.
+          const sent = Schema.decodeUnknownSync(Schema.Struct({ runId: Schema.NullOr(Schema.String) }))(
+            yield* kernel.invokeEncoded('agents.send', { to: `thread:${threadId}`, body: 'a mailed task' }),
+          )
+          if (sent.runId === null) return yield* Effect.die('the mail started no turn')
+          const answered = yield* kernel.stream(runsWatch, { runId: sent.runId }).pipe(
+            Stream.filter(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'completed'),
+            Stream.runHead,
+          )
+          assert.isTrue(answered._tag === 'Some')
+          assert.match(textOf(yield* messagesOf(threadId)), /prompt:Message [^]*a mailed task[^]*resume:sess-1/u)
         }),
       ),
     spawns(2),
@@ -677,5 +726,111 @@ describe.concurrent('external agent runtimes', () => {
         { plugins: [refusedFirstStart(claudeTurnKind)] },
       ),
     spawns(1),
+  )
+
+  live(
+    'a message whose turn a draining server refused is answered once by the next recovery pass, with no new message',
+    () => {
+      const draining = { on: false }
+      return withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first task')
+            yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            draining.on = true
+            const refused = yield* Effect.exit(
+              kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true, message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] } }),
+            )
+            assert.isTrue(refused._tag === 'Failure', 'the draining server starts no turn')
+            draining.on = false
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(threadId, 2)
+            yield* kernel.invoke(runsRecover, {})
+            const again = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true }))
+            assert.strictEqual(again._tag, 'NothingToRun', 'the second pass claimed nothing: no turn is left to join')
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId, kind: claudeTurnKind, limit: 10 }), 2)
+            const text = textOf(yield* messagesOf(threadId))
+            assert.include(text, 'prompt:sent while draining')
+            assert.strictEqual(promptsIn(text), 2)
+          }),
+        { plugins: [drainGate(draining)] },
+      )
+    },
+    spawns(2),
+  )
+
+  live(
+    'after a restart, a message sent to a thread idle since before it is answered by the recovery pass; a thread waiting on its owner stays idle',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const threads = yield* session(
+          { ...dirs, mode: 'claude' },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const idle = yield* threadWith('first task')
+            const waiting = yield* threadWith('a question for the owner')
+            yield* kernel.invoke(agentRun, { threadId: idle, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: waiting, agent: 'claude-code', wait: true })
+
+            return { idle, waiting }
+          }),
+        )
+        yield* session(
+          { ...dirs, mode: 'claude' },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(messagesSend, { thread: threads.idle, parts: [{ _tag: 'Text', text: 'sent during the restart' }] })
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(threads.idle, 2)
+            assert.include(textOf(yield* messagesOf(threads.idle)), 'prompt:sent during the restart')
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: threads.waiting, kind: claudeTurnKind, limit: 10 }), 1)
+          }),
+        )
+      }),
+    spawns(3),
+  )
+
+  live(
+    'a recovery pass racing a fresh message on a thread with a refused turn sends each message to a CLI once',
+    () => {
+      const draining = { on: false }
+      return withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first task')
+            yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            draining.on = true
+            yield* Effect.exit(
+              kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true, message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] } }),
+            )
+            draining.on = false
+            yield* Effect.all(
+              [
+                kernel.invoke(runsRecover, {}),
+                kernel.invoke(agentRun, { threadId, agent: 'claude-code', message: { parts: [{ _tag: 'Text', text: 'a fresh message' }] } }),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            const answers = yield* messagesOf(threadId).pipe(
+              Effect.map(messages => textOf(messages.filter(message => message.author.id === 'agent:claude-code'))),
+              Effect.repeat({
+                schedule: Schedule.spaced('100 millis'),
+                until: text => text.includes('sent while draining') && text.includes('a fresh message'),
+              }),
+              Effect.timeout('20 seconds'),
+            )
+            // Whichever claims first, the other joins it: each message reaches a CLI once.
+            assert.strictEqual(answers.split('sent while draining').length - 1, 1)
+            assert.strictEqual(answers.split('a fresh message').length - 1, 1)
+          }),
+        { plugins: [drainGate(draining)] },
+      )
+    },
+    spawns(2),
   )
 })

@@ -24,7 +24,12 @@ describe('the Notifications panel', () => {
   it('is the inbox plugin’s panel kind, drawn by its own island, counting the unread For you and Needs action rows', () => {
     assert.deepInclude(notificationsPanel, { plugin: 'inbox', id: 'notification-inbox', multiple: false })
     assert.deepStrictEqual(notificationsPanel.source, { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' })
-    assert.deepStrictEqual(notificationsPanel.badge, { operation: 'inbox.counts', field: 'forYouAndNeedsAction', watch: 'inbox.watch' })
+    assert.deepStrictEqual(notificationsPanel.badge, {
+      operation: 'inbox.counts',
+      field: 'forYouAndNeedsAction',
+      watch: 'inbox.watch',
+      dangerField: 'needsAction',
+    })
     assert.strictEqual(Island.events, NotificationInboxEvents)
   })
 

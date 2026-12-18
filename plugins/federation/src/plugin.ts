@@ -710,7 +710,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 }
                 const peers = yield* Effect.forEach([...byOwner], ([did, resource]) =>
                   Effect.map(store.hostRecord(resource), host => ({
-                    did,
+                    id: did,
                     name: URL.parse(host?.record.url ?? '')?.host ?? `…${did.slice(-8)}`,
                     kind: 'peer',
                     online: null,
@@ -1160,7 +1160,13 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           map: (output, input) =>
             Effect.gen(function* () {
               // A project filter is a local one: a remote thread carries no project of this installation's.
-              if (options.remoteThreads?.enabled === false || input.project !== undefined || input.projects !== undefined || input.localOnly === true)
+              if (
+                options.remoteThreads?.enabled === false ||
+                input.project !== undefined ||
+                input.projects !== undefined ||
+                input.parent !== undefined ||
+                input.localOnly === true
+              )
                 return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation

@@ -210,10 +210,10 @@ describe('inspect', () => {
         yield* pressKey(page, 'Escape')
         yield* waitStep({ page, step: 'Settings closed', locator: page.locator('#plugin-manager'), state: 'detached' })
 
-        // Phone: a tap in inspect mode shows the Inspect tab.
-        yield* inspectUi(page, 'Inspect UI')
-        yield* seeAttached(page, '[data-inspect-picking="mode"]')
+        // Phone: a tap in inspect mode shows the Inspect tab. The mode is each page's own.
         const small = yield* session.open(phone)
+        // A page that just opened lists the plugins' palette rows after its first paint: Enter before them runs nothing.
+        yield* paletteRun({ page: small, text: 'Inspect UI', value: 'action:inspect.mode:0' })
         yield* seeAttached(small, '[data-inspect-picking="mode"]')
         const target = yield* pluginItemCenter(small)
         assert.isNotNull(target, 'the phone draws a plugin item to tap')

@@ -52,7 +52,13 @@ const runIn = (options: { readonly home: string; readonly args: ReadonlyArray<st
     const cliMain = (yield* checkout).cliMain
     return yield* spawner.spawn(
       ChildProcess.make(globalThis.process.execPath, [cliMain, ...options.args], {
-        env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_OPEN: '0', ...options.env },
+        env: {
+          HOME: options.home,
+          NOTRECODE_HOME: options.home,
+          NOTRECODE_OPEN: '0',
+          ...options.env,
+          NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '',
+        },
         extendEnv: false,
         stdin: 'ignore',
         stdout: 'pipe',

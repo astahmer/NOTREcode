@@ -57,7 +57,10 @@ import { rolldown } from 'rolldown'
 // 80 150 → 80 600 (2026-12-17): the exposure-channel line adds descriptions and exposure entries to operations the client
 // contract carries, measured 80 462 B gz on the lander against the 80 400 budget; the SDK client decodes those Schemas
 // and no lazy split applies to its contract surface, so the budget keeps ~140 B headroom for the next line.
-const budgetGzipBytes = 80_700
+// 80 700 → 81 150 (2026-12-17): the sync-reads line measures 81 021 B gz on emi (Linux) against main@origin acf5c571
+// under 80 700, with no new module in the chunk: runs.watch's threadId, threads.watch's limit and the operation stats'
+// bytes-out fields with their descriptions (80 900), then the transport client's remembered answers (+121).
+const budgetGzipBytes = 81_150
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

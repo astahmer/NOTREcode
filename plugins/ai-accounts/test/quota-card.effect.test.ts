@@ -42,7 +42,7 @@ const chip = (over: Partial<QuotaChip> = {}): QuotaChip => ({
 const Message = UiSchema.TaggedEnum({ Toggle: { account: Schema.String }, Budgets: { account: Schema.String } })
 const Def = Html.component({ name: 'CardHost', model: Schema.Struct({ toggled: Schema.String, budgets: Schema.String }), message: Message })
 
-const host = (shown: QuotaChip) =>
+const host = (shown: QuotaChip, updated?: boolean) =>
   Def.make({
     init: $ => $.set({ toggled: '', budgets: '' }),
     update: {
@@ -56,6 +56,7 @@ const host = (shown: QuotaChip) =>
           now,
           onToggleEnabled: Message.Toggle({ account: shown.id }),
           onBudgets: Message.Budgets({ account: shown.id }),
+          ...(updated === undefined ? {} : { updated }),
         }),
         h.output.attr('data-toggled-for', model.toggled).attr('data-budgets-for', model.budgets),
       ),
@@ -68,11 +69,32 @@ describe('the account card', () => {
       s.expect(Locator.attr('data-part', 'account-plan'))
         .toHaveText('Team')
         .expect(Locator.attr('data-account-window', 'five_hour'))
-        .toHaveText(/Session.*71% left · 2h/)
+        .toHaveText(/Session.*71% left · 2h 0m · \S+ \d\d:\d\d/)
         .expect(Locator.attr('data-account-window', 'seven_day'))
         .toHaveText(/Weekly.*60% left/)
         .expect(Locator.attr('data-part', 'account-updated'))
         .toHaveText(/Updated 1m ago · \S+/)
+    }),
+  )
+
+  // Owner 2026-12-17: Mistral's credit read live but looked stuck: an amount nobody spent from stays flat without its age.
+  it.effect('scene: a card reading amounts says when it was read even where the cards say it once', () =>
+    Effect.gen(function* () {
+      const credit = {
+        id: 'api-credit',
+        label: 'API credit',
+        kind: 'monthly' as const,
+        usedPercent: 76,
+        resetsAt: null,
+        windowMinutes: null,
+        used: 19.37,
+        limit: 25.5,
+        currency: 'EUR',
+      }
+      const amounts = yield* HtmlScene.make(host(chip({ kind: 'api', provider: 'mistral', windows: [credit] }), false), {})
+      amounts.expect(Locator.attr('data-part', 'account-updated')).toHaveText(/Updated 1m ago · \S+/)
+      const percents = yield* HtmlScene.make(host(chip(), false), {})
+      percents.expect(Locator.attr('data-part', 'account-updated')).toBeAbsent()
     }),
   )
 
@@ -134,6 +156,20 @@ describe('the account card', () => {
         .toHaveText(/20% of Weekly until Sat, Dec 13, 23:00 · 6% used/)
         .expect(Locator.attr('data-rule', 'exhausted'))
         .toHaveText('20% of Session over 2 windows · 21% used')
+    }),
+  )
+
+  // Owner 2026-12-17: a window whose reset passed read "Reset" alone; its day and time hid behind a hover.
+  it.effect('scene: a window whose reset passed says when on its row, the UTC stamp on hover', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(
+        host(chip({ windows: [{ id: 'seven_day', label: 'Weekly', kind: 'weekly', usedPercent: 100, resetsAt: now - 13 * hour, windowMinutes: 10_080 }] })),
+        {},
+      )
+      s.expect(Locator.attr('data-account-window', 'seven_day'))
+        .toHaveText(/Weekly\s*Reset 13h 0m ago · \S+ \d\d:\d\d/u)
+        .expect(Locator.inside(Locator.attr('data-account-window', 'seven_day'), Locator.attr('data-tip')))
+        .toHaveAttribute('data-tip', `Resets ${new Date(now - 13 * hour).toISOString().slice(0, 16).replace('T', ' ')} UTC`)
     }),
   )
 })

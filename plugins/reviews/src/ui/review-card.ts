@@ -144,7 +144,7 @@ const mayRequestChanges = (model: ReviewCardModel) =>
 
 /** A message carrying a review card part (in the snapshot or as it arrives) means the thread's newest review moved. */
 const watchCards = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
     Stream.filter(event =>
       (event._tag === 'Snapshot' ? event.messages : [event.message]).some(message =>
         message.parts.some(part => part._tag === 'Extension' && part.kind === reviewPartKind),

@@ -1,0 +1,20 @@
+{
+  "rule": "Files that named a legacy, back-compat or deprecated path before no-compat-name (2026-12-18). Pre-release, so each one gets reviewed: delete the old path, or rename it to what it reads (an external format such as a terminal's key protocol is not a compat path). Delete a line once its file is clean; never add one.",
+  "offenders": {
+    "apps/tui/src/input/raw.ts": "pre-dates the rule",
+    "packages/runtime/src/config-store.ts": "pre-dates the rule",
+    "packages/runtime/src/legacy-config.ts": "pre-dates the rule",
+    "packages/transport/src/protocol.ts": "pre-dates the rule",
+    "packages/web-plugin/src/clipboard.ts": "pre-dates the rule",
+    "packages/web-testing/src/screenshot-write.ts": "pre-dates the rule",
+    "plugins/agent-loop/src/questions.ts": "pre-dates the rule",
+    "plugins/agent-runtimes/src/protocol-commandcode.ts": "pre-dates the rule",
+    "plugins/delegation/src/plugin.ts": "pre-dates the rule",
+    "plugins/fleet/src/protocol.ts": "pre-dates the rule",
+    "plugins/inbox/src/plugin.ts": "pre-dates the rule",
+    "plugins/integration-queue/src/landing-host-steps.ts": "pre-dates the rule",
+    "plugins/members/src/requests.ts": "pre-dates the rule",
+    "plugins/runs/src/journal.ts": "pre-dates the rule",
+    "plugins/runs/src/runs-plugin.ts": "pre-dates the rule"
+  }
+}

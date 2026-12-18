@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>  ctx 1%               esc close · ↑↓ move · a Attach · d Detach · x Remove twice
+ local  ● idle  default  pair <lease>                       esc close · ↑↓ move · a Attach · d Detach · x Remove twice

@@ -42,6 +42,11 @@ const DelegationConfig = Schema.Struct({
     description:
       'Describe every child that settled to its coordinator as a `child-settled` entry on `agent.context.inject`, so its next step reads that the child finished. Off by default: it adds prompt tokens at the moment the coordinator wakes, and `delegation.report` already carries the same results.',
   }),
+  /** After how many idle minutes a child nothing will wake is reported to its coordinator as stalled. Default 30; 0 is off. */
+  stalledMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1440 }))).annotate({
+    description:
+      'After how many minutes a child with no live run and nothing due to wake it is reported to its coordinator as stalled, and the coordinator woken. Default 30; 0 turns it off.',
+  }),
 })
 type DelegationConfig = typeof DelegationConfig.Type
 

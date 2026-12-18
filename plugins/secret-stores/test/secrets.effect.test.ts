@@ -21,7 +21,7 @@ import Island, {
   SecretsSettingsNoDeps,
   StoreSecret,
 } from '../src/ui/secrets.ts'
-import { secretReferenceControl, secretsSettings } from '../src/ui-metadata.ts'
+import { secretReferenceControl, secretsPanel, secretsSettingsLink } from '../src/ui-metadata.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
@@ -77,8 +77,10 @@ const mount = (client: KernelClient['Service']) =>
   HtmlPlay.make(SecretsSettings, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, client))
 
 describe('Settings › Secrets', () => {
-  it('is declared as data: the section and the field control are this plugin’s islands, at its own exports', () => {
-    assert.deepStrictEqual(secretsSettings.source, { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' })
+  it('is declared as data: the panel and the field control are this plugin’s islands, and Settings only links to the panel', () => {
+    assert.deepStrictEqual(secretsPanel.source, { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' })
+    assert.strictEqual(secretsSettingsLink.opens, secretsPanel.id)
+    assert.notProperty(secretsSettingsLink, 'source', 'Settings holds no copy of the browser')
     assert.deepStrictEqual(secretReferenceControl.source, { _tag: 'Island', module: '@notrecode/secret-stores/ui/secret-picker' })
     assert.strictEqual(secretReferenceControl.kind, 'secret-ref')
     assert.deepStrictEqual(secretReferenceControl.requires, ['secrets.list'])

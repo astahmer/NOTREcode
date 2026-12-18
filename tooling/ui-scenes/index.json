@@ -528,7 +528,7 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "questions.get",
+            "operation": "questions.batch",
             "reply": {
               "ok": false,
               "error": "QuestionNotFound: no question for this call"
@@ -543,42 +543,44 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "questions.get",
+            "operation": "questions.batch",
             "reply": {
               "ok": true,
-              "output": {
-                "id": "q-1",
-                "askedBy": "agent:coder",
-                "recipient": "person:alice",
-                "threadId": "t-1",
-                "question": "Ship the composer behind a flag today, or wait for the review?",
-                "options": [
-                  {
-                    "label": "Ship behind a flag",
-                    "description": "off for everyone until the review lands",
-                    "preview": "<p>Settings → Labs → New composer</p>"
-                  },
-                  {
-                    "label": "Wait for the review",
-                    "description": "about two days"
+              "output": [
+                {
+                  "id": "q-1",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "Ship the composer behind a flag today, or wait for the review?",
+                  "options": [
+                    {
+                      "label": "Ship behind a flag",
+                      "description": "off for everyone until the review lands",
+                      "preview": "<p>Settings → Labs → New composer</p>"
+                    },
+                    {
+                      "label": "Wait for the review",
+                      "description": "about two days"
+                    }
+                  ],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "open",
+                  "answer": null,
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000,
+                  "proposal": {
+                    "messageId": "m-42",
+                    "selected": ["Wait for the review"],
+                    "custom": "the review first, then ship",
+                    "by": "agent:coder",
+                    "at": 1796490030000
                   }
-                ],
-                "multiSelect": false,
-                "allowCustom": true,
-                "preview": null,
-                "status": "open",
-                "answer": null,
-                "links": [],
-                "createdAt": 1796490000000,
-                "expiresAt": 1796491800000,
-                "proposal": {
-                  "messageId": "m-42",
-                  "selected": ["Wait for the review"],
-                  "custom": "the review first, then ship",
-                  "by": "agent:coder",
-                  "at": 1796490030000
                 }
-              }
+              ]
             }
           },
           {
@@ -593,6 +595,8 @@
                     "state": "completed",
                     "startedAt": 1796490000000,
                     "durationMs": 41000,
+                    "activeMs": 41000,
+                    "waitingMs": 0,
                     "line": "ran 3 commands (1 failed) · edited 2 files · 41s",
                     "source": "counts",
                     "counts": {
@@ -638,40 +642,42 @@
         "viewport": "desktop",
         "fixtures": [
           {
-            "operation": "questions.get",
+            "operation": "questions.batch",
             "reply": {
               "ok": true,
-              "output": {
-                "id": "q-2",
-                "askedBy": "agent:coder",
-                "recipient": "person:alice",
-                "threadId": "t-1",
-                "question": "Ship the composer behind a flag today, or wait for the review?",
-                "options": [
-                  {
-                    "label": "Ship behind a flag",
-                    "description": "off for everyone until the review lands",
-                    "preview": "<p>Settings → Labs → New composer</p>"
+              "output": [
+                {
+                  "id": "q-2",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "Ship the composer behind a flag today, or wait for the review?",
+                  "options": [
+                    {
+                      "label": "Ship behind a flag",
+                      "description": "off for everyone until the review lands",
+                      "preview": "<p>Settings → Labs → New composer</p>"
+                    },
+                    {
+                      "label": "Wait for the review",
+                      "description": "about two days"
+                    }
+                  ],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "answered",
+                  "answer": {
+                    "selected": ["Ship behind a flag"],
+                    "custom": null,
+                    "by": "person:alice",
+                    "at": 1796490060000
                   },
-                  {
-                    "label": "Wait for the review",
-                    "description": "about two days"
-                  }
-                ],
-                "multiSelect": false,
-                "allowCustom": true,
-                "preview": null,
-                "status": "answered",
-                "answer": {
-                  "selected": ["Ship behind a flag"],
-                  "custom": null,
-                  "by": "person:alice",
-                  "at": 1796490060000
-                },
-                "links": [],
-                "createdAt": 1796490000000,
-                "expiresAt": 1796491800000
-              }
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000
+                }
+              ]
             }
           },
           {
@@ -701,42 +707,44 @@
         "viewport": "phone",
         "fixtures": [
           {
-            "operation": "questions.get",
+            "operation": "questions.batch",
             "reply": {
               "ok": true,
-              "output": {
-                "id": "q-1",
-                "askedBy": "agent:coder",
-                "recipient": "person:alice",
-                "threadId": "t-1",
-                "question": "Ship the composer behind a flag today, or wait for the review?",
-                "options": [
-                  {
-                    "label": "Ship behind a flag",
-                    "description": "off for everyone until the review lands",
-                    "preview": "<p>Settings → Labs → New composer</p>"
-                  },
-                  {
-                    "label": "Wait for the review",
-                    "description": "about two days"
+              "output": [
+                {
+                  "id": "q-1",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "Ship the composer behind a flag today, or wait for the review?",
+                  "options": [
+                    {
+                      "label": "Ship behind a flag",
+                      "description": "off for everyone until the review lands",
+                      "preview": "<p>Settings → Labs → New composer</p>"
+                    },
+                    {
+                      "label": "Wait for the review",
+                      "description": "about two days"
+                    }
+                  ],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "open",
+                  "answer": null,
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000,
+                  "proposal": {
+                    "messageId": "m-42",
+                    "selected": ["Wait for the review"],
+                    "custom": "the review first, then ship",
+                    "by": "agent:coder",
+                    "at": 1796490030000
                   }
-                ],
-                "multiSelect": false,
-                "allowCustom": true,
-                "preview": null,
-                "status": "open",
-                "answer": null,
-                "links": [],
-                "createdAt": 1796490000000,
-                "expiresAt": 1796491800000,
-                "proposal": {
-                  "messageId": "m-42",
-                  "selected": ["Wait for the review"],
-                  "custom": "the review first, then ship",
-                  "by": "agent:coder",
-                  "at": 1796490030000
                 }
-              }
+              ]
             }
           },
           {
@@ -751,6 +759,8 @@
                     "state": "completed",
                     "startedAt": 1796490000000,
                     "durationMs": 41000,
+                    "activeMs": 41000,
+                    "waitingMs": 0,
                     "line": "ran 3 commands (1 failed) · edited 2 files · 41s",
                     "source": "counts",
                     "counts": {
@@ -7285,6 +7295,561 @@
             }
           }
         ]
+      },
+      {
+        "id": "backlog-item-phone",
+        "label": "An unclaimed item opened on a phone: its breadcrumb, counter and Start agent fit the head",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "backlog.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "columns": [
+                  {
+                    "id": "backlog",
+                    "name": "Inbox",
+                    "category": "backlog"
+                  },
+                  {
+                    "id": "todo",
+                    "name": "Todo",
+                    "category": "todo"
+                  },
+                  {
+                    "id": "doing",
+                    "name": "In progress",
+                    "category": "doing"
+                  },
+                  {
+                    "id": "review",
+                    "name": "Review",
+                    "category": "review"
+                  },
+                  {
+                    "id": "done",
+                    "name": "Done",
+                    "category": "done"
+                  }
+                ],
+                "items": [
+                  {
+                    "id": "k3f9",
+                    "title": "Open a scene by its URL in the viewer",
+                    "body": "A deep link names one scene, so a capture, a docs page and a person load the same page.",
+                    "status": "doing",
+                    "priority": "high",
+                    "tags": ["sandbox"],
+                    "assignee": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [
+                      {
+                        "type": "thread",
+                        "target": "t1",
+                        "relation": "attempt",
+                        "at": 1765992800000
+                      }
+                    ],
+                    "claim": {
+                      "holder": {
+                        "id": "explorer",
+                        "kind": "agent"
+                      },
+                      "at": 1765992800000,
+                      "until": 1766003600000
+                    },
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 5,
+                    "dueOn": "2025-12-20",
+                    "rank": 0,
+                    "revision": 3,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "m7p2",
+                    "title": "Price the fixture before the capture runs",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "urgent",
+                    "tags": ["capture"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "blocked",
+                    "attentionNote": "the run failed: the fixture does not match its output",
+                    "links": [
+                      {
+                        "type": "run",
+                        "target": "run-scene-1",
+                        "relation": "attempt",
+                        "at": 1765996400000
+                      }
+                    ],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "r5c8",
+                    "title": "Group the viewer list by plugin",
+                    "body": "",
+                    "status": "review",
+                    "priority": "medium",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "review",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "z2q6",
+                    "title": "Mirror the tracker issue that closed",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "low",
+                    "tags": ["sync"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "tracker",
+                    "attentionNote": "linear closed NOTRE-142",
+                    "links": [],
+                    "claim": null,
+                    "external": {
+                      "source": "linear",
+                      "key": "NOTRE-142",
+                      "url": "https://linear.app/notrecode/issue/NOTRE-142",
+                      "state": "closed",
+                      "version": "7",
+                      "syncedAt": 1765996400000
+                    },
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "d4v7",
+                    "title": "Ship the phone layout",
+                    "body": "",
+                    "status": "done",
+                    "priority": "none",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 2,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765892000000
+                  },
+                  {
+                    "id": "c1h8",
+                    "title": "Parse the scene id from the query",
+                    "body": "",
+                    "status": "done",
+                    "priority": "high",
+                    "tags": [],
+                    "assignee": null,
+                    "parent": "k3f9",
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 2,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "c2h9",
+                    "title": "Scroll the picked scene into view",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["sandbox"],
+                    "assignee": null,
+                    "parent": "k3f9",
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 3,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765996400000
+                  },
+                  {
+                    "id": "n4b8",
+                    "title": "Retry does nothing after a **timeout**",
+                    "body": "Seen on the phone layout:\n- start a run\n- drop the network\n- press `Retry`",
+                    "status": "backlog",
+                    "priority": "high",
+                    "tags": ["bug", "web"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765998800000,
+                    "updatedAt": 1765998800000
+                  },
+                  {
+                    "id": "q8w3",
+                    "title": "Should the feed hide done items?",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "none",
+                    "tags": ["question"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765992800000,
+                    "updatedAt": 1765992800000
+                  },
+                  {
+                    "id": "h6t2",
+                    "title": "A keyboard cheat sheet on `?`",
+                    "body": "",
+                    "status": "backlog",
+                    "priority": "none",
+                    "tags": ["idea"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": null,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765902800000,
+                    "updatedAt": 1765902800000
+                  },
+                  {
+                    "id": "a9k4",
+                    "title": "Show the estimate total in each column header",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "medium",
+                    "tags": ["board"],
+                    "assignee": {
+                      "id": "astahmer",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 2,
+                    "dueOn": "2025-12-19",
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765740800000
+                  },
+                  {
+                    "id": "f3j7",
+                    "title": "Remember folded columns in the link",
+                    "body": "",
+                    "status": "todo",
+                    "priority": "low",
+                    "tags": ["board", "url"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765654400000
+                  },
+                  {
+                    "id": "w2e5",
+                    "title": "Render comment bodies as Markdown in the peek",
+                    "body": "Use the timeline renderer (`@notrecode/web-plugin/markdown`) so a comment reads like a message.",
+                    "status": "doing",
+                    "priority": "high",
+                    "tags": ["peek"],
+                    "assignee": {
+                      "id": "astahmer",
+                      "kind": "human"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 3,
+                    "dueOn": "2025-12-16",
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765982000000
+                  },
+                  {
+                    "id": "v7y1",
+                    "title": "Move a card to the top with Alt+Shift+↑",
+                    "body": "",
+                    "status": "review",
+                    "priority": "medium",
+                    "tags": ["keyboard"],
+                    "assignee": {
+                      "id": "explorer",
+                      "kind": "agent"
+                    },
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765913600000
+                  },
+                  {
+                    "id": "x5r3",
+                    "title": "Count sub-items on the parent card",
+                    "body": "",
+                    "status": "done",
+                    "priority": "low",
+                    "tags": ["board"],
+                    "assignee": null,
+                    "parent": null,
+                    "attention": "none",
+                    "attentionNote": null,
+                    "links": [],
+                    "claim": null,
+                    "external": null,
+                    "budgetMicros": null,
+                    "estimate": 1,
+                    "dueOn": null,
+                    "rank": 0,
+                    "revision": 1,
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "createdAt": 1765978400000,
+                    "updatedAt": 1765827200000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "backlog.triage",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "n4b8",
+                  "outcome": "accepted",
+                  "reason": "a high bug"
+                },
+                {
+                  "id": "q8w3",
+                  "outcome": "kept",
+                  "reason": "a note, idea or question stays in the inbox"
+                }
+              ]
+            }
+          },
+          {
+            "operation": "backlog.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "item": {
+                  "id": "z2q6",
+                  "title": "Mirror the tracker issue that closed",
+                  "body": "",
+                  "status": "backlog",
+                  "priority": "low",
+                  "tags": ["sync"],
+                  "assignee": null,
+                  "parent": null,
+                  "attention": "tracker",
+                  "attentionNote": "linear closed NOTRE-142",
+                  "links": [],
+                  "claim": null,
+                  "external": {
+                    "source": "linear",
+                    "key": "NOTRE-142",
+                    "url": "https://linear.app/notrecode/issue/NOTRE-142",
+                    "state": "closed",
+                    "version": "7",
+                    "syncedAt": 1765996400000
+                  },
+                  "budgetMicros": null,
+                  "estimate": null,
+                  "dueOn": null,
+                  "rank": 0,
+                  "revision": 1,
+                  "createdBy": {
+                    "id": "local",
+                    "kind": "human"
+                  },
+                  "createdAt": 1765978400000,
+                  "updatedAt": 1765996400000
+                },
+                "comments": [],
+                "activity": [
+                  {
+                    "id": "a4",
+                    "item": "z2q6",
+                    "at": 1765989200000,
+                    "actor": {
+                      "id": "local",
+                      "kind": "human"
+                    },
+                    "kind": "created",
+                    "text": "created it"
+                  }
+                ],
+                "receipts": [],
+                "spent": {
+                  "calls": 0,
+                  "tokens": 0,
+                  "costMicros": 0
+                },
+                "children": []
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -7305,6 +7870,13 @@
               "output": {
                 "root": "/Users/me/dev/notrecode",
                 "trunk": "main",
+                "trunkSync": {
+                  "remote": "main@origin",
+                  "ahead": 0,
+                  "behind": 2,
+                  "at": 1765981910000,
+                  "remoteAt": 1765992710000
+                },
                 "windowDays": 14,
                 "truncated": false,
                 "readAt": 1765999910000,
@@ -7325,7 +7897,7 @@
                     "message": null
                   },
                   {
-                    "source": "integrations",
+                    "source": "landing",
                     "state": "ok",
                     "message": null
                   }
@@ -7371,6 +7943,13 @@
               "output": {
                 "root": "/Users/me/dev/notrecode",
                 "trunk": "main",
+                "trunkSync": {
+                  "remote": "main@origin",
+                  "ahead": 0,
+                  "behind": 2,
+                  "at": 1765981910000,
+                  "remoteAt": 1765992710000
+                },
                 "windowDays": 14,
                 "truncated": false,
                 "readAt": 1765999910000,
@@ -7391,7 +7970,7 @@
                     "message": null
                   },
                   {
-                    "source": "integrations",
+                    "source": "landing",
                     "state": "ok",
                     "message": null
                   }
@@ -7688,6 +8267,13 @@
               "output": {
                 "root": "/Users/me/dev/notrecode",
                 "trunk": "main",
+                "trunkSync": {
+                  "remote": "main@origin",
+                  "ahead": 0,
+                  "behind": 2,
+                  "at": 1765981910000,
+                  "remoteAt": 1765992710000
+                },
                 "windowDays": 14,
                 "truncated": false,
                 "readAt": 1765999910000,
@@ -7708,7 +8294,7 @@
                     "message": null
                   },
                   {
-                    "source": "integrations",
+                    "source": "landing",
                     "state": "ok",
                     "message": null
                   }
@@ -9595,6 +10181,7 @@
                 "threads": [],
                 "stores": [],
                 "unattributed": [],
+                "gone": [],
                 "ledger": [],
                 "roots": []
               }
@@ -9750,6 +10337,44 @@
                       "artifacts": 177167401
                     },
                     "lastWriteAt": 1796489820000
+                  },
+                  {
+                    "thread": "t6",
+                    "title": "Rename the rail items",
+                    "rootId": "workspace:t6",
+                    "path": "/Users/me/dev/project-threads/thread-t6",
+                    "state": "stale",
+                    "blocked": null,
+                    "sizeBytes": 0,
+                    "allocatedBytes": 0,
+                    "uniqueBytes": 0,
+                    "sharedBytes": 0,
+                    "roles": {
+                      "checkout": 0,
+                      "dependencies": 0,
+                      "scratch": 0,
+                      "artifacts": 0
+                    },
+                    "lastWriteAt": 1795453200000
+                  },
+                  {
+                    "thread": "t7",
+                    "title": "Answer the pairing question",
+                    "rootId": "workspace:t7",
+                    "path": "/Users/me/dev/project-threads/thread-t7",
+                    "state": "stale",
+                    "blocked": null,
+                    "sizeBytes": 0,
+                    "allocatedBytes": 0,
+                    "uniqueBytes": 0,
+                    "sharedBytes": 0,
+                    "roles": {
+                      "checkout": 0,
+                      "dependencies": 0,
+                      "scratch": 0,
+                      "artifacts": 0
+                    },
+                    "lastWriteAt": 1795453200000
                   }
                 ],
                 "stores": [
@@ -9775,6 +10400,23 @@
                   }
                 ],
                 "unattributed": [],
+                "gone": [
+                  {
+                    "thread": "g1",
+                    "title": "Spike the relay pairing",
+                    "path": "/Users/me/dev/project-threads/thread-g1"
+                  },
+                  {
+                    "thread": "g2",
+                    "title": "Try the tmux bridge",
+                    "path": "/Users/me/dev/project-threads/thread-g2"
+                  },
+                  {
+                    "thread": "g3",
+                    "title": "Old onboarding pass",
+                    "path": "/Users/me/dev/project-threads/thread-g3"
+                  }
+                ],
                 "ledger": [
                   {
                     "at": 1796403600000,
@@ -9923,6 +10565,44 @@
                       "artifacts": 177167401
                     },
                     "lastWriteAt": 1796489820000
+                  },
+                  {
+                    "thread": "t6",
+                    "title": "Rename the rail items",
+                    "rootId": "workspace:t6",
+                    "path": "/Users/me/dev/project-threads/thread-t6",
+                    "state": "stale",
+                    "blocked": null,
+                    "sizeBytes": 0,
+                    "allocatedBytes": 0,
+                    "uniqueBytes": 0,
+                    "sharedBytes": 0,
+                    "roles": {
+                      "checkout": 0,
+                      "dependencies": 0,
+                      "scratch": 0,
+                      "artifacts": 0
+                    },
+                    "lastWriteAt": 1795453200000
+                  },
+                  {
+                    "thread": "t7",
+                    "title": "Answer the pairing question",
+                    "rootId": "workspace:t7",
+                    "path": "/Users/me/dev/project-threads/thread-t7",
+                    "state": "stale",
+                    "blocked": null,
+                    "sizeBytes": 0,
+                    "allocatedBytes": 0,
+                    "uniqueBytes": 0,
+                    "sharedBytes": 0,
+                    "roles": {
+                      "checkout": 0,
+                      "dependencies": 0,
+                      "scratch": 0,
+                      "artifacts": 0
+                    },
+                    "lastWriteAt": 1795453200000
                   }
                 ],
                 "stores": [
@@ -9948,6 +10628,23 @@
                   }
                 ],
                 "unattributed": [],
+                "gone": [
+                  {
+                    "thread": "g1",
+                    "title": "Spike the relay pairing",
+                    "path": "/Users/me/dev/project-threads/thread-g1"
+                  },
+                  {
+                    "thread": "g2",
+                    "title": "Try the tmux bridge",
+                    "path": "/Users/me/dev/project-threads/thread-g2"
+                  },
+                  {
+                    "thread": "g3",
+                    "title": "Old onboarding pass",
+                    "path": "/Users/me/dev/project-threads/thread-g3"
+                  }
+                ],
                 "ledger": [
                   {
                     "at": 1796403600000,
@@ -11550,6 +12247,8 @@
               "output": {
                 "llmMs": 39660000,
                 "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
                 "ttftMs": 3600,
                 "tokensPerSecond": 191.4
               }
@@ -11587,6 +12286,8 @@
               "output": {
                 "llmMs": 39660000,
                 "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
                 "ttftMs": 3600,
                 "tokensPerSecond": 191.4
               }
@@ -11624,6 +12325,8 @@
               "output": {
                 "llmMs": 39660000,
                 "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
                 "ttftMs": 3600,
                 "tokensPerSecond": 191.4
               }
@@ -11661,6 +12364,8 @@
               "output": {
                 "llmMs": 39660000,
                 "toolMs": 114000000,
+                "turnMs": 150000000,
+                "activeMs": 118000000,
                 "ttftMs": 3600,
                 "tokensPerSecond": 191.4
               }
@@ -11803,6 +12508,15 @@
                 "processes": []
               }
             }
+          },
+          {
+            "operation": "host.limits",
+            "reply": {
+              "ok": true,
+              "output": {
+                "limits": []
+              }
+            }
           }
         ]
       },
@@ -11838,6 +12552,15 @@
             "reply": {
               "ok": false,
               "error": "HostMonitorFailure: ps could not be started"
+            }
+          },
+          {
+            "operation": "host.limits",
+            "reply": {
+              "ok": true,
+              "output": {
+                "limits": []
+              }
             }
           }
         ]
@@ -12116,6 +12839,53 @@
                 ]
               }
             }
+          },
+          {
+            "operation": "host.limits",
+            "reply": {
+              "ok": true,
+              "output": {
+                "limits": [
+                  {
+                    "command": "tsrs",
+                    "max": 1,
+                    "running": 3,
+                    "surplus": [
+                      {
+                        "pid": 951,
+                        "ppid": 1,
+                        "name": "tsrs",
+                        "command": "/usr/local/bin/tsrs --long-flag value",
+                        "cpuPercent": 2.1,
+                        "memoryBytes": 429496729.6,
+                        "cpuTimeMs": 125400,
+                        "owner": {
+                          "kind": "child",
+                          "label": "tsrs",
+                          "thread": null
+                        },
+                        "killable": true
+                      },
+                      {
+                        "pid": 952,
+                        "ppid": 1,
+                        "name": "tsrs",
+                        "command": "/usr/local/bin/tsrs --long-flag value",
+                        "cpuPercent": 1.9,
+                        "memoryBytes": 429496729.6,
+                        "cpuTimeMs": 125400,
+                        "owner": {
+                          "kind": "child",
+                          "label": "tsrs",
+                          "thread": null
+                        },
+                        "killable": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
           }
         ]
       },
@@ -12389,6 +13159,53 @@
                       "thread": "th_web"
                     },
                     "killable": true
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.limits",
+            "reply": {
+              "ok": true,
+              "output": {
+                "limits": [
+                  {
+                    "command": "tsrs",
+                    "max": 1,
+                    "running": 3,
+                    "surplus": [
+                      {
+                        "pid": 951,
+                        "ppid": 1,
+                        "name": "tsrs",
+                        "command": "/usr/local/bin/tsrs --long-flag value",
+                        "cpuPercent": 2.1,
+                        "memoryBytes": 429496729.6,
+                        "cpuTimeMs": 125400,
+                        "owner": {
+                          "kind": "child",
+                          "label": "tsrs",
+                          "thread": null
+                        },
+                        "killable": true
+                      },
+                      {
+                        "pid": 952,
+                        "ppid": 1,
+                        "name": "tsrs",
+                        "command": "/usr/local/bin/tsrs --long-flag value",
+                        "cpuPercent": 1.9,
+                        "memoryBytes": 429496729.6,
+                        "cpuTimeMs": 125400,
+                        "owner": {
+                          "kind": "child",
+                          "label": "tsrs",
+                          "thread": null
+                        },
+                        "killable": true
+                      }
+                    ]
                   }
                 ]
               }
@@ -13741,106 +14558,6 @@
             "reply": {
               "ok": false,
               "error": "KernelClientError: the server restarted; read again"
-            }
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "plugin": "members",
-    "file": "plugins/members/ui/scenes.ts",
-    "scenes": [
-      {
-        "id": "members-empty",
-        "label": "Someone who may not manage the thread reads the default",
-        "state": "empty",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "threads.access",
-            "reply": {
-              "ok": true,
-              "output": {
-                "thread": "t1",
-                "org": null,
-                "visibility": "shared",
-                "approvals": "everyone",
-                "createdBy": "local",
-                "rights": ["read", "queue", "steer"],
-                "enforced": true,
-                "grants": []
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "members-loading",
-        "label": "The thread’s access is still being read",
-        "state": "loading",
-        "viewport": "desktop",
-        "fixtures": []
-      },
-      {
-        "id": "members-error",
-        "label": "The thread’s access could not be read",
-        "state": "error",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "threads.access",
-            "reply": {
-              "ok": false,
-              "error": "OperationDenied: you cannot read this thread"
-            }
-          }
-        ]
-      },
-      {
-        "id": "members-populated",
-        "label": "A manager’s three choices, People who cannot approve picked",
-        "state": "populated",
-        "viewport": "desktop",
-        "fixtures": [
-          {
-            "operation": "threads.access",
-            "reply": {
-              "ok": true,
-              "output": {
-                "thread": "t1",
-                "org": null,
-                "visibility": "shared",
-                "approvals": "by-role",
-                "createdBy": "local",
-                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
-                "enforced": true,
-                "grants": []
-              }
-            }
-          }
-        ]
-      },
-      {
-        "id": "members-phone",
-        "label": "The same choices on a phone",
-        "state": "phone",
-        "viewport": "phone",
-        "fixtures": [
-          {
-            "operation": "threads.access",
-            "reply": {
-              "ok": true,
-              "output": {
-                "thread": "t1",
-                "org": null,
-                "visibility": "shared",
-                "approvals": "everyone",
-                "createdBy": "local",
-                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
-                "enforced": true,
-                "grants": []
-              }
             }
           }
         ]
@@ -16166,6 +16883,7 @@
                 },
                 "behind": 0,
                 "ahead": 0,
+                "restart": 0,
                 "incoming": [],
                 "files": 0,
                 "installs": false,
@@ -16262,6 +16980,7 @@
                 },
                 "behind": 4,
                 "ahead": 0,
+                "restart": 0,
                 "incoming": [
                   {
                     "commit": "yxvllqnt00000000000000000000000000000000",
@@ -16338,6 +17057,7 @@
                 },
                 "behind": 4,
                 "ahead": 0,
+                "restart": 0,
                 "incoming": [
                   {
                     "commit": "yxvllqnt00000000000000000000000000000000",
@@ -25859,6 +26579,7 @@
                     "max": 30,
                     "perSeconds": 3600
                   },
+                  "onMissed": "latest",
                   "once": false,
                   "enabled": true,
                   "origin": "api",
@@ -25868,7 +26589,10 @@
                   "updatedAt": 1764000000000,
                   "summary": "every 60 minutes",
                   "fires": 3,
-                  "lastFiredAt": 4000000000000
+                  "lastFiredAt": 4000000000000,
+                  "title": "nightly sweep",
+                  "nextAt": null,
+                  "nextText": null
                 },
                 {
                   "id": "trg-pr",
@@ -25887,6 +26611,7 @@
                     "max": 30,
                     "perSeconds": 3600
                   },
+                  "onMissed": "latest",
                   "once": false,
                   "enabled": false,
                   "origin": "file",
@@ -25896,7 +26621,10 @@
                   "updatedAt": 1764000000000,
                   "summary": "PR astahmer/notrecode#12",
                   "fires": 0,
-                  "lastFiredAt": null
+                  "lastFiredAt": null,
+                  "title": "pr review",
+                  "nextAt": null,
+                  "nextText": null
                 }
               ]
             }
@@ -25928,7 +26656,7 @@
               "output": [
                 {
                   "id": "trg-remind",
-                  "name": "remind me",
+                  "name": "wake thr on timer 30m",
                   "source": {
                     "type": "timer",
                     "config": {}
@@ -25936,13 +26664,15 @@
                   "where": [],
                   "action": {
                     "_tag": "Wake",
-                    "threadId": "t1"
+                    "threadId": "t1",
+                    "message": "Check the deploy"
                   },
                   "dedupKey": null,
                   "rateLimit": {
                     "max": 30,
                     "perSeconds": 3600
                   },
+                  "onMissed": "latest",
                   "once": false,
                   "enabled": true,
                   "origin": "api",
@@ -25950,13 +26680,16 @@
                   "createdBy": "local",
                   "createdAt": 1764000000000,
                   "updatedAt": 1764000000000,
-                  "summary": "in 30 minutes",
+                  "summary": "after 30 minutes",
                   "fires": 0,
-                  "lastFiredAt": null
+                  "lastFiredAt": null,
+                  "title": "Check the deploy",
+                  "nextAt": 1764001800000,
+                  "nextText": "in 30m"
                 },
                 {
                   "id": "trg-hourly",
-                  "name": "hourly check",
+                  "name": "Hourly check",
                   "source": {
                     "type": "timer",
                     "config": {}
@@ -25971,6 +26704,7 @@
                     "max": 30,
                     "perSeconds": 3600
                   },
+                  "onMissed": "latest",
                   "once": false,
                   "enabled": true,
                   "origin": "api",
@@ -25980,7 +26714,10 @@
                   "updatedAt": 1764000000000,
                   "summary": "every 60 minutes",
                   "fires": 3,
-                  "lastFiredAt": 4000000000000
+                  "lastFiredAt": 4000000000000,
+                  "title": "Hourly check",
+                  "nextAt": 4000003600000,
+                  "nextText": "in 1h"
                 }
               ]
             }
@@ -26015,7 +26752,7 @@
               "output": [
                 {
                   "id": "trg-remind",
-                  "name": "remind me",
+                  "name": "wake thr on timer 30m",
                   "source": {
                     "type": "timer",
                     "config": {}
@@ -26023,13 +26760,15 @@
                   "where": [],
                   "action": {
                     "_tag": "Wake",
-                    "threadId": "t1"
+                    "threadId": "t1",
+                    "message": "Check the deploy"
                   },
                   "dedupKey": null,
                   "rateLimit": {
                     "max": 30,
                     "perSeconds": 3600
                   },
+                  "onMissed": "latest",
                   "once": false,
                   "enabled": true,
                   "origin": "api",
@@ -26037,13 +26776,16 @@
                   "createdBy": "local",
                   "createdAt": 1764000000000,
                   "updatedAt": 1764000000000,
-                  "summary": "in 30 minutes",
+                  "summary": "after 30 minutes",
                   "fires": 0,
-                  "lastFiredAt": null
+                  "lastFiredAt": null,
+                  "title": "Check the deploy",
+                  "nextAt": 1764001800000,
+                  "nextText": "in 30m"
                 },
                 {
                   "id": "trg-hourly",
-                  "name": "hourly check",
+                  "name": "Hourly check",
                   "source": {
                     "type": "timer",
                     "config": {}
@@ -26058,6 +26800,7 @@
                     "max": 30,
                     "perSeconds": 3600
                   },
+                  "onMissed": "latest",
                   "once": false,
                   "enabled": true,
                   "origin": "api",
@@ -26067,9 +26810,58 @@
                   "updatedAt": 1764000000000,
                   "summary": "every 60 minutes",
                   "fires": 3,
-                  "lastFiredAt": 4000000000000
+                  "lastFiredAt": 4000000000000,
+                  "title": "Hourly check",
+                  "nextAt": 4000003600000,
+                  "nextText": "in 1h"
                 }
               ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "triggers-chip",
+        "label": "A trigger id in a message, drawn as a chip with its name",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "triggers.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "id": "trg_ae18f58e",
+                "name": "nightly sweep",
+                "source": {
+                  "type": "timer",
+                  "config": {}
+                },
+                "where": [],
+                "action": {
+                  "_tag": "Wake",
+                  "threadId": "thr-nightly"
+                },
+                "dedupKey": null,
+                "rateLimit": {
+                  "max": 30,
+                  "perSeconds": 3600
+                },
+                "onMissed": "latest",
+                "once": false,
+                "enabled": true,
+                "origin": "api",
+                "file": null,
+                "createdBy": "local",
+                "createdAt": 1764000000000,
+                "updatedAt": 1764000000000,
+                "summary": "every 60 minutes",
+                "fires": 3,
+                "lastFiredAt": 4000000000000,
+                "title": "nightly sweep",
+                "nextAt": null,
+                "nextText": null
+              }
             }
           }
         ]
@@ -26286,7 +27078,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@notrecode/web-plugin/markdown'; import { prose } from '@notrecode/web-plugin/markdown-blocks'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks"],
+                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks", "@notrecode/web-plugin/link-nodes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -26352,7 +27144,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -26394,6 +27186,32 @@
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "combo-field",
+                    "title": "Combo field",
+                    "group": "Forms",
+                    "source": "import { ComboField } from '@notrecode/web-plugin/combo-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/combo-field", "@effect/ui-kit#Combobox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "accounts",
+                        "label": "AI accounts",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "empty",
+                        "label": "Optional, empty",
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -27681,6 +28499,12 @@
                       {
                         "name": "slow",
                         "variable": "--notre-duration-slow",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "shimmer",
+                        "variable": "--notre-duration-shimmer",
                         "value": "",
                         "paints": []
                       }
@@ -28811,7 +29635,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@notrecode/web-plugin/markdown'; import { prose } from '@notrecode/web-plugin/markdown-blocks'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks"],
+                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks", "@notrecode/web-plugin/link-nodes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28877,7 +29701,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -28919,6 +29743,32 @@
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "combo-field",
+                    "title": "Combo field",
+                    "group": "Forms",
+                    "source": "import { ComboField } from '@notrecode/web-plugin/combo-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/combo-field", "@effect/ui-kit#Combobox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "accounts",
+                        "label": "AI accounts",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "empty",
+                        "label": "Optional, empty",
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -30208,6 +31058,12 @@
                         "variable": "--notre-duration-slow",
                         "value": "",
                         "paints": []
+                      },
+                      {
+                        "name": "shimmer",
+                        "variable": "--notre-duration-shimmer",
+                        "value": "",
+                        "paints": []
                       }
                     ]
                   },
@@ -31313,7 +32169,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@notrecode/web-plugin/markdown'; import { prose } from '@notrecode/web-plugin/markdown-blocks'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks"],
+                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks", "@notrecode/web-plugin/link-nodes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -31379,7 +32235,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -31421,6 +32277,32 @@
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "combo-field",
+                    "title": "Combo field",
+                    "group": "Forms",
+                    "source": "import { ComboField } from '@notrecode/web-plugin/combo-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/combo-field", "@effect/ui-kit#Combobox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "accounts",
+                        "label": "AI accounts",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "empty",
+                        "label": "Optional, empty",
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -33862,6 +34744,12 @@
                         "variable": "--notre-duration-slow",
                         "value": "",
                         "paints": []
+                      },
+                      {
+                        "name": "shimmer",
+                        "variable": "--notre-duration-shimmer",
+                        "value": "",
+                        "paints": []
                       }
                     ]
                   },
@@ -34967,7 +35855,7 @@
                     "group": "Display",
                     "source": "import { markdownNodes, InlineMarkdown } from '@notrecode/web-plugin/markdown'; import { prose } from '@notrecode/web-plugin/markdown-blocks'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks"],
+                    "covers": ["@notrecode/web-plugin/markdown", "@notrecode/web-plugin/markdown-blocks", "@notrecode/web-plugin/link-nodes"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -35033,7 +35921,7 @@
                     "group": "Feedback",
                     "source": "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/stack-card"],
+                    "covers": ["@notrecode/web-plugin/stack-card", "@notrecode/web-plugin/text-shimmer"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -35075,6 +35963,32 @@
                         "id": "disabled",
                         "label": "Disabled, ticked and unticked",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "combo-field",
+                    "title": "Combo field",
+                    "group": "Forms",
+                    "source": "import { ComboField } from '@notrecode/web-plugin/combo-field'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/combo-field", "@effect/ui-kit#Combobox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "accounts",
+                        "label": "AI accounts",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "empty",
+                        "label": "Optional, empty",
+                        "states": ["empty"],
                         "code": ""
                       }
                     ]
@@ -36393,6 +37307,12 @@
                       {
                         "name": "slow",
                         "variable": "--notre-duration-slow",
+                        "value": "",
+                        "paints": []
+                      },
+                      {
+                        "name": "shimmer",
+                        "variable": "--notre-duration-shimmer",
                         "value": "",
                         "paints": []
                       }
@@ -38761,8 +39681,7 @@
                     "threads": [],
                     "commits": [],
                     "attention": {
-                      "action": "decide",
-                      "since": null
+                      "action": "decide"
                     },
                     "questions": [],
                     "waitingQuestions": [],
@@ -38844,14 +39763,11 @@
                         "at": 1796310000000
                       }
                     ],
-                    "attention": {
-                      "action": "close",
-                      "since": 1796310000000
-                    },
+                    "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
-                    "next": "close",
-                    "command": "notre workstream asks close ak000001 --words \"…\" --apply",
+                    "next": null,
+                    "command": null,
                     "stalled": null,
                     "queue": null,
                     "path": "plans/work/files-highlight.md",
@@ -38862,7 +39778,7 @@
                     "id": "ak000001",
                     "text": "Reveal a file in Finder from its row",
                     "stage": "landed",
-                    "stageText": "Landed · needs your close",
+                    "stageText": "Landed",
                     "mark": "done"
                   },
                   {
@@ -38953,8 +39869,7 @@
                         "threads": [],
                         "commits": [],
                         "attention": {
-                          "action": "decide",
-                          "since": null
+                          "action": "decide"
                         },
                         "questions": [],
                         "waitingQuestions": [],
@@ -38972,45 +39887,6 @@
                         "stage": "in-progress",
                         "stageText": "In progress · needs your decision",
                         "mark": "running"
-                      },
-                      {
-                        "key": "/dev/notrecode:ak000001",
-                        "project": "/dev/notrecode",
-                        "kind": "ask",
-                        "state": "landed",
-                        "workstream": {
-                          "id": "ws000003",
-                          "title": "Asks"
-                        },
-                        "plan": null,
-                        "threads": [],
-                        "commits": [
-                          {
-                            "id": "cccccccc1111",
-                            "onTrunk": true,
-                            "at": 1796310000000
-                          }
-                        ],
-                        "attention": {
-                          "action": "close",
-                          "since": 1796310000000
-                        },
-                        "questions": [],
-                        "waitingQuestions": [],
-                        "next": "close",
-                        "command": "notre workstream asks close ak000001 --words \"…\" --apply",
-                        "stalled": null,
-                        "queue": null,
-                        "path": "plans/work/files-highlight.md",
-                        "line": 9,
-                        "title": "Reveal a file in Finder from its row",
-                        "label": null,
-                        "note": "Reveal a file in Finder from its row",
-                        "id": "ak000001",
-                        "text": "Reveal a file in Finder from its row",
-                        "stage": "landed",
-                        "stageText": "Landed · needs your close",
-                        "mark": "done"
                       }
                     ]
                   },
@@ -39152,6 +40028,42 @@
                     "id": "landed",
                     "title": "Landed",
                     "rows": [
+                      {
+                        "key": "/dev/notrecode:ak000001",
+                        "project": "/dev/notrecode",
+                        "kind": "ask",
+                        "state": "landed",
+                        "workstream": {
+                          "id": "ws000003",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "cccccccc1111",
+                            "onTrunk": true,
+                            "at": 1796310000000
+                          }
+                        ],
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Reveal a file in Finder from its row",
+                        "label": null,
+                        "note": "Reveal a file in Finder from its row",
+                        "id": "ak000001",
+                        "text": "Reveal a file in Finder from its row",
+                        "stage": "landed",
+                        "stageText": "Landed",
+                        "mark": "done"
+                      },
                       {
                         "key": "/dev/notrecode:tm000001",
                         "project": "/dev/notrecode",
@@ -39378,8 +40290,7 @@
                     "threads": [],
                     "commits": [],
                     "attention": {
-                      "action": "decide",
-                      "since": null
+                      "action": "decide"
                     },
                     "questions": [],
                     "waitingQuestions": [],
@@ -39461,14 +40372,11 @@
                         "at": 1796310000000
                       }
                     ],
-                    "attention": {
-                      "action": "close",
-                      "since": 1796310000000
-                    },
+                    "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
-                    "next": "close",
-                    "command": "notre workstream asks close ak000001 --words \"…\" --apply",
+                    "next": null,
+                    "command": null,
                     "stalled": null,
                     "queue": null,
                     "path": "plans/work/files-highlight.md",
@@ -39479,7 +40387,7 @@
                     "id": "ak000001",
                     "text": "Reveal a file in Finder from its row",
                     "stage": "landed",
-                    "stageText": "Landed · needs your close",
+                    "stageText": "Landed",
                     "mark": "done"
                   },
                   {
@@ -39570,8 +40478,7 @@
                         "threads": [],
                         "commits": [],
                         "attention": {
-                          "action": "decide",
-                          "since": null
+                          "action": "decide"
                         },
                         "questions": [],
                         "waitingQuestions": [],
@@ -39589,45 +40496,6 @@
                         "stage": "in-progress",
                         "stageText": "In progress · needs your decision",
                         "mark": "running"
-                      },
-                      {
-                        "key": "/dev/notrecode:ak000001",
-                        "project": "/dev/notrecode",
-                        "kind": "ask",
-                        "state": "landed",
-                        "workstream": {
-                          "id": "ws000003",
-                          "title": "Asks"
-                        },
-                        "plan": null,
-                        "threads": [],
-                        "commits": [
-                          {
-                            "id": "cccccccc1111",
-                            "onTrunk": true,
-                            "at": 1796310000000
-                          }
-                        ],
-                        "attention": {
-                          "action": "close",
-                          "since": 1796310000000
-                        },
-                        "questions": [],
-                        "waitingQuestions": [],
-                        "next": "close",
-                        "command": "notre workstream asks close ak000001 --words \"…\" --apply",
-                        "stalled": null,
-                        "queue": null,
-                        "path": "plans/work/files-highlight.md",
-                        "line": 9,
-                        "title": "Reveal a file in Finder from its row",
-                        "label": null,
-                        "note": "Reveal a file in Finder from its row",
-                        "id": "ak000001",
-                        "text": "Reveal a file in Finder from its row",
-                        "stage": "landed",
-                        "stageText": "Landed · needs your close",
-                        "mark": "done"
                       }
                     ]
                   },
@@ -39769,6 +40637,42 @@
                     "id": "landed",
                     "title": "Landed",
                     "rows": [
+                      {
+                        "key": "/dev/notrecode:ak000001",
+                        "project": "/dev/notrecode",
+                        "kind": "ask",
+                        "state": "landed",
+                        "workstream": {
+                          "id": "ws000003",
+                          "title": "Asks"
+                        },
+                        "plan": null,
+                        "threads": [],
+                        "commits": [
+                          {
+                            "id": "cccccccc1111",
+                            "onTrunk": true,
+                            "at": 1796310000000
+                          }
+                        ],
+                        "attention": null,
+                        "questions": [],
+                        "waitingQuestions": [],
+                        "next": null,
+                        "command": null,
+                        "stalled": null,
+                        "queue": null,
+                        "path": "plans/work/files-highlight.md",
+                        "line": 9,
+                        "title": "Reveal a file in Finder from its row",
+                        "label": null,
+                        "note": "Reveal a file in Finder from its row",
+                        "id": "ak000001",
+                        "text": "Reveal a file in Finder from its row",
+                        "stage": "landed",
+                        "stageText": "Landed",
+                        "mark": "done"
+                      },
                       {
                         "key": "/dev/notrecode:tm000001",
                         "project": "/dev/notrecode",

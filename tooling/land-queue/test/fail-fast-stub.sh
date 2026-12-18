@@ -19,11 +19,12 @@ node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" && : >"$T/x/known-reds.txt"
-# The fake toolchain: every static check passes but lint, and both slow steps would sleep for a minute if left alone.
+# The fake toolchain (the lander CLI `lander-main.ts` is the real node): every static check passes but lint, and both slow steps would sleep for a minute if left alone.
 mkdir -p "$T/bin"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  *lander-main.ts\ *) exec $(command -v node) "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ lint*) sleep 1; exit 1 ;;
   --run\ typecheck*|--run\ fmt*|--run\ regen*|--run\ features:check*) exit 0 ;;
@@ -73,6 +74,7 @@ chmod +x "$T/bin/pnpm"
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
+  *lander-main.ts\ *) exec $(command -v node) "\$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ regen*) exit 1 ;;
   "verification/src/scratch/main.ts map --check") exit 0 ;;
@@ -85,7 +87,7 @@ check "a derived-only red does not kill the slow steps" '[ "$(cat "$G/tests.rc" 
 # All green: nothing is marked killed and the gate passes.
 cat >"$T/bin/node" <<EOF
 #!/usr/bin/env bash
-case "\$*" in "tooling/cache/main.ts run "*) exit 1 ;; *) exit 0 ;; esac
+case "\$*" in *lander-main.ts\ *) exec $(command -v node) "\$@" ;; "tooling/cache/main.ts run "*) exit 1 ;; *) exit 0 ;; esac
 EOF
 chmod +x "$T/bin/node"
 rm -f "$G"/*.killed

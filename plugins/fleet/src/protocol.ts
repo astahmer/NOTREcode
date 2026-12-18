@@ -1,3 +1,4 @@
+import { SealedEnvelope } from '@notrecode/drop/contracts'
 import { Schema } from 'effect'
 import { CommandResult, CollectedFile, maxRepositoryKeys, RepositoryKey, TestResult } from './contracts.ts'
 import { HostReading } from './host-reading.ts'
@@ -29,6 +30,12 @@ export const WorkerCapabilities = Schema.Struct({
    * notrecode from before streamed commands; the coordinator refuses it with an upgrade hint instead of leaving it stuck.
    */
   streams: Schema.optionalKey(Schema.Boolean),
+  /**
+   * This session's X25519 public key, base64url, made in memory at the join and never written anywhere: what a run's
+   * secrets are sealed to, so only this worker process opens them. Absent on a worker from before sealed secrets, which
+   * a run with secrets refuses instead of sending them in the clear.
+   */
+  sealKey: Schema.optionalKey(Schema.String),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
@@ -246,6 +253,11 @@ export const CoordinatorMessage = Schema.Union([
      * and nothing else.
      */
     collect: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * Values sealed to this session's `sealKey`, each opened in the worker's memory into the program's environment under
+     * `env` and masked in its output. Never put in `setup`'s environment. Absent means none.
+     */
+    secrets: Schema.optionalKey(Schema.Array(Schema.Struct({ env: Schema.String, envelope: SealedEnvelope }))),
   }),
   /** Interrupts a `RunStream` request; closing its scope kills the process group. */
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),

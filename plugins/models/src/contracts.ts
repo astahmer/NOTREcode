@@ -360,7 +360,8 @@ export const modelsList = defineOperation({
 /**
  * Which configured account pays for a call. The default reads `models.accounts` from the settings (the pinned id, else
  * the first account for the provider); an account plugin (`@notrecode/ai-accounts`) contributes a stronger impl that
- * selects among several. Returns references only, never a key.
+ * selects among several. Returns references only, never a key. An account that exists but cannot pay (spent, signed out,
+ * turned off) fails with why, so a caller never reads it as no account configured.
  */
 export const modelsAccount = defineOperation({
   id: 'models.account',
@@ -368,6 +369,7 @@ export const modelsAccount = defineOperation({
   description: 'The account (id and secret reference, never the key) a model call to a provider runs as.',
   input: Schema.Struct({ provider: Schema.String, model: Schema.String, account: Schema.optionalKey(Schema.String) }),
   output: Schema.NullOr(Account),
+  error: ModelError,
   matchKey: input => input.provider,
 })
 

@@ -1,6 +1,7 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
+import { FleetVersionRules } from './fleet-versions.ts'
 import { choosePass, DownRules } from './landing-choose.ts'
 import type { QueueConfig, QueueHost } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
@@ -46,6 +47,26 @@ export const capture = (program: string, argv: ReadonlyArray<string>, env?: Reco
     Effect.scoped,
     Effect.orElseSucceed(() => ({ ok: false, code: -1, output: '' })),
   )
+
+/**
+ * A branch origin does not have would wait its turn only to be refused `NOT_PUSHED`. `ls-remote --exit-code` answers 2
+ * only for a missing ref; any other failure (offline, no remote) is unknown and enqueues as before.
+ */
+export const unpushedBranches = Effect.fn('fleet queue unpushed branches')(function* (input: {
+  readonly repo: string
+  readonly branches: ReadonlyArray<string>
+}) {
+  const missing = yield* Effect.forEach(
+    input.branches,
+    branch =>
+      capture('git', ['-C', input.repo, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`]).pipe(
+        Effect.map(ran => (ran.code === 2 ? [branch] : [])),
+      ),
+    { concurrency: 4 },
+  )
+
+  return missing.flat()
+})
 
 /** The trimmed stdout of one short command, empty when it fails to start. */
 export const output = (program: string, argv: ReadonlyArray<string>) =>
@@ -216,6 +237,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       heavySelected: config.limits.heavySelected,
       fullPattern: config.limits.fullPattern,
       filesTtlSeconds: config.limits.filesTtl,
+      downTtlSeconds: config.limits.downTtl,
     },
     transport: {
       run: (host, script) =>
@@ -323,6 +345,13 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     return { reasons: drifted.reasons, stale: drifted.stale }
   })
 
+  /** The landers not on the notre the queue host's serve probated, as skip reasons (fleet-versions.tsv). */
+  const behind = Effect.map(fs.readFileString(queueFile(FleetVersionRules.file)).pipe(Effect.orElseSucceed(() => '')), text =>
+    FleetVersionRules.behind(text, config.landers),
+  )
+  const withBehind = (reasons: ReadonlyMap<string, string>, late: ReadonlyMap<string, string>) =>
+    new Map([...late, ...Array.filter([...reasons], ([, reason]) => reason !== '')])
+
   const pass = (options: {
     readonly seq: number
     readonly branch: string
@@ -363,7 +392,8 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
       Effect.gen(function* () {
         const base = { seq, branch, exclude, requireIdle: false, affinity }
         let seen = yield* drift
-        let chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: false, quiet: false })
+        const late = yield* behind
+        let chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late), allowDrift: false, quiet: false })
         if (Option.isNone(chosen.lander) && seen.stale && config.autoDeploy && (yield* exists(config.deployLander))) {
           yield* log(
             `=== ${LedgerFormat.time(yield* Clock.currentTimeMillis)} auto-deploy: no lander runs main@origin's land-git.sh; deploying before batch ${String(seq)}`,
@@ -372,7 +402,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           if (Option.isNone(deployed)) yield* log('WARNING deploy-lander did not answer inside the read window')
           else if (deployed.value.output !== '') yield* log(deployed.value.output)
           seen = yield* drift
-          chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: false, quiet: true })
+          chosen = yield* pass({ ...base, reasons: withBehind(seen.reasons, late), allowDrift: false, quiet: true })
           if (Option.isSome(chosen.lander))
             yield* ledger.append(seq, branch, 'queued', `auto-deployed main's land-git.sh; landing on ${chosen.lander.value}`).pipe(Effect.ignore)
         }
@@ -382,6 +412,17 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             `WARNING no lander runs main@origin's land-git.sh (${skipped}); landing anyway on a stale host with old gate budgets — run: ${config.fleet}/lead-tools/deploy-lander.sh --when-idle`,
           )
           chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: true, quiet: true })
+        }
+        // A behind notre must not stall the queue: with no current lander, land on a behind one and say so.
+        if (Option.isNone(chosen.lander) && late.size > 0) {
+          chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: false, quiet: true })
+          yield* Option.match(chosen.lander, {
+            onNone: () => Effect.void,
+            onSome: lander =>
+              log(
+                `WARNING every lander is behind the probated notre (${[...late].map(([host, why]) => `${host}: ${why}`).join(', ')}); landing anyway on ${lander}`,
+              ),
+          })
         }
         yield* fs.writeFileString(queueFile('lander'), `${Option.getOrElse(chosen.lander, () => 'none')}\n`).pipe(Effect.ignore)
         yield* fs.writeFileString(queueFile('lander.skipped'), `${chosen.skips.join(', ')}\n`).pipe(Effect.ignore)
@@ -401,7 +442,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           exclude: [exclude],
           requireIdle: true,
           affinity: Option.none(),
-          reasons: seen.reasons,
+          reasons: withBehind(seen.reasons, yield* behind),
           allowDrift: false,
           quiet: true,
         })
@@ -534,13 +575,12 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           lane: number,
           host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: false },
           limits: {
-            selected: config.limits.maxSelected,
-            full: config.limits.maxFull,
-            batchFull: config.limits.maxBatchFull,
+            budget: config.limits.maxSelected,
             pollSeconds: config.limits.poll,
             graceSeconds: config.limits.grace,
           },
           run: script => Effect.map(remote(lander, script), answer => answer.ok),
+          read: script => Effect.map(remote(lander, `bash -c ${quoted(script)}`), answer => (answer.ok ? answer.output.trim() : '')),
           remote: clone => rpath(lander, clone),
           appendRemote: (file, text) =>
             local(
@@ -574,7 +614,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     directory: config.directory,
     landers: config.landers.join(' '),
     lanes: config.limits.lanes,
-    limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected, maxFullSeconds: config.limits.maxFull },
+    limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected },
     probes: {
       localHost: input.hostname,
       alive: (host, pid) =>

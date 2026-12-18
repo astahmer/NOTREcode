@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { browserCommand } from '@notrecode/host/browser-command'
 import { Config, Effect, Option, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -7,14 +8,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * it from this one seam. A command is a script, so the rule stays "open a tab from a terminal, never from a script"
  * (`NOTRECODE_OPEN=0|1` decides) — except for a flag the person typed (`asked`), which is the request itself.
  */
-
-/** The command that opens `url`: `BROWSER` when set (`none` skips it), else the platform opener by absolute path. */
-const command = (options: { readonly url: string; readonly platform: string; readonly browser: string | undefined }) => {
-  if (options.browser !== undefined && options.browser !== '') return options.browser === 'none' ? undefined : { command: options.browser, args: [options.url] }
-  if (options.platform === 'darwin') return { command: '/usr/bin/open', args: [options.url] }
-  if (options.platform === 'win32') return { command: 'C:\\Windows\\System32\\cmd.exe', args: ['/c', 'start', '', options.url] }
-  return { command: '/usr/bin/xdg-open', args: [options.url] }
-}
 
 /** Whether this run opens a tab: `asked` (a flag the person typed) unless `NOTRECODE_OPEN` says no, else the terminal rule. */
 const wanted = (options: { readonly asked: boolean; readonly setting: string | undefined; readonly terminal: boolean; readonly ci: boolean }) => {
@@ -30,7 +23,7 @@ const open = Effect.fn('browser open')(function* (options: { readonly url: strin
   const browser = Option.getOrUndefined(yield* Config.option(Config.String('BROWSER')))
   const ci = Option.isSome(yield* Config.option(Config.String('CI')))
   const terminal = yield* (yield* Stdio.Stdio).stdoutIsTerminal
-  const spelled = command({ url: options.url, platform: (yield* Host).platform, browser })
+  const spelled = browserCommand({ url: options.url, platform: (yield* Host).platform, browser })
   if (!wanted({ asked: options.asked === true, setting, terminal, ci }) || spelled === undefined) return false
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const code = yield* Effect.scoped(
@@ -46,4 +39,4 @@ const open = Effect.fn('browser open')(function* (options: { readonly url: strin
 /** What opens a URL, injected so a test never opens the machine's browser (`notre serve --open`). */
 export type BrowserOpener = typeof open
 
-export const browserOpen = { command, open, wanted }
+export const browserOpen = { open, wanted }

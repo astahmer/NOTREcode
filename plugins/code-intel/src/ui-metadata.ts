@@ -19,6 +19,7 @@ export const problemsPanel = {
   plugin: 'code-intel',
   id: 'problems',
   title: 'Problems',
+  category: 'code',
   description: 'Type and lint problems in the files the focused thread changed.',
   icon: 'alert',
   multiple: true,

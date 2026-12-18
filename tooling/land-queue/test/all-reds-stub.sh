@@ -22,9 +22,12 @@ export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" && : >"$T/x/known-reds.txt"
 # typecheck, lint and features are red at once; fmt, regen and map pass.
 mkdir -p "$T/bin"
+# The lander CLI (`lander-main.ts`) is the real node: it reads the gate files the fake steps leave.
+export REAL_NODE; REAL_NODE=$(command -v node)
 cat >"$T/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
+  *lander-main.ts\ *) exec "$REAL_NODE" "$@" ;;
   "tooling/cache/main.ts run "*) exit 1 ;;
   --run\ typecheck*) echo "plugins/a/src/x.ts(3,1): error TS2322: Type 'string' is not assignable"; exit 1 ;;
   --run\ lint*) echo "error effect-antislop(prefer-effect-fn) apps/tui/src/first-paint.ts:17 named effect"; exit 1 ;;

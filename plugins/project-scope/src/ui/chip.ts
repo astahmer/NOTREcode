@@ -11,9 +11,9 @@ import { Effect, Schema, Stream } from 'effect'
 import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
- * The phone's project chip (views-and-projects VP11, VP12; the M1 mockup): beside the drawer button of the phone's bar
- * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's bubble and All, one 44 px target; a press opens the app menu
- * (`page.menu.toggle`), where the bubbles' row changes it. A wide page draws none (its rail has the bubbles), and it draws
+ * The phone's project chip (views-and-projects VP11, VP12; the M1 mockup): in the strip over the phone's shown panel
+ * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's bubble and All, one 44 px target; a press opens the More
+ * sheet (`page.menu.toggle`), where the bubbles' row changes it. A wide page draws none (its rail has the bubbles), and it draws
  * nothing while the page scopes no project. A project with a picture draws it in the mini bubble (VP17), its initials once
  * the picture fails to load.
  */

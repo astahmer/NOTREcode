@@ -903,7 +903,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
      * stops it (owner round 52; `model-retry.ts`). Each failed attempt is committed, and each wait is a durable
      * `awaitEvent` whose reason every surface draws as a countdown: a run resumed from its journal skips the attempts that
      * failed and the waits that passed, and never repeats a call or a side effect. Retry now (`runs.signal` on
-     * `agent.retry-now:<runId>`) ends a wait at once; Stop cancels the parked run.
+     * `agent.retry-now:<runId>`) ends a wait at once. A wait the plan will not take fails the run with the provider's reason.
      */
     const answeredStep = (step: number, limitSummary = false) =>
       Effect.gen(function* () {
@@ -961,11 +961,10 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
           if (journaled && !('_tag' in tried)) yield* verifyResumed([tried.promptThrough, tried.messageSeq])
           if (!('_tag' in tried)) return tried
           const next = ModelRetry.plan({ limited: tried, attempt, settings: deps.settings.modelRetry, retryNow, jitter: yield* Random.next })
-          const key = `step:${step}:retry:${attempt}`
-          yield* awaitEvent(
-            retryNow,
-            next._tag === 'Wait' ? { key, reason: next.reason, timeout: Duration.millis(next.waitMillis) } : { key, reason: next.reason },
-          )
+          // A retried run replays the attempts that failed: the person asked for one more, so it tries again.
+          if (next._tag === 'Fail' && journaled) continue
+          if (next._tag === 'Fail') return yield* next.error
+          yield* awaitEvent(retryNow, { key: `step:${step}:retry:${attempt}`, reason: next.reason, timeout: Duration.millis(next.waitMillis) })
         }
       })
 

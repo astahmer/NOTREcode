@@ -89,23 +89,32 @@ const asRecord = (value: Schema.Json | undefined) => Option.getOrUndefined(Schem
 const Text = Schema.NonEmptyString
 const textOf = (value: Schema.Json | undefined) => Option.getOrUndefined(Schema.decodeUnknownOption(Text)(value))
 
-/**
- * The rows a picker offers from its list's answer: the rows at `rows` (a dotted path), else the answer's first list; each
- * row's `value` field (else `id`, else `name`) to send and its `label` field (else title, name or the value) to read.
- */
-const pickOptions = (source: CompletionSource, output: Schema.Json): ReadonlyArray<PickOption> => {
-  const at = (source.rows ?? '')
+/** A row's field at a dotted path (`account.id`). */
+const fieldAt = (row: Schema.Json | undefined, path: string) =>
+  path
     .split('.')
     .filter(segment => segment !== '')
-    .reduce<Schema.Json | undefined>((value, segment) => asRecord(value)?.[segment], output)
+    .reduce<Schema.Json | undefined>((value, segment) => asRecord(value)?.[segment], row)
+
+/**
+ * The rows a picker offers from its list's answer: the rows at `rows` (a dotted path), else the answer's first list; each
+ * row's `value` field (else `id`, else `name`) to send, its `label` field (else title, name or the value) to read and,
+ * where the source names them, the fields its provider mark is read from.
+ */
+const pickOptions = (source: CompletionSource, output: Schema.Json): ReadonlyArray<PickOption> => {
+  const at = fieldAt(output, source.rows ?? '')
   const rows = Array.isArray(at) ? at : (Object.values(asRecord(at) ?? {}).find(Array.isArray) ?? [])
   return rows.flatMap(row => {
     const record = asRecord(row)
     if (record === undefined) return []
-    const value = textOf(record[source.value ?? 'id']) ?? textOf(record['name'])
+    const value = textOf(fieldAt(row, source.value ?? 'id')) ?? textOf(record['name'])
     if (value === undefined) return []
-    const label = textOf(source.label === undefined ? undefined : record[source.label]) ?? textOf(record['title']) ?? textOf(record['name']) ?? value
-    return [{ value, label }]
+    const label = textOf(source.label === undefined ? undefined : fieldAt(row, source.label)) ?? textOf(record['title']) ?? textOf(record['name']) ?? value
+    const mark = source.mark
+    if (mark === undefined) return [{ value, label }]
+    const kind = mark.kind === undefined ? undefined : textOf(fieldAt(row, mark.kind))
+    const provider = mark.provider === undefined ? undefined : textOf(fieldAt(row, mark.provider))
+    return [{ value, label, mark: { ...(kind === undefined ? {} : { kind }), ...(provider === undefined ? {} : { provider }) } }]
   })
 }
 
@@ -338,6 +347,7 @@ const answer = (client: TransportClient, request: PaletteAction) =>
     NewThread: notRunHere,
     OpenTool: notRunHere,
     Page: notRunHere,
+    PageEvent: notRunHere,
     SwitchThread: notRunHere,
     // The palette body runs a scope's create itself, so it stays open to confirm what it made (`CaptureTo`).
     Capture: notRunHere,

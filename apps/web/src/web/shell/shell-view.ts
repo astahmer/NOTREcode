@@ -42,6 +42,7 @@ import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { threadLaunchers } from '@notrecode/web-plugin/thread-launchers'
 import { PanelActions } from './panel-actions.ts'
 import { ShellRead } from './shell-read.ts'
+import { PhoneNav } from './phone-nav.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
@@ -82,7 +83,6 @@ const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./set
 /** A panel's width handle, keyed by the panel: two unkeyed handles would share one instance once a panel is copied. */
 const DocumentColumnChild = Component.lazy('DocumentColumn', () => import('../views/column-handle-component.ts').then(module => module.DocumentColumn))
 
-const identity = (message: ShellMessage) => message
 /** Whether the right side area holds a panel and shows it: DSH's top bar toggle says Hide then. */
 const rightDockOpen = (model: ShellModel) => {
   const right = Layouts.docksOf(model.panels.layout).right
@@ -108,6 +108,8 @@ const styles = {
   mainRegions: css.class({
     '& > [data-ui-region] > [data-ui-item] > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
     '& > [data-ui-region] > [data-ui-item] > [data-webmcp-pairing]': { flex: '0 0 auto' },
+    // The phone's lead (the project chip) keeps its own height over the shown panel.
+    '& > [data-ui-region="shell.phone-lead"] > [data-ui-item] > *': { flex: '0 0 auto' },
     // The connection card floats in the corner: it keeps its own width, and the work area keeps its place.
     '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: 'none', width: 'auto' },
   }),
@@ -117,9 +119,6 @@ export interface ShellViewOptions {
   readonly registry: ShellRegistry
   readonly layoutView: ReturnType<typeof makeLayoutView<ShellBodyRequirements>>
 }
-
-/** The rail foot's shell controls: the phone drawer keeps them in its fixed foot, Settings first. */
-const drawerFootIds: ReadonlyArray<string> = ['core:settings', 'core:theme', 'core:install', 'core:connection']
 
 export const makeShellView = (options: ShellViewOptions) => {
   const { registry, layoutView } = options
@@ -213,9 +212,9 @@ export const makeShellView = (options: ShellViewOptions) => {
           )
 
   /**
-   * The project's apps (`shell.rail-project-apps`, VP8): beside the rail, the second column a plugin draws; in the phone's
-   * menu, under the projects (`compact: false`). The region adds no box of its own, so an item that draws nothing (project
-   * scope off) takes no room beside the rail.
+   * The project's apps (`shell.rail-project-apps`, VP8): beside the rail, the second column a plugin draws; on the phone's
+   * More sheet, under the projects (`compact: false`). The region adds no box of its own, so an item that draws nothing
+   * (project scope off) takes no room beside the rail.
    */
   const railProjectApps = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
     !fills(model, ShellRegions.railProjectApps)
@@ -230,7 +229,8 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /**
    * The bar over the work area (`shell.view-bar`): the views plugin's tabs. A slot nothing fills draws no region at all, so
-   * the work area's children are today's with the plugin off; the item hides itself on a phone.
+   * the work area's children are today's with the plugin off; the item hides itself on a phone, whose More sheet draws
+   * it with `placement: 'drawer'`.
    */
   const viewBar = (h: H, model: ShellModel, placement: 'bar' | 'drawer' = 'bar') =>
     !fills(model, ShellRegions.viewBar)
@@ -238,24 +238,14 @@ export const makeShellView = (options: ShellViewOptions) => {
       : region(h, model, { name: ShellRegions.viewBar, input: { placement }, key: placement === 'bar' ? 'view-bar' : 'drawer-views', core: {} })
 
   /**
-   * The phone drawer's parts from the page's regions (VP11): the views (`shell.view-bar` drawn with `placement: 'drawer'`),
-   * the projects and the project's apps (the rail's two project regions, `compact: false`), the rail foot's plugin
-   * launchers (Board, Notifications…) as its Panels section, and the shell's own foot controls (Settings, the theme, the
-   * connection dot) as the drawer's fixed foot, Settings first as DSH's menu ends. A region nothing fills is no part.
+   * The phone's lead over the shown panel (`shell.phone-lead`, VP11): the plugins' phone items, such as the scoped
+   * project's chip. A phone has no switcher bar since the bottom bar replaced it, so the work area draws the region
+   * itself; a wide page and a slot nothing fills draw none, and an item that draws nothing (no project scoped) takes no room.
    */
-  const drawerParts = (h: H, model: ShellModel) => {
-    const launchers = registry.slotItems(ShellRegions.railFoot).filter(item => !drawerFootIds.includes(item.id))
-    return {
-      views: viewBar(h, model, 'drawer'),
-      projects: railProjects(h, model, { compact: false }),
-      apps: railProjectApps(h, model, { compact: false }),
-      panels:
-        Regions.drawnIds(launchers, model.regionLayout[ShellRegions.railFoot]).length === 0
-          ? null
-          : railFoot(h, model, { compact: false, pick: { except: drawerFootIds }, key: 'menu-panels' }),
-      foot: railFoot(h, model, { compact: false, pick: { only: drawerFootIds }, key: 'menu-foot' }),
-    }
-  }
+  const phoneLead = (h: H, model: ShellModel) =>
+    !model.panels.phone || !fills(model, ShellRegions.phoneLead)
+      ? null
+      : region(h, model, { name: ShellRegions.phoneLead, input: {}, key: 'phone-lead', core: {} })
 
   /**
    * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone open on the
@@ -392,16 +382,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 ),
               )
       },
-      // The phone's bar leads with the drawer button, then the plugins' phone lead items (the project chip, VP11); a wide
-      // page's header keeps the button alone (hidden there), so no plugin item mounts once per thread tab.
-      lead: (): Content =>
-        region(h, model, {
-          name: ShellRegions.phoneLead,
-          input: {},
-          key: `phone-lead:${panel}`,
-          pick: model.panels.phone ? undefined : { only: ['core:drawer-button'] },
-          core: { 'core:drawer-button': () => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }) },
-        }),
+
       // DSH's `conversation.input.overlay`: the one plugin item `page.composer.popover` named, on the focused tab's card.
       // The item places itself against the card (`anchor`, the kit's Popover in the top layer), so its host takes no room.
       popover: (): Content | null =>
@@ -755,6 +736,66 @@ export const makeShellView = (options: ShellViewOptions) => {
           onEmit: () => ShellMessage.RestoredFollow(),
         })
 
+  /**
+   * DSH's status bar: the folded WebMCP pairing, the follow chip, the layout chip, then the plugins' items, each declared
+   * data a person drags into order or takes off the bar (`status-items.ts`); the menu at the end lists them all. A wide
+   * page draws it along the window's bottom, a phone on its More sheet.
+   */
+  const statusRow = (h: LayoutH<ShellMessage>, model: ShellModel) =>
+    h.div
+      .class(shellStyles.statusRow)
+      // The bar's left end is where a status item's own popover opens from (the AI accounts' cards, as DSH's).
+      .attr('id', 'page-statusbar')
+      .attr('data-statusbar', '')
+      .children(
+        webmcpStrip(h, model, true),
+        followChip(h, model),
+        layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
+        // The plugins' items, each declared data a person drags into order or takes off the bar
+        // (`status-items.ts`); the menu at the end lists them all, the ones offered hidden included.
+        filled(shellSlots.statusbar) &&
+          region(h, model, {
+            name: shellSlots.statusbar,
+            input: {},
+            key: 'statusbar',
+            core: {},
+            drag: StatusItems.drag,
+            dragAxis: 'row',
+            onDrop: (item, onto) => ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.move'), input: { item, before: onto } } }),
+          }),
+        filled(shellSlots.statusbar) &&
+          h.button
+            .attr('type', 'button')
+            .attr('id', 'status-items-menu')
+            .attr('aria-label', 'Status bar items')
+            .attr('aria-haspopup', 'menu')
+            .attr('aria-expanded', String(model.statusMenu))
+            .attr('data-tip', 'Status bar items')
+            .class(shellStyles.statusMenuButton)
+            .on('click', ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.menu'), input: { open: !model.statusMenu } } }))
+            .children(h.span.class(iconMasks.settings).attr('aria-hidden', 'true')),
+        filled(shellSlots.statusbar) &&
+          StatusItems.menu(
+            h,
+            model,
+            registry.slotItems(shellSlots.statusbar).map(item => ({ id: item.id, title: item.title ?? item.id, hiddenByDefault: item.hiddenByDefault })),
+          ),
+      )
+
+  /** The layout's rows on the phone's More sheet: the open panels and the rail's views, or the other views to open. */
+  const phoneMore = (h: LayoutH<ShellMessage>, model: ShellModel, part: 'phone-more' | 'phone-more-views') =>
+    layoutView(h, model.panels, {
+      // A row that shows a panel or opens a view puts the sheet away; typing in its search does not.
+      wrap: message => (message._tag === 'ActivatedTab' || message._tag === 'OpenedPanel' ? ShellMessage.PickedSheetRow({ message }) : toPanels(message)),
+      part,
+      registryReady: model.pluginsLoaded,
+      panelTitle: panel => ShellRead.panelTitle(model, panel),
+      badge: panel => badgeOf(model, panel.kind),
+      unavailable: panel => RailOrganize.unavailable(model, registry, panel),
+      folderIcons: RailFolderIcons.all,
+      newTab: !viewer.guest(),
+    })
+
   // The root's own `h`, with `keepAlive`: the layout keeps each panel's view alive while it moves or waits behind a tab.
   const view = (h: LayoutH<ShellMessage>, model: ShellModel) => {
     // The thread list (the threads plugin's panel) marks the row the shell shows and keeps open threads unbadged.
@@ -762,6 +803,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     const item = ShellRead.currentThread(model)
     const empty = item === undefined || item.threadView.threadId === ''
     const context = paletteContext(model)
+    const drawSheetRows = model.sidebarOpen || model.pluginsLoaded
     return (
       h.div
         .class(shellStyles.app)
@@ -769,13 +811,26 @@ export const makeShellView = (options: ShellViewOptions) => {
         // The shell's controls are settled once `plugins.list` answered: a capture waits for it before pressing a row.
         .attr('data-plugins', model.pluginsLoaded ? 'loaded' : 'pending')
         .children(
-          // A phone draws no rail: its app menu is a drawer the switcher's lead button opens.
+          // A phone draws no rail: what its bottom bar does not hold is on the More sheet the bar's More opens. The
+          // layout's two parts are drawn behind the closed sheet once the plugins answered, so their chunk loads after
+          // boot and a press on More only shows what is already there (1.2 s → under 0.3 s at 4× CPU slowdown).
           region(h, model, {
             name: ShellRegions.drawer,
             input: {},
             key: 'drawer',
             core: {
-              'core:drawer': () => (model.panels.phone ? sidebarView(h, model, drawerParts(h, model)) : null),
+              'core:drawer': () =>
+                model.panels.phone
+                  ? sidebarView(h, model, {
+                      viewBar: viewBar(h, model, 'drawer'),
+                      panels: drawSheetRows ? phoneMore(h, model, 'phone-more') : null,
+                      foot: railFoot(h, model, { compact: false }),
+                      projects: railProjects(h, model, { compact: false }),
+                      apps: railProjectApps(h, model, { compact: false }),
+                      views: drawSheetRows ? phoneMore(h, model, 'phone-more-views') : null,
+                      status: statusRow(h, model),
+                    })
+                  : null,
             },
           }),
           region(h, model, {
@@ -793,6 +848,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             .attr('data-empty', empty ? 'true' : 'false')
             .children(
               viewBar(h, model),
+              phoneLead(h, model),
               // A floating card while the page is not connected or runs an older build: the state, and the way back (WW6).
               region(h, model, {
                 name: ShellRegions.notices,
@@ -915,33 +971,33 @@ export const makeShellView = (options: ShellViewOptions) => {
                         .attr('data-rail-top', '')
                         .children(railFoot(h, model, { compact: true, pick: { only: lifted }, key: 'rail-top' }))
                     : null,
-                // At the rail's top, above the launchers and the +: the projects, Discord's servers (VP8, B8). Nothing fills the
-                // slot (project scope off): no head, and the rail is today's.
-                // The bubbles head the rail only while this layout scopes a project; scope off keeps today's rail, launchers on top.
+                // At the rail's top, above the launchers and the +: the projects, Discord's servers (VP8, B8). The bubbles
+                // head the rail only while this layout scopes a project; scope off keeps today's rail, launchers on top.
                 railHead: side =>
                   side === 'left' && model.pluginsLoaded && Regions.scopesProject(registry, model) ? railProjects(h, model, { compact: true }) : null,
                 // Beside the rail: the project's apps, VP8's second column, drawn by the project-scope plugin while scope is on.
                 railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model, { compact: true }) : null),
-                // A thread's header is the phone's one bar: the switcher folds to its end (the thread's header keeps the room).
-                phoneFolds: panel => panel?.kind === shellKinds.thread,
-                // That bar names the thread itself, so the folded switcher keeps More panels alone there (the tab's rows are
-                // the thread ⋯'s). The new-thread page has no title to name it: its bar keeps the strip, and its own field.
-                phoneStrip: panel => panel === undefined || TabMenu.threadIdOf(model, panel) === '',
-                // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
-                phoneLead: panel =>
-                  panel?.kind === shellKinds.thread
-                    ? null
-                    : region(h, model, {
-                        name: ShellRegions.phoneLead,
-                        input: {},
-                        key: 'phone-lead',
-                        core: {
-                          'core:drawer-button': () =>
-                            h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
-                        },
-                      }),
+                // A phone shows one panel under its own header; the bottom bar and its More sheet replace the strip.
+                phoneSwitcher: false,
               }),
             ),
+          // The phone's bottom bar: Threads, Inbox, New, Search, More (research/mobile-nav-2026-12-15.md).
+          region(h, model, {
+            name: ShellRegions.phoneNav,
+            input: {},
+            key: 'phone-nav',
+            core: {
+              // Zen mode is one panel and its own way out: the bar steps aside with the rest of the chrome.
+              'core:phone-nav': () =>
+                model.panels.phone && model.panels.zen === null
+                  ? PhoneNav.view(h, model, {
+                      known: kind => registry.kind(kind) !== undefined,
+                      badge: kind => badgeOf(model, kind),
+                      active: Layouts.activePanel(model.panels.layout)?.kind,
+                    })
+                  : null,
+            },
+          }),
           // The overlays last, in the order they stack: Settings' frame first, the `?` sheet on top of them all.
           // DSH's status bar across the window's bottom: the plugins' status items. Its input names no thread: a switch would
           // mount every item again from nothing and the bar would blink (r21); an item follows `FocusedThread` instead.
@@ -952,50 +1008,8 @@ export const makeShellView = (options: ShellViewOptions) => {
             core: {
               // A folded WebMCP pairing is the bar's first icon; the layout's own items (the layout chip) always show, so
               // the bar does too.
-              'core:status-row': () =>
-                h.div
-                  .class(shellStyles.statusRow)
-                  // The bar's left end is where a status item's own popover opens from (the AI accounts' cards, as DSH's).
-                  .attr('id', 'page-statusbar')
-                  .attr('data-statusbar', '')
-                  // A phone shows the bar while it carries the WebMCP chip (`shellStyles.statusRow`).
-                  .attr('data-webmcp', webmcpShown(model, true) ? '' : undefined)
-                  .children(
-                    webmcpStrip(h, model, true),
-                    followChip(h, model),
-                    layoutView(h, model.panels, { wrap: toPanels, part: 'status' }),
-                    // The plugins' items, each declared data a person drags into order or takes off the bar
-                    // (`status-items.ts`); the menu at the end lists them all, the ones offered hidden included.
-                    filled(shellSlots.statusbar) &&
-                      region(h, model, {
-                        name: shellSlots.statusbar,
-                        input: {},
-                        key: 'statusbar',
-                        core: {},
-                        drag: StatusItems.drag,
-                        dragAxis: 'row',
-                        onDrop: (item, onto) => ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.move'), input: { item, before: onto } } }),
-                      }),
-                    filled(shellSlots.statusbar) &&
-                      h.button
-                        .attr('type', 'button')
-                        .attr('id', 'status-items-menu')
-                        .attr('aria-label', 'Status bar items')
-                        .attr('aria-haspopup', 'menu')
-                        .attr('aria-expanded', String(model.statusMenu))
-                        .attr('data-tip', 'Status bar items')
-                        .class(shellStyles.statusMenuButton)
-                        .on('click', ShellMessage.RanStatusMenu({ command: { id: pageCommandId('status.menu'), input: { open: !model.statusMenu } } }))
-                        .children(h.span.class(iconMasks.settings).attr('aria-hidden', 'true')),
-                    filled(shellSlots.statusbar) &&
-                      StatusItems.menu(
-                        h,
-                        model,
-                        registry
-                          .slotItems(shellSlots.statusbar)
-                          .map(item => ({ id: item.id, title: item.title ?? item.id, hiddenByDefault: item.hiddenByDefault })),
-                      ),
-                  ),
+              // A phone draws the same items on its More sheet (`sidebar.ts`) instead of a bar under its bottom bar.
+              'core:status-row': () => (model.panels.phone ? null : statusRow(h, model)),
             },
           }),
           region(h, model, {

@@ -1,12 +1,14 @@
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
 import { inAppChannel, NotificationInstallation } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Layer, Option, Schema } from 'effect'
+import type { BuiltinPlugin } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
 
 /**
  * Every notification kind this build's producers declare, each with the one owner the center accepts it from. A producer
  * this build does not ship declares no kind: nothing will ever produce it here. The plugin index replaces this list with
- * each producer's manifest (plans/work/composition-from-profiles.md R6).
+ * each producer's manifest (plans/work/composition-from-profiles.md R6); a package the runtime does not depend on declares
+ * its kinds on its built-in entry instead (`BuiltinPlugin.notificationKinds`).
  */
 const producedNotificationKinds = async () => {
   const [web, budgets, harness, queue, shell, agents, health, reviews, goals, clients, questions, mail, workspace] = await Promise.all([
@@ -67,10 +69,19 @@ const mentionWriters = async () => {
   return comments === undefined ? [] : [comments.commentMentions]
 }
 
+/** The kinds this runtime registers with the center: its own producers', then those the built-in entries declare. */
+export const installedNotificationKinds = async (catalog: ReadonlyArray<BuiltinPlugin>) => {
+  const declared = await Promise.all(catalog.map(entry => entry.notificationKinds?.() ?? Promise.resolve([])))
+  return [...(await producedNotificationKinds()), ...declared.flat()]
+}
+
 /** What the inbox and the router read about notifications from this runtime, against the configuration as it is now. */
-export const notificationInstallationLayer = (currentConfig: Effect.Effect<NotrecodeConfig>) =>
+export const notificationInstallationLayer = (options: {
+  readonly currentConfig: Effect.Effect<NotrecodeConfig>
+  readonly catalog: ReadonlyArray<BuiltinPlugin>
+}) =>
   Layer.succeed(NotificationInstallation, {
-    kinds: Effect.promise(producedNotificationKinds),
-    channels: Effect.map(currentConfig, installedChannels),
+    kinds: Effect.promise(() => installedNotificationKinds(options.catalog)),
+    channels: Effect.map(options.currentConfig, installedChannels),
     mentionObservers: Effect.promise(mentionWriters),
   })

@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Effect } from 'effect'
 import type { BoardRow } from '../src/contracts.ts'
 import { askRowsOf } from '../src/question-rows.ts'
@@ -19,6 +20,7 @@ const row = (over: Partial<BoardRow> & Pick<BoardRow, 'id' | 'text' | 'stage' | 
   plan: null,
   threads: [],
   commits: [],
+  writtenAt: null,
   questions: [],
   waitingQuestions: [],
   next: null,
@@ -76,22 +78,63 @@ describe('workstream ask rows', () => {
           stageText: 'In progress',
           mark: 'running',
           state: 'open',
-          attention: { action: 'decide', since: null },
+          attention: { action: 'decide' },
         }),
         row({
           id: 'ak000002',
           text: 'Files: reveal in Finder',
           stage: 'landed',
-          stageText: 'Landed · needs your close',
+          stageText: 'Landed',
           mark: 'done',
           state: 'landed',
-          attention: { action: 'close', since: 1 },
         }),
         row({ id: 'ak000003', text: 'Remove the sound', stage: 'closed', stageText: 'Closed', mark: 'idle', state: 'closed-by-owner' }),
       ])
       assert.deepStrictEqual([waiting?.needsPerson, waiting?.missingWorkLink], [true, true])
-      assert.deepStrictEqual([landed?.needsPerson, landed?.missingWorkLink], [true, true], 'landed without a proven commit still needs the link')
+      assert.deepStrictEqual(
+        [landed?.needsPerson, landed?.missingWorkLink],
+        [false, true],
+        'landed needs no one, yet without a proven commit it still needs the link',
+      )
       assert.deepStrictEqual([closed?.status, closed?.needsPerson, closed?.missingWorkLink], ['closed', false, false])
+    }),
+  )
+  it.effect('dates an ask that names no thread, commit or stall by when its line was written', () =>
+    Effect.sync(() => {
+      const now = Date.UTC(2026, 11, 18, 12)
+      const asks = askRowsOf([
+        row({
+          id: 'ak000003',
+          text: 'Show a time on every row',
+          stage: 'landed',
+          stageText: 'Landed',
+          mark: 'done',
+          state: 'landed',
+          writtenAt: now - 3 * 86_400_000,
+        }),
+      ])
+      assert.strictEqual(asks[0]?.updatedAt, now - 3 * 86_400_000)
+      assert.notStrictEqual(questionBoardOf(asks, { now, viewer: 'person' }).rows[0]?.age, '', 'every row shows when it last moved')
+    }),
+  )
+  it.effect('dates an ask by the latest of its commit, its thread and its line, and by the capture time when it has none', () =>
+    Effect.sync(() => {
+      const now = Date.UTC(2026, 11, 18, 12)
+      const day = 86_400_000
+      const asks = askRowsOf([
+        row({
+          id: 'ak000004',
+          text: 'An ask its commit dates',
+          stage: 'built',
+          stageText: 'Built',
+          mark: 'waiting',
+          state: 'built',
+          writtenAt: now - 9 * day,
+          threads: [{ id: 't-4', title: 'Older thread', at: now - 7 * day }],
+          commits: [{ id: '940b0ff3', onTrunk: true, at: now - 2 * day }],
+        }),
+      ])
+      assert.strictEqual(asks[0]?.updatedAt, now - 2 * day, 'the commit that built it moved it most recently')
     }),
   )
 })

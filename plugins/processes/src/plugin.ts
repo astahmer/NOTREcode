@@ -40,6 +40,8 @@ export interface ProcessesOptions {
   readonly notifyPollMs?: number | undefined
   /** Per-command limits for processes notrecode spawns or that its threads own, e.g. `tsrs` at most 1. */
   readonly limits?: ReadonlyArray<CommandLimit> | undefined
+  /** How long the supervisor waits with nothing running and no request before it stops. Default 10 min. */
+  readonly supervisorIdleExitMs?: number | undefined
 }
 
 /** Setup cannot pick the directory the supervisor's state lives in: neither the option nor the environment named one. */
@@ -88,6 +90,7 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
         requestTimeoutMs: options.requestTimeoutMs,
         spawnTimeoutMs: options.spawnTimeoutMs,
         command: options.command,
+        idleExitMs: options.supervisorIdleExitMs,
       })
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.

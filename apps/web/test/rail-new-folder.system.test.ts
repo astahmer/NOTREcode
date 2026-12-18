@@ -33,11 +33,11 @@ describe('web: New folder on the rail', () => {
           yield* paths.shoot(wide, 'rail-new-folder/desktop.png')
 
           const small = yield* open(phone)
-          const plus = '[data-wb-switcher] [data-wb-rail-add="left"]'
-          yield* seeVisible(small, plus, 30_000)
-          yield* Effect.promise(() => small.locator(plus).tap())
-          yield* seeVisible(small, `${sheet} [data-wb-rail-organize]`, 30_000)
-          assert.strictEqual(yield* Effect.promise(() => small.locator(`${sheet} [data-wb-rail-new-folder]`).count()), 0, 'no New folder on a phone')
+          // A phone's views are on its More sheet.
+          yield* seeVisible(small, '#open-sidebar', 30_000)
+          yield* Effect.promise(() => small.locator('#open-sidebar').tap())
+          yield* seeVisible(small, '#sidebar [data-wb-rail-organize]', 30_000)
+          assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar [data-wb-rail-new-folder]').count()), 0, 'no New folder on a phone')
           yield* paths.shoot(small, 'rail-new-folder/phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

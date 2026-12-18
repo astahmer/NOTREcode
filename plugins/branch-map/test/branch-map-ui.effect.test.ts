@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -27,68 +28,37 @@ const morning = Schema.decodeUnknownSync(BranchMapSnapshot)(populated?.ok === tr
 
 const loaded = BranchMapMessage.Loaded({ snapshot: morning })
 
+/** The ⋯ menu, opened and picked as the kit reports it. */
+const more = 'branch-map-more'
+const opened = MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: null })
+const picked = (value: string, checked?: boolean) => MenuEvents.Picked(checked === undefined ? { value } : { value, checked })
+
 describe('the Branch map panel', () => {
   it('is a panel kind drawn by the plugin’s island, keeping its choices in its own URL state', () => {
     assert.deepInclude(branchMapPanel, { plugin: 'branch-map', id: 'branch-map', multiple: true })
     assert.deepStrictEqual(branchMapPanel.source, { _tag: 'Island', module: '@notrecode/branch-map/ui/branch-map' })
     assert.strictEqual(Island.component, BranchMap)
-    assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'orientation' }), 'p.branch-map.p2.orientation')
-    assert.deepStrictEqual([branchMapUrl.defaults.ruler, branchMapUrl.defaults.onMain], ['on', 'on'])
-    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { onMain: 'off' } }), { 'p.branch-map.onMain': 'off' })
-    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { ruler: 'on' } }), { 'p.branch-map.ruler': null })
+    assert.strictEqual(branchMapUrl.nameOf({ instance: 'p2', name: 'branch' }), 'p.branch-map.p2.branch')
+    assert.deepStrictEqual(Object.keys(branchMapUrl.defaults).sort(), ['branch', 'lane', 'parked', 'range', 'search', 'view'])
+    assert.deepStrictEqual(branchMapUrl.patch({ instance: '', values: { parked: 'on' } }), { 'p.branch-map.parked': 'on' })
   })
 
-  it.effect('scene: Display switches each day marker off on its own and keeps the choice in the panel URL state', () =>
+  it.effect('scene: the bar is the counts, Find, the zoom group and ⋯; the menu holds only keys and Refresh', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
-        .expect(Locator.attr('data-branch-map-display-options'))
+        .expect(HtmlLocator.role('heading', { name: 'Branch map' }))
         .toBeAbsent()
-        .click(Locator.attr('data-branch-map-display'))
-        .expect(Locator.attr('data-branch-map-display-options'))
+        .expect(HtmlLocator.role('group', { name: 'Zoom' }))
         .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
+        .childEmit(Menu, more, opened)
+        .expect(Locator.attr('data-branch-map-action'))
+        .toHaveCount(2)
+        .childEmit(Menu, more, picked('legend'))
+        .expect(Locator.attr('data-branch-map-legend'))
         .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: true }))
-        .toExist()
-        .click(HtmlLocator.role('checkbox', { name: 'On main' }))
-        .expectExact(branchMapUrl.writing.make({ texts: { onMain: 'off' }, mode: 'replace' }))
-        .resolve(branchMapUrl.writing, undefined)
-        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: false }))
-        .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
-        .toExist()
-    }),
-  )
-
-  it.effect('scene: a link with a day marker off opens with its checkbox off', () =>
-    Effect.gen(function* () {
-      const s = yield* fresh({ ruler: 'off' })
-      s.resolve(LoadBranchMap, loaded)
-        .click(Locator.attr('data-branch-map-display'))
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: false }))
-        .toExist()
-        .expect(HtmlLocator.role('checkbox', { name: 'On main', checked: true }))
-        .toExist()
-    }),
-  )
-
-  it.effect('two panels keep their own day markers: switching one off leaves the other on', () =>
-    Effect.gen(function* () {
-      const first = yield* fresh()
-      const second = yield* fresh()
-      first.resolve(LoadBranchMap, loaded)
-      second.resolve(LoadBranchMap, loaded)
-      first
-        .click(Locator.attr('data-branch-map-display'))
-        .click(HtmlLocator.role('checkbox', { name: 'Ruler' }))
-        .resolve(branchMapUrl.writing, undefined)
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: false }))
-        .toExist()
-      second
-        .click(Locator.attr('data-branch-map-display'))
-        .expect(HtmlLocator.role('checkbox', { name: 'Ruler', checked: true }))
-        .toExist()
+        .childEmit(Menu, more, picked('refresh'))
+        .resolve(LoadBranchMap, loaded)
     }),
   )
 
@@ -120,13 +90,57 @@ describe('the Branch map panel', () => {
         .toBeAbsent()
         .mounted(BranchMapCanvas, { _tag: 'OffScreen', counts: { question: 0, conflict: 1, landing: 0, working: 2 } })
         .expect(Locator.attr('data-branch-count-off', 'conflict'))
-        .toHaveText('(1 off-screen)')
+        .toHaveText('+1')
+        .expect(Locator.attr('data-branch-count', 'conflict'))
+        .toHaveAttribute('aria-label', '1 conflicted, 1 off-screen')
         .expect(Locator.attr('data-branch-count-off', 'working'))
-        .toHaveText('(2 off-screen)')
+        .toHaveText('+2')
         .expect(Locator.attr('data-branch-count-off', 'question'))
         .toBeAbsent()
         .mounted(BranchMapCanvas, { _tag: 'Moved', view: '0.700~-120~300~36000000~landscape~abc' })
         .resolve(branchMapUrl.writing, undefined)
+    }),
+  )
+
+  it.effect('scene: idle and landed branches fold into one parked count, and the count unfolds them into the panel URL state', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveText(/5\s*parked/)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .click(Locator.attr('data-branch-map-parked'))
+        .expectExact(branchMapUrl.writing.make({ texts: { parked: 'on' }, mode: 'replace' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: opening a parked branch from a stack row unfolds the parked branches so the map can fly there', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh({ branch: 'mr' })
+      s.resolve(LoadBranchMap, loaded)
+        .click(Locator.attr('data-branch-map-stack', 'mt'))
+        .expectExact(branchMapUrl.writing.make({ texts: { branch: 'mt', parked: 'on' }, mode: 'replace' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-parked'))
+        .toHaveAttribute('aria-pressed', 'true')
+    }),
+  )
+
+  it.effect('scene: with nothing live off main, the map offers to show the parked branches', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const quiet = morning.branches.filter(branch => branch.state === 'idle' || branch.state === 'landed').map(branch => ({ ...branch, parent: null }))
+      s.resolve(LoadBranchMap, BranchMapMessage.Loaded({ snapshot: { ...morning, branches: quiet } }))
+        .expect(Locator.attr('data-branch-map-quiet'))
+        .toHaveText(/Show 5 parked/)
+        .click(HtmlLocator.role('button', { name: 'Show 5 parked' }))
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-quiet'))
+        .toBeAbsent()
     }),
   )
 
@@ -146,6 +160,21 @@ describe('the Branch map panel', () => {
         .toHaveCount(2)
         .click(Locator.attr('data-branch-map-open', 'th_kq'))
         .emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'th_kq', title: 'Palette scope chip' } }))
+    }),
+  )
+
+  it.effect('scene: the drawer names the thread on its own line, so Open conversation stays one short button at any width', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBranchMap, loaded)
+        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
+        .resolve(branchMapUrl.writing, undefined)
+        .expect(Locator.attr('data-branch-map-thread'))
+        .toHaveText('Palette scope chip')
+        .expect(Locator.attr('data-branch-map-thread'))
+        .toHaveAttribute('data-tip', 'Palette scope chip')
+        .expect(Locator.attr('data-branch-map-open', 'th_kq'))
+        .toHaveText(/^Open conversation\s*O$/)
     }),
   )
 
@@ -225,6 +254,20 @@ describe('the Branch map panel', () => {
     }),
   )
 
+  it.effect('reads one map at a time: changes during a read ask for one more, and a moved view reads none', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription('branchMapChanges', BranchMapMessage.Changed())
+      s.subscription('branchMapChanges', BranchMapMessage.Changed())
+      assert.strictEqual(s.pending.length, 1, 'the first read stays out; the changes wait for it')
+      assert.deepStrictEqual([...s.interrupted], [])
+      s.resolve(LoadBranchMap, loaded)
+      s.expectHas(LoadBranchMap.make({})).resolve(LoadBranchMap, loaded)
+      s.subscription('branchMapUrl', BranchMapMessage.ReadUrl({ ...branchMapUrl.defaults, view: '1,2,3' }))
+      assert.strictEqual(s.pending.length, 0)
+    }),
+  )
+
   it.effect('scene: an empty repository says how a branch gets onto the map', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
@@ -234,20 +277,16 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  // Writing-plugins rule 7: two panels of the kind keep their own orientation and their own open branch.
-  it.effect('two panels keep their own state: turning one to portrait and opening a branch leaves the other alone', () =>
+  // Writing-plugins rule 7: two panels of the kind keep their own open branch.
+  it.effect('two panels keep their own state: opening a branch in one leaves the other alone', () =>
     Effect.gen(function* () {
       const first = yield* fresh()
       const second = yield* fresh()
       first.resolve(LoadBranchMap, loaded)
       second.resolve(LoadBranchMap, loaded)
-      first
-        .click(Locator.attr('data-branch-map-orientation', 'portrait'))
-        .resolve(branchMapUrl.writing, undefined)
-        .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' })
-        .resolve(branchMapUrl.writing, undefined)
-      first.expect(Locator.attr('data-orientation', 'portrait')).toExist().expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
-      second.expect(Locator.attr('data-orientation', 'landscape')).toExist().expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
+      first.mounted(BranchMapCanvas, { _tag: 'Selected', id: 'nv' }).resolve(branchMapUrl.writing, undefined)
+      first.expect(Locator.attr('data-branch-map-drawer', 'nv')).toExist()
+      second.expect(Locator.attr('data-branch-map-drawer')).toBeAbsent()
     }),
   )
 })

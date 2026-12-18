@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { styles as settingStyles } from '@notrecode/web-plugin/settings-form/styles'
 
@@ -119,6 +120,12 @@ const RailOrganizeDef = Html.component({
 })
 
 const command = (name: string, input: Schema.Json) => ({ id: pageCommandId(name), input })
+
+/** The rail across from `side`; a view row moves there with the same `page.tab.layout` its rail icon's menu runs. */
+const otherRailOf = (side: 'left' | 'right') => (side === 'left' ? 'right' : 'left')
+
+export const toOtherRail = (side: 'left' | 'right', panel: string) =>
+  command('tab.layout', { panel, action: otherRailOf(side) === 'left' ? 'toLeft' : 'toRight' })
 
 /** Where a dropped row goes: before or after the row it fell on, or into it when that row is a folder (or in one). */
 const dropCommand = (rows: ReadonlyArray<RailRow>, drop: { readonly key: string; readonly onto: string; readonly half: 'before' | 'middle' | 'after' }) => {
@@ -264,6 +271,14 @@ export const RailOrganizeView = RailOrganizeDef.make({
               : [
                   h.span.class(classes(styles.title, truncate)).children(entry.title),
                   folders.length === 0 || entry.section === 'foot' ? null : folderPicker(entry),
+                  h.button
+                    .attr('type', 'button')
+                    .class(buttonClasses.iconSm)
+                    .attr('data-rail-move', entry.key)
+                    .attr('aria-label', `Move ${entry.title} to the ${otherRailOf(side)} rail`)
+                    .attr('data-tip', `Move to the ${otherRailOf(side)} rail`)
+                    .on('click', RailOrganizeMessage.Ran({ command: toOtherRail(side, entry.key) }))
+                    .children(h.span.class(otherRailOf(side) === 'left' ? iconMasks.arrowLeft : iconMasks.arrowRight).attr('aria-hidden', 'true')),
                   switchFor(entry),
                 ],
         )

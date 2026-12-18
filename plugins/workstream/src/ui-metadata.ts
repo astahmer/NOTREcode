@@ -1,6 +1,7 @@
 import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
+import type { ThreadWorkPlacement } from './contracts.ts'
 
 /**
  * The Workstreams panel (owner 2026-12-07, renamed from Work 2026-12-08, plugins/workstream/README.md): every work item and ask of every project by
@@ -13,6 +14,7 @@ export const workPanel = {
   plugin: 'workstream',
   id: 'workstream.work',
   title: 'Workstreams',
+  category: 'work',
   description: 'Every work item and ask across projects, by stage, with the landed changelog.',
   icon: 'listChecks',
   multiple: true,
@@ -91,3 +93,23 @@ export const workCard = {
     },
   ],
 } satisfies UiContribution
+
+/**
+ * The thread's work in the stack above the composer (owner 2026-12-17, the automations line's twin): after the
+ * automations (300), before the queue (400). Folded to one line; a thread linked to no work draws nothing.
+ */
+export const threadWorkBanner = {
+  _tag: 'SlotItem',
+  plugin: 'workstream',
+  slot: 'thread.composer.dock',
+  id: 'workstream.thread-work-banner',
+  rank: 350,
+  title: 'Workstream',
+  source: { _tag: 'Island', module: '@notrecode/workstream/ui/thread-work-banner' },
+} satisfies UiContribution
+
+/** Where a thread shows its work, `threadWork` in `WorkstreamOptions`: the folded line, the context column's card, both, or neither. */
+export const threadWorkEntries = (placement: ThreadWorkPlacement): ReadonlyArray<UiContribution> => [
+  ...(placement === 'banner' || placement === 'both' ? [threadWorkBanner] : []),
+  ...(placement === 'card' || placement === 'both' ? [workCard] : []),
+]

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./backup-contracts": "./src/backup-contracts.ts",
     "./builtin-kit": "./src/builtin-kit.ts",
+    "./config": "./src/config.ts",
     "./config-file": "./src/config-file.ts",
     "./config-resolve": "./src/config-resolve.ts",
     "./distribution-entries": "./src/distribution-entries.ts",
@@ -19,6 +20,7 @@
     "./schemas": "./src/schemas.ts",
     "./scripted": "./src/scripted.ts",
     "./setting-kinds": "./src/setting-kinds.ts",
+    "./trust": "./src/trust.ts",
     "./builtins": "./src/builtins.ts",
     "./exposure": "./src/exposure.ts",
     "./runtime-operations": "./src/runtime-plugin.ts"

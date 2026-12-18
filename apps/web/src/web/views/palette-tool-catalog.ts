@@ -8,7 +8,11 @@ import type { PaletteTool, ToolForm } from './palette-tools.ts'
  */
 
 /** One row a picker offers: the value the field takes, and what a person reads. */
-export const PickOption = Schema.Struct({ value: Schema.String, label: Schema.String })
+/** What a provider brand is read from (`BrandMarks.of`): an AI account's kind and provider, as a source's paths or a row's texts. */
+export const PickMark = Schema.Struct({ kind: Schema.optionalKey(Schema.String), provider: Schema.optionalKey(Schema.String) })
+
+/** One row a picker offers, with its provider brand's fields where its source names them. */
+export const PickOption = Schema.Struct({ value: Schema.String, label: Schema.String, mark: Schema.optionalKey(PickMark) })
 export type PickOption = typeof PickOption.Type
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -45,12 +49,29 @@ type CompletionSource = typeof CompletionSource.Type
 
 const threadPicker: CompletionSource = { list: 'threads.list', rows: 'threads', label: 'title' }
 
-/** The ids every installation can list, whatever operation asks for one: a thread by `threads.list`, as the CLI completes it. */
-const wellKnownPickers = { threadId: threadPicker, thread: threadPicker } satisfies Readonly<Record<string, CompletionSource>>
+/** Every AI account, under its name and its provider's mark; with the accounts plugin off the list fails and the field stays text. */
+const accountPicker: CompletionSource = {
+  list: 'accounts.list',
+  value: 'account.id',
+  label: 'account.displayName',
+  mark: { kind: 'account.kind', provider: 'account.provider' },
+}
+
+/**
+ * The ids every installation can list, whatever operation asks for one: a thread by `threads.list`, as the CLI completes
+ * it, and an AI account by `accounts.list`.
+ */
+const wellKnownPickers = { threadId: threadPicker, thread: threadPicker, account: accountPicker } satisfies Readonly<Record<string, CompletionSource>>
 
 /** The list whose rows a field is picked from: the exposure's own completion, else a well-known id's list. */
 const pickerOf = (tool: PaletteTool, field: string): CompletionSource | undefined =>
-  tool.complete?.[field] ?? (field === 'threadId' || field === 'thread' ? wellKnownPickers[field] : undefined)
+  tool.complete?.[field] ?? (field === 'threadId' || field === 'thread' || field === 'account' ? wellKnownPickers[field] : undefined)
+
+/** What an empty picker says: `Pick an account`, `Pick a thread`. */
+const pickPrompt = (label: string): string => {
+  const noun = label.toLowerCase()
+  return `Pick ${/^[aeiou]/u.test(noun) ? 'an' : 'a'} ${noun}`
+}
 
 /** What the palette reads off one operation before its form code is here: its title and its pickers. */
 export class ToolCatalog {
@@ -58,4 +79,5 @@ export class ToolCatalog {
   static readonly verb = operationVerb
   static readonly formFor = formFor
   static readonly pickerOf = pickerOf
+  static readonly pickPrompt = pickPrompt
 }

@@ -9,7 +9,7 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
-import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry, integrationsWatch } from '../src/contracts.ts'
+import { integrationsCancel, integrationsDismiss, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
 
 /** `tools.exposed` with no entries of its own: the base a plugin's `exposeTools` adds to. */
@@ -45,7 +45,7 @@ describe('integration queue exposures', () => {
           const ids = exposed.flatMap(entry => (entry._tag === 'Tool' ? [entry.operation] : [])).filter(id => id.startsWith('integrations.'))
           assert.deepStrictEqual(
             [...ids].sort(),
-            [integrationsCancel.id, integrationsEnqueue.id, integrationsList.id, integrationsWatch.id, integrationsRetry.id, integrationsMove.id].sort(),
+            [integrationsCancel.id, integrationsEnqueue.id, integrationsList.id, integrationsRetry.id, integrationsMove.id, integrationsDismiss.id].sort(),
           )
         }),
       ),

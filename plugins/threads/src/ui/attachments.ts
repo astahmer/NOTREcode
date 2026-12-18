@@ -109,8 +109,16 @@ const pastedFiles = (threadId: string): Stream.Stream<PastedContent> =>
 
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
+/**
+ * The name a picture shows, `''` when it carries the one a browser or this composer gives every pasted image (Chrome's
+ * `image.png`, Safari's `Pasted Graphic 2.png`, `pasted`): the `Image N` it already reads as says more (owner 2026-12-17).
+ */
+const pastedName = /^(?:image|pasted|pasted graphic(?: \d+)?|screenshot)(?:\.(?:png|jpe?g|gif|webp|heic|tiff?))?$/iu
+const shownName = (name: string) => (pastedName.test(name.trim()) ? '' : name)
+
 /** What decides an image and a paste, and a file's size as the composer's tray and the timeline write it. */
 export class Attachments {
+  static readonly shownName = shownName
   static readonly isImage = isImage
   static readonly isLargePaste = isLargePaste
   static readonly pastedFile = pastedFile

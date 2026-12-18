@@ -13,6 +13,11 @@ export interface ThreadsHousekeepingOptions {
   readonly archiveAfter: Duration.Input
   /** How often the sweep looks for idle threads. Default 1 hour. */
   readonly sweepEvery: Duration.Input
+  /**
+   * No write for this long and nothing ever sent in it: the sweep archives the empty draft. Absent, empty drafts wait
+   * for `archiveAfter` like any thread.
+   */
+  readonly archiveEmptyAfter?: Duration.Input
   /** A per-thread decision (the `threads.autoArchive` setting): `true` keeps the thread out of this sweep. */
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
   /** Skip a thread a plugin reports unfinished work on (`threads.archiveHolds`). Default true. */
@@ -90,8 +95,10 @@ const skipText = (kept: KeptReason, holds: ReadonlyArray<ArchiveHold>) =>
 const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    const archivedBefore = now - millis(config.archiveAfter)
-    const candidates = yield* config.store.idleSince({ before: archivedBefore })
+    const idle = yield* config.store.idleSince({ before: now - millis(config.archiveAfter) })
+    const empty = config.archiveEmptyAfter === undefined ? [] : yield* config.store.emptySince({ before: now - millis(config.archiveEmptyAfter) })
+    const idleIds = new Set(idle.map(thread => thread.id))
+    const candidates = [...idle, ...empty.filter(thread => !idleIds.has(thread.id))]
     // Sequential on purpose: each archive publishes an event, and the oldest change is archived first.
     const archived = yield* Effect.forEach(
       candidates,
@@ -108,15 +115,24 @@ const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsSto
         }),
       { concurrency: 1 },
     )
-    yield* Effect.annotateCurrentSpan({ archived: archived.filter(id => id !== null).length })
+    yield* Effect.annotateCurrentSpan({ archived: archived.filter(id => id !== null).length, empty: empty.length })
   }).pipe(
     Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive sweep failed; the next one retries', cause)),
     Effect.withSpan('threads housekeeping sweep'),
   )
 
-/** Sweeps a minute after boot, then every `sweepEvery`. Exists only when the built-in configures it. */
+/**
+ * How long between sweeps: `sweepEvery`, or a quarter of `archiveEmptyAfter` when that is shorter, so an empty draft is
+ * archived within a quarter of its delay past it instead of up to a whole hourly sweep later.
+ */
+const sweepInterval = (config: ThreadsHousekeepingOptions) =>
+  config.archiveEmptyAfter === undefined
+    ? Duration.fromInputUnsafe(config.sweepEvery)
+    : Duration.min(Duration.fromInputUnsafe(config.sweepEvery), Duration.divideUnsafe(Duration.fromInputUnsafe(config.archiveEmptyAfter), 4))
+
+/** Sweeps a minute after boot, then every `sweepInterval`. Exists only when the built-in configures it. */
 const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
-  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(config), Effect.sleep(config.sweepEvery)))).pipe(
+  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(config), Effect.sleep(sweepInterval(config))))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'threads:housekeeping' }),
   )
 

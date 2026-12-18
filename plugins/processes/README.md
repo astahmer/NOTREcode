@@ -41,6 +41,7 @@ and the supervisor backs off 1 s between attempts. The decision is the pure `dec
 - `home`: where `<home>/processes` lives. Default `NOTRECODE_HOME`, else `$HOME/.notrecode` (the same rule
   `packages/runtime` uses). Tests and other installations pass it explicitly.
 - `requestTimeoutMs` (10 s), `spawnTimeoutMs` (15 s): bounds on one control request and on a freshly spawned supervisor.
+- `supervisorIdleExitMs` (10 min): a supervisor that runs nothing and handled no request for this long stops, so one whose serve is gone does not outlive it; the next call spawns a new one (`test/supervisor-idle-exit.test.ts`). It also stops when its home is deleted.
 - `followPollMs` (100 ms): how often `processes.follow` asks the supervisor and the log for changes.
 - `command`: spawn a specific program instead of the TypeScript supervisor entry, for a bundled installation.
 - `terminalNotifications` (true), `notifyPollMs` (1000 ms): terminal notification escapes, below.

@@ -7,6 +7,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Effect, Schema, Stream } from 'effect'
@@ -310,7 +311,7 @@ const logsView = ProcessesDef.fragment((h, model: ProcessesModel) =>
     h.pre
       .attr('data-logs', model.logsOf)
       .class(styles.log)
-      .children(model.logs !== '' ? model.logs : model.logsRead ? 'No output yet.' : ''),
+      .children(...linkNodes(h, model.logs !== '' ? model.logs : model.logsRead ? 'No output yet.' : '')),
     model.logsTruncated ? h.p.class(panelClasses.note).children('Only the end of the log is shown: older output is not in this window.') : [],
     h.div.class(styles.actions).children(
       Button(h, { props: { type: 'button' }, onPress: ProcessesMessage.ClosedLogs() })

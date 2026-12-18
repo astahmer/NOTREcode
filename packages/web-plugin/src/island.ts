@@ -50,10 +50,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   PressedSource: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json), title: Schema.String, x: Schema.Number, y: Schema.Number },
   /**
-   * An item of the composer's attachment row (`thread.composer.attachments`) now holds `count` things the next message
-   * carries without words (the annotations' drafts): while any item holds one, Send works on an empty draft.
+   * An item of the composer's attachment row (`thread.composer.attachments`) now holds these things the next message
+   * carries without words (the annotations' draft ids, which the composer's send lists as `annotations`): while any item
+   * holds one, Send works on an empty draft.
    */
-  SendableChanged: { count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) },
+  SendableChanged: { ids: Schema.Array(Schema.String) },
   /**
    * An item of a new thread's composer holds a thread setting (`key`, as `notre config set --thread` writes it) the thread
    * takes when its first message creates it, before that message's turn runs; `null` drops the draft. A thread that

@@ -13,7 +13,7 @@ import { makeTraceStore, type TraceStoreOptions, type TraceStoreOutcome } from '
 import { exportingTracer, type FinishedSpan, type SpanExporter } from './tracer-exporter.ts'
 import { runsInspect, tracesGet, tracesList } from './traces-contracts.ts'
 import { spanContribution } from './tracing.ts'
-import { tracesPanel, tracesSettingsSection } from './ui-metadata.ts'
+import { tracesPanel, tracesSettingsLink } from './ui-metadata.ts'
 
 export interface TracingOptions {
   /** Keep spans in the local SQLite trace store and serve `traces.list`, `traces.get` and `runs.inspect`. Needs `SqlClient`. */
@@ -114,7 +114,7 @@ export const makeTracingPlugin = (options: TracingOptions = {}) => {
       return [
         spanContribution(exportingTracer(fanOut(exporters, options.includeDatabase === true)), storeReads),
         ...contributions,
-        contributeUi({ plugin: 'tracing', entries: [tracesPanel, tracesSettingsSection] }),
+        contributeUi({ plugin: 'tracing', entries: [tracesPanel, tracesSettingsLink] }),
       ]
     }),
   })

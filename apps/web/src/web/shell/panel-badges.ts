@@ -22,9 +22,9 @@ const counts = (sources: ReadonlyArray<BadgeSource>) =>
   Stream.unwrap(Effect.promise(() => import('./panel-badge-counts.ts')).pipe(Effect.map(module => module.badgeCounts(sources))))
 
 /**
- * A kind's pill as the layout draws it: its count and tone, nothing at 0. Before the plugins' kinds are registered the
- * count this device last saw stands in, so the pill is drawn with the page; once they are, a kind that declares no
- * badge (or no longer exists) draws none.
+ * A kind's pill as the layout draws it: its count and the tone its read gave, nothing at 0. Before the plugins' kinds are
+ * registered the pill this device last saw stands in, so it is drawn with the page; once they are, a kind that declares
+ * no badge (or no longer exists) draws none.
  */
 const badgeOf = (options: {
   readonly counts: Readonly<Record<string, BadgeCount>>
@@ -36,7 +36,7 @@ const badgeOf = (options: {
   if (options.registered && options.kind?.badge === undefined) return undefined
   const badge = options.counts[options.id]
   if (badge === undefined || badge.count <= 0) return undefined
-  return { count: badge.count, tone: options.kind?.badge?.tone ?? badge.tone }
+  return { count: badge.count, tone: badge.tone }
 }
 
 export class PanelBadgeCounts {

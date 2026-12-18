@@ -14,20 +14,3 @@ export const membersSettingsSection = {
   rank: 10,
   source: { _tag: 'Island', module: '@notrecode/members/ui/members' },
 } satisfies UiContribution
-
-/**
- * Who needs approval (D39): whose agent changes in one thread wait for its owner. A thread panel, so the thread menu lists
- * it with the thread's other settings; Share links to it from its people list.
- */
-export const threadApprovalsPanel = {
-  _tag: 'PanelKind',
-  plugin: 'members',
-  id: 'thread-approvals',
-  title: 'Who needs approval',
-  icon: 'check',
-  multiple: true,
-  params: ['threadId'],
-  description: 'Whose agent changes in this thread wait for the owner.',
-  keywords: 'approval approve permission share people agents owner',
-  source: { _tag: 'Island', module: '@notrecode/members/ui/approvals' },
-} satisfies UiContribution

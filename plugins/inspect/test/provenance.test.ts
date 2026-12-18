@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
-import { inspectHide, inspectMode, uiProvenance } from '@notrecode/inspect/contracts'
+import { inspectHide, uiProvenance } from '@notrecode/inspect/contracts'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
@@ -55,7 +55,6 @@ describe('ui.provenance', () => {
             one.items.map(item => item.itemId),
             ['goals.row'],
           )
-          assert.deepStrictEqual(yield* kernel.invoke(inspectMode, {}), { outlines: false })
         }),
       ),
     30_000,

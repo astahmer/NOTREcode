@@ -317,6 +317,27 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     }
   })
 
+  it('refuses a view that opens on one value when the call names none, and opens it when it does', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({ id: 'test.revision', title: 'Revision', plugin: 'test', multiple: true, params: ['revision'], needs: ['revision'] })
+    try {
+      const opener = actions.find(action => action.name === 'panel.open')
+      const open = (params: Record<string, string>) =>
+        opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.revision', params }, correlationId: '' })
+      const refusal = 'Revision opens on one revision: pass params.revision, or open it from a row that names one.'
+      assert.strictEqual(open({}), refusal, 'opened bare it names the missing value instead of opening an empty tab')
+      assert.strictEqual(open({ revision: '' }), refusal, 'an empty value is no value')
+      const opened = open({ revision: 'abc' })
+      assert.isArray(opened)
+      assert.deepStrictEqual(
+        (Array.isArray(opened) ? opened : []).map(message => (message._tag === 'GotPanelsMessage' ? message.message._tag : message._tag)),
+        ['OpenedPanel'],
+      )
+    } finally {
+      remove()
+    }
+  })
+
   it('lists one opener per built-in: Processes once while its plugin owns the kind, Settings with its tab row', async () => {
     const actions = (await Effect.runPromise(loadShellActions))()
     const labels = (query: string) => PaletteRows.rows({ query, context: everything, actions }).map(row => row.label)

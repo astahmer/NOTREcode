@@ -15,7 +15,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace/contracts'
-import { Effect, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Path, Ref, Schedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
 import { checksDone, checksGet, checksList, checksRun, checksRuns, operations, projectChecksPlugin, ProjectChecksOptions } from '../src/index.ts'
@@ -255,6 +255,35 @@ describe('test report (adapted from @dshfiles/test-runs)', () => {
 })
 
 describe('checks operations', () => {
+  it.live(
+    'refuses a run past maxConcurrentRuns with the fleet runner, and frees the slot when a run ends',
+    () =>
+      withChecks({ checks: [sh('wait', 'touch started; cat')], maxConcurrentRuns: 1 }, ({ kernel, root }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const started = `${root}/started`
+          const holding = yield* Effect.forkScoped(kernel.invoke(checksRun, { threadId: 't1' }))
+          yield* fs.exists(started).pipe(
+            Effect.flatMap(exists => (exists ? Effect.void : Effect.fail('not started'))),
+            Effect.retry(Schedule.spaced('20 millis')),
+          )
+          const busy = yield* Effect.flip(kernel.invoke(checksRun, { threadId: 't1' }))
+          assert.strictEqual(busy._tag, 'ChecksBusy')
+          assert.include(busy._tag === 'ChecksBusy' ? busy.hint : '', 'node --run test:remote')
+          yield* Fiber.interrupt(holding)
+          yield* fs.remove(started)
+          const next = yield* Effect.forkScoped(kernel.invoke(checksRun, { threadId: 't1' }))
+          yield* fs.exists(started).pipe(
+            Effect.flatMap(exists => (exists ? Effect.void : Effect.fail('not started'))),
+            Effect.retry(Schedule.spaced('20 millis')),
+          )
+          yield* Fiber.interrupt(next)
+        }),
+      ),
+    // Spawns /bin/sh twice.
+    10_000,
+  )
+
   it.live(
     'runs the declared checks in the thread workspace, records a receipt, and done follows the receipt and the revision',
     () =>

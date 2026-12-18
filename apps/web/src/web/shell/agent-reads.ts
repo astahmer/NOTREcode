@@ -83,6 +83,7 @@ const views: AgentReads = {
               text: input.text,
               ...(input.clientId === undefined ? {} : { clientId: input.clientId }),
               ...(attachments.length === 0 ? {} : { attachments }),
+              ...(input.annotations === undefined ? {} : { annotations: input.annotations }),
             },
             options,
           ),

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./browser-command": "./src/browser-command.ts",
     "./compile-cache": "./src/compile-cache.ts",
     "./host": "./src/host.ts",
     "./process-name": "./src/process-name.ts",

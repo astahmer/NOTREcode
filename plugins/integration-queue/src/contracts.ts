@@ -261,6 +261,8 @@ export type LandingHistoryRow = typeof LandingHistoryRow.Type
 const LandingHistory = Schema.Struct({
   rows: Schema.Array(LandingHistoryRow),
   total: Schema.Int,
+  /** Refused lines main@origin already holds under other commits (same patch or same titles): landed elsewhere. */
+  landed: Schema.Array(Schema.String),
 })
 type LandingHistory = typeof LandingHistory.Type
 
@@ -293,8 +295,7 @@ const LandingError = Schema.Union([LandingQueueUnavailable, LandingQueueBusy, La
 
 /**
  * The fleet's queue as the lead's scripts keep it (`tooling/land-queue/README.md`): `queue` and `ledger` are absolute
- * paths this host can read; `qadd` is the script that owns the precheck and the enqueue refusals, and `repo` the jj
- * checkout it reads to resolve the commit. Off by default: no path, no fleet view, and the shell consumer keeps going.
+ * paths this host can read, and `repo` the jj checkout the enqueue resolves the commit in. Off by default: no path, no fleet view, and the shell consumer keeps going.
  */
 export const LandingFleet = Schema.Struct({
   queue: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
@@ -303,14 +304,9 @@ export const LandingFleet = Schema.Struct({
   ledger: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
     description: 'Absolute path of the queue’s `ledger.tsv` (one event per line: n, time, bookmark, state, detail).',
   }),
-  qadd: Schema.optionalKey(
-    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
-      description: 'Absolute path of the `qadd.sh` that runs the precheck and appends or replaces a line. Default: `qadd.sh` beside `queue`.',
-    }),
-  ),
   repo: Schema.optionalKey(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024), Schema.isPattern(/^\/(?!.*\.\.).*/u)).annotate({
-      description: 'The jj checkout `qadd` reads to resolve the commit and check its stack. Required to enqueue.',
+      description: 'The jj checkout the enqueue resolves the commit in and checks its stack against. Required to enqueue.',
     }),
   ),
 })
@@ -397,7 +393,7 @@ export const IntegrationQueueOptions = Schema.Struct({
    */
   fleet: Schema.optionalKey(LandingFleet).annotate({
     description:
-      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, and optionally `qadd` and `repo`. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
+      'The fleet landing queue this installation shows in the Fleet panel: the absolute `queue` and `ledger` paths, and optionally `repo`. Off by default; without it the `landing.*` operations refuse and say how to point it at the files.',
   }),
 })
 export type IntegrationQueueOptions = typeof IntegrationQueueOptions.Type
@@ -440,6 +436,9 @@ export const integrationsList = defineOperation({
     thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
     target: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
     status: Schema.optionalKey(Schema.Array(IntegrationStatus).check(Schema.isMaxLength(8))),
+    dismissed: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: '`false`: only entries nobody dismissed (`integrations.dismiss`); `true`: only dismissed ones.' }),
+    ),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
   }),
   output: Schema.Array(IntegrationEntry),
@@ -501,6 +500,19 @@ export const integrationsMove = defineOperation({
   error: IntegrationError,
 })
 
+export const integrationsDismiss = defineOperation({
+  id: 'integrations.dismiss',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Dismisses the settled integrations of one thread (a failed, refused or conflicted landing the thread’s Landing card keeps showing): each stays in `integrations.list` and the queue history, only out of the card. A new enqueue of the thread dismisses them too. Answers the entries it dismissed. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+  }),
+  output: Schema.Array(IntegrationEntry),
+  error: IntegrationStorageFailure,
+})
+
 const ReadDefaults = { limit: 20 } as const
 
 export const landingQueue = defineOperation({
@@ -532,7 +544,7 @@ export const landingEnqueue = defineOperation({
   id: 'landing.enqueue',
   kind: 'mutation',
   description:
-    'Adds a line to the fleet landing queue by handing the 12-hex id and the bookmark to the configured `qadd.sh`, which owns the precheck and the refusals (an unknown commit, a wip revision, a conflict, a bookmark already queued), then answers the queue as it now reads. Refused and nothing appended when the script refuses. Runs only when the user asked.',
+    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), then answers the queue as it now reads. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate({ description: 'The commit to land, exactly 12 lowercase hex characters.' }),
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -572,15 +584,24 @@ export const landingDrop = defineOperation({
   error: LandingError,
 })
 
+/**
+ * A fleet bookmark the landing files are named for (`refused/<bookmark>.txt`, `gate-logs/<ts>-<bookmark>`): jj's own
+ * `intake/pr-36` slashes are kept, so each slash-separated part starts with a letter or digit, which also refuses `..`
+ * and an empty part before the name reaches a path.
+ */
+const FleetBookmark = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/u),
+)
+
 export const landingRequeue = defineOperation({
   id: 'landing.requeue',
   kind: 'mutation',
   description:
     'Queues a fleet line again by its bookmark, as `landq.sh enqueue` does: a new queued event in the ledger, owned by whoever queued the line last, so the consumer gates the branch’s current tip at the back of the line. A line already queued or running keeps its entry. Answers the queue as it now reads. Runs only when the user asked.',
   input: Schema.Struct({
-    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/u)).annotate({
-      description: 'The fleet branch to queue again, e.g. `l-r115-landq`.',
-    }),
+    bookmark: FleetBookmark.annotate({ description: 'The fleet branch to queue again, e.g. `l-r115-landq`.' }),
   }),
   output: Schema.Array(LandingQueueEntry),
   error: LandingError,
@@ -619,9 +640,7 @@ export const landingLog = defineOperation({
   description:
     'The refusal note and gate log a refused fleet line left on this host: the `refused/<bookmark>.txt` note beside the configured ledger, the `gate-logs/<ts>-<bookmark>` directory the note names, and the last 4 000 characters of the `.log` files it holds, the failed gate’s own log first. Read-only.',
   input: Schema.Struct({
-    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128), Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u)).annotate({
-      description: 'The fleet bookmark the refusal note and gate log are named for.',
-    }),
+    bookmark: FleetBookmark.annotate({ description: 'The fleet bookmark the refusal note and gate log are named for, e.g. `intake/pr-36`.' }),
     gate: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64), Schema.isPattern(/^[A-Za-z][A-Za-z0-9_-]*$/u)).annotate({
         description: 'The gate that failed (`lint`, `tests`, `fmt`…): its `<gate>.log` comes first when the directory holds it.',
@@ -639,6 +658,7 @@ export const operations = [
   integrationsWatch,
   integrationsRetry,
   integrationsMove,
+  integrationsDismiss,
   landingQueue,
   landingHistory,
   landingEnqueue,

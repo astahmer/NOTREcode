@@ -226,7 +226,8 @@ export const threadSource = triggerSource({
     }
     return Stream.unwrap(
       Effect.map(Effect.service(Kernel), kernel =>
-        kernel.stream(messagesWatch, since === undefined ? { thread: config.threadId } : { thread: config.threadId, cursor: since }),
+        // A first start only needs the thread's last seq: the newest message carries it without reading the whole history.
+        kernel.stream(messagesWatch, since === undefined ? { thread: config.threadId, tail: 1 } : { thread: config.threadId, cursor: since }),
       ),
     ).pipe(
       Stream.flatMap(event => {

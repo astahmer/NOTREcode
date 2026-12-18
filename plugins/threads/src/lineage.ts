@@ -40,7 +40,7 @@ const notReadable = (threadId: string) =>
   })
 
 /** A thread's `forkedFrom`/`importedFrom` names another thread; one this caller cannot read is dropped rather than named. */
-const scopedThread = Effect.fn('threads lineage scope thread')(function* (thread: Thread, visibility: LineageVisibilityShape) {
+const scopedThread = Effect.fnUntraced(function* (thread: Thread, visibility: LineageVisibilityShape) {
   const [forked, imported] = [thread.forkedFrom, thread.importedFrom]
   const forkVisible = forked === null ? true : yield* visibility.visible(forked.threadId)
   const importVisible = imported === null ? true : yield* visibility.visible(imported.threadId)
@@ -56,9 +56,10 @@ const scopedThread = Effect.fn('threads lineage scope thread')(function* (thread
 /**
  * The parent edge `threads.tree` draws for a thread: a recorded link wins (delegation, handoff), then the import source
  * when it exists here, then the fork source when it exists here. An import keeps its source's `forkedFrom`, so the
- * import source must come first or a copy would hang under its source's parent.
+ * import source must come first or a copy would hang under its source's parent. Untraced, like `scopedThread`: the
+ * tree runs both once per node, and a span each filled the whole trace store within seconds.
  */
-const parentWithin = Effect.fn('threads lineage parent within')(function* (store: ThreadsStore, linked: LinkedThread, visibility: LineageVisibilityShape) {
+const parentWithin = Effect.fnUntraced(function* (store: ThreadsStore, linked: LinkedThread, visibility: LineageVisibilityShape) {
   // A parent this caller cannot read ends the chain: the walk stops before crossing a denied node or edge.
   const readable = (threadId: string) =>
     Effect.flatMap(visibility.visible(threadId), visible =>

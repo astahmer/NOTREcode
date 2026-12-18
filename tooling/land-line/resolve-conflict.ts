@@ -6,7 +6,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * One conflict resolver for every path a line's rebase meets, so a person's `jj resolve --tool`, intake
- * (`land-line.sh` → [`resolve.ts`](resolve.ts)) and the lander's git rebase reach the same verdict on the same triple.
+ * (`landq.sh stage` → [`resolve.ts`](resolve.ts)) and the lander's git rebase reach the same verdict on the same triple.
  *
  *   node tooling/land-line/resolve-conflict.ts <base> <main> <line> <output> <path>
  *

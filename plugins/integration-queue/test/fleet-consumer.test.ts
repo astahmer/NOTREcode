@@ -1,7 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Array, Deferred, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
-import { type ConsumerPorts, makeLandingConsumer } from '../src/landing-consumer.ts'
+import type { CheckoutMove } from '../src/landing-checkout.ts'
+import { type ConsumerPorts, makeLandingConsumer, runConsumer } from '../src/landing-consumer.ts'
 import { makeLandingLedger } from '../src/landing-ledger.ts'
 
 /**
@@ -52,7 +53,11 @@ const fixture = Effect.gen(function* () {
     affinity: () => Effect.succeed(Option.none()),
     log: text => note(`log ${text}`),
   }
-  const consumer = (overrides: Partial<ConsumerPorts>, lanes = 2, stopWhenEmpty = true) =>
+  type SelfUpdate = {
+    readonly behind: Effect.Effect<Option.Option<CheckoutMove>>
+    readonly moveTo: (move: CheckoutMove) => Effect.Effect<Option.Option<string>>
+  }
+  const consumer = (overrides: Partial<ConsumerPorts>, lanes = 2, stopWhenEmpty = true, selfUpdate = Option.none<SelfUpdate>()) =>
     makeLandingConsumer({
       directory,
       ledger,
@@ -66,6 +71,7 @@ const fixture = Effect.gen(function* () {
       stopWhenEmpty,
       pid: '777',
       hostname: 'here',
+      selfUpdate: Option.map(selfUpdate, self => ({ every: 0, ...self })),
     })
   const details = (branch: string) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.branch === branch).map(row => `${row.state} ${row.detail}`))
 
@@ -179,6 +185,52 @@ describe('the landing consumer', () => {
         Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
         ['lane 1 m1 a', 'lane 2 cachy b'],
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('writes once why lane 2 passed over a line: the file it shares with lane 1', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const release = yield* Deferred.make<void>()
+      const changed = new Map([
+        ['a', 'a.ts\nshared.ts\nboth.ts'],
+        ['b', 'b.ts\nshared.ts\nboth.ts'],
+        ['c', 'c.ts'],
+      ])
+      const lineFiles: ConsumerPorts['lineFiles'] = (_host, branch) => Effect.succeed(Option.fromNullishOr(changed.get(branch)))
+      const consumer = yield* t.consumer({
+        lineFiles,
+        next: (_lander, exclude) =>
+          Effect.gen(function* () {
+            const rows = Array.filter(yield* t.ledger.latest, row => row.state === 'queued')
+            if (Option.isNone(exclude)) return rows[0] === undefined ? '' : `selected\n${String(rows[0].seq)}:${rows[0].branch}\n`
+            const files = (yield* t.fs.readFileString(exclude.value.file)).split('\n')
+            const left = Array.filter(rows, row => !(changed.get(row.branch) ?? '').split('\n').some(name => files.includes(name)))
+
+            return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
+          }).pipe(Effect.orDie),
+        chooseSecond: (_seq, _branch, exclude) => Effect.succeed(exclude === 'm1' ? Option.some('cachy') : Option.none()),
+        lane: (lane, lander, _mode, lines) =>
+          Effect.gen(function* () {
+            yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
+            if (lane === 1 && lines[0]?.branch === 'a') {
+              yield* t.ledger.enqueue('b', 'me')
+              yield* t.ledger.enqueue('c', 'me')
+              yield* Deferred.await(release)
+            }
+            if (lane === 2) yield* Deferred.succeed(release, undefined)
+            yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+          }).pipe(Effect.orDie),
+      })
+      yield* consumer.run()
+      const waits = Array.filter(yield* t.details('b'), detail => detail.startsWith('queued waits'))
+      assert.deepStrictEqual(waits, ['queued waits for lane 1: shares shared.ts and 1 more with its batch'])
+      assert.deepStrictEqual(
+        Array.filter(yield* t.details('c'), detail => detail.startsWith('queued waits')),
+        [],
+      )
+      assert.isTrue(Array.contains(yield* Ref.get(t.calls), 'lane 2 cachy c'))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -346,4 +398,220 @@ describe('the landing consumer', () => {
       assert.strictEqual(yield* t.fs.readFileString(owner), '999 other 0 landq run\n')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('moves its checkout once both lanes are idle, starting no batch meanwhile, and hands over', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const started = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const moved = yield* Ref.make<ReadonlyArray<string>>([])
+      const latest = (branch: string) => Effect.map(t.ledger.latest, rows => rows.find(row => row.branch === branch)?.state ?? 'none')
+      const consumer = yield* t.consumer(
+        {
+          next: (_lander, exclude) =>
+            Effect.gen(function* () {
+              const rows = Array.filter(yield* t.ledger.latest, row => row.state === 'queued')
+              const left = Option.isNone(exclude) ? rows.slice(0, 1) : Array.filter(rows, row => row.branch === 'b')
+
+              return Array.isReadonlyArrayEmpty(left) ? '' : `selected\n${left.map(row => `${String(row.seq)}:${row.branch}`).join('\n')}\n`
+            }).pipe(Effect.orDie),
+          chooseFirst: () => Effect.succeed(Option.some({ lander: 'cachy', driftOk: true })),
+          chooseSecond: () => Effect.succeed(Option.some('m1')),
+          lane: (lane, lander, _mode, lines) =>
+            Effect.gen(function* () {
+              yield* t.note(`lane ${String(lane)} ${lander} ${lines.map(line => line.branch).join(',')}`)
+              if (lines[0]?.branch === 'a') {
+                yield* t.ledger.enqueue('b', 'me')
+                yield* Deferred.await(started)
+                yield* t.ledger.enqueue('c', 'me')
+              }
+              if (lines[0]?.branch === 'b') {
+                yield* Deferred.succeed(started, undefined)
+                yield* Deferred.await(release)
+              }
+              yield* Effect.forEach(lines, line => t.ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
+            }).pipe(Effect.orDie),
+        },
+        2,
+        true,
+        Option.some({
+          // main moves while `b` gates in lane 2: `c` waits for it, then the checkout moves.
+          behind: Effect.gen(function* () {
+            if ((yield* latest('c')) !== 'queued') return Option.none()
+            yield* Deferred.succeed(release, undefined)
+
+            return Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })
+          }).pipe(Effect.orDie),
+          moveTo: move =>
+            Effect.gen(function* () {
+              const state = yield* latest('b')
+              yield* Ref.update(moved, list => [...list, `${move.to.slice(0, 4)} after b ${state}`])
+
+              return Option.none()
+            }).pipe(Effect.orDie),
+        }),
+      )
+      yield* consumer.run()
+      assert.deepStrictEqual(
+        Array.filter(yield* Ref.get(t.calls), line => line.startsWith('lane ')),
+        ['lane 1 cachy a', 'lane 2 m1 b'],
+      )
+      assert.deepStrictEqual(yield* Ref.get(moved), ['bbbb after b pushed'])
+      assert.deepStrictEqual(yield* consumer.handover, Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) }))
+      assert.deepStrictEqual(yield* t.details('c'), [
+        'queued by=me',
+        'queued consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
+      ])
+      assert.isFalse(yield* t.fs.exists(t.path.join(t.directory, 'consumer.lock')))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps landing on its checkout when the move fails, and drains for that main sha only once', () =>
+    Effect.gen(function* () {
+      const t = yield* fixture
+      yield* t.ledger.enqueue('a', 'me')
+      const tries = yield* Ref.make(0)
+      const consumer = yield* t.consumer(
+        {},
+        2,
+        true,
+        Option.some({
+          behind: Effect.succeed(Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })),
+          moveTo: () =>
+            Effect.as(
+              Ref.update(tries, n => n + 1),
+              Option.some('its working copy has changes: left as it is'),
+            ),
+        }),
+      )
+      yield* consumer.run()
+      assert.strictEqual(yield* Ref.get(tries), 1)
+      assert.deepStrictEqual(yield* consumer.handover, Option.none())
+      assert.deepStrictEqual(yield* t.details('a'), ['queued by=me', 'running batch of 1 on m1 (lane 1) mode=selected', 'pushed abc'])
+      assert.isTrue((yield* Ref.get(t.calls)).includes('log WARNING self-update to bbbbbbbbbbbb skipped: its working copy has changes: left as it is'))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  describe('after a handover', () => {
+    const handedOver = (ownerAlive: ConsumerPorts['ownerAlive']) =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const consumer = yield* t.consumer(
+          { ownerAlive },
+          2,
+          true,
+          Option.some({
+            behind: Effect.succeed(Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) })),
+            moveTo: () => Effect.succeed(Option.none()),
+          }),
+        )
+        yield* consumer.run()
+        const succeed = (pid: string) =>
+          Effect.gen(function* () {
+            yield* t.fs.makeDirectory(t.path.join(t.directory, 'consumer.lock'))
+            yield* t.fs.writeFileString(t.path.join(t.directory, 'consumer.lock', 'owner'), `${pid} here 0 landq run\n`)
+          }).pipe(Effect.orDie)
+        const logs = Effect.map(Ref.get(t.calls), calls =>
+          Array.filter(calls, call => call.includes('consumer handover')).map(call => call.replace(/=== \S+ \S+ /u, '')),
+        )
+
+        return { t, consumer, succeed, logs }
+      })
+
+    it.live('records the successor that took the lease and still runs at the end of the watch', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(owner => Effect.succeed(owner.startsWith('888 ')))
+        yield* h.succeed('888')
+        const watched = yield* h.consumer.watchSuccessor(1)
+        assert.deepStrictEqual(watched, { successor: Option.some('888'), alive: true })
+        const detail = 'consumer handover: successor pid 888 took the lease after 0 s; alive at +1 s'
+        assert.deepStrictEqual((yield* h.t.details('a')).slice(1), [
+          'queued consumer re-exec: its checkout moved aaaaaaaaaaaa -> bbbbbbbbbbbb (main@origin); a fresh consumer takes the lease',
+          `queued ${detail}`,
+        ])
+        assert.deepStrictEqual(yield* h.logs, [`log ${detail}`])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('warns when the successor took the lease but is gone at the end of the watch, keeping the line’s state', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(() => Effect.succeed(false))
+        yield* h.succeed('888')
+        const [row] = yield* h.t.ledger.latest
+        if (row !== undefined) yield* h.t.ledger.append(row.seq, row.branch, 'running', 'batch of 1 on m1 (lane 1) mode=selected')
+        assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.some('888'), alive: false })
+        assert.deepStrictEqual(
+          (yield* h.t.details('a')).at(-1),
+          'running WARNING consumer handover: successor pid 888 took the lease after 0 s; gone at +1 s; start one with bash landq.sh run',
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('counts a successor that handed the lease on to a live consumer as alive', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(owner => Effect.succeed(owner.startsWith('999 ')))
+        yield* h.succeed('888')
+        const handOn = h.t.fs.writeFileString(h.t.path.join(h.t.directory, 'consumer.lock', 'owner'), '999 here 0 landq run\n').pipe(Effect.orDie)
+        yield* Effect.forkScoped(Effect.delay(handOn, Duration.millis(200)))
+        assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.some('888'), alive: true })
+        assert.deepStrictEqual(yield* h.logs, ['log consumer handover: successor pid 888 took the lease after 0 s; handed it on to pid 999, alive at +1 s'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('warns when no successor took the lease within the watch', () =>
+      Effect.gen(function* () {
+        const h = yield* handedOver(() => Effect.succeed(true))
+        assert.deepStrictEqual(yield* h.consumer.watchSuccessor(1), { successor: Option.none(), alive: false })
+        assert.deepStrictEqual(yield* h.logs, ['log WARNING consumer handover: no successor took the lease within +1 s; start one with bash landq.sh run'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+  })
+
+  describe('run with its handover', () => {
+    const handoverOnce = (t: Effect.Success<typeof fixture>, ownerAlive: ConsumerPorts['ownerAlive']) =>
+      Effect.gen(function* () {
+        const reads = yield* Ref.make(0)
+        const said = yield* Ref.make<ReadonlyArray<string>>([])
+        // The checkout is behind once: after the move it sits on main@origin, as the real one does.
+        const behind = Effect.map(
+          Ref.getAndUpdate(reads, n => n + 1),
+          n => (n === 0 ? Option.some({ from: 'a'.repeat(40), to: 'b'.repeat(40) }) : Option.none()),
+        )
+        const make = t.consumer({ ownerAlive }, 2, true, Option.some({ behind, moveTo: () => Effect.succeed(Option.none()) }))
+        const run = (launch: Effect.Effect<void>) => runConsumer({ make, launch, watchSeconds: 1, say: text => Ref.update(said, list => [...list, text]) })
+
+        return { run, said }
+      })
+
+    it.live('keeps consuming when the launch left no live consumer, so the queue still lands', () =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const h = yield* handoverOnce(t, () => Effect.succeed(false))
+        yield* h.run(Effect.void)
+        assert.strictEqual((yield* t.details('a')).at(-1), 'pushed abc')
+        assert.deepStrictEqual(yield* Ref.get(h.said), [
+          'landq: checkout moved to bbbbbbbbbbbb; starting a fresh consumer on it',
+          'landq: no live consumer took over; this one keeps consuming',
+        ])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+
+    it.live('ends once a live successor holds the lease, leaving the queue to it', () =>
+      Effect.gen(function* () {
+        const t = yield* fixture
+        yield* t.ledger.enqueue('a', 'me')
+        const h = yield* handoverOnce(t, owner => Effect.succeed(owner.startsWith('888 ')))
+        const successor = Effect.gen(function* () {
+          yield* t.fs.makeDirectory(t.path.join(t.directory, 'consumer.lock'))
+          yield* t.fs.writeFileString(t.path.join(t.directory, 'consumer.lock', 'owner'), '888 here 0 landq run\n')
+        }).pipe(Effect.orDie)
+        yield* h.run(successor)
+        assert.strictEqual((yield* t.details('a')).at(-1)?.split(' ')[0], 'queued')
+        assert.deepStrictEqual(yield* Ref.get(h.said), ['landq: checkout moved to bbbbbbbbbbbb; starting a fresh consumer on it'])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    )
+  })
 })

@@ -22,7 +22,8 @@ mkdir -p "$T/x/gates" "$T/bin"
 FILE=apps/web/test/shell-regions.system.test.ts
 TEST='the shell draws its regions'
 # `node base-reds-main.ts … <files>` is asked first and knows nothing; `pnpm install` and the shard answer for the rest.
-printf '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in *.test.ts) echo "unknown $a" ;; esac; done\nexit 0\n' >"$T/bin/node"
+# The lander's log parsers (`lander-main.ts`) are the real node.
+printf '#!/usr/bin/env bash\ncase "$1" in *lander-main.ts) exec %s "$@" ;; esac\nfor a in "$@"; do case "$a" in *.test.ts) echo "unknown $a" ;; esac; done\nexit 0\n' "$(command -v node)" >"$T/bin/node"
 cat >"$T/bin/pnpm" <<EOF
 #!/usr/bin/env bash
 case "\$*" in *vitest*) printf ' × |system| %s > %s (1 test | 1 failed) 9ms\\n FAIL  |system| %s > %s\\n Test Files  1 failed (1)\\n' "$FILE" "$TEST" "$FILE" "$TEST" ;; esac

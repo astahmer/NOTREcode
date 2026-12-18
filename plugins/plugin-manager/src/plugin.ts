@@ -5,7 +5,19 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
+import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
+import {
+  type AutoRestart,
+  type AutoRestartOn,
+  autoRestartOnFor,
+  followLand,
+  LandingReading,
+  watchLands,
+  restartsAfter,
+  restartWhenIdle,
+} from './auto-restart.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import * as Signature from 'effect/crypto/Signature'
@@ -52,6 +64,9 @@ import {
   pluginsWhatsNewAck,
   installationFetchUpdates,
   installationUpdate,
+  installationKeepLocalChanges,
+  installationDropLocalChanges,
+  type UpdateApplied,
   installationUpdates,
   installationVersion,
   pluginsInstall,
@@ -443,6 +458,23 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool' as const,
+      operation: installationKeepLocalChanges.id,
+      render: { _tag: 'Text' as const, lines: ['set aside {files|count} file(s) in {kept}', 'bring them back: {reapply}'] },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: installationDropLocalChanges.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{applied|yes:dropped}{applied|no:would drop}:',
+          { each: 'files', lines: ['  {.}'] },
+          { when: '{applied|no:x}', lines: ['`notre installation drop-local-changes --confirm` drops them.'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
       operation: pluginsWhatsNewAck.id,
       cli: { path: ['plugins', 'whats-new', 'ack'], positional: ['through'] },
       render: {
@@ -460,6 +492,9 @@ const exposures = exposeTools({
 })
 
 /** The config written back, as the JSON `plugins.configure` takes: undefined keys dropped. */
+/** What `runs.driving` answers, read only when the runs plugin is loaded. */
+const DrivingRuns = Schema.Struct({ runIds: Schema.Array(Schema.String) })
+
 const configJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 /**
@@ -469,7 +504,13 @@ const configJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
  * the same way, and a rejected change leaves the files as they were.
  */
 export const makePluginManagerPlugin = (options: {
-  readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
+  readonly updates: {
+    readonly checkout?: string | undefined
+    readonly remote?: string | undefined
+    readonly branch?: string | undefined
+    readonly autoRestart?: AutoRestart | undefined
+    readonly autoRestartOn?: AutoRestartOn | undefined
+  }
   readonly catalog: {
     readonly enabled?: boolean | undefined
     readonly sources?: ReadonlyArray<CatalogSource> | undefined
@@ -497,11 +538,66 @@ export const makePluginManagerPlugin = (options: {
       const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
       yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
       // The checkout notrecode runs from, found once: a release binary or an npm install has none, and says so.
+      const followedBranch = options.updates.branch ?? 'main'
+      const runningCheckout = yield* CheckoutUpdate.running
+      // The installed checkout is the one `updates.checkout` names, and only while this server runs from it.
+      const installed =
+        options.updates.checkout !== undefined && runningCheckout !== null && path.resolve(options.updates.checkout) === path.resolve(runningCheckout)
       const checkoutUpdate = yield* CheckoutUpdate.make({
-        checkout: options.updates.checkout ?? (yield* CheckoutUpdate.running),
+        checkout: options.updates.checkout ?? runningCheckout,
         remote: options.updates.remote ?? 'origin',
-        branch: options.updates.branch ?? 'main',
+        branch: followedBranch,
       }).pipe(Effect.provideContext(services))
+      // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
+      const pendingRestart = yield* FiberHandle.make<void>()
+      const autoRestart = options.updates.autoRestart ?? 'idle'
+      const scheduleRestart = (applied: UpdateApplied) =>
+        Effect.gen(function* () {
+          if (autoRestart === 'off' || !restartsAfter(applied)) return
+          const kernel = yield* Kernel
+          const runsDriving = Effect.option(kernel.operation('runs.driving')).pipe(
+            Effect.flatMap(found =>
+              Option.isNone(found)
+                ? Effect.succeed([])
+                : kernel.invokeEncoded('runs.driving', {}).pipe(
+                    Effect.flatMap(Schema.decodeUnknownEffect(DrivingRuns)),
+                    Effect.map(answer => answer.runIds),
+                  ),
+            ),
+          )
+          yield* FiberHandle.run(
+            pendingRestart,
+            restartWhenIdle({
+              mode: autoRestart,
+              driving: runsDriving,
+              checkEvery: '5 seconds',
+              restart: kernel.invoke(serveRestart, {}).pipe(
+                Effect.asVoid,
+                Effect.catchCause(cause =>
+                  Effect.logWarning('plugin-manager: the restart after an update did not start; `notre serve --restart` runs it', cause),
+                ),
+              ),
+            }),
+          )
+        })
+      if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
+        const handle = yield* KernelHandle
+        // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.
+        const oneLook = yield* Semaphore.make(1)
+        const look = Effect.flatMap(handle.ready, kernel =>
+          Effect.provideService(
+            oneLook.withPermits(1)(followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart })),
+            Kernel,
+            kernel,
+          ),
+        )
+        // Sleep first: a boot never pays for a fetch.
+        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep('3 minutes'), look)))
+        const landingHistory = Effect.flatMap(handle.ready, kernel =>
+          kernel.invokeEncoded('landing.history', { limit: 20 }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(LandingReading))),
+        )
+        yield* Effect.forkScoped(watchLands({ history: landingHistory, onLand: look, every: '30 seconds' }))
+      }
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const identities = Context.get(
@@ -597,6 +693,9 @@ export const makePluginManagerPlugin = (options: {
         contribute(installationVersion).impl({ name: 'manager', run: () => checkoutUpdate.version() }),
         contribute(installationFetchUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.fetch()) }),
         contribute(installationUpdate).impl({ name: 'manager', run: () => run(checkoutUpdate.apply()) }),
+        contribute(installationUpdate).finalize({ name: 'auto-restart', map: applied => Effect.as(scheduleRestart(applied), applied) }),
+        contribute(installationKeepLocalChanges).impl({ name: 'manager', run: () => run(checkoutUpdate.keep()) }),
+        contribute(installationDropLocalChanges).impl({ name: 'manager', run: input => run(checkoutUpdate.drop(input)) }),
         contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
         contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
         contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),

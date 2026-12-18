@@ -99,6 +99,34 @@ describe.concurrent('leftovers kind workspace', () => {
       }).pipe(Effect.provide(services)),
     30_000,
   )
+
+  it.live(
+    'lists a record whose checkout is gone at any age, under its thread title, and forgets it',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'lost checkout', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        // A tool that wrote scratch into the deleted folder recreates it without its checkout.
+        yield* fs.remove(workspace.path, { recursive: true })
+        yield* fs.makeDirectory(workspace.path)
+        yield* fs.writeFileString(`${workspace.path}/.tmp`, 'scratch')
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'] })
+        assert.deepStrictEqual(
+          listed.items.map(entry => [entry.id, entry.title, entry.removable, entry.gone, entry.ownerGone]),
+          [[`workspace:${thread.id}`, 'lost checkout', true, true, false]],
+        )
+
+        const removed = yield* kernel.invoke(leftoversRemove, { ids: [`workspace:${thread.id}`], confirm: true })
+        assert.deepStrictEqual(removed.outcomes, [{ id: `workspace:${thread.id}`, removed: true, message: 'Record forgotten; its checkout was already gone.' }])
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0 })).items, [])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
 })
 
 /**

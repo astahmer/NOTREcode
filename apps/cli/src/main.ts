@@ -65,6 +65,13 @@ const startKeeper = () =>
       module.runKeeper()
     })
 
+/** A daemon entry leases the build it started on, as `start.ts` does for every other command (`entry-lease.ts`). */
+const leaseDaemonBuild = () =>
+  import('./entry-lease.ts').then(
+    module => module.leaseEntryBuild(10_000),
+    () => undefined,
+  )
+
 const bootFailed = (error: unknown) =>
   import('./lkg/boot-failure.ts').then(
     module => module.handleBootFailure(error),
@@ -132,8 +139,8 @@ const boot = () => {
   // A compiled binary embeds its modules in `$bunfs`, so the supervisor, a `.ts` entry the processes plugin spawns through
   // `node` from a source checkout, cannot start there. It runs the same daemon module from inside the bundle instead, by the
   // name the plugin's manifest gives it (`startSupervisor`).
-  else if (args[0] === '__supervisor') startSupervisor().catch(bootFailed)
-  else if (args[0] === '__keeper') startKeeper().catch(bootFailed)
+  else if (args[0] === '__supervisor') startSupervisor().then(leaseDaemonBuild, bootFailed)
+  else if (args[0] === '__keeper') startKeeper().then(leaseDaemonBuild, bootFailed)
   else import('./start.ts').then(module => module.start({ onBootFailure: bootFailed, bootTrace }), bootFailed)
 }
 

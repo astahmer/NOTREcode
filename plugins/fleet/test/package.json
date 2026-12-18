@@ -14,6 +14,8 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
     "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/secret-sharing": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

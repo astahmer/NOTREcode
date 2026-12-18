@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { recordOutput } from './harness.ts'
+import { recordOutput } from '@notrecode/cli-plugin/testing/recording'
 
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
 
@@ -59,7 +59,8 @@ describe('notre page', () => {
           )
           const page = yield* Effect.promise(async () => {
             const page = await browser.newPage()
-            await page.goto(dev.url)
+            // A cold dev server transforms the shell on its first load: a loaded lander took past Playwright's 30 s default.
+            await page.goto(dev.url, { timeout: 120_000 })
             await page.getByRole('button', { name: 'Pair WebMCP', exact: true }).click()
             return page
           })
@@ -90,13 +91,17 @@ describe('notre page', () => {
           const revoked = yield* notre(['page', 'call', 'page.state', ...args])
           assert.isFalse(revoked.success)
           assert.include(revoked.output, 'revoked')
+          // The webmcp plugin's features and README cite these recordings: write them where they are read.
+          const recordings = (yield* Path.Path).join(cwd, 'plugins', 'webmcp', 'artifacts')
           yield* recordOutput({
+            directory: recordings,
             name: 'page-cli',
             command: 'notre page tools --remote --pairing <pairing>',
             text: listed.stdout,
             replace: [[dev.url, '<browser-origin>']],
           })
           yield* recordOutput({
+            directory: recordings,
             name: 'page-cli-revoked',
             command: 'notre page call page.state --remote --pairing <pairing> (after Revoke WebMCP)',
             text: revoked.output,

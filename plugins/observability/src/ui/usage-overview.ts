@@ -53,6 +53,8 @@ const styles = {
     borderBottomColor: 'border',
   }),
   thNumber: css.class({ textAlign: 'right' }),
+  wide: css.class({ paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  nameCell: css.class({ paneNarrow: { width: '100%', maxWidth: '0px' }, phone: { width: '100%', maxWidth: '0px' } }),
   td: css.class({ paddingBlock: 0.75, paddingInline: 1, borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border', maxWidth: '28ch' }),
   threads: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   thread: css.class({
@@ -249,12 +251,12 @@ const whereCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
 
 const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
   const totalCost = dashboard.totals.costMicros
-  const head = (label: string, number = true) =>
+  const head = (label: string, options: { readonly number?: boolean; readonly wide?: boolean } = {}) =>
     h.th
       .attr('scope', 'col')
-      .class(styles.th, number ? styles.thNumber : '')
+      .class(styles.th, options.number === false ? '' : styles.thNumber, options.wide === true ? styles.wide : '')
       .children(label)
-  const cell = (value: string) => h.td.class(styles.td, UsageParts.partStyles.number).children(value)
+  const cell = (value: string, wide = false) => h.td.class(styles.td, UsageParts.partStyles.number, wide ? styles.wide : '').children(value)
   return UsageParts.card(
     h,
     {
@@ -276,10 +278,12 @@ const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
         .children(
           h.thead(
             h.tr.children(
-              head(UsageParts.dimensionLabels[dashboard.group], false),
+              head(UsageParts.dimensionLabels[dashboard.group], { number: false }),
               head('Requests'),
-              head('Threads'),
-              ...(model.breakdown ? [head('Input'), head('Cache read'), head('Cache write'), head('Output'), head('Cache hit')] : [head('Tokens')]),
+              head('Threads', { wide: true }),
+              ...(model.breakdown
+                ? [head('Input'), head('Cache read'), head('Cache write'), head('Output'), head('Cache hit')]
+                : [head('Tokens', { wide: true })]),
               head('Cost'),
               head('Share'),
             ),
@@ -291,9 +295,9 @@ const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
                 .attr('data-part', 'usage-table-row')
                 .attr('data-key', row.key ?? '')
                 .children(
-                  h.td.class(styles.td).children(UsageParts.named(h, dashboard.group, row.key)),
+                  h.td.class(styles.td, styles.nameCell).children(UsageParts.named(h, dashboard.group, row.key)),
                   cell(UsageFormat.count(row.requests)),
-                  cell(UsageFormat.count(row.threads)),
+                  cell(UsageFormat.count(row.threads), true),
                   ...(model.breakdown
                     ? [
                         cell(UsageFormat.tokens(Math.max(0, row.inputTokens - row.cachedTokens - row.cacheWriteTokens))),
@@ -302,7 +306,7 @@ const tableCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashb
                         cell(UsageFormat.tokens(row.outputTokens)),
                         cell(cacheHit(row)),
                       ]
-                    : [cell(UsageFormat.tokens(row.inputTokens + row.outputTokens))]),
+                    : [cell(UsageFormat.tokens(row.inputTokens + row.outputTokens), true)]),
                   cell(`${row.estimatedCalls === 0 ? '' : '≈'}${UsageFormat.money(row.costMicros)}`),
                   cell(UsageFormat.percent(row.costMicros, totalCost)),
                 ),
@@ -324,12 +328,12 @@ const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
   const cache = model.cache
   if (cache === null) return null
   const rows = cacheGroups.flatMap(group => cache[group.key].toSorted((left, right) => right.inputTokens - left.inputTokens).map(row => ({ group, row })))
-  const head = (label: string, number = true) =>
+  const head = (label: string, options: { readonly number?: boolean; readonly wide?: boolean } = {}) =>
     h.th
       .attr('scope', 'col')
-      .class(styles.th, number ? styles.thNumber : '')
+      .class(styles.th, options.number === false ? '' : styles.thNumber, options.wide === true ? styles.wide : '')
       .children(label)
-  const cell = (value: string) => h.td.class(styles.td, UsageParts.partStyles.number).children(value)
+  const cell = (value: string, wide = false) => h.td.class(styles.td, UsageParts.partStyles.number, wide ? styles.wide : '').children(value)
   return UsageParts.card(
     h,
     { id: 'usage-cache-hit', title: 'Cache hit' },
@@ -342,12 +346,12 @@ const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
             .children(
               h.thead(
                 h.tr.children(
-                  head('Group', false),
-                  head('Name', false),
-                  head('Requests'),
-                  head('Prompt'),
+                  head('Group', { number: false }),
+                  head('Name', { number: false }),
+                  head('Requests', { wide: true }),
+                  head('Prompt', { wide: true }),
                   head('Cache read'),
-                  head('Cache write'),
+                  head('Cache write', { wide: true }),
                   head('Cache hit'),
                 ),
               ),
@@ -360,11 +364,13 @@ const cacheHitCard = (h: Html.H<UsageMsg>, model: UsageModel) => {
                     .attr('data-key', row.key ?? '')
                     .children(
                       h.td.class(styles.td).children(group.label),
-                      h.td.class(styles.td).children(group.dimension === undefined ? (row.key ?? '–') : UsageParts.named(h, group.dimension, row.key)),
-                      cell(UsageFormat.count(row.calls)),
-                      cell(UsageFormat.tokens(row.inputTokens)),
+                      h.td
+                        .class(styles.td, styles.nameCell)
+                        .children(group.dimension === undefined ? (row.key ?? '–') : UsageParts.named(h, group.dimension, row.key)),
+                      cell(UsageFormat.count(row.calls), true),
+                      cell(UsageFormat.tokens(row.inputTokens), true),
                       cell(UsageFormat.tokens(row.cachedTokens)),
-                      cell(UsageFormat.tokens(row.cacheWriteTokens)),
+                      cell(UsageFormat.tokens(row.cacheWriteTokens), true),
                       cell(UsageFormat.percent(row.cachedTokens, row.inputTokens)),
                     ),
                 ),

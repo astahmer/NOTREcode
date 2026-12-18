@@ -48,6 +48,12 @@ export interface QueueConfig {
   }>
   /** This launcher's own path (`LANDQ_LAUNCHER`, exported by landq.sh): what the system tick starts `system-run` through. */
   readonly launcher: Option.Option<string>
+  /**
+   * `checkout` (`LANDQ_CHECKOUT`): the main checkout landq.sh starts the consumer from. Between batches a consumer whose
+   * checkout is behind main@origin moves it there and hands over to a fresh consumer (`LANDQ_SELF_UPDATE=0` turns it off).
+   */
+  readonly checkout: Option.Option<string>
+  readonly selfUpdate: boolean
   readonly retakeMain: Option.Option<string>
   readonly statsCommand: Option.Option<string>
   readonly deployLander: string
@@ -59,9 +65,9 @@ export interface QueueConfig {
   readonly limits: {
     readonly heartbeat: number
     readonly heartbeatStale: number
+    /** Seconds after a handover's launch the old consumer checks that its successor took the lease and still runs. */
+    readonly handoverWatch: number
     readonly maxSelected: number
-    readonly maxFull: number
-    readonly maxBatchFull: number
     readonly heavyChanged: number
     readonly heavySelected: number
     readonly grace: number
@@ -86,6 +92,8 @@ export interface QueueConfig {
      * (`LANDQ_READ_TIMEOUT`, 60): past it the read answers none and leaves its reason in `land-queue.log`.
      */
     readonly readTimeout: number
+    /** Seconds between two reads of the consumer's checkout against main@origin (`LANDQ_SELF_UPDATE_EVERY`, 60). */
+    readonly selfUpdateEvery: number
     readonly fullPattern: string
   }
   readonly guard: {
@@ -133,16 +141,19 @@ export const configEnvironmentNames = [
   'LANDQ_AUTO_DEPLOY',
   'LANDQ_BATCH',
   'LANDQ_BATCH_SECONDS',
+  'LANDQ_CHECKOUT',
   'LANDQ_DELETE_LANDED',
   'LANDQ_DELETE_LANDED_JJ',
   'LANDQ_DEPLOY_LANDER',
   'LANDQ_DEPLOY_REPO',
   'LANDQ_DIR',
+  'LANDQ_DOWN_TTL',
   'LANDQ_EXCUSE_MAX',
   'LANDQ_EXCUSE_TTL',
   'LANDQ_FULL_RE',
   'LANDQ_GRACE',
   'LANDQ_GUARD',
+  'LANDQ_HANDOVER_WATCH',
   'LANDQ_HEARTBEAT',
   'LANDQ_HEARTBEAT_STALE',
   'LANDQ_HEAVY_CHANGED',
@@ -168,8 +179,6 @@ export const configEnvironmentNames = [
   'LANDQ_MAIN_SYSTEM_EVERY',
   'LANDQ_MAIN_SYSTEM_LINES',
   'LANDQ_MAIN_SYSTEM_RETRY',
-  'LANDQ_MAX_BATCH_FULL',
-  'LANDQ_MAX_FULL',
   'LANDQ_MAX_SELECTED',
   'LANDQ_ORIGIN_URL',
   'LANDQ_POLL',
@@ -183,6 +192,8 @@ export const configEnvironmentNames = [
   'LANDQ_REPO',
   'LANDQ_REQUIRE_PUSH',
   'LANDQ_RETAKE_MAIN',
+  'LANDQ_SELF_UPDATE',
+  'LANDQ_SELF_UPDATE_EVERY',
   'LANDQ_STATE',
   'LANDQ_STATS_CMD',
   'NOTRECODE_FLEET_DIR',
@@ -190,6 +201,7 @@ export const configEnvironmentNames = [
 
 const confKeys = new Set([
   'fleet',
+  'checkout',
   'state',
   'repo',
   'delete_landed',
@@ -386,6 +398,8 @@ export class QueueConfigRules {
         retry: positive('LANDQ_MAIN_SYSTEM_RETRY', 3_600),
       })),
       launcher: Option.filter(env('LANDQ_LAUNCHER'), found => found !== ''),
+      checkout: value('LANDQ_CHECKOUT', 'checkout'),
+      selfUpdate: on('LANDQ_SELF_UPDATE', true),
       retakeMain: value('LANDQ_RETAKE_MAIN', 'retake_main'),
       statsCommand: value('LANDQ_STATS_CMD', 'stats_cmd'),
       deployLander: Option.getOrElse(value('LANDQ_DEPLOY_LANDER'), () => `${fleet.value}/lead-tools/deploy-lander.ts`),
@@ -396,9 +410,8 @@ export class QueueConfigRules {
       limits: {
         heartbeat: positive('LANDQ_HEARTBEAT', 60),
         heartbeatStale: positive('LANDQ_HEARTBEAT_STALE', 300),
-        maxSelected: positive('LANDQ_MAX_SELECTED', 900),
-        maxFull: positive('LANDQ_MAX_FULL', 1200),
-        maxBatchFull: positive('LANDQ_MAX_BATCH_FULL', 1200),
+        handoverWatch: positive('LANDQ_HANDOVER_WATCH', 60),
+        maxSelected: positive('LANDQ_MAX_SELECTED', 600),
         heavyChanged: positive('LANDQ_HEAVY_CHANGED', 150),
         heavySelected: positive('LANDQ_HEAVY_SELECTED', 1000),
         grace: positive('LANDQ_GRACE', 60),
@@ -416,6 +429,7 @@ export class QueueConfigRules {
         filesTtl: positive('LANDQ_LANE_FILES_TTL', 600),
         mainCheckEvery: positive('LANDQ_MAIN_CHECK_EVERY', 300),
         readTimeout: positive('LANDQ_READ_TIMEOUT', 60),
+        selfUpdateEvery: positive('LANDQ_SELF_UPDATE_EVERY', 60),
         fullPattern: Option.getOrElse(value('LANDQ_FULL_RE'), () => '^$'),
       },
       guard: {

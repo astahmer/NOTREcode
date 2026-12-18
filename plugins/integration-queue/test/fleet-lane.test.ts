@@ -10,10 +10,10 @@ import { makeLandingVerdicts } from '../src/landing-verdicts.ts'
 /**
  * One batch on one lane (integration-queue-step2 S6b) against a scratch origin and a lander that runs here: its gate is
  * a scripted stand-in for land-git.sh. Every remote script the lane would send is recorded, never run, so nothing here
- * can end a real gate on this machine.
+ * can end a real gate on this machine; only the read-only step listing runs, against the scratch gates folder.
  */
 const consumer = '4242'
-const limits = { selected: 900, full: 1200, batchFull: 1200, pollSeconds: 30, graceSeconds: 60, tickMillis: 20 }
+const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, tickMillis: 20 }
 
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -40,7 +40,7 @@ const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(queue, 'probe', 'host-a'), '0|ok\n')
   yield* fs.writeFileString(
     path.join(queue, 'probe', 'host-a.env'),
-    `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\n`,
+    `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\nLANDER_KNOWN_REDS=${path.join(root, 'known-reds.txt')}\n`,
   )
   yield* git(root, ['init', '-q', '--bare', origin])
   yield* git(root, ['init', '-q', '-b', 'main', lander])
@@ -62,7 +62,8 @@ const fixture = Effect.gen(function* () {
       '    echo "LANDED $tok $sha"; echo \'GATE_RECORD {"v":1,"verdict":"READY"}\'; echo "VERDICT agent-imp-$1 READY (git batch of 1) $sha gate 1m" ;;',
       '  refused) echo \'GATE_RECORD {"v":1,"verdict":"NOT_PUSHED"}\'; echo "VERDICT agent-imp-$1 NOT_PUSHED agent-imp-$1 gate=tests first=reds" ;;',
       '  silent) exit 255 ;;',
-      '  slow) exec sleep 30 ;;',
+      `  slow) : >'${gates}/typecheck.cmd'; : >'${gates}/typecheck.rc'; : >'${gates}/tests.cmd'; exec sleep 30 ;;`,
+      `  red-slow) : >'${gates}/system.cmd'; echo 1 >'${gates}/system.rc'; printf ' FAIL  |system| p/a.system.test.ts > a > b\\n FAIL  p/c.system.test.ts > c 12ms\\n' >'${gates}/system.log'; : >'${gates}/tests.cmd'; echo 0 >'${gates}/tests.rc'; exec sleep 30 ;;`,
       'esac',
       '',
     ].join('\n'),
@@ -98,6 +99,18 @@ const fixture = Effect.gen(function* () {
             sent.push(remote)
             return false
           }),
+        read: remote =>
+          Effect.gen(function* () {
+            sent.push(remote)
+            const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', remote], { stdin: 'ignore' }))
+            const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
+            yield* handle.exitCode
+
+            return out.trim()
+          }).pipe(
+            Effect.scoped,
+            Effect.orElseSucceed(() => ''),
+          ),
         remote: clone => clone,
         appendRemote: () => Effect.void,
         logFile: path.join(root, 'land-queue.log'),
@@ -116,11 +129,12 @@ const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Pat
 describe('fleet lane', () => {
   it('builds the gate command as the shell does, and turns pushed records READY to PUSHED', () => {
     const host = { name: 'h', config: '/c', command: 'bash /b/land-git.sh', ssh: 'h', local: false }
-    const command = LaneGate.command({ token: 't1', host, mode: 'full', branches: ['l-a', 'l-b'] })
+    const command = LaneGate.command({ token: 't1', host, mode: 'alone', branches: ['l-a', 'l-b'] })
     assert.isTrue(command.startsWith('LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_SHARD_ABOVE=0 $(command -v systemd-inhibit'))
     assert.isTrue(command.includes('--why=landq-gate:l-a,l-b --mode=block)'))
     assert.isTrue(command.endsWith(' bash /b/land-git.sh l-a l-b '))
     assert.deepStrictEqual(LaneGate.records('x\nGATE_RECORD {"verdict":"READY"}\ny', true), ['{"verdict":"PUSHED"}'])
+    assert.strictEqual(LaneGate.over(600, ''), 'gate over its 600 s budget, after every step ended, after landing what it had')
   })
 
   it.live('pushes a verified commit fast-forward, records it pushed, appends its gate record and leaves the trailer', () =>
@@ -198,24 +212,82 @@ describe('fleet lane', () => {
         const { fs, path, root, lane, scenario, events } = yield* fixture
         yield* scenario('refused')
         yield* (yield* lane()).land('selected', [{ seq: 3, branch: 'l-c' }])
-        assert.deepStrictEqual(yield* events(3), ['refused NOT_PUSHED agent-imp-l-c gate=tests first=reds'])
+        assert.deepStrictEqual(yield* events(3), ['refused NOT_PUSHED (full reds: landq.sh log 3) agent-imp-l-c gate=tests first=reds'])
         assert.strictEqual((yield* fs.readFileString(path.join(root, 'gates.jsonl'))).trim(), '{"v":1,"verdict":"NOT_PUSHED"}')
       }),
     ),
   )
 
-  it.live('past its budget the gate is told to land what it has, then ended after the grace, and the line requeues selected', () =>
+  it.live('past its budget the gate is told to land what it has, ended after the grace, names the step it timed out at, and refuses a lone line', () =>
     live(
       Effect.gen(function* () {
         const { lane, scenario, events, sent } = yield* fixture
         yield* scenario('slow')
-        yield* (yield* lane({ selected: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 4, branch: 'l-d' }])
-        assert.deepStrictEqual(yield* events(4), [
-          'host-failed gate over its 1 s budget (selected), after landing what it had',
-          'queued requeued after a timeout',
-        ])
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 4, branch: 'l-d' }])
+        const [failed = '', refused = ''] = yield* events(4)
+        assert.match(failed, /^host-failed gate over its 1 s budget, timed out at step tests \d+s, after landing what it had$/u)
+        assert.match(refused, /^refused gate over its budget alone: split the line/u)
         assert.isTrue(sent.some(remote => remote.endsWith("/landq.deadline'")))
         assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))
+      }),
+    ),
+  )
+
+  it.live('past its budget a lone line whose system or tests step already went red is refused naming the red test, not a host failure', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 6, branch: 'l-f' }])
+        assert.deepStrictEqual(yield* events(6), [
+          'refused red before its 1 s budget ran out: system p/a.system.test.ts > a > b (+1 more, gate-logs/system.log on host-a; not checked against main)',
+        ])
+      }),
+    ),
+  )
+
+  it.live("past its budget a red already in main's known reds is dropped before the refusal names the line's own", () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(path.join(root, 'known-reds.txt'), 'main abc 2026-12-18 05:00:00\nchecked *\nred p/a.system.test.ts > a > b\n')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 9, branch: 'l-i' }])
+        assert.deepStrictEqual(yield* events(9), [
+          'refused red before its 1 s budget ran out: system p/c.system.test.ts > c (gate-logs/system.log on host-a; not red on main)',
+        ])
+      }),
+    ),
+  )
+
+  it.live('past its budget a lone line whose only reds are red on main is refused for its budget, never for them', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* fs.writeFileString(
+          path.join(root, 'known-reds.txt'),
+          'main abc 2026-12-18 05:00:00\nred p/a.system.test.ts > a > b\nred p/c.system.test.ts > c\n',
+        )
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [{ seq: 10, branch: 'l-j' }])
+        const [failed = '', refused = ''] = yield* events(10)
+        assert.match(failed, /^host-failed gate over its 1 s budget, /u)
+        assert.match(refused, /^refused gate over its budget alone: split the line/u)
+      }),
+    ),
+  )
+
+  it.live('past its budget a batch with a red step still splits: the red cannot be pinned on one line', () =>
+    live(
+      Effect.gen(function* () {
+        const { lane, scenario, events } = yield* fixture
+        yield* scenario('red-slow')
+        yield* (yield* lane({ budget: 1, pollSeconds: 0, graceSeconds: 0 })).land('selected', [
+          { seq: 7, branch: 'l-g' },
+          { seq: 8, branch: 'l-h' },
+        ])
+        const [failed = ''] = yield* events(7)
+        assert.match(failed, /^host-failed gate over its 1 s budget, /u)
       }),
     ),
   )

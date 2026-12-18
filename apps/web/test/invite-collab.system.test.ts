@@ -42,7 +42,7 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     return yield* spawner.spawn(
       ChildProcess.make(globalThis.process.execPath, options.args, {
         cwd: options.cwd,
-        env: { ...options.env },
+        env: { ...options.env, NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '' },
         extendEnv: false,
         stdin: 'ignore',
         stdout: 'pipe',

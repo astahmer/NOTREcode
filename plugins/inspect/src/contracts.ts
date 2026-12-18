@@ -90,14 +90,4 @@ export const inspectHide = defineOperation({
   error: HideFailed,
 })
 
-export const inspectMode = defineOperation({
-  id: 'inspect.mode',
-  kind: 'query',
-  exposure: ['ui'],
-  description:
-    'Whether inspect mode draws an outline around every region item (`inspect.outlines`). The page reads it again on every generation; `notre config set inspect.outlines true` turns it on. Read-only.',
-  input: Schema.Struct({}),
-  output: Schema.Struct({ outlines: Schema.Boolean }),
-})
-
-export const operations = [uiProvenance, inspectHide, inspectMode]
+export const operations = [uiProvenance, inspectHide]

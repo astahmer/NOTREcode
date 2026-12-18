@@ -15,10 +15,12 @@ import { Clock, Deferred, Duration, Effect, Exit, Option } from 'effect'
 const leastRecheckMillis = 250
 
 /**
- * Stranded runs one pass resumes at once. The profile keeps serving while a recheck drives them and a boot has a
- * handful to pick up: more at once buys nothing and would hold the connection pool a serving profile needs.
+ * Stranded runs one pass resumes at once. A pass rides each run to its end, and a turn handed over by a takeover runs
+ * for minutes to hours: at 2, the 13:20 takeover (2026-12-17) left six of its eight turns unattended for 30 min, long
+ * enough for their CLIs to be reaped. Most of these drives wait on a CLI, so the bound only keeps a crowded journal
+ * from opening every drive at once.
  */
-export const recoveryConcurrency = 2
+export const recoveryConcurrency = 16
 
 /** The earliest deadline among the leases that kept a pass out of a run: when the next pass can take the first one. */
 const nextDeadline = (report: RecoveryReport): Option.Option<number> =>

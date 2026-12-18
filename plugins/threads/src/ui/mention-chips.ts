@@ -11,6 +11,7 @@
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import type { Mention, MentionKind } from '@notrecode/runtime-contracts/mention-tokens'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { Schema } from 'effect'
 import { css } from '@notrecode/design/css'
@@ -158,8 +159,12 @@ const faceNodes = (face: MentionFace): ReadonlyArray<Node> => {
 /** A thread id as an answer writes one in inline code: the bare UUID, or the `thread-<uuid>` its workspace folder is named. */
 const threadId = /^(?:thread-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu
 
-/** The thread an inline code span names (`a8c0…-…`), read as a `thread` reference; null for any other text. */
+/**
+ * The thread an inline code span names (`a8c0…-…`, or its short id `67cd6304` as agents write one), read as a `thread`
+ * reference; null for any other text.
+ */
 const ofCode = (text: string): Mention | null => {
+  if (InlineRefs.isShortId(text)) return { kind: 'thread', target: text }
   const id = threadId.exec(text)?.[1]
   return id === undefined ? null : { kind: 'thread', target: id.toLowerCase() }
 }

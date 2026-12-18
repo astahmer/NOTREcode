@@ -1,4 +1,4 @@
-import { ModelError, providerOf } from '@notrecode/models/contracts'
+import { ModelError, ModelErrorReason, providerOf } from '@notrecode/models/contracts'
 import type { WaitReason } from '@notrecode/runs/contracts'
 import { Duration, Effect, Fiber, Option, Ref, Schema } from 'effect'
 
@@ -16,6 +16,8 @@ export const LimitedStep = Schema.TaggedStruct('Limited', {
   retryAfterMillis: Schema.NullOr(Schema.Number),
 })
 export type LimitedStep = typeof LimitedStep.Type
+
+const isModelErrorReason = Schema.is(ModelErrorReason)
 
 /** `agent-loop.modelRetry` with its defaults filled. */
 export interface ModelRetrySettings {
@@ -66,10 +68,10 @@ const limitedOf = (error: ModelError): LimitedStep | undefined =>
     : undefined
 
 /**
- * What the run does after attempt `attempt` failed: wait `waitMillis` and try again, or park until someone resumes it.
- * The deadline itself is computed and journaled by the wait (`awaitEvent`), so a replay waits for the same instant.
+ * What the run does after attempt `attempt` failed: wait `waitMillis` and try again, or fail with `error`. The deadline
+ * itself is computed and journaled by the wait (`awaitEvent`), so a replay waits for the same instant.
  */
-type RetryPlan = { readonly _tag: 'Wait'; readonly waitMillis: number; readonly reason: WaitReason } | { readonly _tag: 'Park'; readonly reason: WaitReason }
+type RetryPlan = { readonly _tag: 'Wait'; readonly waitMillis: number; readonly reason: WaitReason } | { readonly _tag: 'Fail'; readonly error: ModelError }
 
 /** What the two ceiling failures say: `plan` gives each its own, smaller retry budget. */
 const ceilingMarker = "(the step's ceiling, waits before the call included)"
@@ -78,9 +80,9 @@ const ceilingRetries = 1
 const firstPartRetries = 3
 
 /**
- * The provider's `retry-after` when it gave one, else exponential backoff capped at `maxWaitMillis`. A quota with a
- * known reset waits for it however far it is; a rate limit asking for longer than `maxWaitMillis`, or the last of
- * `maxAttempts`, parks the run as resumable: Retry now (`retryNow`) or `runs.signal` wakes it, Stop cancels it.
+ * The provider's `retry-after` when it gave one, else exponential backoff capped at `maxWaitMillis`. A wait longer than
+ * `maxWaitMillis` (a spent quota or a rate limit resetting hours away) or the last of `maxAttempts` fails the run with
+ * the provider's reason: a run parked with no deadline sat `waiting` for hours with nobody told (2026-12-17).
  */
 const plan = (input: {
   readonly limited: LimitedStep
@@ -105,11 +107,24 @@ const plan = (input: {
     attempts: settings.maxAttempts,
     retryNow: input.retryNow,
   })
+  const fail = (why: string): RetryPlan => ({
+    _tag: 'Fail',
+    error: new ModelError({
+      model: limited.model,
+      provider: limited.provider,
+      reason: isModelErrorReason(limited.reason) ? limited.reason : 'unknown',
+      message: `${limited.message} (${why})`,
+      hint: limited.hint,
+      ...(asked === null ? {} : { retryAfterMillis: asked }),
+    }),
+  })
+  if (wait > settings.maxWaitMillis)
+    return fail(`it asked to wait ${Math.ceil(wait / 60_000)} min, over the ${Math.ceil(settings.maxWaitMillis / 60_000)} min limit`)
   if (quota && asked !== null) return { _tag: 'Wait', waitMillis: asked, reason: reason(limited.hint) }
   const ceilingHit = limited.reason === 'stalled' && limited.message.includes(ceilingMarker)
   const firstPartHit = limited.reason === 'stalled' && limited.message.includes(firstPartMarker)
   const capped = (ceilingHit && attempt > ceilingRetries) || (firstPartHit && attempt > firstPartRetries)
-  if (attempt >= settings.maxAttempts || wait > settings.maxWaitMillis || capped) return { _tag: 'Park', reason: reason(limited.hint) }
+  if (attempt >= settings.maxAttempts || capped) return fail(`gave up after ${attempt} attempt${attempt === 1 ? '' : 's'}`)
   return { _tag: 'Wait', waitMillis: wait, reason: reason(null) }
 }
 

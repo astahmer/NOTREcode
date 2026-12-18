@@ -144,6 +144,7 @@ interface AgentQueueReads {
       readonly threadId: string
       readonly text: string
       readonly attachments?: ReadonlyArray<QueuedAttachment>
+      readonly annotations?: ReadonlyArray<string>
       readonly clientId?: string
     },
     options?: CallOptions,

@@ -1,4 +1,5 @@
-import { loadConfig, loadInstallation, makeProjectTrust, runtimePaths } from '@notrecode/runtime'
+import { loadConfig, loadInstallation, runtimePaths } from '@notrecode/runtime/config'
+import { makeProjectTrust } from '@notrecode/runtime/trust'
 import { Effect } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 

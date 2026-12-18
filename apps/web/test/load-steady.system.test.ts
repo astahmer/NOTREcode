@@ -178,7 +178,7 @@ const openPage = (browser: Browser, viewport: (typeof viewports)[number]) =>
 const switchTheme = (page: Page, viewport: (typeof viewports)[number], modes: ReadonlyArray<'system' | 'light' | 'dark'>) =>
   Effect.promise(async () => {
     const scope = viewport.touch ? '[data-sidebar="open"] ' : ''
-    if (viewport.touch) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    if (viewport.touch) await page.locator('#open-sidebar').click()
     for (const mode of modes) {
       await page.locator(`${scope}#theme-switch`).click()
       await page.locator(`${scope}#theme-switch[data-theme-mode="${mode}"][data-theme-saved="true"]`).waitFor({ state: 'attached', timeout: 10_000 })

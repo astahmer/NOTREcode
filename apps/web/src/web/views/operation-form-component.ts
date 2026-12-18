@@ -2,12 +2,13 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ContractManifestSchema } from '@notrecode/transport/contracts'
 import { OperationFormEvents, OperationFormProps } from '@notrecode/web-plugin/operation-form'
+import { ComboField } from '@notrecode/web-plugin/combo-field'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Effect, Record, Schema } from 'effect'
 import { css } from '@notrecode/design/css'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PickOption, ToolCatalog } from './palette-tool-catalog.ts'
+import { PickMark, PickOption, ToolCatalog } from './palette-tool-catalog.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm } from './palette-tools.ts'
 import { descriptionNodes, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
 
@@ -70,13 +71,14 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
 }
 
 /** A picker's rows, from the list operation its field names. */
-class ReadPicks extends Command.Service<ReadPicks>()('operation-form/ReadPicks', {
+export class ReadPicks extends Command.Service<ReadPicks>()('operation-form/ReadPicks', {
   args: {
     field: Schema.String,
     list: Schema.String,
     rows: Schema.optionalKey(Schema.String),
     value: Schema.optionalKey(Schema.String),
     label: Schema.optionalKey(Schema.String),
+    mark: Schema.optionalKey(PickMark),
   },
   success: OperationFormMessage,
 }) {
@@ -93,6 +95,7 @@ class ReadPicks extends Command.Service<ReadPicks>()('operation-form/ReadPicks',
         readonly rows?: string
         readonly value?: string
         readonly label?: string
+        readonly mark?: typeof PickMark.Type
       }) =>
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.readPicks(client, source)),
@@ -185,17 +188,36 @@ export const OperationForm = OperationFormDef.make({
       const picks = model.picks[field.name]
       if (field.picker !== undefined && picks !== undefined && picks.length > 0) {
         const value = form.value[field.name]
+        const picked = typeof value === 'string' ? value : ''
+        const placeholder = field.placeholder === '' ? ToolCatalog.pickPrompt(field.label) : field.placeholder
+        const changed = ({ value: next }: { readonly value: string }) =>
+          next === '' ? OperationFormMessage.Unset({ path }) : OperationFormMessage.Set({ path, value: next })
+        // A list whose rows carry a provider (AI accounts) is searched and shows each row's mark.
+        if (picks.some(pick => pick.mark !== undefined))
+          return ComboField(h, {
+            key: ids(path),
+            props: {
+              id: ids(path),
+              label: field.label,
+              value: picked,
+              placeholder,
+              search: `Search ${field.label.toLowerCase()}s…`,
+              options: picks,
+              ...(field.required ? {} : { emptyLabel: field.placeholder === '' ? 'None' : field.placeholder }),
+            },
+            onEmit: { Changed: changed },
+          })
         return SelectField(h, {
           key: ids(path),
           props: {
             id: ids(path),
             label: field.label,
-            value: typeof value === 'string' ? value : '',
-            placeholder: field.placeholder === '' ? `Pick a ${field.label.toLowerCase()}` : field.placeholder,
+            value: picked,
+            placeholder,
             wide: true,
             options: [...(field.required ? [] : [{ value: '', label: field.placeholder === '' ? 'None' : field.placeholder }]), ...picks],
           },
-          onEmit: { Changed: ({ value: next }) => (next === '' ? OperationFormMessage.Unset({ path }) : OperationFormMessage.Set({ path, value: next })) },
+          onEmit: { Changed: changed },
         })
       }
       return shapeControl({

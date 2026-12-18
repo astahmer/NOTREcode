@@ -12,6 +12,7 @@ export const questionsPanel = {
   plugin: 'agent-loop',
   id: 'questions.questions',
   title: 'Questions',
+  category: 'work',
   description: 'Everything asked and answered in a thread, or your own questions across threads, with the work that resolved them.',
   icon: 'chat',
   multiple: true,

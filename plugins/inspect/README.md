@@ -33,16 +33,13 @@ Picking again retargets the one Inspect tab; Escape ends the mode, and the tab c
    an agent tool. The shell's own items (`core:*`) are not plugins and are not listed.
 2. `inspect.hide { regionId, itemId, hidden }` — hides or shows one item through `web.regions` (installation layer);
    the panel's Undo calls it with `hidden: false`.
-3. `inspect.mode` and the page command `page.inspect.mode { on }` (palette: "Inspect UI" / "Stop inspecting UI", the
-   panel's picker button, Escape) — the mode is the setting `inspect.outlines`, so every open page follows it.
+3. the page command `page.inspect.mode { on }` (palette: "Inspect UI" / "Stop inspecting UI", the panel's picker
+   button, Escape) — the mode is the page's own (a `notre:inspect-mode` event, no server call), so it turns on and off
+   at once while the host is busy, and each open page has its own.
 
 Disable plugin runs the page command `page.plugins.disable`: Settings › Plugins opens and turns the plugin off the way
 its switch does (the impact dialog when other plugins need it, then the page's notice and Undo), so there is one way to
 turn a plugin off.
-
-## Settings
-
-`inspect.outlines` (per installation; `notre config set inspect.outlines true`): inspect mode. Alt+click pins either way.
 
 ## How it plugs in
 

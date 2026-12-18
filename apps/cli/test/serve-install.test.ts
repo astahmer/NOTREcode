@@ -348,7 +348,12 @@ describe('notre serve install', () => {
           spawner.string(
             ChildProcess.make(globalThis.process.execPath, [path.join(import.meta.dirname, '..', 'src', 'main.ts'), ...args], {
               cwd: root,
-              env: { HOME: dirs.home, NOTRECODE_HOME: dirs.home, NOTRECODE_OPEN: '0' },
+              env: {
+                HOME: dirs.home,
+                NOTRECODE_HOME: dirs.home,
+                NOTRECODE_OPEN: '0',
+                NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '',
+              },
               extendEnv: false,
               stdin: 'ignore',
               stdout: 'pipe',

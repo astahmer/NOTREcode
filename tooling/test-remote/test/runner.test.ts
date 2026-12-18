@@ -1,6 +1,6 @@
 import { assert, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber } from 'effect'
-import { startCluster, live } from '../../../plugins/fleet/test/cluster.ts'
+import { Deferred, Effect, Fiber, FileSystem, Path } from 'effect'
+import { startCluster, live, makeWorkspace } from '../../../plugins/fleet/test/cluster.ts'
 import { runOnWorker } from '../runner.ts'
 
 it.live(
@@ -79,5 +79,35 @@ it.live(
       }),
     ),
   // A real loopback worker plus a real child process and its two timers.
+  15_000,
+)
+
+it.live(
+  'a file the shard rewrote (a NOTRECODE_SCREENSHOTS=1 recording) comes back into this workspace, and the run says so',
+  () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const cluster = yield* startCluster({ workers: 1 })
+        const workspace = yield* makeWorkspace([])
+        const output: string[] = []
+        const result = yield* runOnWorker({
+          kernel: cluster.kernel,
+          command: {
+            workerId: 'worker-1',
+            binary: 'sh',
+            args: ['-c', 'printf recorded > recording.txt'],
+            workspace: workspace.root,
+          },
+          stdout: () => Effect.void,
+          stderr: text => Effect.sync(() => void output.push(text)),
+        })
+        assert.equal(result.exitCode, 0)
+        assert.equal(yield* fs.readFileString(path.join(workspace.root, 'recording.txt')), 'recorded')
+        assert.include(output.join(''), '[remote] wrote 1 file the shard changed back into this workspace')
+      }),
+    ),
+  // A real loopback worker plus a real child process.
   15_000,
 )

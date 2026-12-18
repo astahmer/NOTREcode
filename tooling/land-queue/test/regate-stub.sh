@@ -21,10 +21,11 @@ node "$(dirname "$LG")/setup-lander.ts" --config "$T/conf/lander.conf" --clone "
   --gates-file "$T/x/gates.jsonl" --shard-hosts "$T/x/hosts.tsv" >/dev/null
 export LANDER_CONFIG=$T/conf/lander.conf
 mkdir -p "$G" "$T/x" "$T/bin" && : >"$T/x/known-reds.txt"
-export CALLS=$T/calls PLAN=$T/plan
+export CALLS=$T/calls PLAN=$T/plan REAL_NODE=$(command -v node)
 cat >"$T/bin/node" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
+  *lander-main.ts\ *) exec "$REAL_NODE" "$@" ;;
   *landing-regate-main.ts\ plan*) cat "$PLAN"; exit 0 ;;
   *landing-regate-main.ts\ *) echo "regate $*" >>"$CALLS"; exit 0 ;;
   "tooling/cache/main.ts run "*) exit 1 ;;

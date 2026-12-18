@@ -51,9 +51,11 @@
         "tooling/land-queue/static-diff-main.ts",
         // `node tooling/land-queue/system-plan-main.ts plan|record` is the gate's system step plan: land-git.sh runs it by path.
         "tooling/land-queue/system-plan-main.ts",
-        // `node tooling/land-line/resolve.ts <path>` is the landing helper land-line.sh runs by path; no module imports it.
+        // `node tooling/land-queue/gate-steps-main.ts` is the gate's static step selection: land-git.sh runs it by path.
+        "tooling/land-queue/gate-steps-main.ts",
+        // `node tooling/land-line/resolve.ts <path>` is the landing helper landq.sh stage runs by path; no module imports it.
         "tooling/land-line/resolve.ts",
-        // `node tooling/land-line/set-budgets.ts` is the budget step land-line.sh and the fleet lander run by path.
+        // `node tooling/land-line/set-budgets.ts` is the budget step landq.sh stage and the fleet lander run by path.
         "tooling/land-line/set-budgets.ts",
         // `node tooling/land-queue/retake-main.ts` is the post-push capture retake hook landq.conf runs by path.
         "tooling/land-queue/retake-main.ts",
@@ -174,9 +176,11 @@
       // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status
       // under LANDQ_TS=1; base-status-main.ts answers what main is red on (refusal-drop C1); `src/base-reds-main.ts`
       // is land-git.sh's record_answer; flake-decision-main.ts is F1's decision, run by the gate shell after a test
-      // shard failed; the fixtures keep the plugins/* entry this specific config replaces.
+      // shard failed; lander-main.ts is land-git.sh's vitest log reader (P16); the fixtures keep the plugins/* entry this
+      // specific config replaces.
       "entry": [
         "src/landing-ledger-main.ts",
+        "src/lander-main.ts",
         "src/landing-regate-main.ts",
         "src/landing-preflight-main.ts",
         "src/base-status-main.ts",

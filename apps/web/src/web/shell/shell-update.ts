@@ -4,6 +4,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { ReasoningEffort } from '@notrecode/models/contracts'
+import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
@@ -379,6 +380,14 @@ const LocateUiItem = Command.make('LocateUiItem', { args: { slot: Schema.String,
 
     locate.LocateUi.show({ slot, item })
     return ShellMessage.MovedFocus()
+  }),
+)
+
+const DispatchPageEvent = Command.make('DispatchPageEvent', { args: { event: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } }, args =>
+  Effect.sync(() => {
+    document.documentElement.setAttribute(PageCommandRuns.pageEventAttribute(args.event), JSON.stringify(args.input))
+    document.dispatchEvent(new CustomEvent(args.event, { detail: args.input }))
+    return Component.noop
   }),
 )
 
@@ -874,7 +883,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
       OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
       DismissedUpdate: (): ShellStep => step({ ...model, updateReady: false }),
-      ReceivedUpdate: (): ShellStep => step({ ...model, updateReady: true }),
+      ReceivedUpdate: (): ShellStep => step({ ...model, updateReady: true }, model.reloadOnUpdate ? [ReloadPage.make()] : []),
+      ReceivedReloadOnUpdate: (message): ShellStep =>
+        step({ ...model, reloadOnUpdate: message.on }, message.on && model.updateReady ? [ReloadPage.make()] : []),
       UndidRailHide: (): ShellStep => {
         const undo = model.railUndo
         if (undo === null) return step(model)
@@ -962,8 +973,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       WebMcpHid: (): ShellStep => step({ ...model, webmcpHidden: true, webmcpMenuOpen: false }),
       WebMcpShown: (): ShellStep => step({ ...model, webmcpHidden: false, webmcpMenuOpen: false }),
       WebMcpMenuToggled: (): ShellStep => step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen }),
+      // The sheet opens on its whole list: a layout popover left open (a folder's, whose name fills the shared search
+      // text) closes, and its text does not filter the sheet's views.
       ToggledSidebar: (): ShellStep =>
-        step({ ...model, sidebarOpen: !model.sidebarOpen }, [
+        step({ ...model, sidebarOpen: !model.sidebarOpen, panels: model.sidebarOpen ? model.panels : { ...model.panels, menu: null, menuText: '' } }, [
           MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
         ]),
       ClosedSidebar: (): ShellStep =>
@@ -1249,6 +1262,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           lifted(next.commands, inner => ShellMessage.GotThemeMessage({ message: inner })),
         )
       },
+      PickedSheetRow: (message): ShellStep => {
+        const next = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
+        return { ...next, model: { ...next.model, sidebarOpen: false } }
+      },
       GotPanelsMessage: (message): ShellStep => {
         const drop = layout.helpers.droppedSource(model.panels, message.message)
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
@@ -1256,7 +1273,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (message.message._tag === 'RequestedNewTab') return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
         if (message.message._tag === 'RequestedRailOrganize') {
           const closed = layout.layoutUpdate(model.panels, message.message)
-          return runCommand({ ...model, panels: closed.model }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
+          return runCommand(
+            { ...model, panels: closed.model, sidebarOpen: false },
+            { id: pageCommandId('rail.organize'), input: { side: message.message.side } },
+          )
         }
         const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event) : undefined
         if (asked !== undefined) return asked
@@ -1279,6 +1299,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           Object.values(panels.layout.groups)
             .map(group => group.active)
             .join(' ')
+        // The More sheet's own rows close it themselves (`PickedSheetRow`): a panel the page opens at boot (a rail offer,
+        // the landing) is no reason to put away a sheet the person just opened.
         const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
         // A Settings row dragged out of the dialog: the modal backdrop takes the presses a drop target needs, so the
         // dialog closes once the press becomes a drag and the layout's own drop zones show through.
@@ -1440,6 +1462,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       Reject: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Interrupt: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
+      PageEvent: (action): ShellStep => step({ ...model, palette: paletteInitial }, [DispatchPageEvent.make({ event: action.event, input: action.input })]),
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       // DSH's New thread opens a tab of its own beside the thread on screen (owner round 9); a tab already on the
       // new-thread page is reused rather than doubled.
@@ -1476,6 +1499,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       offlineShown: false,
       reconnected: false,
       updateReady: false,
+      reloadOnUpdate: false,
       restarted: false,
       railUndo: null,
       layoutReloads: 0,

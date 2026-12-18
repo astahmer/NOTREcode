@@ -89,7 +89,7 @@ owner's own runs, an `idle` pool stays below).
    consensus; peers reach it through federation's owner-keyed resources. A pool can move later the way a thread does.
 2. **Receipts signed by the party that ran the work.** The owner is the one who can measure; the coordinator verifies and
    refuses to count what does not verify. The taker does not co-sign yet (Open 3).
-3. **Lease slot in Effect context.** [plans/18-kernel-scope.md](../../plans/18-kernel-scope.md) keeps the kernel
+3. **Lease slot in Effect context.** [The kernel's scope](../../packages/kernel/README.md#what-the-kernel-does-not-do) keeps the kernel
    domain-neutral; a `Context.Reference` gives every in-process call the slot with no kernel change. Cross-process
    propagation is explicit (in the input), which is also where a signature can protect it.
 4. **Policies and reciprocity are contributions.** `pools.rank` is matched by name like `accounts.rank`; reciprocity is a

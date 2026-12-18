@@ -2,7 +2,7 @@ import { CallerGrant } from '@notrecode/kernel/invocation'
 import { accountsSignedInEvent } from '@notrecode/runtime-contracts/accounts-sign-in'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Secrets } from '@notrecode/models'
-import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schema, type Scope, Semaphore } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, Record, type Result, Schedule, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type CliRunner, CliRunners } from './cli-runner.ts'
@@ -57,6 +57,8 @@ export interface AccountsSettings {
   readonly profilesRoot: string
   readonly strategy: string
   readonly statusTtlMs: number
+  /** A key that resolved is re-read after this, so one removed from the store shows within a day's few reads. */
+  readonly keyStatusTtlMs: number
   readonly quotaTtlMs: number
   readonly exhaustedCooldownMs: number
   readonly probeOnSelect: boolean
@@ -88,6 +90,8 @@ const kindLabels = {
 } satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
 
+/** Every surface lists a reading's windows shortest first (session before weekly), however they were read or merged. */
+const shortestFirst = (left: QuotaWindow, right: QuotaWindow) => (left.windowMinutes ?? Infinity) - (right.windowMinutes ?? Infinity)
 const planWindows = (quota: Pick<Quota, 'windows'>) => quota.windows.filter(window => planKinds.has(window.kind))
 
 /** A window whose reset already passed describes a period that is over: it neither blocks nor sets the headroom. */
@@ -139,8 +143,12 @@ export interface AccountsDeps {
 /** CLI reads running at once across accounts: each is a process start. */
 const refreshConcurrency = 4
 
-/** How often a handed-out sign-in is checked for its outcome: one status read, a CLI start of about half a second. */
-const signInRecheck = Duration.seconds(5)
+/**
+ * How often a handed-out sign-in is checked for its outcome, one status read (a CLI start of about half a second) each:
+ * every 5 s while a person is likely at the browser step, then every 30 s until `loginTimeout`. A refresh (the status
+ * bar's, when the page is shown again) reads a watched account at once.
+ */
+const signInRecheck = Schedule.spaced('5 seconds').pipe(Schedule.upTo({ duration: '2 minutes' }), Schedule.concat(Schedule.spaced('30 seconds')))
 
 /** The account use cases behind the `accounts.*` operations. Each one is called through the kernel by the plugin. */
 export const makeAccounts = (deps: AccountsDeps) => {
@@ -611,7 +619,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return {
       account: account.id,
       state: 'known',
-      windows: reading.windows,
+      windows: reading.windows.toSorted(shortestFirst),
       extraUsage: reading.extraUsage,
       plan: reading.plan,
       exhausted,
@@ -934,7 +942,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   /**
    * A sign-in line handed out runs elsewhere (a terminal, another machine's shell), so nothing tells this server when it
-   * finished: the CLI's status is read again every few seconds until it says signed in, for as long as a login may take.
+   * finished: the CLI's status is read again (`signInRecheck`) until it says signed in, for as long as a login may take.
    * The reading it records is what the account's card and routing see.
    */
   const awaitSignIn = (account: Account, driver: Driver) =>
@@ -944,8 +952,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
           Effect.andThen(
             status(account.id).pipe(
               Effect.orElseSucceed(() => null),
-              Effect.delay(signInRecheck),
-              Effect.repeat({ until: reading => reading?.state === 'authenticated' }),
+              Effect.repeat({ until: reading => reading?.state === 'authenticated', schedule: signInRecheck }),
+              Effect.delay('5 seconds'),
               Effect.timeout(deps.settings.loginTimeout),
               Effect.ignore,
               Effect.ensuring(Effect.sync(() => awaitingSignIn.delete(account.id))),
@@ -1135,10 +1143,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const readsDue = (stored: StoredAccount, state: AccountState, now: number) => {
     const effective = effectiveQuota(state, now)
     const exhausted = effective?.exhausted === true || (state.exhaustedUntil !== null && state.exhaustedUntil > now)
-    // A key that resolved keeps resolving until someone changes the store: its status is read once, then again only
-    // when asked (`accounts.status`) or after a provider refused it, instead of a keychain read per account every TTL.
+    // A key that resolved keeps resolving until someone changes the store: its status is read again when asked
+    // (`accounts.status`), after a provider refused it, or after the long key TTL, instead of a keychain read per account
+    // every status TTL.
     const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
-    const statusDue = !(keyed && state.auth?.state === 'authenticated') && stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
+    const statusTtl = keyed && state.auth?.state === 'authenticated' ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
+    const statusDue = awaitingSignIn.has(stored.account.id) || stale(state.auth?.checkedAt, statusTtl, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
     const readable =

@@ -172,12 +172,7 @@
         {
           "kind": "unit",
           "file": "plugins/delegation/test/row-subagents.effect.test.ts",
-          "test": "shows the running ones first, most recent first, three at a time, then pages through the rest"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/delegation/test/row-subagents.effect.test.ts",
-          "test": "pages a long list three at a time, offers every running child at once, and folds back to one page"
+          "test": "draws every running child, newest first, no settled one and no pager of its own"
         },
         {
           "kind": "cli",

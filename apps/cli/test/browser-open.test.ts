@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { browserCommand } from '@notrecode/host/browser-command'
 import { browserOpen } from '../src/browser-open.ts'
 
 /**
@@ -8,23 +9,23 @@ import { browserOpen } from '../src/browser-open.ts'
  */
 describe('browser opener', () => {
   it('opens with the platform opener, BROWSER when it names one, and nothing for none', () => {
-    assert.deepStrictEqual(browserOpen.command({ url: 'http://127.0.0.1:7340', platform: 'darwin', browser: undefined }), {
+    assert.deepStrictEqual(browserCommand({ url: 'http://127.0.0.1:7340', platform: 'darwin', browser: undefined }), {
       command: '/usr/bin/open',
       args: ['http://127.0.0.1:7340'],
     })
-    assert.deepStrictEqual(browserOpen.command({ url: 'http://box:7340', platform: 'linux', browser: undefined }), {
+    assert.deepStrictEqual(browserCommand({ url: 'http://box:7340', platform: 'linux', browser: undefined }), {
       command: '/usr/bin/xdg-open',
       args: ['http://box:7340'],
     })
-    assert.deepStrictEqual(browserOpen.command({ url: 'http://box:7340', platform: 'win32', browser: undefined }), {
-      command: 'C:\\Windows\\System32\\cmd.exe',
-      args: ['/c', 'start', '', 'http://box:7340'],
+    assert.deepStrictEqual(browserCommand({ url: 'http://box:7340', platform: 'win32', browser: undefined }), {
+      command: 'C:\\Windows\\System32\\rundll32.exe',
+      args: ['url.dll,FileProtocolHandler', 'http://box:7340'],
     })
-    assert.deepStrictEqual(browserOpen.command({ url: 'http://box:7340', platform: 'linux', browser: 'firefox' }), {
+    assert.deepStrictEqual(browserCommand({ url: 'http://box:7340', platform: 'linux', browser: 'firefox' }), {
       command: 'firefox',
       args: ['http://box:7340'],
     })
-    assert.isUndefined(browserOpen.command({ url: 'http://box:7340', platform: 'darwin', browser: 'none' }), 'none opens no tab')
+    assert.isUndefined(browserCommand({ url: 'http://box:7340', platform: 'darwin', browser: 'none' }), 'none opens no tab')
   })
 
   it('opens from a terminal, and for a flag the person typed even from a script, unless NOTRECODE_OPEN says no', () => {

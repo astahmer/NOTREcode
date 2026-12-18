@@ -7,9 +7,10 @@ import { runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
+import { CommandLines } from '@notrecode/web-plugin/command-line'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 import { RunningWork } from './running-work.ts'
 
@@ -23,10 +24,10 @@ import { RunningWork } from './running-work.ts'
  *
  * The same island draws the turn's live view (`timeline.turn.live`): under the thread's Working row (or a thread
  * mirroring a CLI subagent, which runs no turn of its own), the long-running things it waits on that have no place of
- * their own — a host-attributed test runner, background commands, a subagent no turn lists and remote test runs — each
- * named with its clock and opening its own place (Host, the call, the subagent's thread, Runs). That live view is the
+ * their own — a host-attributed test runner, background commands and remote test runs — each named with its clock and
+ * opening its own place (Host, the call, Runs); a running subagent is the delegation plugin's banner, never a row here. That live view is the
  * one place they show (owner 2026-12-17): the composer's Working card keeps to the turn's current step. Every fact is
- * an operation's answer (`processes.list`, `host.processes`, `delegation.threadSubagents`,
+ * an operation's answer (`processes.list`, `host.processes`,
  * `delegation.threadBackgroundJobs`, `runs.list`), read on mount and every 2 s while the row works.
  */
 
@@ -37,6 +38,8 @@ const Step = Schema.Struct({
   callId: Schema.String,
   tool: Schema.String,
   detail: Schema.String,
+  /** A shell call's command line, drawn as a command (`CommandLines`). */
+  command: Schema.optionalKey(Schema.String),
   startedAt: Schema.Number,
   endedAt: Schema.NullOr(Schema.Number),
   status: StepStatus,
@@ -53,7 +56,14 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
   },
   /** The running turn's start (`runs.get`), the clock its duration is measured from. */
   TurnStarted: { runId: Schema.String, startedAt: Schema.Number },
-  Called: { runId: Schema.String, callId: Schema.String, tool: Schema.String, detail: Schema.String, at: Schema.Number },
+  Called: {
+    runId: Schema.String,
+    callId: Schema.String,
+    tool: Schema.String,
+    detail: Schema.String,
+    command: Schema.optionalKey(Schema.String),
+    at: Schema.Number,
+  },
   Finished: { runId: Schema.String, callId: Schema.String, failed: Schema.Boolean, at: Schema.Number },
   Parked: { runId: Schema.String, callId: Schema.String },
   /** Once a second while the turn runs: the durations move. */
@@ -120,12 +130,12 @@ const argumentsLine = (input: Schema.Json): string => {
   return entries.map(([key, value]) => `${key} ${scalar(value)}`).join(' · ')
 }
 
+const commandOf = (input: Schema.Json): string | undefined =>
+  Option.getOrUndefined(Option.map(decodeShell(input), shell => ('command' in shell ? shell.command : shell.cmd)))
+
 /** A shell call's own command line; any other call reads as its tool and its arguments in one line. */
 const detailOf = (operationId: string, input: Schema.Json): string =>
-  Option.match(decodeShell(input), {
-    onSome: shell => ('command' in shell ? shell.command : shell.cmd),
-    onNone: () => `${toolLabel(operationId)} ${TextKit.clip({ text: argumentsLine(input), max: 160 })}`.trim(),
-  })
+  commandOf(input) ?? `${toolLabel(operationId)} ${TextKit.clip({ text: argumentsLine(input), max: 160 })}`.trim()
 
 /**
  * The running turn's start (`runs.get`; the page's clock when the run cannot be read): its duration is measured from it,
@@ -148,8 +158,17 @@ const watchCalls = ([threadId]: readonly [string]) =>
       Effect.map(Clock.currentTimeMillis, at => {
         const event = delivery.event
         const runId = event.runId
-        if (event._tag === 'ToolCalled')
-          return LiveWorkMessage.Called({ runId, callId: event.callId, tool: event.operationId, detail: detailOf(event.operationId, event.input), at })
+        if (event._tag === 'ToolCalled') {
+          const command = commandOf(event.input)
+          return LiveWorkMessage.Called({
+            runId,
+            callId: event.callId,
+            tool: event.operationId,
+            detail: detailOf(event.operationId, event.input),
+            ...(command === undefined ? {} : { command }),
+            at,
+          })
+        }
         if (event._tag === 'ToolFinished') return LiveWorkMessage.Finished({ runId, callId: event.callId, failed: event.isError, at })
         if (event._tag === 'ApprovalNeeded') return LiveWorkMessage.Parked({ runId, callId: event.callId })
         return null
@@ -197,13 +216,12 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
       Effect.map(raw => RunningWork.decoded(decode(raw))),
       Effect.orElseSucceed(() => null),
     )
-  const [processes, host, subagents, background, runs] = yield* Effect.all(
+  const [processes, host, background, runs] = yield* Effect.all(
     [
       call('processes.list', { thread: input.threadId }, RunningWork.decodeProcesses).pipe(Effect.map(value => value ?? [])),
       call('host.processes', { scope: 'notrecode', query: input.threadId, limit: 200 }, RunningWork.decodeHostProcesses).pipe(
         Effect.map(value => value?.processes ?? []),
       ),
-      call('delegation.threadSubagents', { threadId: input.threadId }, RunningWork.decodeSubagents).pipe(Effect.map(value => value?.rows ?? [])),
       call('delegation.threadBackgroundJobs', { threadId: input.threadId }, RunningWork.decodeBackgroundJobs).pipe(Effect.map(value => value?.rows ?? [])),
       call('runs.list', { threadId: input.threadId, states: activeRunStates, limit: 50 }, RunningWork.decodeRuns).pipe(Effect.map(value => value ?? [])),
     ],
@@ -218,7 +236,6 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
       now,
       processes,
       hostProcesses: host,
-      subagents,
       backgroundJobs: background,
       runs,
     }),
@@ -226,14 +243,39 @@ const readWork = Effect.fn('running work read')(function* (client: KernelClient[
   }
 })
 
-const workWatch = ([threadId, runId, since]: readonly [string, string, string]) => {
+const hostProcessesEvery = Duration.seconds(15)
+
+/**
+ * What can change a thread's running work: a run of it or of its subagents changing state, and a tool call starting or
+ * ending (the processes it spawns). Host processes announce nothing, so a slow tick still reads them.
+ */
+const workChanges = (client: KernelClient['Service'], threadId: string) =>
+  Stream.mergeAll(
+    [
+      client.stream(runsWatch, { threadId, fromNow: true }).pipe(
+        Stream.filter(entry => entry.event._tag === 'Lifecycle'),
+        Stream.as(undefined),
+        Stream.catch(() => Stream.empty),
+      ),
+      client.stream(agentEvents, { threadId }).pipe(
+        Stream.filter(isAgentProgress),
+        Stream.filter(delivery => delivery.event._tag === 'ToolCalled' || delivery.event._tag === 'ToolFinished'),
+        Stream.as(undefined),
+        Stream.catch(() => Stream.empty),
+      ),
+      Stream.tick(hostProcessesEvery).pipe(Stream.drop(1)),
+    ],
+    { concurrency: 'unbounded' },
+  )
+
+export const workWatch = ([threadId, runId, since]: readonly [string, string, string]) => {
   const parsed = Number(since)
   const input: WorkRead = { threadId, runId, since: Number.isFinite(parsed) ? parsed : 0 }
   return Stream.unwrap(
     KernelClient.use(client => {
       const load = readWork(client, input).pipe(Effect.map(({ items, now }) => LiveWorkMessage.WorkLoaded({ items, now })))
-      const refreshed = Stream.tick('2 seconds').pipe(
-        Stream.drop(1),
+      const refreshed = workChanges(client, threadId).pipe(
+        Stream.debounce(Duration.millis(300)),
         Stream.mapEffect(() => load),
       )
       return Effect.succeed(Stream.concat(Stream.fromEffect(load), refreshed))
@@ -351,12 +393,13 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     Called: ($, step) => {
       const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [] }
       const known = turn.steps.find(each => each.callId === step.callId)
+      const command = step.command === undefined ? {} : { command: step.command }
       // A call the journal named first carries its tool only: the live event's detail (the command, the file) fills it.
       if (known !== undefined)
         return known.detail === toolLabel(known.tool) && step.detail !== known.detail
-          ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail })) } })
+          ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail, ...command })) } })
           : $
-      const next: Step = { callId: step.callId, tool: step.tool, detail: step.detail, startedAt: step.at, endedAt: null, status: 'running' }
+      const next: Step = { callId: step.callId, tool: step.tool, detail: step.detail, ...command, startedAt: step.at, endedAt: null, status: 'running' }
       // A turn of hundreds of calls keeps its last 200 in the fold: the timeline holds them all.
       return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
     },
@@ -452,7 +495,8 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
           .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')
           .attrs(stackReadable(current?.detail ?? ''))
-          .children(current?.detail ?? ''),
+          .children(current?.command === undefined ? (current?.detail ?? '') : CommandLines.inline(h, current.command)),
+        current?.command !== undefined && CommandLines.copyButton(h, current.command),
         h.span.class(stackRow.duration).attr('data-part', 'working-duration').children(duration),
         h.button
           .attr('type', 'button')
@@ -477,7 +521,9 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkMode
                   h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
                   h.span.class(srOnly).children(step.status),
                   h.span.class(working.stepTool).children(toolLabel(step.tool)),
-                  h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail),
+                  step.command === undefined
+                    ? h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail)
+                    : h.div.class(stackRow.detail).children(CommandLines.block(h, { command: step.command })),
                   h.span.class(stackRow.duration).children(stepTime(step, model.now)),
                 ),
             ),

@@ -25,6 +25,8 @@ import { Box, layerUi, Passage, Pin, Reveal, Surface, SurfaceReport } from './su
 export const LayerMessage = UiSchema.TaggedEnum({
   /** The watch of the island's thread answered: the thread it is for rides along, so a write names it. */
   Watched: { threadId: Schema.String, event: AnnotationEvent },
+  /** The island names its thread before the watch answers: a slow or refused watch still leaves a write its thread. */
+  Bound: { threadId: Schema.String },
   WatchFailed: {},
   Reported: { report: SurfaceReport },
   Annotated: {},
@@ -92,7 +94,10 @@ const watched = Stream.unwrap(
     const threadId = (yield* IslandParams)['threadId'] ?? ''
 
     if (threadId === '') return Stream.empty
-    return client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => LayerMessage.Watched({ threadId, event })))
+    return Stream.concat(
+      Stream.make(LayerMessage.Bound({ threadId })),
+      client.stream(annotationsWatch, { threadId }).pipe(Stream.map(event => LayerMessage.Watched({ threadId, event }))),
+    )
   }),
 ).pipe(Stream.catchCause(() => Stream.make(LayerMessage.WatchFailed())))
 
@@ -297,6 +302,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       const active = $.model.active !== null && event.annotations.some(annotation => annotation.id === $.model.active?.id) ? $.model.active : null
       return $.evolve({ threadId, annotations: event.annotations, active })
     },
+    Bound: ($, { threadId }) => $.evolve({ threadId }),
     // A server without the plugin, or a read this page may not make: the layer offers nothing rather than failing.
     WatchFailed: $ => $.evolve({ annotations: [] }),
     Reported: ($, { report }) => {
@@ -311,7 +317,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         Dismissed: () => $.evolve({ active: null }),
       })
     },
-    Annotated: $ => ($.model.selection === null ? $.evolve({}) : $.evolve({ composing: true, comment: '', saving: false, key: '' })),
+    Annotated: $ => ($.model.selection === null || $.model.threadId === '' ? $.evolve({}) : $.evolve({ composing: true, comment: '', saving: false, key: '' })),
     Typed: ($, { value }) => $.evolve({ comment: value }),
     Saved: $ => {
       const passage = $.model.selection
@@ -359,7 +365,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
   view: (h, model) => {
     const annotate = () => {
       const passage = model.selection
-      if (passage === null || model.composing) return null
+      if (passage === null || model.composing || model.threadId === '') return null
       const place = annotatePlace(passage)
       return h.button
         .key('annotate')

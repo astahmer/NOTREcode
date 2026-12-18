@@ -1,5 +1,5 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import { inspectHide, inspectMode, uiProvenance } from './contracts.ts'
+import { inspectHide, uiProvenance } from './contracts.ts'
 
 const itemLine =
   '{itemId}\t{plugin.id}@{plugin.version|default:?}\t{plugin.hash|head:8|default:-}\ton by {plugin.enabledBy|default:?}\t{loads}\thidden {layout.hidden}'
@@ -16,5 +16,4 @@ export const inspectExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: inspectHide.id, cli: { positional: ['regionId', 'itemId'], capabilities: [] } },
-  { _tag: 'Tool', operation: inspectMode.id, cli: { capabilities: [] } },
 ]

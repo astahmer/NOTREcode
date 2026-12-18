@@ -85,11 +85,12 @@ const requestsLoaded = () =>
     now,
   })
 
-/** Three operations whose call order (`usage.record` busiest) is not their p95 order. */
+/** Three operations whose call order (`usage.record` busiest) is not their p95 order, nor their size order. */
 const operations = [
-  { operationId: 'runs.start', plugin: 'runs', calls: 10, failures: 1, p50Ms: 5, p95Ms: 2 },
+  { operationId: 'runs.start', plugin: 'runs', calls: 10, failures: 1, p50Ms: 5, p95Ms: 2, bytesOut: 2_048, p50Bytes: 200, p95Bytes: 400 },
+  // A server that does not measure answers yet sends no sizes.
   { operationId: 'usage.record', plugin: 'observability', calls: 100, failures: 0, p50Ms: 1, p95Ms: 40 },
-  { operationId: 'threads.list', plugin: 'threads', calls: 50, failures: 0, p50Ms: 3, p95Ms: 9 },
+  { operationId: 'threads.list', plugin: 'threads', calls: 50, failures: 0, p50Ms: 3, p95Ms: 9, bytesOut: 900_000, p50Bytes: 18_000, p95Bytes: 20_000 },
 ] as const
 
 const toolsLoaded = () => UsageMessage.LoadedTools({ key: UsageUrl.toolsKey(defaultFilters), operations })
@@ -197,7 +198,7 @@ describe('Usage tables sort by their headers', () => {
     }),
   )
 
-  it.effect('a Tools header sorts the operations by a percentile or by name', () =>
+  it.effect('a Tools header sorts the operations by a percentile, by name or by the bytes they sent', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=tools')
       const s = yield* HtmlScene.make(UsageNoDeps, {})
@@ -216,6 +217,11 @@ describe('Usage tables sort by their headers', () => {
       assert.include(shown(s, 'usage-tool')[0] ?? '', 'runs.start')
       writeBack(s, view, { ...opening, tools: { column: 'operation', direction: 'asc' } })
       assert.strictEqual(sortOf('p.usage.toolsSort'), 'operation:asc')
+      s.click(Locator.attr('data-sort', 'bytes'))
+      writeBack(s, view, { ...opening, tools: { column: 'bytes', direction: 'desc' } })
+      assert.include(shown(s, 'usage-tool')[0] ?? '', 'threads.list')
+      assert.include(shown(s, 'usage-tool')[0] ?? '', '878.9 KiB')
+      assert.include(shown(s, 'usage-tool')[1] ?? '', '2.0 KiB')
       globalThis.history.replaceState(null, '', '/')
     }),
   )

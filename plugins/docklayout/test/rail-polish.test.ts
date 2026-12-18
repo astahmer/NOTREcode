@@ -24,6 +24,8 @@ const setup = async () => {
   registerDemoKinds(registry)
   // A view the host draws itself from one shared state (no body), as the shell's Usage is.
   registry.registerKind({ id: 'usage', title: 'Usage', multiple: false })
+  // A view that allows several instances and answers to an older kind id, as the Landing queue does.
+  registry.registerKind({ id: 'queue', title: 'Queue', aliases: ['queue-fleet'] })
   await Promise.all([registry.load('notes'), registry.load('counter')])
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
   let model: LayoutModel = { ...part.layoutInit().model, restored: true }
@@ -114,6 +116,49 @@ describe('rail polish', () => {
     send(LayoutMessage.RequestedNewTab({ group: left }))
     expect(current().menu).toBe('add:left')
     expect(Object.keys(current().layout.panels)).toHaveLength(before)
+  })
+})
+
+describe('one icon per view on a rail', () => {
+  const kindsOnLeft = (layout: Layout) => (layout.groups[Layouts.docksOf(layout).left.group ?? '']?.panels ?? []).map(id => layout.panels[id]?.kind)
+
+  it('opening a view a rail already holds, by its id or an alias, shows that icon instead of adding one', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'queue', params: {}, to: { _tag: 'Dock', side: 'left', index: 2 } }))
+    const queue = Object.values(current().layout.panels).find(panel => panel.kind === 'queue')?.id ?? ''
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {}, to: { _tag: 'Dock', side: 'left', index: 3 } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'queue', params: {}, to: { _tag: 'Dock', side: 'left', index: 3 } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'queue-fleet', params: {}, to: { _tag: 'Dock', side: 'left', index: 3 } }))
+    expect(kindsOnLeft(current().layout)).toEqual(['notes', 'counter', 'queue'])
+    expect(current().layout.groups[Layouts.docksOf(current().layout).left.group ?? '']?.active, 'the icon there is shown').toBe(queue)
+    send(LayoutMessage.OpenedPanel({ kind: 'queue', params: {} }))
+    expect(
+      Object.values(current().layout.panels).filter(panel => panel.kind === 'queue'),
+      'the main area still opens a second view of a kind that allows several',
+    ).toHaveLength(2)
+  })
+
+  it('a saved rail holding one view twice, by its id and an alias, loads with one icon', async () => {
+    const { send, current } = await setup()
+    const twice = (['queue', 'queue-fleet', 'notes'] as const).reduce(
+      (layout: Layout, kind, index) => Layouts.openPanel(layout, { kind, params: {}, to: { _tag: 'Dock', side: 'left', index: 2 + index } }),
+      current().layout,
+    )
+    const main = { _tag: 'Center' as const, group: mainGroup(twice) }
+    const withMainNotes = Layouts.openPanel(Layouts.openPanel(twice, { kind: 'notes', params: {}, to: main }), { kind: 'notes', params: {}, to: main })
+    send(LayoutMessage.Restored({ document: { version: documentVersion, layout: withMainNotes, states: {} }, notice: '' }))
+    send(LayoutMessage.AppliedDocument({ document: { version: documentVersion, layout: withMainNotes, states: {} } }))
+    expect(kindsOnLeft(current().layout)).toEqual(['notes', 'counter', 'queue'])
+    expect(
+      Object.values(current().layout.panels).filter(panel => panel.kind === 'notes'),
+      'two Notes in the main area stay',
+    ).toHaveLength(3)
+  })
+
+  it("the rail's + hides a view the rail holds under an alias", async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'queue-fleet', params: {}, to: { _tag: 'Dock', side: 'left', index: 2 } }))
+    expect(kindsOnLeft(current().layout), 'stored under the kind it answers to').toEqual(['notes', 'counter', 'queue'])
   })
 })
 

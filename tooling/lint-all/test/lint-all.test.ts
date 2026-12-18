@@ -78,3 +78,13 @@ it('`node --run lint` is this runner, not an `&&` chain', async () => {
   )
   expect(manifest.scripts['lint']).toBe('node tooling/lint-all/main.ts')
 })
+
+/** The landing gate runs only the lint steps a batch reaches, oxlint on its changed files (tooling/land-queue/gate-steps.ts). */
+it('a step selection keeps the named steps and hands oxlint the changed files without the read-nothing guard', () => {
+  const selected = LintAll.selectSteps({ names: ['oxlint', 'plans'], files: ['plugins/x/src/a.ts'] })
+  expect(selected.map(step => [step.name, step.command.at(-1), step.mustReadFiles])).toEqual([
+    ['oxlint', 'plugins/x/src/a.ts', false],
+    ['plans', 'plans:check', undefined],
+  ])
+  expect(LintAll.selectSteps({ names: undefined, files: [] })).toEqual(LintAll.steps)
+})

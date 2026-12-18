@@ -64,6 +64,16 @@ describe('rail pills from the counts this device last saw', () => {
     }),
   )
 
+  it.effect('a badge with a dangerField keeps the tone its count was read with: danger while an ask waits, else its own', () =>
+    Effect.sync(() => {
+      const kind = { id: 'notification-inbox', badge: { operation: 'inbox.counts', field: 'forYouAndNeedsAction', dangerField: 'needsAction' } }
+      const urgent = { 'notification-inbox': { count: 2, tone: 'danger' as const } }
+      const calm = { 'notification-inbox': { count: 2, tone: 'accent' as const } }
+      assert.deepStrictEqual(PanelBadgeCounts.badgeOf({ counts: urgent, id: kind.id, kind, registered: true }), { count: 2, tone: 'danger' })
+      assert.deepStrictEqual(PanelBadgeCounts.badgeOf({ counts: calm, id: kind.id, kind, registered: true }), { count: 2, tone: 'accent' })
+    }),
+  )
+
   it.effect('a stored value of another shape is ignored', () =>
     Effect.sync(() => {
       globalThis.localStorage.setItem(storageKey, '{"notrecode-update": 9}')

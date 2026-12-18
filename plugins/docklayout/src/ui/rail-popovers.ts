@@ -10,12 +10,50 @@ import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
 import type { LayoutChild } from './view.ts'
 
 /**
- * What a rail popover holds once open: a folder's name field, views and actions, or the rail `+`'s search and list. A
- * lazy chunk, fetched the first time one opens (`view.ts` draws the popover itself, empty until then), so a page whose
+ * What a rail popover holds once open: a folder's name field, views and actions, or the rail `+`'s search and list; and
+ * the group menu's searched views. A lazy chunk, fetched the first time one opens (`view.ts` draws the popover itself, empty until then), so a page whose
  * rail nobody opens carries none of it.
  */
 
 const styles = {
+  // The group menu's views (`groupViews`).
+  menuSearch: css.class({
+    boxSizing: 'border-box',
+    flex: 'none',
+    width: '100%',
+    minHeight: '32px',
+    marginTop: 0.5,
+    marginBottom: 0.5,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    touch: { minHeight: '44px', fontSize: 'base' },
+    phone: { minHeight: '44px', fontSize: 'base' },
+  }),
+  // Seven 32 px rows, five and a half 44 px ones on touch: the rest scrolls inside, the actions and layouts stay put.
+  // Short of room, the views give way first, down to three rows, so the group's actions and the layouts stay on screen; a list
+  // of three rows or fewer keeps its height.
+  menuViews: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '0 1 auto',
+    minHeight: '96px',
+    maxHeight: '232px',
+    overflowY: 'auto',
+    '&:not(:has(> :nth-child(4)))': { minHeight: 'auto', overflowY: 'visible' },
+  }),
+  menuEmpty: css.class({ margin: 0, paddingInline: 1, paddingBlock: 1, color: 'fg-muted', fontSize: 'sm' }),
+  // A phone's More sheet (`phoneMore`): rows down one column, a row with its close at the end.
+  phoneMore: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  phoneMoreRow: css.class({ display: 'flex', alignItems: 'center', minWidth: 0, '& > [role="menuitem"]': { flex: 1, minWidth: 0 } }),
   /** The kit's top-layer `dialog` draws nothing of its own; on a phone its backdrop dims the page behind the sheet. */
   floating: css.class({
     margin: 0,
@@ -200,12 +238,15 @@ interface ListedKind {
   readonly plugin?: string
   /** More words the rail's search matches (`PanelKind.keywords`). */
   readonly keywords?: string
+  /** The job the view serves (`PanelKind.category`): a phone's sheet groups the views by it. */
+  readonly category?: 'agents' | 'work' | 'code' | 'system' | 'people'
   readonly newTab?: boolean
   readonly instanceKey?: string
   readonly params?: ReadonlyArray<string>
   readonly needs?: ReadonlyArray<string>
   readonly opensIn?: string
   readonly rail?: boolean
+  readonly workSurface?: boolean
 }
 
 export interface RailPopoverInputs<M, R> {
@@ -236,6 +277,8 @@ export interface RailPopoverInputs<M, R> {
     readonly chevron: string
     readonly folderStack: string
     readonly folderMini: string
+    readonly iconButton: string
+    readonly close: string
   }
 }
 
@@ -384,13 +427,19 @@ const kindPluginOf = (inputs: { readonly kinds: ReadonlyArray<ListedKind> }, kin
  * What the rail `+` lists: every offer the shared registry policy allows (a thread view too, which follows the focused
  * thread; never one needing a named value), not on this rail yet, the ones shown most recently first.
  */
+/** The jobs a phone's sheet groups views by, in its order, and the heading each card reads. */
+const categories = [
+  ['agents', 'Agents'],
+  ['work', 'Work'],
+  ['code', 'Code'],
+  ['system', 'System'],
+  ['people', 'People & access'],
+  ['other', 'Other'],
+] as const
+
 const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArray<string>) => {
   const recent = inputs.model.recent.flatMap(id => inputs.model.layout.panels[id]?.kind ?? [])
-  const rank = (id: string) => {
-    const at = recent.indexOf(id)
-    return at === -1 ? recent.length : at
-  }
-  return PanelOffers.railAdd(inputs.kinds, { onRail }).toSorted((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title))
+  return PanelOffers.recentFirst(PanelOffers.railAdd(inputs.kinds, { onRail }), recent)
 }
 
 /** The icon a folder picked, beside its name on a phone's sheet; none while it previews its views. */
@@ -414,6 +463,9 @@ const railRows = <M, R>(inputs: RailPopoverInputs<M, R>, rail: ReadonlyArray<Rai
       .attr('role', 'menuitem')
       .class(inputs.classes.menuItem)
       .attr('data-wb-rail-row', panel.id)
+      .attr('data-wb-kind', panel.kind)
+      // A pinned view keeps its job's tint, as it has in its job's card (visual council round 9).
+      .attr('data-wb-view-category', inputs.kinds.find(kind => kind.id === panel.kind)?.category ?? 'other')
       .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
       .children(
         member && h.span.class(styles.indent).attr('aria-hidden', 'true'),
@@ -456,16 +508,24 @@ const railRows = <M, R>(inputs: RailPopoverInputs<M, R>, rail: ReadonlyArray<Rai
  */
 const addContents = <M, R>(
   inputs: RailPopoverInputs<M, R>,
-  options: { readonly side: 'left' | 'right'; readonly end: number; readonly onRail: ReadonlyArray<string>; readonly tabs: ReadonlyArray<string> },
+  options: {
+    readonly side: 'left' | 'right'
+    readonly end: number
+    readonly onRail: ReadonlyArray<string>
+    readonly tabs: ReadonlyArray<string>
+    /**
+     * A phone's More sheet draws the list in two places (`view.ts`, `part: 'phone-more'`): `head` is the search and the
+     * rail's own views at the top, `tail` the views to add and Organize rail… under the app's own rows. Absent: all.
+     */
+    readonly only?: 'head' | 'tail'
+  },
 ): ReadonlyArray<LayoutChild<M, R>> => {
   const { h, wrap, model, messages: LayoutMessage } = inputs
   // A phone draws no rail: its sheet lists the rail's views and folders first.
   const rail = model.phone && model.menuText.trim() === '' ? railShown(inputs, options.side, options.tabs) : []
   const onRail = rail.length > 0
   const query = model.menuText.trim().toLowerCase()
-  const kinds = addableKinds(inputs, options.onRail).filter(
-    kind => query === '' || [kind.title, kind.id, kind.keywords ?? ''].some(words => words.toLowerCase().includes(query)),
-  )
+  const kinds = PanelOffers.matching(addableKinds(inputs, options.onRail), query)
   // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show. A thread
   // view opens on no thread, so it follows the focused one.
   const openKind = (kind: ListedKind) =>
@@ -513,86 +573,216 @@ const addContents = <M, R>(
       key: `hidden-${panel.id}`,
       kind: panel.kind,
       plugin: kindPluginOf(inputs, panel.kind),
+      category: kindOfPanel(inputs, panel.kind)?.category,
       title: inputs.titleOf(panel),
       message: showHidden(panel),
     })),
-    ...kinds.map(kind => ({ key: kind.id, kind: kind.id, plugin: kind.plugin ?? kind.id, title: kind.title, message: openKind(kind) })),
+    ...kinds.map(kind => ({
+      key: kind.id,
+      kind: kind.id,
+      plugin: kind.plugin ?? kind.id,
+      category: kind.category,
+      title: PanelOffers.title(kind),
+      message: openKind(kind),
+    })),
   ]
   const dockGroup = Layouts.docksOf(model.layout)[options.side].group
   const shown = dockGroup === null ? undefined : model.layout.groups[dockGroup]?.active
+  const head = options.only !== 'tail'
+  const tail = options.only !== 'head'
+  // A phone's sheet: the views to open join the rail's in the head's one list; the tail keeps Organize rail… alone.
+  const oneList = model.phone && options.only !== undefined
+  const addRow = (row: (typeof addable)[number]): LayoutChild<M, R> =>
+    h.button
+      .key(row.key)
+      .attr('type', 'button')
+      .attr('role', 'menuitem')
+      .class(inputs.classes.menuItem)
+      .attr('data-wb-rail-add-kind', row.kind)
+      .attr('data-wb-view-category', row.category ?? 'other')
+      .on('click', row.message)
+      .children(
+        h.span
+          .class(styles.toneIcon, viewToneOf(row.plugin).tint)
+          .attr('aria-hidden', 'true')
+          .children(h.span.class(inputs.iconOf(row.kind))),
+        h.span.class(inputs.classes.grow).children(row.title),
+      )
+  const noMatch: ReadonlyArray<LayoutChild<M, R>> =
+    onRail || strip.length > 0 ? [] : [h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)]
+  const addRows: ReadonlyArray<LayoutChild<M, R>> = addable.length === 0 ? noMatch : addable.map(addRow)
+  // A phone's sheet groups the other views by the job they serve, one card each, as GitHub's Home groups its rows (visual
+  // council rounds 5–7: one A–Z list of twenty views is a list to read, not to find in). A view naming no job is Other.
+  const byJob = categories.flatMap(([category, label]) => {
+    const members = addable.filter(row => (row.category ?? 'other') === category)
+    return members.length === 0 ? [] : [{ category, label, members }]
+  })
   return [
-    h.input
-      .attr('type', 'search')
-      .class(styles.field)
-      .attr('aria-label', 'Search views')
-      .attr('placeholder', 'Search views')
-      .attr('data-wb-rail-add-search', options.side)
-      .value(model.menuText)
-      .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
-      .on('keydown', key => {
-        if (key.key !== 'Enter') return undefined
-        return addable[0]?.message
-      }),
+    !head
+      ? null
+      : h.input
+          .attr('type', 'search')
+          .class(styles.field)
+          .attr('aria-label', 'Search views')
+          .attr('placeholder', 'Search views')
+          .attr('data-wb-rail-add-search', options.side)
+          .value(model.menuText)
+          .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
+          .on('keydown', key => {
+            if (key.key !== 'Enter') return undefined
+            return addable[0]?.message
+          }),
     h.div
       .attr('role', 'menu')
-      .attr('aria-label', 'Views')
+      .attr('aria-label', options.only === 'tail' ? 'More views' : 'Views')
       .class(styles.list)
       .children(
-        (onRail || strip.length > 0) && h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('On the rail'),
-        ...railRows(inputs, rail),
-        ...strip.map(checkRow),
-        (onRail || strip.length > 0) && addable.length > 0 && h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail'),
-        addable.length === 0
-          ? onRail || strip.length > 0
-            ? null
-            : h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
-          : addable.map(row =>
-              h.button
-                .key(row.key)
-                .attr('type', 'button')
-                .attr('role', 'menuitem')
-                .class(inputs.classes.menuItem)
-                .attr('data-wb-rail-add-kind', row.kind)
-                .on('click', row.message)
+        // A phone has no rail to name: its sheet calls the rail's views Pinned, and the rest More views.
+        head &&
+          (onRail || strip.length > 0) &&
+          h.p
+            .class(inputs.classes.heading)
+            .attr('aria-hidden', 'true')
+            .children(model.phone ? 'Pinned' : 'On the rail'),
+        ...(head ? railRows(inputs, rail) : []),
+        ...(head ? strip.map(checkRow) : []),
+        tail &&
+          !oneList &&
+          (options.only === 'tail' || onRail || strip.length > 0) &&
+          addable.length > 0 &&
+          h.p
+            .class(inputs.classes.heading)
+            .attr('aria-hidden', 'true')
+            .children(model.phone ? 'More views' : 'Add to the rail'),
+        ...(tail && !oneList ? addRows : []),
+      ),
+    // A phone's sheet: the pinned views on one card, then a card per job, as GitHub's Home puts Favorites over the rest.
+    ...(!(head && oneList)
+      ? []
+      : addable.length === 0
+        ? noMatch.length === 0
+          ? []
+          : [
+              h.div
+                .attr('role', 'menu')
+                .attr('aria-label', 'Views')
+                .class(styles.list)
+                .children(...noMatch),
+            ]
+        : byJob.map(group =>
+            h.div
+              .key(`job-${group.category}`)
+              .attr('role', 'menu')
+              .attr('aria-label', group.label)
+              .attr('data-wb-view-category', group.category)
+              .class(styles.list)
+              .children(h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children(group.label), ...group.members.map(addRow)),
+          )),
+    !tail
+      ? null
+      : h.div.class(styles.foot).children(
+          // The phone's More sheet has no dock of its own to hide or close.
+          options.only === undefined &&
+            inputs.menuItem({
+              label: 'Hide',
+              message: LayoutMessage.ToggledDock({ side: options.side, collapsed: true }),
+              data: ['data-wb-rail-hide', options.side],
+              icon: 'layout',
+            }),
+          options.only === undefined &&
+            shown !== undefined &&
+            inputs.menuItem({
+              label: 'Close',
+              message: LayoutMessage.ClosedTab({ panel: shown }),
+              data: ['data-wb-rail-close', options.side],
+              icon: 'close',
+            }),
+          // A phone draws no rail to drop views into a folder: it offers none to make.
+          !model.phone &&
+            inputs.menuItem({
+              label: 'New folder',
+              message: LayoutMessage.EditedRail({ edit: { _tag: 'CreateFolder', side: options.side, name: '' } }),
+              data: ['data-wb-rail-new-folder', options.side],
+              icon: 'folder',
+            }),
+          inputs.menuItem({
+            label: model.phone ? 'Edit pinned…' : 'Organize rail…',
+            message: LayoutMessage.RequestedRailOrganize({ side: options.side }),
+            data: ['data-wb-rail-organize', options.side],
+            icon: 'layout',
+          }),
+        ),
+  ]
+}
+
+/**
+ * A phone's More sheet body (`view.ts`, `part: 'phone-more'` and `'phone-more-views'`), for a host that draws its own
+ * bottom bar instead of the switcher. `head`: the search, the panels open in the main area (each with its close), then
+ * the rail's views; `tail`: the views to add and Organize rail…, which the host draws under its own rows. Slack's You
+ * tab and GitHub's Home list every destination on one scrolling page; the rail's + rows keep one list of views.
+ */
+const phoneMore = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly only: 'head' | 'tail'; readonly newTab: boolean }) => {
+  const { h, wrap, model, messages: LayoutMessage } = inputs
+  const dock = Layouts.docksOf(model.layout).left
+  const tabs: ReadonlyArray<string> = dock.group === null ? [] : (model.layout.groups[dock.group]?.panels ?? [])
+  const onRail = tabs.flatMap(id => model.layout.panels[id]?.kind ?? [])
+  const contents = options.newTab ? addContents(inputs, { side: 'left', end: tabs.length, onRail, tabs, only: options.only }) : []
+  if (options.only === 'tail')
+    return h.div
+      .class(styles.phoneMore)
+      .attr('data-wb-phone-more-views', '')
+      .children(...contents)
+  const query = model.menuText.trim().toLowerCase()
+  const current = Layouts.activePanel(model.layout)
+  const open = Layouts.panelOrder(model.layout).filter(
+    panel => !tabs.includes(panel.id) && (query === '' || inputs.titleOf(panel).toLowerCase().includes(query)),
+  )
+  const [field, ...rest] = contents
+  return h.div
+    .class(styles.phoneMore)
+    .attr('data-wb-phone-more-sheet', '')
+    .children(
+      field ?? null,
+      // One open page is the page under the sheet: a list of it alone reads as a stray row (visual council round 4).
+      open.length > 1 &&
+        h.div
+          .attr('role', 'menu')
+          .attr('aria-label', 'Open')
+          .class(styles.phoneMore)
+          .children(
+            h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Open'),
+            ...open.map(panel =>
+              h.div
+                .key(panel.id)
+                .class(styles.phoneMoreRow)
                 .children(
-                  h.span
-                    .class(styles.toneIcon, viewToneOf(row.plugin).tint)
-                    .attr('aria-hidden', 'true')
-                    .children(h.span.class(inputs.iconOf(row.kind))),
-                  h.span.class(inputs.classes.grow).children(row.title),
+                  h.button
+                    .attr('type', 'button')
+                    .attr('role', 'menuitem')
+                    .class(inputs.classes.menuItem)
+                    .attr('data-wb-tab-list-item', panel.id)
+                    .attr('aria-current', String(panel.id === current?.id))
+                    .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+                    .children(
+                      h.span
+                        .class(inputs.classes.icon)
+                        .attr('aria-hidden', 'true')
+                        .children(h.span.class(inputs.iconOf(panel.kind))),
+                      h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
+                      inputs.badgeOf(panel),
+                    ),
+                  h.button
+                    .attr('type', 'button')
+                    .class(inputs.classes.iconButton)
+                    .attr('data-wb-switch-close', panel.id)
+                    .attr('aria-label', `Close ${inputs.titleOf(panel)}`)
+                    .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+                    .children(h.span.class(inputs.classes.close).attr('aria-hidden', 'true')),
                 ),
             ),
-      ),
-    h.div.class(styles.foot).children(
-      inputs.menuItem({
-        label: 'Hide',
-        message: LayoutMessage.ToggledDock({ side: options.side, collapsed: true }),
-        data: ['data-wb-rail-hide', options.side],
-        icon: 'layout',
-      }),
-      shown !== undefined &&
-        inputs.menuItem({
-          label: 'Close',
-          message: LayoutMessage.ClosedTab({ panel: shown }),
-          data: ['data-wb-rail-close', options.side],
-          icon: 'close',
-        }),
-      // A phone draws no rail to drop views into a folder: it offers none to make.
-      !model.phone &&
-        inputs.menuItem({
-          label: 'New folder',
-          message: LayoutMessage.EditedRail({ edit: { _tag: 'CreateFolder', side: options.side, name: '' } }),
-          data: ['data-wb-rail-new-folder', options.side],
-          icon: 'folder',
-        }),
-      inputs.menuItem({
-        label: 'Organize rail…',
-        message: LayoutMessage.RequestedRailOrganize({ side: options.side }),
-        data: ['data-wb-rail-organize', options.side],
-        icon: 'layout',
-      }),
-    ),
-  ]
+          ),
+      ...rest,
+    )
 }
 
 /** What `view.ts` asks of one rail popover: where it hangs, what it holds, and the control that opened it. */
@@ -661,9 +851,73 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
   })
 }
 
+/** The new-thread page's kind: the group menu's views start with it. */
+const newThreadKind = 'thread'
+
+/**
+ * The group menu's views (owner 2026-12-18): New thread first, as on the new tab's launcher (the thread view is no work
+ * surface, so the offers leave it out), then what the new tab offers, recent first, under one search (VS Code's quick
+ * open, Raycast). The list scrolls within its own height, so the group's actions and the layouts stay in view.
+ */
+const groupViews = <M, R>(
+  inputs: RailPopoverInputs<M, R>,
+  options: { readonly group: string; readonly threadId: string | undefined },
+): ReadonlyArray<LayoutChild<M, R>> => {
+  const { h, wrap, model, messages: LayoutMessage } = inputs
+  const recent = model.recent.flatMap(id => model.layout.panels[id]?.kind ?? [])
+  const newThread = inputs.kinds.flatMap(kind => (kind.id === newThreadKind ? [{ ...kind, title: 'New thread' }] : []))
+  const offered = PanelOffers.recentFirst(PanelOffers.of(inputs.kinds, { threadId: options.threadId }), recent)
+  const views = PanelOffers.matching([...newThread, ...offered], model.menuText)
+  const openView = (kind: ListedKind) =>
+    wrap(
+      LayoutMessage.OpenedPanel({
+        kind: kind.id,
+        params: kind.workSurface === true && options.threadId !== undefined ? { threadId: options.threadId } : {},
+        to: { _tag: 'Center', group: options.group },
+      }),
+    )
+  return [
+    h.input
+      .attr('type', 'search')
+      .class(styles.menuSearch)
+      .attr('aria-label', 'Search views')
+      .attr('placeholder', 'Search views')
+      .attr('data-wb-menu-search', options.group)
+      .value(model.menuText)
+      .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
+      // Enter opens the first match, as Raycast and VS Code's quick open do.
+      .on('keydown', ({ key }) => (key === 'Enter' && views[0] !== undefined ? openView(views[0]) : undefined)),
+    h.div
+      .class(styles.menuViews)
+      .attr('data-wb-menu-views', options.group)
+      .children(
+        ...(views.length === 0
+          ? [h.p.class(styles.menuEmpty).attr('data-wb-menu-empty', options.group).children(`No view matches “${model.menuText.trim()}”.`)]
+          : views.map(kind =>
+              h.button
+                .key(kind.id)
+                .attr('type', 'button')
+                .attr('role', 'menuitem')
+                .class(inputs.classes.menuItem)
+                .attr('data-wb-open-kind', kind.id)
+                .on('click', openView(kind))
+                .children(
+                  h.span
+                    .class(inputs.classes.icon)
+                    .attr('aria-hidden', 'true')
+                    .children(h.span.class(inputs.iconOf(kind.id))),
+                  h.span.class(inputs.classes.grow).children(kind.id === newThreadKind ? kind.title : PanelOffers.title(kind)),
+                ),
+            )),
+      ),
+  ]
+}
+
 /** The rail popovers' contents and the kit popover they hang in, loaded on first open. */
 export class RailPopovers {
+  static readonly groupViews = groupViews
   static readonly folderContents = folderContents
   static readonly addContents = addContents
+  static readonly phoneMore = phoneMore
   static readonly popover = popover
 }

@@ -95,7 +95,7 @@ stamp count as generated in a batch (take the incoming side, regenerate once): e
 stages two such lines through the lander's own `stage` in a scratch repository (5/5 on the new script, 0/5 on
 `land-git.sh.bak-shard`, which refuses the second line as CONFLICTS).
 
-`tooling/land-line/set-budgets.ts` is the budget step both `land-line.sh` (per line, against main) and `land-git.sh`
+`tooling/land-line/set-budgets.ts` is the budget step both `landq.sh stage` (per line, against main) and `land-git.sh`
 (once per batch) run; the lander keeps a copy in `~/fleet/bin`.
 
 `SHARD_ONLY=<regex>` limits a run to the unit files matching it, for a probe of the script itself, never for a gate;

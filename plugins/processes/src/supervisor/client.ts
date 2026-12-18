@@ -19,6 +19,8 @@ export interface SupervisorClientOptions {
   readonly spawnTimeoutMs?: number | undefined
   /** Overrides the spawned program, e.g. a built bundle instead of the TypeScript entry. */
   readonly command?: { readonly command: string; readonly args: ReadonlyArray<string> } | undefined
+  /** How long a spawned supervisor with nothing running and no request waits before it stops. Default 10 min. */
+  readonly idleExitMs?: number | undefined
 }
 
 export interface SupervisorClient {
@@ -72,6 +74,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
   const gate = yield* Semaphore.make(1)
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
   const spawnTimeoutMs = options.spawnTimeoutMs ?? 15_000
+  const idleExit = options.idleExitMs === undefined ? [] : ['--idle-exit-ms', String(options.idleExitMs)]
 
   const daemonFile = yield* path
     .fromFileUrl(new URL('./daemon.ts', import.meta.url))
@@ -121,7 +124,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
       Effect.scoped(
         Effect.gen(function* () {
           const handle = yield* spawner.spawn(
-            ChildProcess.make(entry.command, [...entry.args, '--home', paths.home], {
+            ChildProcess.make(entry.command, [...entry.args, '--home', paths.home, ...idleExit], {
               cwd: paths.root,
               extendEnv: true,
               stdin: 'ignore',
@@ -163,7 +166,7 @@ export const makeSupervisorClient = Effect.fn('supervisor client make')(function
       return yield* new SupervisorUnavailable({
         home: paths.home,
         message: `${message}, and it wrote no ${paths.daemonLog}: it exited before logging`,
-        hint: `Run the entry by hand to see why: \`${entry.command} ${[...entry.args, '--home', paths.home].join(' ')}\`.`,
+        hint: `Run the entry by hand to see why: \`${entry.command} ${[...entry.args, '--home', paths.home, ...idleExit].join(' ')}\`.`,
       })
     }
     return yield* Effect.void

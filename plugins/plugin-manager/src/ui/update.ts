@@ -14,7 +14,7 @@ import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { RestartFailure, serveRestart, ServeRestarted } from '@notrecode/runtime-contracts/serve-restart'
+import { RestartFailure, serveRestart, ServeRestarted, ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
 
 /**
  * Update NOTREcode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout notrecode runs
@@ -31,6 +31,8 @@ import { RestartFailure, serveRestart, ServeRestarted } from '@notrecode/runtime
 export const UpdateMessage = UiSchema.TaggedEnum({
   /** `installation.version`, or `null` when that read failed: the panel then leads with the status alone. */
   LoadedVersion: { version: Schema.NullOr(InstallationVersion) },
+  /** `runtime.info`'s uptime, or `null` when this page's server records none or the read failed. */
+  LoadedUptime: { uptime: Schema.NullOr(ServerUptime) },
   /** `now` is the clock at the answer, so "fetched 3 h ago" reads against the same moment in every render. */
   Loaded: { status: UpdateStatus, now: Schema.Int },
   /** The same answer the rail badge reads (`updatePanel.badge`), as it changes: the panel never shows another count. */
@@ -42,6 +44,12 @@ export const UpdateMessage = UiSchema.TaggedEnum({
   ClickedUpdate: {},
   ConfirmedUpdate: {},
   CancelledUpdate: {},
+  /** Set the checkout's local changes aside (`installation.keepLocalChanges`), so Update can move it. */
+  ClickedKeep: {},
+  /** Drop asks first; only its confirmation drops. */
+  ClickedDrop: {},
+  ConfirmedDrop: {},
+  CancelledDrop: {},
   Applied: { applied: UpdateApplied, now: Schema.Int },
   ClickedRestart: {},
   Restarted: { restarted: ServeRestarted },
@@ -114,6 +122,27 @@ export class LoadVersion extends Command.Service<LoadVersion>()('update-island/L
   )
 }
 
+const decodeUptime = Schema.decodeUnknownEffect(Schema.Struct({ uptime: Schema.NullOr(ServerUptime) }))
+
+/** `runtime.info`: how long the server has served and the updates it took in since its cold start. */
+export class LoadUptime extends Command.Service<LoadUptime>()('update-island/LoadUptime', {
+  args: {},
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invokeById('runtime.info', {}).pipe(
+          Effect.flatMap(decodeUptime),
+          Effect.map(info => UpdateMessage.LoadedUptime({ uptime: info.uptime })),
+          Effect.orElseSucceed(() => UpdateMessage.LoadedUptime({ uptime: null })),
+        )
+    }),
+  )
+}
+
 /** `installation.fetchUpdates`: only a person's press fetches. */
 export class FetchUpdates extends Command.Service<FetchUpdates>()('update-island/FetchUpdates', {
   args: {},
@@ -166,6 +195,62 @@ export class ApplyUpdate extends Command.Service<ApplyUpdate>()('update-island/A
       return () =>
         UpdateCalls.apply(client).pipe(
           Effect.flatMap(applied => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Applied({ applied, now }))),
+          Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** `installation.keepLocalChanges`: the local changes set aside, then the status it leaves. */
+export class KeepChanges extends Command.Service<KeepChanges>()('update-island/KeepChanges', {
+  args: {},
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        UpdateCalls.keep(client).pipe(
+          Effect.flatMap(kept => answer(kept.status)),
+          Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** Drop asks first, in the page dialog, naming the files it drops. */
+export class AskDrop extends Command.Service<AskDrop>()('update-island/AskDrop', {
+  args: { files: Schema.Array(Schema.String) },
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+
+      return ({ files }: { readonly files: ReadonlyArray<string> }) =>
+        UpdateCalls.askDrop<Message>(dialogs, {
+          files,
+          yes: UpdateMessage.ConfirmedDrop(),
+          no: UpdateMessage.CancelledDrop(),
+          busy: message => UpdateMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** `installation.dropLocalChanges` with confirm: the drop the person confirmed. */
+export class DropChanges extends Command.Service<DropChanges>()('update-island/DropChanges', {
+  args: {},
+  success: UpdateMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        UpdateCalls.drop(client).pipe(
+          Effect.flatMap(dropped => answer(dropped.status)),
           Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -301,10 +386,11 @@ const styles = {
 
 const UpdateModel = Schema.Struct({
   version: Schema.NullOr(InstallationVersion),
+  uptime: Schema.NullOr(ServerUptime),
   status: Schema.NullOr(UpdateStatus),
   now: Schema.Int,
   /** What the panel is waiting on: `''` at rest. */
-  busy: Schema.Literals(['', 'read', 'fetch', 'apply', 'restart']),
+  busy: Schema.Literals(['', 'read', 'fetch', 'apply', 'keep', 'drop', 'restart']),
   error: Schema.String,
   applied: Schema.NullOr(UpdateApplied),
   restarted: Schema.NullOr(ServeRestarted),
@@ -324,8 +410,13 @@ const headlineOf = (status: UpdateStatus | null) => {
   // The title names the step a person takes: this panel cannot move a checkout it cannot fast-forward (a jj checkout with
   // local work, uncommitted edits), and a disabled Update under a title saying "then Update" is a dead end (#19).
   const revisions = TextKit.plural({ count: status.behind, one: 'new revision' })
-  return status.canApply ? `${revisions} for notrecode: review them, then Update` : `${revisions} for notrecode: review them, then update by hand`
+  return status.canApply || localChangesOnly(status)
+    ? `${revisions} for notrecode: review them, then Update`
+    : `${revisions} for notrecode: review them, then update by hand`
 }
+
+/** Only local changes hold the update back: Keep and Drop clear them from the panel. */
+const localChangesOnly = (status: UpdateStatus) => status.behind > 0 && status.ahead === 0 && status.changed.length > 0
 
 /** Where the checkout is and what it follows: DSH's facts line under the headline. */
 const factsView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
@@ -348,7 +439,7 @@ const factsView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
  * `blocked`), or, when it names none, the next step a person takes instead of a grey button with no explanation.
  */
 const blockedOf = (status: UpdateStatus): string | null => {
-  if (status.canApply || status.behind === 0) return null
+  if (status.canApply || status.behind === 0 || localChangesOnly(status)) return null
   if (status.blocked !== null) return status.blocked
   return status.commands.length === 0
     ? 'This checkout cannot be updated from here: `notre upgrade` updates this kind of install.'
@@ -468,6 +559,16 @@ const versionView = UpdateDef.fragment((h, model: UpdateModel, version: Installa
   )
 })
 
+/** `up 3h 05m · 1 restart · 12 reloads`: a count that is zero is left out. */
+export const uptimeFact = (options: { readonly uptime: ServerUptime; readonly now: number }): string =>
+  [
+    `up ${TextKit.elapsed({ since: options.uptime.since, now: options.now })}`,
+    options.uptime.restarts === 0 ? null : TextKit.plural({ count: options.uptime.restarts, one: 'restart' }),
+    options.uptime.reloads === 0 ? null : TextKit.plural({ count: options.uptime.reloads, one: 'reload' }),
+  ]
+    .filter(part => part !== null)
+    .join(' · ')
+
 const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
   h.p
     .class(styles.version)
@@ -487,6 +588,12 @@ const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: Installa
       version.releasedAt === null || model.now === 0
         ? []
         : h.span.class(styles.versionFact).children(TextKit.age({ now: model.now, at: Date.parse(version.releasedAt), style: 'detail' })),
+      model.uptime === null || model.now === 0
+        ? []
+        : h.span
+            .class(styles.versionFact)
+            .attr('id', 'update-uptime')
+            .children(uptimeFact({ uptime: model.uptime, now: model.now })),
     ),
 )
 
@@ -510,6 +617,29 @@ const unreadableView = UpdateDef.fragment((h, model: UpdateModel) =>
     ),
 )
 
+/** The working copy's changes that hold the update back, with Keep (set aside) and Drop… (asks first). */
+const localChangesView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
+  const shown = status.changed.slice(0, 3)
+  const more = status.changed.length > shown.length ? ` and ${status.changed.length - shown.length} more` : ''
+  return h.div
+    .class(styles.head)
+    .attr('id', 'update-local-changes')
+    .children(
+      h.p
+        .class(panelClasses.note)
+        .attr('role', 'status')
+        .children(`Local changes in ${shown.join(', ')}${more}`),
+      Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedKeep() })
+        .attr('data-update-action', 'keep')
+        .class(buttonClasses.secondarySm)
+        .children(model.busy === 'keep' ? 'Keeping…' : 'Keep in a revision'),
+      Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedDrop() })
+        .attr('data-update-action', 'drop')
+        .class(buttonClasses.danger)
+        .children(model.busy === 'drop' ? 'Dropping…' : 'Drop…'),
+    )
+})
+
 const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
   const busy = model.busy !== ''
   // Only an update running holds the update back: a read or a check in flight is no reason to hide the button that the
@@ -531,6 +661,7 @@ const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
     factsView(h, model, status),
     status.unavailable === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-unavailable').children(status.unavailable),
     blocked === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-blocked').attr('role', 'status').children(blocked),
+    localChangesOnly(status) ? localChangesView(h, model, status) : [],
     status.incoming.length === 0 ? [] : incomingView(h, model, status),
     status.commands.length === 0 || status.behind === 0
       ? []
@@ -576,12 +707,14 @@ const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateAp
 
 export const UpdateNotrecodeNoDeps = UpdateDef.make({
   init: $ =>
-    $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null, restartFailure: null }).run(
+    $.set({ version: null, uptime: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null, restartFailure: null }).run(
       LoadVersion.make(),
+      LoadUptime.make(),
       LoadStatus.make(),
     ),
   update: {
     LoadedVersion: ($, { version }) => $.evolve({ version }),
+    LoadedUptime: ($, { uptime }) => $.evolve({ uptime }),
     Loaded: ($, { status, now }) => $.evolve({ status, now, busy: '', error: '' }),
     // A press in flight answers for itself; a background answer never overwrites what it is about to say.
     Refreshed: ($, { status, now }) => ($.model.busy === '' ? $.evolve({ status, now }) : $.evolve({})),
@@ -597,6 +730,14 @@ export const UpdateNotrecodeNoDeps = UpdateDef.make({
     },
     ConfirmedUpdate: $ => $.run(ApplyUpdate.make()),
     CancelledUpdate: $ => $.evolve({ busy: '' }),
+    ClickedKeep: $ => $.evolve({ busy: 'keep', error: '' }).run(KeepChanges.make()),
+    ClickedDrop: $ => {
+      const status = $.model.status
+      if (status === null || status.changed.length === 0) return $.evolve({})
+      return $.evolve({ busy: 'drop', error: '' }).run(AskDrop.make({ files: status.changed }))
+    },
+    ConfirmedDrop: $ => $.run(DropChanges.make()),
+    CancelledDrop: $ => $.evolve({ busy: '' }),
     Applied: ($, { applied, now }) => $.evolve({ applied, status: applied.status, now, busy: '', error: '' }),
     ClickedRestart: $ => $.evolve({ busy: 'restart', error: '' }).run(RestartServer.make()),
     Restarted: ($, { restarted }) => $.evolve({ restarted, busy: '', error: '', restartFailure: null }),
@@ -627,11 +768,15 @@ export const UpdateNotrecodeNoDeps = UpdateDef.make({
 export const UpdateNotrecode = UpdateNotrecodeNoDeps.pipe(
   Component.provide([
     LoadVersion.layer,
+    LoadUptime.layer,
     LoadStatus.layer,
     FetchUpdates.layer,
     ApplyUpdate.layer,
     RestartServer.layer,
+    KeepChanges.layer,
+    DropChanges.layer,
     AskUpdate.layer.pipe(Layer.provide(PageDialog.layer)),
+    AskDrop.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )
 

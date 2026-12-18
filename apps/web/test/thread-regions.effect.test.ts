@@ -22,7 +22,7 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
+  'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
@@ -134,10 +134,9 @@ describe('the thread panel’s regions as slots', () => {
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:send', '#send'))
 
-      // A phone's header draws its lead control through the same region, and keeps its 44 px targets.
+      // A phone's header draws through the same regions; its way around is the shell's bottom bar, not a header control.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
-      const lead = yield* appeared(page.element, '[data-ui-region="thread.header"] [data-ui-item="core:lead"] #open-sidebar')
-      assert.isAtLeast(Math.round(lead.getBoundingClientRect().height), 0, 'the lead control is drawn on a phone')
+      yield* appeared(page.element, '[data-ui-region="thread.header"] [data-ui-item="core:title"]')
       conform(page.element, '')
     }).pipe(Effect.scoped),
   )
@@ -222,7 +221,7 @@ describe('the thread panel’s region items as data', () => {
       ['thread.composer.end', [100, 400, 500]],
       ['thread.composer.dock', [100, 400, 500]],
       // Replay sits between the run state and the trail.
-      ['thread.header', [100, 200, 300, 500, 600, 650, 660, 700]],
+      ['thread.header', [200, 300, 500, 600, 650, 660, 700]],
     ])
     const expected = Object.entries(regions).flatMap(([slot, ids]) =>
       ids.map((id, index) => ({ slot, id, rank: ranks.get(slot)?.[index] ?? 100 * (index + 1) })),

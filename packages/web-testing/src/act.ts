@@ -80,27 +80,55 @@ export const pickOption = (page: Page, id: string, value: string): Effect.Effect
     await option.waitFor({ state: 'hidden', timeout: 5_000 })
   })
 
-/** A panel's exact title, as a locator's text filter: the switcher matches whole titles, not substrings. */
+/** A panel's exact title, as a locator's text filter: the sheet's rows match whole titles, not substrings. */
 const title = (name: string): RegExp => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u')
 
 /**
- * A phone's panel by its title: the switcher's own tab, or More panels while a thread is shown (its header is then the
- * phone's one bar and the strip folds away, leaving that list as the only way between panels).
+ * A phone's panel by its title: Threads is the bottom bar's own; any other is a row of the More sheet the bar's More
+ * opens (an open page, a pinned view or a view to open), which puts the sheet away.
  */
 export const openPhonePanel = (page: Page, viewport: Viewport, name: string) =>
   isPhone(viewport)
     ? Effect.promise(async () => {
-        const tab = page.locator('[data-wb-switch]', { hasText: title(name) })
-        await page.locator('[data-wb-switcher]').first().waitFor()
-        if (await tab.isVisible()) return tab.click()
-        await page.locator('[data-wb-panels-more]').click()
-        await page.locator('[data-wb-tab-list-item]', { hasText: title(name) }).click()
+        // The bar steps aside while a field in the thread has the caret (the keyboard is up): put it down first, as a
+        // tap outside the field does.
+        await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+        if (name === 'Threads') return page.locator('#phone-nav-threads').click()
+        if ((await page.locator('#open-sidebar[aria-expanded="true"]').count()) === 0) await page.locator('#open-sidebar').click()
+        await page
+          .locator('#sidebar :is([data-wb-tab-list-item], [data-wb-rail-row], [data-wb-rail-add-kind])', { hasText: title(name) })
+          .first()
+          .click()
       })
     : Effect.void
 
+/** The thread list: a phone shows it from its bottom bar's Threads; a wide screen docks it on the left already. */
 export const openThreads = (page: Page, viewport: Viewport) => openPhonePanel(page, viewport, 'Threads')
-/** The app's controls (Board, Settings, theme): a phone's Menu drawer, a wide screen's rail foot (nothing to open). */
-export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
+/** The app's controls (Board, Settings, theme): a phone's More sheet, a wide screen's rail foot (nothing to open). */
+export const openMenu = (page: Page, viewport: Viewport) => (isPhone(viewport) ? Effect.promise(() => page.locator('#open-sidebar').click()) : Effect.void)
+
+/**
+ * Opens a thread row's menu as a person does on this viewport: its `⋯` on a wide page, a finger held on the row on a phone
+ * (the row draws no `⋯` there; the shell's `row-press.ts` asks the row for its menu after 500 ms).
+ */
+export const openRowMenu = (page: Page, row: Locator) =>
+  Effect.promise(async () => {
+    if ((page.viewportSize()?.width ?? 1280) >= 768) return row.locator('[data-row-actions]').click()
+    const box = await row.locator('[data-part="row-title"]').first().boundingBox()
+    if (box === null) throw new Error('the row has no title on screen to hold')
+    const point = { x: box.x + Math.min(24, box.width / 2), y: box.y + box.height / 2 }
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    await page.locator('#thread-row-menu [data-row-menu-item]').first().waitFor({ state: 'visible', timeout: 5_000 })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+    // The menu settles where it opens before a tap lands on it: its entrance runs to its end.
+    await page.waitForFunction(
+      () => (document.querySelector('#thread-row-menu')?.getAnimations({ subtree: true }) ?? []).every(animation => animation.playState === 'finished'),
+      null,
+      { timeout: 5_000 },
+    )
+  })
 
 /**
  * The Settings dialog, from the app's controls. The strip those controls live in re-renders as the plugin list and the

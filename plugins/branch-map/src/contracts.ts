@@ -55,16 +55,31 @@ export type Branch = typeof Branch.Type
  * the states it decides are unknown, never "none" (unknown is not absent).
  */
 export const BranchSource = Schema.Struct({
-  source: Schema.Literals(['vcs', 'runs', 'questions', 'integrations']),
+  source: Schema.Literals(['vcs', 'runs', 'questions', 'landing']),
   state: Schema.Literals(['ok', 'unavailable']),
   message: Schema.NullOr(Schema.String),
 })
 export type BranchSource = typeof BranchSource.Type
 
+/** Where the local trunk stands against its remote: the revisions local main holds that the remote does not, and the reverse. */
+export const TrunkSync = Schema.Struct({
+  /** The remote trunk's name (`main@origin`). */
+  remote: Schema.String,
+  ahead: Schema.Int,
+  behind: Schema.Int,
+  /** When local main's head was written (epoch ms), so the map puts it on main; `null` when the read did not list it. */
+  at: Schema.NullOr(Schema.Number),
+  /** The same for the remote trunk's head. */
+  remoteAt: Schema.NullOr(Schema.Number),
+})
+export type TrunkSync = typeof TrunkSync.Type
+
 export const BranchMapSnapshot = Schema.Struct({
   root: Schema.String,
   /** The trunk's bookmark (`main`). */
   trunk: Schema.String,
+  /** `null` when the repository has no remote trunk or the count did not answer: unknown, never "in sync". */
+  trunkSync: Schema.NullOr(TrunkSync),
   branches: Schema.Array(Branch),
   sources: Schema.Array(BranchSource),
   /** More revisions than one read lists: the oldest branches may be cut. */
@@ -84,7 +99,7 @@ export const branchMapRead = defineOperation({
   id: 'branchMap.read',
   kind: 'query',
   description:
-    "Every agent's branch in a jj repository as one map: each branch's bookmark or workspace, the branch it is stacked on, its revisions main does not hold yet, its thread, and its state — waiting on a question, conflicted, landing, working, idle or landed — from `vcs.log`, `runs.list`, `questions.list` and `integrations.list`. A source that did not answer is reported, never read as empty. Read-only.",
+    "Every agent's branch in a jj repository as one map: each branch's bookmark or workspace, the branch it is stacked on, its revisions main does not hold yet, its thread, and its state — waiting on a question, conflicted, landing, working, idle or landed — from `vcs.log`, `runs.list`, `questions.list` and `landing.queue`. A source that did not answer is reported, never read as empty. Read-only.",
   input: Schema.Struct({
     root: Schema.optionalKey(Schema.String).annotate({ description: 'A repository folder; defaults to the thread’s project, else the server’s.' }),
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Read the repository of this thread’s project.' }),
@@ -93,5 +108,31 @@ export const branchMapRead = defineOperation({
     }),
   }),
   output: BranchMapSnapshot,
+  error: BranchMapUnavailable,
+})
+
+/** How many branches stand in each live state, and how many are parked: the Branch map card's one glance. */
+export const BranchMapCounts = Schema.Struct({
+  root: Schema.String,
+  question: Schema.Int,
+  conflict: Schema.Int,
+  landing: Schema.Int,
+  working: Schema.Int,
+  live: Schema.Int,
+  parked: Schema.Int,
+  readAt: Schema.Number,
+})
+export type BranchMapCounts = typeof BranchMapCounts.Type
+
+export const branchMapCounts = defineOperation({
+  id: 'branchMap.counts',
+  kind: 'query',
+  description:
+    'How many branches on the Branch map wait on a question, are conflicted, landing or worked on, and how many are parked. Answers from the last read for 30 seconds and reads again behind it. Read-only.',
+  input: Schema.Struct({
+    root: Schema.optionalKey(Schema.String).annotate({ description: 'A repository folder; defaults to the thread’s project, else the server’s.' }),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'Count the repository of this thread’s project.' }),
+  }),
+  output: BranchMapCounts,
   error: BranchMapUnavailable,
 })

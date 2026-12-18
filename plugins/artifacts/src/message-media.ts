@@ -2,13 +2,13 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
-import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { makeResolver } from '@notrecode/tools-core/workspace'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
-import { Effect, FileSystem, Option, Path, Result, Schema, Stream, Struct } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Result, Schema, Stream, Struct } from 'effect'
 import { Base64 } from 'effect/encoding'
-import type { Artifact, ArtifactRejected, ArtifactStorageFailure } from './contracts.ts'
+import { type Artifact, ArtifactNamedUnread, type ArtifactRejected, type ArtifactStorageFailure } from './contracts.ts'
 import { imageSizeOf } from './image-size.ts'
 import { sniffMediaType } from './sniff.ts'
 
@@ -19,10 +19,15 @@ import { sniffMediaType } from './sniff.ts'
  * over the artifacts HTTP route, for a browser on any machine and after `/tmp` is cleaned. A path that cannot be copied
  * stays a path, and the reason is recorded beside it (`unshownKind`) so the page says why and what to do.
  *
- * Only an agent's message is read, from the thread's workspace and explicitly configured `tools.readRoots`, plus the temp folders
- * (`extraRoots`), and a hidden folder at the top of one and any `.env` file stay closed. A person's message keeps the
- * paths it names: the page reads those through `fs.readImage`, under the same rules as a tool.
+ * Only a message an agent, an automation or a service posts is read (`copies`), from the thread's workspace, explicitly
+ * configured `tools.readRoots`, the temp folders (`extraRoots`) and, with `anyFolder`, any folder the server's user reads;
+ * a bare name sits under the folder the message names before it (`InlineRefs.placedMediaOf`), and `~/` is the home
+ * folder. A hidden folder or file and any `.env` file stay closed. A person's message keeps the paths it names: the page
+ * reads those through `fs.readImage`, under the same rules as a tool.
  */
+
+/** Who may have the paths their message names copied: what runs on this server for someone, never a person or a peer. */
+const copies = (kind: string) => kind === 'agent' || kind === 'automation' || kind === 'service'
 
 /** The `Extension` part kind that lists the named paths left uncopied, each with why and the next step. */
 export const unshownKind = 'artifacts.unshown-media'
@@ -45,6 +50,9 @@ const megabytes = (bytes: number) => `${Math.ceil((bytes / MiB) * 10) / 10} MB`
 /** A path under an extra root that stays closed: a hidden folder or file at its top, or a `.env` file anywhere. */
 const closed = (relative: string, basename: string) => relative.startsWith('.') || /^\.env(?:\..*)?$/u.test(basename)
 
+/** A path outside every root that stays closed: a hidden folder or file anywhere along it, or a `.env` file. */
+const hidden = (absolute: string) => absolute.split('/').some(segment => segment.startsWith('.'))
+
 /**
  * An image block a tool answered with, as bytes: Claude Code's (Anthropic's) `{ type: 'image', source: { type: 'base64',
  * media_type, data } }` and MCP's `{ type: 'image', data, mimeType }`.
@@ -66,11 +74,15 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
   readonly maxBytes: number
   readonly maxPerMessage: number
   readonly extraRoots: ReadonlyArray<string>
+  readonly anyFolder: boolean
   readonly store: Store
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const resolve = yield* makeResolver
+  const home = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  /** `~/shots/a.png` as the home folder's path; anything else as written. */
+  const expand = (named: string) => (named.startsWith('~/') && Option.isSome(home) ? path.join(home.value, named.slice(2)) : named)
 
   const inside = (root: string, file: string) => {
     const relative = path.relative(root, file)
@@ -80,13 +92,14 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
   /** The file a named path really is, when the agent may have it copied; otherwise why not, in the reader's words. */
   const locate = (named: string): Effect.Effect<{ readonly file: string } | { readonly refused: string }, never, Kernel> =>
     Effect.gen(function* () {
-      const resolved = yield* resolve(named, 'read').pipe(Effect.option)
+      const placed = expand(named)
+      const resolved = yield* resolve(placed, 'read').pipe(Effect.option)
       if (Option.isSome(resolved)) return { file: resolved.value.absolute }
       const root = yield* invoke(workspaceRoot, {}).pipe(
         Effect.map(answer => answer.root),
         Effect.orElseSucceed(() => undefined),
       )
-      const absolute = path.isAbsolute(named) ? path.normalize(named) : root === undefined ? undefined : path.resolve(root, named)
+      const absolute = path.isAbsolute(placed) ? path.normalize(placed) : root === undefined ? undefined : path.resolve(root, placed)
       if (absolute === undefined) return { refused: `${named} is relative and this thread has no workspace to read it in: name it by its absolute path.` }
       const real = yield* fs.realPath(absolute).pipe(Effect.option)
       if (Option.isNone(real)) return { refused: `${named} does not exist on the server: the agent named a file it did not write, or it was deleted since.` }
@@ -96,6 +109,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         const relative = inside(realRoot.value, real.value)
         if (relative !== undefined && !closed(relative, path.basename(real.value))) return { file: real.value }
       }
+      if (options.anyFolder && !hidden(real.value)) return { file: real.value }
 
       return {
         refused: `${named} is outside this thread's workspace and the folders pictures are copied from. Ask the agent to save it under the workspace or /tmp, or add its folder with \`notre config set artifacts.namedMedia.extraRoots\`.`,
@@ -128,9 +142,9 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
     })
 
   /** One named path: its copy as a part, or why it stays a path. */
-  const copy = (named: string, thread: string): Effect.Effect<MessagePart | Unshown, never, Kernel> =>
+  const copy = (named: string, placed: string, thread: string): Effect.Effect<Extract<MessagePart, { _tag: 'AttachmentRef' }> | Unshown, never, Kernel> =>
     Effect.gen(function* () {
-      const located = yield* locate(named)
+      const located = yield* locate(placed)
       if ('refused' in located) return { path: named, reason: located.refused }
       const loaded = yield* read(named, located.file)
       if ('refused' in loaded) return { path: named, reason: loaded.refused }
@@ -138,7 +152,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
       const mediaType = sniffMediaType({ bytes: loaded.bytes, name })
       if (!isShown(mediaType)) return { path: named, reason: `${named} is not a picture or a video the page can show (it reads as ${mediaType}).` }
       return yield* options.store({ bytes: loaded.bytes, name, mediaType, thread }).pipe(
-        Effect.map((artifact): MessagePart => {
+        Effect.map((artifact): Extract<MessagePart, { _tag: 'AttachmentRef' }> => {
           // A picture's pixel size rides with it, so a page reserves its box before the bytes arrive.
           const pixels = imageSizeOf(loaded.bytes)
           return pixels === undefined
@@ -211,21 +225,61 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         ).pipe(Effect.withSpan('artifacts store tool images'))
       : Effect.succeed(parts)
 
-  return contribute(messagesSend).prepare({
+  /**
+   * One path a message already posted names, copied now (`artifacts.copyNamed`): a message posted before the copy ran,
+   * or by a runtime that skipped it. Only a message whose author `copies`, and only a path it names.
+   */
+  const copyNamed = (input: { readonly thread: string; readonly seq: number; readonly named: string }) =>
+    Effect.gen(function* () {
+      const page = yield* invoke(messagesList, { thread: input.thread, cursor: input.seq + 1, order: 'desc', limit: 1 }).pipe(
+        Effect.mapError(error =>
+          error._tag === 'OperationDenied'
+            ? new ArtifactNamedUnread({
+                message: `message ${input.seq} could not be read: you are not a reader of thread ${input.thread}`,
+                hint: 'Ask a member of the thread’s organization to add you, or to copy the picture.',
+              })
+            : new ArtifactNamedUnread({ message: `message ${input.seq} could not be read: ${error.message}`, hint: 'Open the thread again.' }),
+        ),
+      )
+      const message = page.messages.find(each => each.seq === input.seq)
+      if (message === undefined)
+        return yield* new ArtifactNamedUnread({ message: `${input.thread} has no message ${input.seq}`, hint: 'Open the thread again.' })
+      if (!copies(message.author.kind))
+        return yield* new ArtifactNamedUnread({
+          message: `${input.named} is named by a ${message.author.kind}'s message, and only pictures an agent names are copied`,
+          hint: 'Attach the picture to a message instead.',
+        })
+      const placed = message.parts.flatMap(part => (part._tag === 'Text' ? InlineRefs.placedMediaOf(part.text) : [])).find(each => each.named === input.named)
+      if (placed === undefined)
+        return yield* new ArtifactNamedUnread({
+          message: `message ${input.seq} does not name ${input.named}`,
+          hint: 'Open the picture from the message that names it.',
+        })
+      const copied = yield* copy(placed.named, placed.path, input.thread)
+      if (!('_tag' in copied))
+        return yield* new ArtifactNamedUnread({ message: copied.reason, hint: 'Ask the agent to attach the picture with artifacts.put.' })
+
+      return { uri: copied.uri, mediaType: copied.mediaType, name: copied.name ?? placed.named, size: copied.size ?? 0 }
+    }).pipe(Effect.withSpan('artifacts copy named', { attributes: { 'thread.id': input.thread, 'message.seq': input.seq } }))
+
+  const prepare = contribute(messagesSend).prepare({
     name: 'copy-named-media',
     map: original =>
       Effect.gen(function* () {
-        if ((yield* CurrentInvocation).participant.kind !== 'agent') return original
+        if (!copies((yield* CurrentInvocation).participant.kind)) return original
         const toolParts = yield* withToolImages(original.parts, original.thread)
         const input = Struct.evolve(original, { parts: () => toolParts })
         const already = new Set(input.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : [])))
-        const named = [
-          ...new Set(input.parts.flatMap(part => (part._tag === 'Text' ? InlineRefs.localMediaOf(part.text) : [])).filter(each => !already.has(each))),
-        ]
+        const placed = new Map(
+          input.parts.flatMap(part => (part._tag === 'Text' ? InlineRefs.placedMediaOf(part.text) : [])).map(each => [each.named, each.path] as const),
+        )
+        const named = [...placed.keys()].filter(each => !already.has(each))
         if (named.length === 0) return input
         // Four at a time (two names for the same bytes are one artifact, its row inserted once). The span only where there is
         // work: a message that names no file pays for one regex pass and nothing else.
-        const results = yield* Effect.forEach(named.slice(0, options.maxPerMessage), each => copy(each, input.thread), { concurrency: 4 }).pipe(
+        const results = yield* Effect.forEach(named.slice(0, options.maxPerMessage), each => copy(each, placed.get(each) ?? each, input.thread), {
+          concurrency: 4,
+        }).pipe(
           Effect.tap(done => Effect.annotateCurrentSpan({ 'media.named': named.length, 'media.copied': done.filter(result => '_tag' in result).length })),
           Effect.withSpan('artifacts copy named media'),
         )
@@ -245,4 +299,6 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
         return Struct.evolve(input, { parts: before => [...before, ...parts, ...unshownPart] })
       }),
   })
+
+  return { prepare, copyNamed }
 })

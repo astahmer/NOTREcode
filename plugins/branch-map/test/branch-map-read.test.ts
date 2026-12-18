@@ -1,5 +1,5 @@
 import { questionsList } from '@notrecode/agent-loop/questions'
-import { integrationsList } from '@notrecode/integration-queue/contracts'
+import { landingQueue } from '@notrecode/integration-queue/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -10,7 +10,7 @@ import { vcsLog } from '@notrecode/workspace/contracts'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { branchMapRead } from '../src/contracts.ts'
+import { branchMapCounts, branchMapRead } from '../src/contracts.ts'
 import { branchMapPlugin } from '../src/index.ts'
 
 /**
@@ -58,7 +58,7 @@ const log = (vcs: 'jj' | 'git'): LogOutput => ({
     revision('aa01', 'root', 300, { immutable: true, bookmarks: [{ name: 'main', remote: null }] }),
     revision('ab01', 'aa01', 390, { workspaces: workspace('t-ask', 'Palette row plate') }),
     revision('ac01', 'ab01', 395, { workspaces: workspace('t-work', 'Stacked work') }),
-    revision('ad01', 'aa01', 396, { workspaces: workspace('t-land', 'Land me') }),
+    revision('ad01', 'aa01', 396, { bookmarks: [{ name: 'l-land-me', remote: null }], workspaces: workspace('t-land', 'Land me') }),
     revision('ae01', 'aa01', 10, { bookmarks: [{ name: 'keep/old', remote: null }] }),
   ],
 })
@@ -92,28 +92,40 @@ const question = (threadId: string, text: string) => ({
   expiresAt: now + hour,
 })
 
-const queued = (thread: string) => ({
-  id: `i-${thread}`,
-  thread,
-  project: '/repo',
-  base: 'main',
-  target: '/repo#main',
-  status: 'queued' as const,
-  attempts: 0,
-  runId: null,
-  description: null,
-  requestedBy: { kind: 'human' as const, id: 'person', installation: null },
-  enqueuedAt: now,
-  startedAt: null,
-  settledAt: null,
-  checkRunId: null,
-  conflicts: [],
-  failedChecks: [],
-  note: null,
+const queued = (bookmark: string) => ({
+  position: 1,
+  id: '',
+  bookmark,
+  status: 'running' as const,
+  since: '2026-12-17 10:00:00',
+  detail: null,
+  lane: 1,
+  lander: 'cachyos',
+  gate: null,
+  firstRed: null,
+  sha: null,
+  reds: [],
+  by: null,
 })
 
+/** With `behind`, the repository has a `main@origin` that many revisions ahead of local main, and answers the two ranges. */
+const logFor = (options: { readonly vcs: 'jj' | 'git'; readonly behind?: number }, revset: string | undefined): LogOutput => {
+  const base = log(options.vcs)
+  if (options.behind === undefined) return base
+  const withRemote = { ...base, landmarks: [...base.landmarks, { id: 'trunk-remote' as const, label: 'main@origin', changeId: 'change-zz01' }] }
+  if (revset === 'main..main@origin') return { ...withRemote, revset, revisions: base.revisions.slice(0, options.behind) }
+  if (revset === 'main@origin..main') return { ...withRemote, revset, revisions: [] }
+  return withRemote
+}
+
 /** The owners of the four reads; `owners` names the ones present, as plugins a person turned on. */
-const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: ReadonlyArray<'runs' | 'questions' | 'integrations'> }) =>
+const ownersPlugin = (options: {
+  readonly vcs: 'jj' | 'git'
+  readonly owners: ReadonlyArray<'runs' | 'questions' | 'landing'>
+  readonly behind?: number
+  /** Counts the repository reads, to tell an answer from the last read from a new one. */
+  readonly reads?: { count: number }
+}) =>
   definePlugin({
     id: 'branch-map-owners',
     version: '1.0.0',
@@ -121,16 +133,25 @@ const ownersPlugin = (options: { readonly vcs: 'jj' | 'git'; readonly owners: Re
       vcsLog,
       ...(options.owners.includes('runs') ? [runsList] : []),
       ...(options.owners.includes('questions') ? [questionsList] : []),
-      ...(options.owners.includes('integrations') ? [integrationsList] : []),
+      ...(options.owners.includes('landing') ? [landingQueue] : []),
     ],
     setup: Effect.sync(() => [
-      whenLoaded(contribute(vcsLog).impl({ name: 'fixture', run: () => Effect.succeed(log(options.vcs)) })),
+      whenLoaded(
+        contribute(vcsLog).impl({
+          name: 'fixture',
+          run: input =>
+            Effect.sync(() => {
+              if (options.reads !== undefined) options.reads.count += 1
+              return logFor(options, input.revset)
+            }),
+        }),
+      ),
       ...(options.owners.includes('runs') ? [whenLoaded(contribute(runsList).impl({ name: 'fixture', run: () => Effect.succeed([run('t-work')]) }))] : []),
       ...(options.owners.includes('questions')
         ? [whenLoaded(contribute(questionsList).impl({ name: 'fixture', run: () => Effect.succeed([question('t-ask', 'Keep the old row height?')]) }))]
         : []),
-      ...(options.owners.includes('integrations')
-        ? [whenLoaded(contribute(integrationsList).impl({ name: 'fixture', run: () => Effect.succeed([queued('t-land')]) }))]
+      ...(options.owners.includes('landing')
+        ? [whenLoaded(contribute(landingQueue).impl({ name: 'fixture', run: () => Effect.succeed([queued('l-land-me')]) }))]
         : []),
     ]),
   })
@@ -145,17 +166,17 @@ const readWith = (options: Parameters<typeof ownersPlugin>[0], input: typeof bra
 describe('branchMap.read', () => {
   it.effect('joins the graph with who works, who waits and what lands, and keeps the window', () =>
     Effect.gen(function* () {
-      const map = yield* readWith({ vcs: 'jj', owners: ['runs', 'questions', 'integrations'] })
+      const map = yield* readWith({ vcs: 'jj', owners: ['runs', 'questions', 'landing'] })
       const byName = new Map(map.branches.map(branch => [branch.name, branch]))
       assert.strictEqual(map.trunk, 'main')
-      assert.deepStrictEqual(map.branches.map(branch => branch.name).toSorted(), ['Land me', 'Palette row plate', 'Stacked work'])
+      assert.deepStrictEqual(map.branches.map(branch => branch.name).toSorted(), ['Palette row plate', 'Stacked work', 'l-land-me'])
       assert.strictEqual(byName.get('Palette row plate')?.state, 'question')
       assert.strictEqual(byName.get('Palette row plate')?.question, 'Keep the old row height?')
       assert.strictEqual(byName.get('Stacked work')?.state, 'working')
       assert.strictEqual(byName.get('Stacked work')?.parent, 'change-ab01')
-      assert.strictEqual(byName.get('Land me')?.state, 'landing')
+      assert.strictEqual(byName.get('l-land-me')?.state, 'landing')
       assert.deepStrictEqual(map.sources.map(source => [source.source, source.state]).toSorted(), [
-        ['integrations', 'ok'],
+        ['landing', 'ok'],
         ['questions', 'ok'],
         ['runs', 'ok'],
         ['vcs', 'ok'],
@@ -168,13 +189,23 @@ describe('branchMap.read', () => {
     }),
   )
 
+  it.effect('counts where local main stands against main@origin, and leaves it unknown with no remote', () =>
+    Effect.gen(function* () {
+      const behind = yield* readWith({ vcs: 'jj', owners: [], behind: 2 })
+      // The remote head is not in the work read: its time is the newest of the revisions only it holds.
+      assert.deepStrictEqual(behind.trunkSync, { remote: 'main@origin', ahead: 0, behind: 2, at: 300 * hour, remoteAt: 390 * hour })
+      const local = yield* readWith({ vcs: 'jj', owners: [] })
+      assert.isNull(local.trunkSync)
+    }),
+  )
+
   it.effect('reports an owner that is off as unknown, never as idle work', () =>
     Effect.gen(function* () {
       const map = yield* readWith({ vcs: 'jj', owners: ['runs'] })
       assert.deepStrictEqual(
         map.sources.filter(source => source.state !== 'ok').toSorted((a, b) => a.source.localeCompare(b.source)),
         [
-          { source: 'integrations', state: 'unavailable', message: 'integrations.list is off: turn on its plugin to see these states.' },
+          { source: 'landing', state: 'unavailable', message: 'landing.queue is off: turn on its plugin to see these states.' },
           { source: 'questions', state: 'unavailable', message: 'questions.list is off: turn on its plugin to see these states.' },
         ],
       )
@@ -184,13 +215,13 @@ describe('branchMap.read', () => {
 
   it.effect('withholds a source the caller’s grant does not cover, without reading it', () =>
     Effect.gen(function* () {
-      const map = yield* readWith({ vcs: 'jj', owners: ['runs', 'questions', 'integrations'] }).pipe(
+      const map = yield* readWith({ vcs: 'jj', owners: ['runs', 'questions', 'landing'] }).pipe(
         Effect.provideService(CallerGrant, new Set(['branchMap.read', 'vcs.log', 'runs.list'])),
       )
       assert.deepStrictEqual(
         map.sources.filter(source => source.state !== 'ok').toSorted((a, b) => a.source.localeCompare(b.source)),
         [
-          { source: 'integrations', state: 'unavailable', message: 'Your access does not include integrations.list; its states show as unknown.' },
+          { source: 'landing', state: 'unavailable', message: 'Your access does not include landing.queue; its states show as unknown.' },
           { source: 'questions', state: 'unavailable', message: 'Your access does not include questions.list; its states show as unknown.' },
         ],
       )
@@ -203,6 +234,24 @@ describe('branchMap.read', () => {
       const error = yield* readWith({ vcs: 'git', owners: [] }).pipe(Effect.flip)
       assert.strictEqual(error._tag, 'BranchMapUnavailable')
       assert.match(error._tag === 'BranchMapUnavailable' ? error.hint : '', /jj repository/)
+    }),
+  )
+
+  it.effect('counts the branches like the chips, answering from the last read for 30 seconds and reading again behind a stale one', () =>
+    Effect.gen(function* () {
+      const reads = { count: 0 }
+      yield* TestClock.setTime(now)
+      const kernel = yield* makeKernel([ownersPlugin({ vcs: 'jj', owners: ['runs', 'questions', 'landing'], reads }), branchMapPlugin()])
+      const first = yield* kernel.invoke(branchMapCounts, {})
+      assert.deepStrictEqual(first, { root: '/repo', question: 1, conflict: 0, landing: 1, working: 1, live: 3, parked: 0, readAt: now })
+      yield* TestClock.adjust(29_000)
+      assert.deepStrictEqual(yield* kernel.invoke(branchMapCounts, {}), first)
+      assert.strictEqual(reads.count, 1)
+      yield* TestClock.adjust(2_000)
+      assert.deepStrictEqual(yield* kernel.invoke(branchMapCounts, {}), first)
+      const refreshed = yield* kernel.invoke(branchMapCounts, {}).pipe(Effect.repeat({ until: counts => counts.readAt !== now, times: 1_000 }))
+      assert.strictEqual(refreshed.readAt, now + 31_000)
+      assert.strictEqual(reads.count, 2)
     }),
   )
 })

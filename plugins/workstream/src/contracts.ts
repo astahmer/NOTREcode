@@ -1,5 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { PullPage, Plan, Written, WriteRequest } from '@notrecode/sync/contracts'
+import { PullPage, Plan, Written, WriteRequest } from '@notrecode/outside-sync/contracts'
 import { Effect, Schema } from 'effect'
 import { FilterFields, WorkstreamFilters } from './filters.ts'
 import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './markdown.ts'
@@ -10,9 +10,17 @@ import { Audience, AskOwner, AskQuestion, AskState, WorkId, WorkKind } from './m
  * one is exposed on every channel from `plugin.ts` (agent tool, MCP, `notre workstream …`, palette).
  */
 
+export const ThreadWorkPlacement = Schema.Literals(['none', 'banner', 'card', 'both'])
+export type ThreadWorkPlacement = typeof ThreadWorkPlacement.Type
+
 export const WorkstreamOptions = Schema.Struct({
   roots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20))).annotate({
     description: 'Folders, relative to the repository root, whose markdown files may be work files. Default ["plans"].',
+  }),
+  threadWork: Schema.optionalKey(ThreadWorkPlacement).annotate({
+    description:
+      'Where a thread shows the work it moves: `banner` (the folded line above the composer), `card` (the context column), `both` or `none`. Default both.',
+    default: 'both',
   }),
 })
 export type WorkstreamOptions = typeof WorkstreamOptions.Type
@@ -295,7 +303,7 @@ export const workstreamSync = defineOperation({
 
 /**
  * The half of the seam each tracker plugin implements: one registered backend, matched on its id, reads its objects one
- * page at a time and sends one frozen write. The engine (packages/sync) decides what to write; the backend only speaks
+ * page at a time and sends one frozen write. The engine (packages/outside-sync) decides what to write; the backend only speaks
  * the tracker's protocol, so guards, approvals and observers see every remote call. Internal: a person or an agent calls
  * `workstream.sync`, never these.
  */
@@ -413,7 +421,12 @@ export const workstreamAsksStale = defineOperation({
   error: WorkstreamFailure,
 })
 
-const CaptureMessage = Schema.Struct({ seq: Schema.Int, text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5_000)) })
+const AskReason = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300), Schema.isPattern(/^[^"\n]*$/u))
+const CaptureMessage = Schema.Struct({
+  seq: Schema.Int,
+  text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5_000)),
+  reason: Schema.optionalKey(AskReason.annotate({ description: "Why its asks were captured (a judge's verdict), written as their `reason:` mark." })),
+})
 const CaptureAnnotation = Schema.Struct({ seq: Schema.Int, text: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5_000)), message: Schema.Int })
 const CaptureProposal = Schema.Struct({
   id: WorkId,
@@ -421,6 +434,7 @@ const CaptureProposal = Schema.Struct({
   state: Schema.Literal('open'),
   seen: Schema.String,
   dupe: Schema.NullOr(WorkId),
+  reason: Schema.NullOr(Schema.String),
 })
 const CaptureView = Schema.Struct({
   applied: Schema.Boolean,
@@ -476,7 +490,7 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from the owner's messages and annotations: one per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the asks file (`plans/work/asks.md` by default), skipping an ask the file already holds, and reports each written line. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from the owner's messages and annotations: one per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
     messages: Schema.Array(CaptureMessage).check(Schema.isMaxLength(2_000)),
@@ -484,10 +498,39 @@ export const workstreamAsksCapture = defineOperation({
     cursor: Schema.optionalKey(Schema.Int.annotate({ description: 'Only messages and annotations after this sequence are proposed.' })),
     apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the proposals into the asks file; without it, nothing changes.' })),
     path: Schema.optionalKey(
-      Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The work file to append to; default plans/work/asks.md under the first work root.' }),
+      Schema.String.check(Schema.isMinLength(1)).annotate({
+        description:
+          "The work file to append to, relative to the repository; default the captured asks file in the installation's data directory (plans/work/asks.md under the first work root when notrecode runs without one).",
+      }),
     ),
   }),
   output: CaptureView,
+  error: WorkstreamFailure,
+})
+
+export const workstreamAsksExport = defineOperation({
+  id: 'workstream.asks.export',
+  kind: 'mutation',
+  description:
+    "Move captured asks from the installation's data directory into a work file of the repository (`plans/work/asks.md` under the first work root by default), so they can be reviewed and committed with the plans. A preview writes nothing; with `apply: true` it appends each ask's lines to the work file and drops them from the captured file. It never commits. An ask the work files already hold stays captured and is reported as skipped. Runs only when the user asked.",
+  input: Schema.Struct({
+    root: Root,
+    ids: Schema.optionalKey(
+      Schema.Array(WorkId).check(Schema.isMinLength(1), Schema.isMaxLength(2_000)).annotate({ description: 'The captured asks to move; default every one.' }),
+    ),
+    path: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1)).annotate({
+        description: 'The work file to append to, relative to the repository; default plans/work/asks.md under the first work root.',
+      }),
+    ),
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the work file and drop the moved asks; without it, nothing changes.' })),
+  }),
+  output: Schema.Struct({
+    applied: Schema.Boolean,
+    path: Schema.String,
+    moved: Schema.Array(Schema.Struct({ id: WorkId, text: Schema.String, line: Schema.Int })),
+    skipped: Schema.Array(WorkId),
+  }),
   error: WorkstreamFailure,
 })
 
@@ -540,7 +583,7 @@ export const BoardRow = Schema.Struct({
   /** The indented prose under the checklist line, the item's description; absent when the line has none. */
   body: Schema.optionalKey(Schema.String),
   stage: BoardStage,
-  /** The stage in words with what it waits on (`Landed · needs your close`, `Built · #2 to land`): what a card or a CLI line prints. */
+  /** The stage in words with what it waits on (`In progress · needs your decision`, `Built · #2 to land`): what a card or a CLI line prints. */
   stageText: Schema.String,
   /** The stage in the context column's mark vocabulary: in progress runs, built waits on the landing, landed is done. */
   mark: Schema.Literals(['running', 'waiting', 'done', 'idle']),
@@ -551,10 +594,12 @@ export const BoardRow = Schema.Struct({
   threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.optionalKey(Schema.Int) })),
   /** The commits that name it: `at` is the commit's committer time in ms, null when this read did not see the commit. */
   commits: Schema.Array(Schema.Struct({ id: Schema.String, onTrunk: Schema.Boolean, at: Schema.NullOr(Schema.Int) })),
-  /** What the person owes it, apart from its stage: `close` a landed ask, `decide` an ask whose owner is the person. */
-  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literals(['decide', 'close']), since: Schema.NullOr(Schema.Int) })),
+  /** When its line was last written, in ms: the trunk commit that last changed it, else the captured file's write time; null when unknown. */
+  writtenAt: Schema.NullOr(Schema.Int),
+  /** What the person owes it, apart from its stage: `decide` an ask whose owner is the person and that has not landed. */
+  attention: Schema.NullOr(Schema.Struct({ action: Schema.Literal('decide') })),
   /** The one word a row names as the person's next move, what a channel prints as the next action. */
-  next: Schema.NullOr(Schema.Literals(['decide', 'close'])),
+  next: Schema.NullOr(Schema.Literal('decide')),
   /** The command that takes that move, for a channel that prints one; the TUI and the panel run the operation instead. */
   command: Schema.NullOr(Schema.String),
   /** An ask's questions, options, recommendation and decision; empty for a work item. */
@@ -902,6 +947,7 @@ export const operations = [
   workstreamThread,
   workstreamAsksGet,
   workstreamAsksCapture,
+  workstreamAsksExport,
   workstreamAsksStale,
   workstreamAsksList,
   workstreamAsksDecide,

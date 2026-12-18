@@ -8,6 +8,7 @@ import { Effect, Schema } from 'effect'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { codePath, linkTarget } from '@notrecode/web-plugin/markdown-blocks'
+import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
 import { pageSlots } from '@notrecode/web-plugin/page-sources'
 
@@ -187,6 +188,99 @@ describe('markdown on Effect UI', () => {
       s.expect(HtmlLocator.role('link', { name: 'the docs' })).toHaveAttribute('rel', 'noopener')
       s.expect(Locator.attr('href', 'src/web/main.ts')).toBeAbsent()
       s.expect(Locator.attr('data-file-path', 'src/web/main.ts')).toExist()
+    }),
+  )
+
+  // An address written bare, as agents mostly write one, was plain text.
+  it.effect('opens a bare http(s) address in a new tab, without the punctuation around it', () =>
+    Effect.gen(function* () {
+      const source =
+        'Up on http://localhost:4173/?a=1&b=2, see <https://x.dev/a>, (https://x.dev/Foo_(bar)), **https://x.dev/b** and `https://x.dev/c`. Link:https://x.dev/d.'
+      const s = yield* drawn(source)
+      for (const href of [
+        'http://localhost:4173/?a=1&b=2',
+        'https://x.dev/a',
+        'https://x.dev/Foo_(bar)',
+        'https://x.dev/b',
+        'https://x.dev/c',
+        'https://x.dev/d',
+      ]) {
+        s.expect(Locator.attr('href', href)).toHaveText(href)
+        s.expect(Locator.attr('href', href)).toHaveAttribute('target', '_blank')
+        s.expect(Locator.attr('href', href)).toHaveAttribute('rel', 'noopener')
+      }
+      s.expect(HtmlLocator.role('link')).toHaveCount(6)
+      s.expect(Locator.tag('p')).toHaveText(source.replaceAll(/[<>`]|\*\*/gu, ''))
+    }),
+  )
+
+  it.effect('draws no link inside a link, and none for an address that is not whole', () =>
+    Effect.gen(function* () {
+      const s = yield* drawn('[https://x.dev/label](https://x.dev/target) then https://... and `curl https://x.dev/e` and ftp://x.dev/f')
+      s.expect(HtmlLocator.role('link')).toHaveCount(1)
+      s.expect(HtmlLocator.role('link')).toHaveAttribute('href', 'https://x.dev/target')
+    }),
+  )
+
+  it.effect('opens an address with refs too: in a person’s message beside its mentions, while an image address stays its preview', () =>
+    Effect.gen(function* () {
+      const Message = Html.component({ name: 'Message', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) =>
+          h.p.children(
+            ...refNodes(h, source, {
+              token: token => [h.span.attr('data-token', token.value).children(token.value)],
+              image: (image, label) => [h.span.attr('data-image', image.uri).children(...label)],
+              mention: span => h.span.attr('data-mention', span.target).children(span.target),
+            }),
+          ),
+      })
+      const s = yield* HtmlScene.make(Message, { source: 'Read https://x.dev/a?q=1 with @thread:t1, https://x.dev/shot.png?w=2 and jj:mtkz.' })
+      s.expect(HtmlLocator.role('link')).toHaveCount(1)
+      s.expect(Locator.attr('href', 'https://x.dev/a?q=1')).toHaveText('https://x.dev/a?q=1')
+      s.expect(Locator.attr('data-mention', 't1')).toExist()
+      s.expect(Locator.attr('data-image', 'https://x.dev/shot.png?w=2')).toExist()
+      s.expect(Locator.attr('data-token', 'mtkz')).toExist()
+      const answer = yield* HtmlScene.make(RefProse, { source: 'Open https://x.dev/a or `https://x.dev/b`.' })
+      answer.expect(HtmlLocator.role('link')).toHaveCount(2)
+    }),
+  )
+
+  // Owner, 2026-12-18: `trg_ae18f58e` in a message was raw text; a prefixed id a plugin can resolve reads as its chip.
+  it.effect('offers a bare prefixed id (`trg_ae18f58e`) as an id token, and leaves one running into a word or inside a path as text', () =>
+    Effect.gen(function* () {
+      const Message = Html.component({ name: 'Message', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) =>
+          h.p.children(
+            ...refNodes(h, source, {
+              token: token => (token.scheme === 'id' ? [h.span.attr('data-token', token.value).children(token.value)] : null),
+              image: (_, label) => label,
+            }),
+          ),
+      })
+      const s = yield* HtmlScene.make(Message, { source: 'Trigger trg_ae18f58e fires (trg_0b6c6f9e), not trg_11111111z or a/trg_22222222.' })
+      s.expect(Locator.attr('data-token', 'trg_ae18f58e')).toHaveText('trg_ae18f58e')
+      s.expect(Locator.attr('data-token', 'trg_0b6c6f9e')).toExist()
+      s.expect(Locator.attr('data-token')).toHaveCount(2)
+    }),
+  )
+
+  it.effect('opens the addresses in a command’s output or its JSON, and keeps the text as written', () =>
+    Effect.gen(function* () {
+      const Output = Html.component({ name: 'Output', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
+        init: $ => $.set($.props.source),
+        update: {},
+        view: (h, source) => h.pre.children(...linkNodes(h, source)),
+      })
+      const source = JSON.stringify({ stdout: 'Local: http://localhost:5173/\nDocs: https://x.dev/a.' })
+      const s = yield* HtmlScene.make(Output, { source })
+      s.expect(HtmlLocator.role('link')).toHaveCount(2)
+      s.expect(Locator.attr('href', 'http://localhost:5173/')).toExist()
+      s.expect(Locator.attr('href', 'https://x.dev/a')).toExist()
+      s.expect(Locator.tag('pre')).toHaveText(source)
     }),
   )
 
@@ -388,6 +482,20 @@ describe('what a message names', () => {
     assert.strictEqual(InlineRefs.embedOf('page', 'notes.html'), null)
   })
 
+  it('places a bare picture name under the folder of the last absolute picture path before it', () => {
+    const text = 'Board: ![](/tmp/shots/1-board.png), ignore /etc/app/x.conf, then `2-board.png` and ![](3-board.png); also /work/b/4.png'
+    assert.deepStrictEqual(InlineRefs.placedMediaOf(text), [
+      { named: '/tmp/shots/1-board.png', path: '/tmp/shots/1-board.png' },
+      { named: '2-board.png', path: '/tmp/shots/2-board.png' },
+      { named: '3-board.png', path: '/tmp/shots/3-board.png' },
+      { named: '/work/b/4.png', path: '/work/b/4.png' },
+    ])
+    assert.deepStrictEqual(InlineRefs.placedMediaOf('Shots in ~/a/: ![](~/b/1.png) and 2.png'), [
+      { named: '~/b/1.png', path: '~/b/1.png' },
+      { named: '2.png', path: '~/b/2.png' },
+    ])
+  })
+
   it.effect('draws `![alt](path)` as the picture or video itself, in place, with no stray "!"', () =>
     Effect.gen(function* () {
       const Embeds = Html.component({ name: 'Embeds', props: Schema.Struct({ source: Schema.String }), model: Schema.String, message: Refs }).make({
@@ -426,7 +534,7 @@ describe('what a message names', () => {
         update: {},
         view: (h, source) =>
           h.p.children(
-            ...refNodes(source, {
+            ...refNodes(h, source, {
               ...refs,
               image: (image, label) => [h.span.attr('data-image', image.uri).children(...label)],
             }),
@@ -513,6 +621,21 @@ describe('a file path an answer links to', () => {
       s.expect(Locator.attr('data-opens', 'src/add.ts')).toHaveAttribute('data-line', '42')
       s.expect(Locator.text('docs/notes.md')).toExist()
       s.expect(Locator.attr('data-opens')).toHaveCount(1)
+    }),
+  )
+
+  // Owner, 2026-12-18: "give me the abs path… don't we have a way to open it into the file panel?" A path an answer
+  // writes as prose (not in backticks) opens like the code span's, when it is absolute: a relative one in prose reads
+  // as often as words (`and/or`, `e.g./i.e.`).
+  it.effect('draws an absolute file path written as prose through the path ref, and leaves relative ones and folders as text', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PathProse, {
+        source: 'Written to /srv/me/archive/plans/report.ts, see /tmp/a.ts:12. Not plans/b.ts, /srv/me nor /etc/notes.md.',
+      })
+      s.expect(Locator.attr('data-opens', '/srv/me/archive/plans/report.ts')).toHaveText('/srv/me/archive/plans/report.ts')
+      s.expect(Locator.attr('data-opens', '/tmp/a.ts')).toHaveText('/tmp/a.ts:12')
+      s.expect(Locator.attr('data-opens', '/tmp/a.ts')).toHaveAttribute('data-line', '12')
+      s.expect(Locator.attr('data-opens')).toHaveCount(2)
     }),
   )
 })

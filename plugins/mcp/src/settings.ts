@@ -17,7 +17,9 @@ export const McpConfig = Schema.Struct({
       'How MCP clients see the tools: `auto` (default) lists a core plus tools.search/describe/call past 40 tools or ~10k tokens; `flatClients` (default `claude-code`, `notrecode`) always get every tool.',
   }),
   http: Schema.optionalKey(Schema.Struct({ enabled: Schema.Boolean, path: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\/[\w/-]*$/))) })).annotate(
-    { description: 'The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`. Off by default.' },
+    {
+      description: 'The Streamable HTTP MCP endpoint on the server profile, authenticated by `server.tokens`; `notre mcp serve` forwards to it. On by default.',
+    },
   ),
 })
 export type McpConfig = typeof McpConfig.Type

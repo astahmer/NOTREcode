@@ -88,8 +88,9 @@ a digit, Enter), \`notre repl -r <id>\` opens a given one. Slash commands: /new 
 !<cmd> runs a shell command in the project; @path attaches a file. Ctrl-C interrupts a running turn; at the prompt,
 press it twice to leave (or Ctrl-D, /exit). History lives in $NOTRECODE_HOME/history. Nothing is lost on exit: threads
 and runs are durable, \`notre runs list\` shows a turn you left running.`,
-  env: `Inside an agent turn, every shell command gets NOTRE_THREAD_ID, NOTRE_RUN_ID, NOTRE_PROJECT, NOTRE_WORKSPACE, NOTRE_HOME and
-NOTRE_CLI, so a nested \`$NOTRE_CLI threads show\` targets the turn's thread without flags. Commands that take a thread or
+  env: `Inside an agent turn, every shell command gets NOTRE_THREAD_ID, NOTRE_AGENT_ID, NOTRE_RUN_ID, NOTRE_PROJECT, NOTRE_WORKSPACE,
+NOTRE_HOME and NOTRE_CLI, so a nested \`$NOTRE_CLI threads show\` targets the turn's thread without flags and acts as the turn's
+agent on your behalf (a message it sends is the agent's, not yours). Commands that take a thread or
 run id default to NOTRE_THREAD_ID / NOTRE_RUN_ID, and \`notre ops run\` fills a \`thread\` a query or \`fleet.run\` leaves out (never
 another mutation's); NOTRE_PROJECT is the project when NOTRECODE_PROJECT is unset.
 NOTRECODE_HOME and NOTRECODE_PROJECT override the installation home and project.`,

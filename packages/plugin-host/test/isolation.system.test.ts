@@ -205,6 +205,7 @@ layer(platform, { excludeTestServices: true, timeout: '20 seconds' })('isolated 
         assert.include(outcome.reason, 'not granted network access')
         assert.include(outcome.reason, `${missing} does not exist`)
         assert.include(outcome.reason, 'allowUnenforced', 'the reason carries the recovery hint')
+        assert.include(outcome.reason, 'notre plugins enable nowrap --grant trusted', 'the hint names the grant that loads a plugin without a sandbox')
       }),
     ),
   )

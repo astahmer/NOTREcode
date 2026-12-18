@@ -24,6 +24,7 @@ const exposureBase = definePlugin({
 
 const asks = [
   'workstream.asks.capture',
+  'workstream.asks.export',
   'workstream.asks.stale',
   'workstream.asks.get',
   'workstream.asks.close',

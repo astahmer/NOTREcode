@@ -552,7 +552,7 @@
         },
         {
           "kind": "system",
-          "file": "plugins/workspace/test/new-thread-start.system.test.ts",
+          "file": "plugins/workspace/test/new-thread-start-folder.system.test.ts",
           "test": "a plain chat's first file tool asks for a folder, and Pick a folder gives it one without starting over"
         },
         {

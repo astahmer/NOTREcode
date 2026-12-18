@@ -55,6 +55,7 @@ const startServe = (options: { readonly bundle: string; readonly home: string; r
       ChildProcess.make(globalThis.process.execPath, [options.bundle, 'serve'], {
         cwd: options.outside,
         env: {
+          NOTRECODE_TEST_OWNER_PID: globalThis.process.env['NOTRECODE_TEST_OWNER_PID'] ?? '',
           ...options.env,
           PATH: globalThis.process.env['PATH'] ?? '',
           HOME: options.home,
@@ -274,7 +275,7 @@ describe('web: the commenter role and Share', () => {
           assert.isAtLeast((yield* Effect.promise(() => bar.boundingBox()))?.height ?? 0, 44, 'the field is a 44 px target on a phone')
           // A guest cannot start a thread: no `+`, no New thread button, no blank New thread tab.
           assert.strictEqual(yield* count(lee, '[data-wb-new-tab]'), 0, 'no + on any tab strip')
-          assert.strictEqual(yield* count(lee, '#sidebar-new-thread, #main-new-thread, #drawer-new-thread'), 0, 'no New thread button')
+          assert.strictEqual(yield* count(lee, '#sidebar-new-thread, #main-new-thread, #phone-nav-new'), 0, 'no New thread button')
           assert.strictEqual(yield* count(lee, '[data-thread-panel=""]'), 0, 'no blank New thread tab')
           assert.strictEqual(yield* count(lee, '#new-thread, [data-project-new], [data-add-project]'), 0, 'no New thread or Add project in the thread list')
 
@@ -309,9 +310,9 @@ describe('web: the commenter role and Share', () => {
           yield* Effect.promise(() => sam.keyboard.press('Escape'))
           yield* Effect.promise(() => sheet.waitFor({ state: 'detached', timeout: 30_000 }))
           yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
-          // The phone header keeps the model mark beside the title and folds Share (the later pinned chip) into the thread's ⋯.
-          yield* Effect.promise(() => sam.locator('[data-thread-panel] header [aria-label="Thread actions"]').first().click())
-          yield* Effect.promise(() => sam.locator('[data-tab-menu-chips] [data-share="open"]').click())
+          // The phone header keeps Share beside the title: with the bottom bar it no longer carries the drawer's button, so
+          // the chip fits and stays out of the thread's ⋯.
+          yield* Effect.promise(() => sam.locator('[data-thread-panel] header [data-share="open"]').first().click())
           yield* Effect.promise(() => leeRow.waitFor({ state: 'visible', timeout: 30_000 }))
           const sheetBox = yield* Effect.promise(() => sheet.boundingBox())
           assert.closeTo(Math.round((sheetBox?.y ?? 0) + (sheetBox?.height ?? 0)), phone.height, 2, 'a phone draws Share as a bottom sheet')

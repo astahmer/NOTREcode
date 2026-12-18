@@ -51,6 +51,7 @@ Run each from the repo root and require exit 0:
    (a glob, a scan of every manifest, a build) is added to `plugins/project-checks/src/tree-guards.ts`.
 6. The diff has no `as unknown as`, no `@ts-`, no `.skip(`, no `TODO`, no decorative `oxlint-disable` without a reason.
 7. No red end-to-end test in the landed area, and no security boundary shipped with its e2e test parked as debt.
+8. Every ready line goes into one enqueue. Refusals come back together and get fixed in one pass, then one requeue. Never land fix by fix, never retry a refused gate unchanged, never wait for the queue to go idle: the land lock queues.
 
 ## 5. Release
 

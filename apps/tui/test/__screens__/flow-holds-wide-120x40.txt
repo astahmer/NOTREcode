@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ✗ failed  default  pair <lease>  ctx 1%                                           esc close · ↑↓ move · ⏎ Read
+ local  ✗ failed  default  pair <lease>                                                   esc close · ↑↓ move · ⏎ Read

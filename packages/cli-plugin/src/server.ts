@@ -1,5 +1,5 @@
 import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
-import { Context, type Effect } from 'effect'
+import { Context, type Effect, type Option, type Redacted } from 'effect'
 import type { CliFailure } from './errors.ts'
 
 /** Where a server call goes: this installation's own `notre serve`, or the address the CLI's server flags named. */
@@ -24,3 +24,26 @@ export interface ServerShape {
 }
 
 export class Server extends Context.Service<Server, ServerShape>()('notrecode/cli/Server') {}
+
+/** The address of this home's running `notre serve` and the owner token that reaches it. The token never reaches an output. */
+export interface ServeConnection {
+  readonly url: string
+  readonly token: Redacted.Redacted<string>
+}
+
+/**
+ * This home's running `notre serve`, as a command sees it before anything boots: a command whose work belongs to that
+ * server (`notre mcp serve` forwarding to it) asks here and boots nothing of its own when one answers. `None` when no
+ * serve recorded an address that still answers, or when its token sits in a store only a booted runtime reaches.
+ */
+export class LiveServe extends Context.Service<
+  LiveServe,
+  {
+    readonly connection: Effect.Effect<Option.Option<ServeConnection>>
+    /**
+     * Whether a live `notre serve` holds this home's lock, answering or not: a serve restarting hands its lock over
+     * before the new one answers, and a command that would boot a kernel beside it must wait for it instead.
+     */
+    readonly held: Effect.Effect<boolean>
+  }
+>()('notrecode/cli/LiveServe') {}

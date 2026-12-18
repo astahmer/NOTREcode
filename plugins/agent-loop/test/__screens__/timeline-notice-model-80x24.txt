@@ -21,4 +21,4 @@
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ✓ done  default · scripted/default  pair <lease>  ctx 1%    enter send
+ local  ✓ done  default · scripted/default  pair <lease>            enter send

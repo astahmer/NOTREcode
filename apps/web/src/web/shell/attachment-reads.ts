@@ -18,6 +18,7 @@ const views: AttachmentReads = {
   put: (client, input, options) => Effect.flatMap(artifacts(), contracts => client.invoke(contracts.artifactsPut, input, options)),
   reveal: (client, id) => Effect.flatMap(artifacts(), contracts => Effect.asVoid(client.invoke(contracts.artifactsReveal, { id }))),
   readImage: (client, input) => Effect.flatMap(fileTools(), contracts => client.invoke(contracts.fsReadImage, input)),
+  copyNamed: (client, input) => Effect.flatMap(artifacts(), contracts => client.invoke(contracts.artifactsCopyNamed, input)),
 }
 
 /** Writes the page's views for every view that reads them; called once by the shell at boot (`page-registry.ts`). */
