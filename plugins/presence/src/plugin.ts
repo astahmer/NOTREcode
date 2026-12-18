@@ -14,6 +14,7 @@ import {
   operations,
   presenceChanged,
   PresenceDenied,
+  presenceHere,
   PresenceInputInvalid,
   presenceLeave,
   presenceList,
@@ -30,9 +31,10 @@ import {
   type WatcherKind,
   type Whereabouts,
 } from './contracts.ts'
+import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
-import { rowAvatars, watchingChip } from './ui-metadata.ts'
+import { hereNow, rowAvatars, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -57,6 +59,11 @@ type ActiveRun = (typeof ActiveRuns.Type)[number]
 
 /** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
 const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
+
+/** The field of a `threads.get` answer the overview reads: the title a row of "Here now" names. */
+const decodeTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Schema.String }))
+/** Whether a thread may stand on the caller's rows, and its title when it may. */
+type RowsAnswer = { readonly allowed: boolean; readonly title: string | undefined }
 
 /**
  * The fields of a `runs.get` answer this plugin reads: the agent an agent turn runs as (`agent-loop`'s
@@ -179,6 +186,16 @@ const exposures = exposeTools({
       title: 'Whether you share where you are',
       cli: { capabilities: [] },
       render: { _tag: 'Text', lines: ['where you are: {where|yes:shared}{where|no:hidden}'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: presenceHere.id,
+      title: 'Who else is where now',
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [{ each: 'here', lines: ['{name} · {kind} · {title} · {place}'], empty: 'Nobody else is here now.' }],
+      },
     },
     {
       _tag: 'Internal',
@@ -738,41 +755,86 @@ const makePresence = (options: {
   const onRows = (thread: string) =>
     Effect.flatMap(Effect.service(Kernel), kernel =>
       kernel.invokeEncoded('threads.get', { thread }).pipe(
-        Effect.as(true),
-        Effect.catch(error => Effect.succeed(error._tag === 'ResolutionError' && error.kind === 'UnknownOperation')),
+        Effect.map((answer): RowsAnswer => ({ allowed: true, title: Option.getOrUndefined(Option.map(decodeTitle(answer), found => found.title)) })),
+        Effect.catch(error => Effect.succeed<RowsAnswer>({ allowed: error._tag === 'ResolutionError' && error.kind === 'UnknownOperation', title: undefined })),
       ),
     )
+
+  /**
+   * What each agent run on the rows is doing, in one `runs.list` of the active runs, asked only when a face names a run.
+   * No runs plugin, or runs the caller may not read, leave every activity unknown: presence never guesses.
+   */
+  const activities = (runIds: ReadonlyArray<string>) =>
+    runIds.length === 0 || !settings.includeRuns
+      ? Effect.succeed(new Map<string, Watcher['activity']>())
+      : Effect.flatMap(Effect.service(Kernel), kernel =>
+          kernel.invokeEncoded('runs.list', { states: activeStates, limit: overviewLeases }).pipe(
+            Effect.map(output => {
+              const wanted = new Set(runIds)
+              const runs = Option.getOrElse(decodeRuns(output), () => [])
+              return new Map(runs.filter(run => wanted.has(run.runId)).map(run => [run.runId, activityOf(run.state)] as const))
+            }),
+            Effect.catch(() => Effect.succeed(new Map<string, Watcher['activity']>())),
+          ),
+        )
 
   /**
    * Who else is on each thread, for the thread list's rows (M11): the fresh leases of every thread the caller can read,
    * one face per participant, the most recently seen first. Hiding where one is hides one from every row (the thread is
    * the place); the caller is left out, as the header leaves it out. Agents that heartbeat are named by their agent (D47).
    */
-  const overviewNow = Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis
-    const caller = (yield* CurrentInvocation).participant.id
-    const rows = yield* store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases })
-    const byThread = new Map<string, Map<string, LeaseRow>>()
-    for (const row of rows) {
-      if (row.participant === caller) continue
-      const people = byThread.get(row.thread) ?? new Map<string, LeaseRow>()
-      if (!people.has(row.participant)) people.set(row.participant, row)
-      byThread.set(row.thread, people)
-    }
-    const candidates = [...byThread.entries()].slice(0, overviewThreads)
-    const allowed = yield* Effect.forEach(candidates, ([thread]) => onRows(thread), { concurrency: 8 })
-    const shown = candidates
-      .filter((_, index) => allowed[index] === true)
-      .map(([thread, people]) => ({ thread, watching: people.size, rows: [...people.values()].slice(0, rowFaces) }))
-    const faces = shown.flatMap(entry => entry.rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })))
-    const named = new Map((yield* withNames(yield* withAgents(faces), [])).watchers.map(watcher => [watcher.participant, watcher] as const))
-    const faceOfRow = (row: LeaseRow): RowWatcher => {
-      const watcher = named.get(row.participant)
-      return { participant: row.participant, kind: row.kind, name: watcher?.name ?? row.name, agent: watcher?.agent ?? null }
-    }
+  const overviewOf = (faceCap: number) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const caller = (yield* CurrentInvocation).participant.id
+      const rows = yield* store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases })
+      const byThread = new Map<string, Map<string, LeaseRow>>()
+      for (const row of rows) {
+        if (row.participant === caller) continue
+        const people = byThread.get(row.thread) ?? new Map<string, LeaseRow>()
+        if (!people.has(row.participant)) people.set(row.participant, row)
+        byThread.set(row.thread, people)
+      }
+      const candidates = [...byThread.entries()].slice(0, overviewThreads)
+      const allowed = yield* Effect.forEach(candidates, ([thread]) => onRows(thread), { concurrency: 8 })
+      const shown = candidates.flatMap(([thread, people], index) => {
+        const read = allowed[index]
+        return read?.allowed === true ? [{ thread, title: read.title, watching: people.size, rows: [...people.values()].slice(0, faceCap) }] : []
+      })
+      const faces = shown.flatMap(entry => entry.rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })))
+      const named = new Map((yield* withNames(yield* withAgents(faces), [])).watchers.map(watcher => [watcher.participant, watcher] as const))
+      const states = yield* activities([...new Set(faces.flatMap(face => (face.kind === 'agent' && face.runId !== null ? [face.runId] : [])))])
+      const faceOfRow = (row: LeaseRow): RowWatcher => {
+        const watcher = named.get(row.participant)
+        const focus = row.focus_panel === null ? null : { panel: row.focus_panel, anchor: row.focus_anchor }
+        const activity = row.kind === 'agent' && row.run_id !== null ? (states.get(row.run_id) ?? null) : null
+        return {
+          participant: row.participant,
+          kind: row.kind,
+          name: watcher?.name ?? row.name,
+          agent: watcher?.agent ?? null,
+          focus,
+          runId: row.run_id,
+          activity,
+        }
+      }
 
-    return { threads: shown.map(entry => ({ thread: entry.thread, watching: entry.watching, watchers: entry.rows.map(faceOfRow) })) } satisfies PresenceOverview
-  })
+      return {
+        threads: shown.map(entry => ({
+          thread: entry.thread,
+          ...(entry.title === undefined ? {} : { title: entry.title }),
+          watching: entry.watching,
+          watchers: entry.rows.map(faceOfRow),
+        })),
+      } satisfies PresenceOverview
+    })
+  const overviewNow = overviewOf(rowFaces)
+
+  /**
+   * "Here now" for a terminal (M17): the overview's faces, every one of them rather than a row's three, as entries people
+   * first. A unary read of the same rules, so `notre presence here` and the sidebar section agree.
+   */
+  const here = () => Effect.map(overviewOf(overviewLeases), overview => ({ here: Here.hereOf(overview) }))
 
   /**
    * Re-read on every presence notice (a join, leave, move or visibility change anywhere), and every heartbeat interval
@@ -788,7 +850,7 @@ const makePresence = (options: {
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview }
+  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview, here }
 }
 
 /** Presence leases, the avatars in the thread header and on the thread list's rows, and the bus notices for live followers. */
@@ -804,7 +866,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
-      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars] })] : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars, hereNow] })] : []
 
       return [
         contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),
@@ -815,6 +877,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
         contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant) }),
         contribute(presenceOverview).impl({ name: 'sqlite', strength: 'default', run: () => presence.overview() }),
+        contribute(presenceHere).impl({ name: 'sqlite', strength: 'default', run: () => presence.here() }),
         whenLoaded(exposures),
         ...ui,
       ]

@@ -1,5 +1,6 @@
 export {
   presenceChanged,
+  presenceHere,
   presenceLeave,
   presenceList,
   presenceOverview,

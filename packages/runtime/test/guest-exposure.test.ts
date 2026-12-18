@@ -118,6 +118,13 @@ describe('@guest exposure', () => {
     for (const operation of ['threads.create', 'drafts.list', 'drafts.create', 'docklayout.set', 'threads.share']) assert.notInclude(guest, operation)
   })
 
+  // "Here now" (multiplayer M17): who else is where, across every thread the caller reads. A full client's read only; a
+  // guest's sidebar draws the section from `presence.overview`, which names its one thread and nothing else.
+  it('serves presence.here to a full client and never to a guest', () => {
+    assert.include(expand(['@default']), 'presence.here')
+    assert.notInclude(guest, 'presence.here')
+  })
+
   it('files the invites and shared-draft operations the invitation flow adds where their callers can reach them', () => {
     // A guest is never an inviter and never audits; only an owner token and a UI client reach these.
     assert.includeMembers([...expand(['@ui'])], ['invites.create', 'invites.list', 'invites.revoke'])

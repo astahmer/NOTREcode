@@ -257,12 +257,20 @@ export const RowWatcher = Schema.Struct({
   name: Schema.NullOr(Schema.String),
   /** The agent an `agent` watcher is (D47); null for people. */
   agent: Schema.NullOr(AgentFace),
+  /** Where it is in the thread, as its lease says ("Here now" words it); null when it publishes none. */
+  focus: Schema.optionalKey(Schema.NullOr(Focus)),
+  /** The agent run an `agent` lease names, which a follow takes as `run:<id>` (D46); null otherwise. */
+  runId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** What that run is doing now, when the reader may see it; null for people and unread runs. */
+  activity: Schema.optionalKey(Schema.NullOr(Schema.Literals(['running', 'waiting-approval']))),
 })
 export type RowWatcher = typeof RowWatcher.Type
 
 /** Who else is on one thread now, for its row in the thread list: at most `rowFaces` faces, and how many in all. */
 export const ThreadPresence = Schema.Struct({
   thread: Schema.String,
+  /** The thread's title as `threads.get` answers the caller; absent without a threads plugin. */
+  title: Schema.optionalKey(Schema.String),
   /** Distinct participants on the thread besides the caller; past the faces listed, the row reads "+N". */
   watching: Count,
   watchers: Schema.Array(RowWatcher),
@@ -287,6 +295,37 @@ export const presenceOverview = defineOperation({
   onGenerationChange: 'restart',
 })
 
+/** One person or agent in "Here now": who, on which thread, and where in it, in words. */
+export const HereEntry = Schema.Struct({
+  participant: Schema.String,
+  kind: WatcherKind,
+  /** The name to show: the profile's or the agent's, else the participant id. */
+  name: Schema.String,
+  agent: Schema.NullOr(AgentFace),
+  thread: Schema.String,
+  /** The thread's title; its id without a threads plugin. */
+  title: Schema.String,
+  /** `reading`, `replaying`, `running a tool`, `waiting for approval`, a panel's name: where it is, as a reader says it. */
+  place: Schema.String,
+  /** Who a follow takes: the participant, or `run:<id>` for an agent's run (D46). */
+  follow: Schema.String,
+})
+export type HereEntry = typeof HereEntry.Type
+
+export const HereNow = Schema.Struct({ here: Schema.Array(HereEntry) })
+export type HereNow = typeof HereNow.Type
+
+export const presenceHere = defineOperation({
+  id: 'presence.here',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Who else is where now (the sidebar\'s "Here now"): each person, then each agent, with a fresh lease on a thread the caller can read, the thread\'s title and where in it they are. Never the caller, never a thread the caller cannot read or this installation does not hold, and never a participant that hides where it is (`presence.setVisibility`). Read-only.',
+  input: Schema.Struct({}),
+  output: HereNow,
+  error: PresenceError,
+})
+
 export const operations = [
   presenceWatch,
   presenceList,
@@ -296,4 +335,5 @@ export const operations = [
   presenceVisibility,
   presenceWhereabouts,
   presenceOverview,
+  presenceHere,
 ]
