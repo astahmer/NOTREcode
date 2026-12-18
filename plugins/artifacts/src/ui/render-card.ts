@@ -2,14 +2,13 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { messagesList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { inlineError } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { artifactsGet } from '../contracts.ts'
 import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
@@ -23,14 +22,11 @@ import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
  * diagram draws through the `markdown.code:mermaid` slot, the diagrams plugin's local renderer, so the card fetches no
  * script from anywhere; with that plugin off the card shows the diagram's source.
  *
- * The slot hands the tool call as `threadId` + `callId` (`IslandParams`), so two cards read two calls.
+ * The slot hands the tool call's result as `output` (`IslandParams`), so two cards read two calls.
  */
 
 /** How much of a stored page the card reads: a page, not a download through the connection. */
 const maxChars = 200_000
-
-/** How far back the card looks for its tool call's result. */
-const searchedMessages = 200
 
 const CardKind = Schema.Literals(['html', 'mermaid'])
 type CardKind = typeof CardKind.Type
@@ -40,7 +36,7 @@ type RenderCard = typeof RenderCard.Type
 
 /** What `artifacts.put` answered in the tool result: the stored artifact's id, type and name. */
 const Stored = Schema.Struct({ id: Schema.String, mediaType: Schema.String, name: Schema.NullOr(Schema.String) })
-const decodeStored = Schema.decodeUnknownOption(Stored)
+const decodeStoredJson = Schema.decodeUnknownOption(Schema.fromJsonString(Stored))
 
 /** A page or a diagram, by its media type or its file name; null for anything this card does not draw. */
 const kindOf = (stored: typeof Stored.Type): CardKind | null => {
@@ -60,21 +56,22 @@ export const RenderCardMessage = UiSchema.TaggedEnum({
   RegistryChanged: { version: Schema.Int },
 })
 
-/** The artifact this card's tool call stored (`messages.list`), then its text (`artifacts.get`). */
+/**
+ * The artifact this card's tool call stored, from the result the slot hands it (`output`), then its text
+ * (`artifacts.get`). A call with no result yet draws nothing: when it lands, the slot draws the card again with `output`.
+ */
 export class LoadCard extends Command.Service<LoadCard>()('artifact-card/Load', { args: {}, success: RenderCardMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
       const params = yield* IslandParams
 
-      const thread = params['threadId'] ?? ''
-      const callId = params['callId'] ?? ''
+      const output = params['output'] ?? ''
+      // No thread read: a page holding a long thread mounts one card per stored page, and its tail was up to 4.5 MB each.
+      const stored = output === '' || params['isError'] === 'true' ? Option.none() : decodeStoredJson(output)
       return () =>
         Effect.gen(function* () {
-          const page = yield* client.invoke(messagesList, { thread, order: 'desc', limit: searchedMessages })
-          const result = page.messages.flatMap(message => message.parts).find(part => part._tag === 'ToolResult' && part.callId === callId && !part.isError)
-          const stored = result?._tag === 'ToolResult' ? decodeStored(result.output) : undefined
-          if (stored === undefined || stored._tag === 'None') return RenderCardMessage.Loaded({ card: null })
+          if (Option.isNone(stored)) return RenderCardMessage.Loaded({ card: null })
           const kind = kindOf(stored.value)
           if (kind === null) return RenderCardMessage.Loaded({ card: null })
           const read = yield* client.invoke(artifactsGet, { id: stored.value.id, include: 'text', maxChars })
