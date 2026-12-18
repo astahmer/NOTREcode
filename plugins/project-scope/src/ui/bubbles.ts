@@ -78,7 +78,7 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   /** The `+`'s picker added `path` (a known project or a folder just added to them): it joins the view, last. */
   AddedToView: { path: Schema.String },
   /** A bubble's context menu opened (`''`: it closed). */
-  OpenedMenu: { path: Schema.String },
+  OpenedMenu: { path: Schema.String, x: Schema.Number, y: Schema.Number },
   ClosedMenu: {},
   /** Remove from view, on the bubble whose menu is open: the view drops the project; the project and its threads stay. */
   RemovedFromView: { path: Schema.String },
@@ -164,6 +164,8 @@ const ProjectBubblesModel = Schema.Struct({
   dropAt: Schema.NullOr(Schema.Struct({ path: Schema.String, after: Schema.Boolean })),
   /** The bubble whose context menu is open; `''` none. */
   menuFor: Schema.String,
+  /** Where the pointer opened the menu (client px); `null` from the keyboard, which anchors it on the bubble. */
+  menuPoint: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
 })
 type ProjectBubblesModel = typeof ProjectBubblesModel.Type
 
@@ -329,6 +331,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       known: {},
       dropAt: null,
       menuFor: '',
+      menuPoint: null,
     }
     const started = $.set(model).run(LoadProjects.make(), written(model))
     return focus.thread === '' ? started : started.run(ResolveThread.make({ threadId: focus.thread }))
@@ -375,11 +378,15 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       if (view === null || viewProjects === null || viewProjects.includes(path)) return $.evolve({})
       return withViewProjects($, view, [...viewProjects, path]).run(LoadProjects.make())
     },
-    OpenedMenu: ($, { path }) => ($.model.viewProjects?.includes(path) === true ? $.evolve({ menuFor: path }) : $.evolve({ menuFor: '' })),
-    ClosedMenu: $ => $.evolve({ menuFor: '' }),
+    OpenedMenu: ($, { path, x, y }) =>
+      $.model.viewProjects?.includes(path) === true
+        ? // The context-menu key reports no pointer (0, 0): the menu then hangs off the bubble.
+          $.evolve({ menuFor: path, menuPoint: x === 0 && y === 0 ? null : { x, y } })
+        : $.evolve({ menuFor: '', menuPoint: null }),
+    ClosedMenu: $ => $.evolve({ menuFor: '', menuPoint: null }),
     RemovedFromView: ($, { path }) => {
       const { view, viewProjects } = $.model
-      const closed = $.evolve({ menuFor: '' })
+      const closed = $.evolve({ menuFor: '', menuPoint: null })
       if (view === null || viewProjects === null || !viewProjects.includes(path)) return closed
       const next = withViewProjects(
         closed,
@@ -487,7 +494,9 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         ? button
             .attr('aria-haspopup', 'menu')
             .attr('aria-expanded', String(model.menuFor === path))
-            .on('contextmenu', ProjectBubblesMessage.OpenedMenu({ path }), { preventDefault: true })
+            // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the bubble.
+            .attr('data-menu-point', model.menuFor === path && model.menuPoint !== null ? `${model.menuPoint.x},${model.menuPoint.y}` : undefined)
+            .on('contextmenu', ({ x, y }) => ProjectBubblesMessage.OpenedMenu({ path, x, y }), { preventDefault: true })
         : button
     })
     // The threads plugin's Add project picker, told to leave out what the view names and to add to the view instead.
@@ -519,6 +528,8 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         open: menuOpen,
         id: `project-menu-${placement}`,
         triggerId: menuOpen ? bubbleId(menuAt) : null,
+        // A right click opens it where the pointer is, as a desktop context menu does; the keyboard, on the bubble.
+        ...(model.menuPoint === null ? {} : { anchor: { x: model.menuPoint.x, y: model.menuPoint.y, width: 0, height: 0 } }),
         side: compact ? 'right' : 'bottom',
         align: 'start',
         sideOffset: 4,

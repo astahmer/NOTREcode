@@ -442,6 +442,20 @@ describe('the project bubbles', () => {
     }),
   )
 
+  // A right click opens the menu where the pointer is (a desktop context menu); the context-menu key, which reports no
+  // pointer, hangs it off the bubble.
+  it.effect('a right click anchors the menu at the pointer, the keyboard on the bubble', () =>
+    Effect.gen(function* () {
+      const s = yield* inView([web.path, app.path])
+      s.fire(bubble(app.path), 'contextmenu', { x: 120, y: 340 })
+      s.expect(bubble(app.path)).toHaveAttribute('data-menu-point', '120,340')
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.RequestedClose({}))
+      s.fire(bubble(app.path), 'contextmenu', { x: 0, y: 0 })
+      s.expect(bubble(app.path)).toHaveAttribute('aria-expanded', 'true')
+      assert.isUndefined(s.current.get(bubble(app.path)).attrs?.['data-menu-point'], 'no pointer: anchored on the bubble')
+    }),
+  )
+
   it.effect('removing the project the side views follow brings them back to All', () =>
     Effect.gen(function* () {
       const s = yield* inView([app.path, lib.path], { draft: app.path })
