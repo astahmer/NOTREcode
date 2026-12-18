@@ -14,13 +14,24 @@
 #   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)
 #
 # Everything the queue does lives in that TypeScript tool (the plugin README, "The landing queue CLI"); this file only
-# finds it. LANDQ_CONFIG names landq.conf (default: beside this script, written by tooling/land-queue/setup-lander.ts
-# --queue); its `checkout=` key, or LANDQ_CHECKOUT, is a main checkout with its dependencies installed. `run` execs node,
+# finds it. LANDQ_CONFIG names landq.conf (default: beside this script, else the main checkout's; written by
+# tooling/land-queue/setup-lander.ts --queue); its `checkout=` key, or LANDQ_CHECKOUT, is a main checkout with its dependencies installed. `run` execs node,
 # so the consumer lock names node's pid.
 set -uo pipefail
 self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")
 CONF=${LANDQ_CONFIG:-$(dirname "$self")/landq.conf}
-[ -f "$CONF" ] || { echo "landq: no $CONF: write it with node tooling/land-queue/setup-lander.ts --queue --config $CONF --checkout <main checkout> …" >&2; exit 78; }
+# A thread worktree has no landq.conf of its own: read the main checkout's (git's common dir, else jj's default workspace).
+main_conf() {
+  local dir rel common root
+  dir=$(dirname "$self") rel=tooling/land-queue/landq.conf
+  common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -f "${common%/.git}/$rel" ] && { echo "${common%/.git}/$rel"; return; }
+  root=$(cd "$dir" && jj workspace root --name default 2>/dev/null) && [ -f "$root/$rel" ] && echo "$root/$rel"
+}
+[ -n "${LANDQ_CONFIG:-}" ] || [ -f "$CONF" ] || CONF=$(main_conf) || CONF=$(dirname "$self")/landq.conf
+[ -f "$CONF" ] || {
+  echo "landq: no $CONF, nor one in the main checkout: from a thread, queue with the landing.enqueue tool (id: the 12-hex commit, bookmark); a lander writes landq.conf with node tooling/land-queue/setup-lander.ts --queue --config $CONF --checkout <main checkout> …" >&2
+  exit 78
+}
 checkout=${LANDQ_CHECKOUT:-}
 if [ -z "$checkout" ]; then
   line=$(grep -m1 '^checkout=' "$CONF") && eval "conf_$line" && checkout=${conf_checkout:-}
