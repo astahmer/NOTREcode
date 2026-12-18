@@ -111,18 +111,16 @@ describe('the view bar', () => {
     }),
   )
 
-  // B4, VP8: a dark bar in either scheme, from the preset's tokens: the inverse surface in light, the navigation tone in
-  // dark; the inactive tabs wear the ink that reads on it.
-  it.effect('is a dark bar in light and dark, its inactive tabs in the ink that reads on it', () =>
+  // B4, VP8: the bar wears the app's chrome tone in either scheme (owner, 2026-12-18: not black); the inactive tabs the
+  // muted ink.
+  it.effect('is the app’s chrome tone, its inactive tabs in the muted ink', () =>
     Effect.gen(function* () {
       const s = yield* mounted()
       s.subscription('views', watched(on('review')))
       const atoms = (locator: Locator.Locator) => (s.current.get(locator).attrs?.['class'] ?? '').split(' ')
-      assert.include(atoms(bar), css.class({ backgroundColor: 'bg-inverse' }), 'dark in light')
-      assert.include(atoms(bar), css.class({ _dark: { backgroundColor: 'bg-sidebar' } }), 'and the navigation tone in dark')
-      assert.notInclude(atoms(bar), css.class({ backgroundColor: 'bg-sidebar' }), 'never the light sidebar tone in light')
-      assert.include(atoms(tab('main')), css.class({ color: 'fg-inverse' }))
-      assert.include(atoms(tab('main')), css.class({ _dark: { color: 'fg-muted' } }))
+      assert.include(atoms(bar), css.class({ backgroundColor: 'bg-sidebar' }))
+      assert.notInclude(atoms(bar), css.class({ backgroundColor: 'bg-inverse' }), 'never the black inverse surface')
+      assert.include(atoms(tab('main')), css.class({ color: 'fg-muted' }))
     }),
   )
 

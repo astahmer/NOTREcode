@@ -172,15 +172,13 @@ export const SelectName = Mount.make('ViewRenameSelectAll', { args: {} }, (eleme
 const selectName = SelectName({}).pipe(Mount.map(() => Component.noop))
 
 const styles = {
-  // One 28 px dark bar over the whole page (B4, VP8), dark in either scheme: the inverse surface in light, the navigation
-  // tone in dark (the media viewer's rule). A phone keeps only the stripe (VP11).
+  // One 28 px bar over the whole page (B4, VP8) in the app's own chrome tone (owner, 2026-12-18: not a black bar), so the
+  // view's colour on the active tab and the stripe is the only colour there. A phone keeps only the stripe (VP11).
   bar: css.class({
     display: 'flex',
     flexDirection: 'column',
     flex: '0 0 auto',
-    backgroundColor: 'bg-inverse',
-    _dark: { backgroundColor: 'bg-sidebar' },
-    _osDark: { backgroundColor: 'bg-sidebar' },
+    backgroundColor: 'bg-sidebar',
   }),
   tabs: css.class({
     display: 'flex',
@@ -204,10 +202,7 @@ const styles = {
     borderTopLeftRadius: 'sm',
     borderTopRightRadius: 'sm',
     backgroundColor: 'transparent',
-    // On the dark bar: the inverse ink in light, the muted ink in dark.
-    color: 'fg-inverse',
-    _dark: { color: 'fg-muted' },
-    _osDark: { color: 'fg-muted' },
+    color: 'fg-muted',
     fontFamily: 'sans',
     fontSize: 'xs',
     whiteSpace: 'nowrap',
@@ -233,10 +228,8 @@ const styles = {
     borderWidth: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
-    color: 'fg-inverse',
+    color: 'fg-muted',
     opacity: 0.8,
-    _dark: { color: 'fg-muted' },
-    _osDark: { color: 'fg-muted' },
     fontSize: 'sm',
     cursor: 'pointer',
     _hover: { opacity: 1 },
