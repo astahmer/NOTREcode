@@ -46,7 +46,7 @@ describe('the presence row avatars', () => {
       // Nobody else is here: the row draws nothing at all.
       s.expect(avatars).toBeAbsent()
       s.subscription(overview, RowAvatarsMessage.Received({ presence: row([ada, coder]) }))
-      s.expect(tile('ada')).toHaveText('AL')
+      s.expect(tile('ada')).toHaveText('A')
       s.expect(tile('ada')).toHaveAttribute('data-shape', 'circle')
       s.expect(tile('run:r1')).toHaveAttribute('data-shape', 'square')
       s.expect(tile('run:r1')).toHaveText('N')

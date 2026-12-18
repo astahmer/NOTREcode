@@ -1,13 +1,13 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { Effect, Schema, Stream } from 'effect'
 import { RowWatcher, type ThreadPresence } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
+import { AvatarPictures } from './avatar-pictures.ts'
 import { overview } from './overview.ts'
 import { typingSentence, typistsOf } from './typing-words.ts'
 
@@ -36,8 +36,10 @@ export const TypingLineMessage = UiSchema.TaggedEnum({
   Configured: { threadId: Schema.String },
   /** Whether the slot is held and who types in the thread now. */
   Received: { seat: TypingSeat },
-  /** `participants.resolve` named the faces' colours (cobalt, green, ink). */
-  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** `participants.resolve` named the faces' colours (cobalt, green, ink) and their pictures' hashes. */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** A picture was read (`''`: it could not be). */
+  Pictured: { hash: Schema.String, url: Schema.String },
 })
 export type TypingLineMessage = typeof TypingLineMessage.Type
 
@@ -52,7 +54,7 @@ export class Configure extends Command.Service<Configure>()('presence-typing-lin
   )
 }
 
-/** The typists' colours; a profile with none, or a refused read, leaves the quiet grey. */
+/** The typists' colours and pictures; a profile with none, or a refused read, leaves the quiet grey. */
 export class ResolveColors extends Command.Service<ResolveColors>()('presence-typing-line/ResolveColors', {
   args: { ids: Schema.Array(Schema.String) },
   success: TypingLineMessage,
@@ -61,14 +63,21 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-ty
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(participantsResolve, { ids }).pipe(
-          Effect.match({
-            onSuccess: answer =>
-              TypingLineMessage.Colored({ colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])) }),
-            onFailure: () => TypingLineMessage.Colored({ colors: {} }),
-          }),
-        )
+      return ({ ids }) => AvatarPictures.resolve(client, ids).pipe(Effect.map(TypingLineMessage.Colored))
+    }),
+  )
+}
+
+/** One typist's picture, read once for the whole page (`avatar-pictures.ts`). */
+export class LoadPicture extends Command.Service<LoadPicture>()('presence-typing-line/LoadPicture', {
+  args: { hash: Schema.String },
+  success: TypingLineMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) => AvatarPictures.load(client, hash).pipe(Effect.map(url => TypingLineMessage.Pictured({ hash, url })))
     }),
   )
 }
@@ -128,12 +137,15 @@ const Model = Schema.Struct({
   seat: TypingSeat,
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** Each typist's picture hash, by participant, and each picture's URL by hash (`''` while it loads, or when it failed). */
+  avatars: Schema.Record(Schema.String, Schema.String),
+  pictures: Schema.Record(Schema.String, Schema.String),
 })
 
 const Def = Html.component({ name: 'PresenceTypingLine', model: Model, message: TypingLineMessage, events: IslandEvents })
 
 export const TypingLineNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', seat: { held: false, typing: null }, colors: {}, asked: [] }).run(Configure.make()),
+  init: $ => $.set({ threadId: '', seat: { held: false, typing: null }, colors: {}, asked: [], avatars: {}, pictures: {} }).run(Configure.make()),
   subscriptions: $ => ($.model.threadId === '' ? [] : [Subscription.make('presence-typing', $.model.threadId, watch)]),
   update: {
     Configured: ($, { threadId }) => $.evolve({ threadId }),
@@ -141,7 +153,13 @@ export const TypingLineNoDeps = Def.make({
       const colors = Avatar.unasked(seat.typing?.typists ?? [], $.model.asked)
       return $.evolve({ seat, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
-    Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
+    Colored: ($, { colors, avatars }) => {
+      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
+        ...next.hashes.map(hash => LoadPicture.make({ hash })),
+      )
+    },
+    Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
   },
   view: (h, model) => {
     const { held, typing } = model.seat
@@ -163,6 +181,7 @@ export const TypingLineNoDeps = Def.make({
                   .key(typist.participant)
                   .attr('data-typist', typist.participant)
                   .attr('data-color', model.colors[typist.participant] ?? '')
+                  .attr('data-photo', AvatarPictures.urlOf(model, typist) === '' ? undefined : 'on')
                   .class(
                     classes(
                       Avatar.styles.avatar,
@@ -171,8 +190,8 @@ export const TypingLineNoDeps = Def.make({
                       Avatar.fillOf(typist, model.colors[typist.participant]),
                     ),
                   )
-                  // A 16 px face holds one initial.
-                  .children(Avatar.initials(typist).slice(0, 1)),
+                  // A 16 px face holds one initial, under the picture when there is one.
+                  .children(Avatar.initialsAt(typist, 'mark'), ...Avatar.photo(h, typist, AvatarPictures.urlOf(model, typist), 'mark')),
               ),
             ),
           h.span.attr('data-part', 'typing-words').class(styles.words).children(typingSentence(typing.typists, typing.count)),
@@ -182,6 +201,6 @@ export const TypingLineNoDeps = Def.make({
 })
 
 /** The line on Effect UI: each composer reads its own thread (`local`). */
-export const TypingLine = TypingLineNoDeps.pipe(Component.provide([Configure.layer, ResolveColors.layer], { local: true }))
+export const TypingLine = TypingLineNoDeps.pipe(Component.provide([Configure.layer, ResolveColors.layer, LoadPicture.layer], { local: true }))
 
 export default { component: TypingLine, events: IslandEvents } satisfies IslandModule

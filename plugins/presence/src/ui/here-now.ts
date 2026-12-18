@@ -2,7 +2,6 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -17,6 +16,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { type HereEntry, PresenceOverview, presenceOverview } from '../contracts.ts'
 import { Here } from '../here.ts'
 import { Avatar } from './avatar.ts'
+import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
 
 /**
@@ -53,8 +53,10 @@ export const HereNowMessage = UiSchema.TaggedEnum({
   Placed: { header: Schema.Boolean },
   /** The page's overview changed. */
   Received: { overview: PresenceOverview },
-  /** `participants.resolve` named the faces' colours (cobalt, green, ink). */
-  Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** `participants.resolve` named the faces' colours (cobalt, green, ink) and their pictures' hashes (M20). */
+  Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
+  /** One picture was read (`''`: it could not be, the initials stay). */
+  Pictured: { hash: Schema.String, url: Schema.String },
   Toggled: {},
   /** "+N" was pressed (or "Show fewer"): every row, or the first `shownRows` again. */
   ToggledMore: {},
@@ -85,6 +87,9 @@ const Model = Schema.Struct({
   overview: Schema.NullOr(PresenceOverview),
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** Each face's picture hash, and each picture's URL by hash (`''` while it loads or once it failed). */
+  avatars: Schema.Record(Schema.String, Schema.String),
+  pictures: Schema.Record(Schema.String, Schema.String),
   collapsed: Schema.Boolean,
   narrow: Schema.Boolean,
   more: Schema.Boolean,
@@ -125,13 +130,21 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-he
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids }) =>
-        client.invoke(participantsResolve, { ids }).pipe(
-          Effect.match({
-            onSuccess: answer => HereNowMessage.Colored({ colors: Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.color])) }),
-            onFailure: () => HereNowMessage.Colored({ colors: {} }),
-          }),
-        )
+      return ({ ids }) => AvatarPictures.resolve(client, ids).pipe(Effect.map(HereNowMessage.Colored))
+    }),
+  )
+}
+
+/** One face's picture, read once for the whole page (`avatar-pictures.ts`). */
+export class LoadPicture extends Command.Service<LoadPicture>()('presence-here-now/LoadPicture', {
+  args: { hash: Schema.String },
+  success: HereNowMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) => AvatarPictures.load(client, hash).pipe(Effect.map(url => HereNowMessage.Pictured({ hash, url })))
     }),
   )
 }
@@ -330,8 +343,10 @@ const face = Def.fragment((h, model: Model, entry: Row, stacked: boolean) => {
   const glyph = entry.agent?.glyph ?? ''
   const agent = entry.kind === 'agent'
   const look = { participant: entry.participant, kind: entry.kind, name: entry.name, agent: entry.agent }
+  const url = AvatarPictures.urlOf(model, look)
   return h.span
     .attr('data-color', model.colors[entry.participant] ?? '')
+    .attr('data-photo', url === '' ? undefined : 'on')
     .attr('data-shape', agent ? 'square' : 'circle')
     .attr('aria-hidden', 'true')
     .class(
@@ -347,8 +362,9 @@ const face = Def.fragment((h, model: Model, entry: Row, stacked: boolean) => {
       isMask(glyph)
         ? h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.row)).attr('data-glyph', glyph)
         : entry.agent === null
-          ? Avatar.initials(look)
+          ? Avatar.initialsAt(look, 'row')
           : entry.agent.name.slice(0, 1).toUpperCase(),
+      ...Avatar.photo(h, look, url, 'row'),
     )
 })
 
@@ -557,6 +573,8 @@ export const HereNowNoDeps = Def.make({
       overview: null,
       colors: {},
       asked: [],
+      avatars: {},
+      pictures: {},
       collapsed: foldedStore.read(),
       narrow: false,
       more: false,
@@ -571,7 +589,13 @@ export const HereNowNoDeps = Def.make({
       const colors = unasked($.model, overview)
       return $.evolve({ overview, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
-    Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
+    Colored: ($, { colors, avatars }) => {
+      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
+        ...next.hashes.map(hash => LoadPicture.make({ hash })),
+      )
+    },
+    Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
     Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberHereNowFolded.make({ folded: !$.model.collapsed })),
     ToggledMore: $ => $.evolve({ more: !$.model.more }),
     ToggledAgents: $ => $.evolve({ agentsOpen: !$.model.agentsOpen }),
@@ -643,6 +667,6 @@ export const HereNowNoDeps = Def.make({
 })
 
 /** "Here now" on Effect UI: colours read through the page's client, the place from the island's params. */
-export const HereNow = HereNowNoDeps.pipe(Component.provide([ResolveColors.layer, Configure.layer], { local: true }))
+export const HereNow = HereNowNoDeps.pipe(Component.provide([ResolveColors.layer, Configure.layer, LoadPicture.layer], { local: true }))
 
 export default { component: HereNow, events: IslandEvents } satisfies IslandModule
