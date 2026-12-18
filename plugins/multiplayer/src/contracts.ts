@@ -192,8 +192,8 @@ export const multiplayerRevokeAll = defineOperation({
     scope: Schema.optionalKey(RevokeScope).annotate({
       description: '`mine` (default): what you shared. `everything`: what anyone shared; installation owner only.',
     }),
-    confirm: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'True revokes; omitted or false only lists what would be revoked. Pass --confirm after reading the list.',
+    confirm: Schema.optionalKey(Schema.Literal(true)).annotate({
+      description: 'True revokes; omitted only lists what would be revoked. On the CLI, --yes after reading the list.',
     }),
   }),
   output: RevokeAllResult,

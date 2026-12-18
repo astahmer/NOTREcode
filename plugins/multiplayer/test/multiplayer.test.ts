@@ -194,6 +194,8 @@ const fixtures = (world: World) => {
       profiles: [
         { participant: 'sam', name: 'Sam' },
         { participant: 'kim', name: 'Kim' },
+        // Nobody named root: participants.resolve falls back to the id.
+        { participant: 'root', name: 'root' },
       ],
     })),
     call('config.get', 'query', input => {
@@ -299,6 +301,8 @@ describe('multiplayer.exposure', () => {
         assert.deepInclude(invitation, { audience: 'Bea', expiresAt: later, lastOpenedAt: 60 })
         const tunnel = inventory.rows.find(row => row.kind === 'tunnel')
         assert.deepInclude(tunnel, { audience: 'The internet, at https://box.ts.net:8443', sharedBy: 'root' })
+        // A name that is only the id again is no name: the row says `root` once, never `root · root`.
+        assert.isNull(tunnel?.sharedByName)
         assert.deepStrictEqual(
           inventory.unavailable.map(entry => entry.source),
           ['rules'],

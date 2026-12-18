@@ -50,7 +50,7 @@ const forbiddenEverything = () =>
   failure(
     'forbidden',
     'only the installation owner can revoke what everyone shared',
-    'Revoke what you shared with `notre multiplayer revoke-all --scope mine --confirm`, or ask the installation owner.',
+    'Revoke what you shared with `notre multiplayer revoke-all --scope mine --yes`, or ask the installation owner.',
   )
 
 const forbiddenTunnel = () =>
@@ -396,11 +396,16 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           const people = [...new Set(rows.flatMap(row => [...(row.sharedBy === null ? [] : [row.sharedBy]), ...(row.kind === 'grant' ? [row.id] : [])]))]
           const profiles = people.length === 0 ? ({ _tag: 'Absent' } as const) : yield* read('participants.resolve', { ids: people }, decodeProfiles)
           const nameOf = new Map(profiles._tag === 'Read' ? profiles.value.profiles.map(profile => [profile.participant, profile.name] as const) : [])
+          // participants.resolve answers the id itself for someone with no name: that is no name, not a second copy of it.
+          const sharerName = (id: string) => {
+            const name = nameOf.get(id)
+            return name === undefined || name === id ? null : name
+          }
 
           return rows.map(row => ({
             ...row,
             title: row.thread === null ? null : (titleOf.get(row.thread) ?? null),
-            sharedByName: row.sharedBy === null ? null : (nameOf.get(row.sharedBy) ?? null),
+            sharedByName: row.sharedBy === null ? null : sharerName(row.sharedBy),
             audience: row.kind === 'grant' ? (nameOf.get(row.id) ?? row.id) : row.audience,
           }))
         })
@@ -655,7 +660,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
               _tag: 'Text',
               lines: [
                 { each: 'planned', empty: 'nothing to revoke', lines: ['{kind|pad:13}{title|default:-|pad:28}{audience}'] },
-                '{confirmed|no:preview only, nothing was revoked. Re-run with --confirm to revoke these.}',
+                '{confirmed|no:preview only, nothing was revoked. Re-run with --yes to revoke these.}',
                 { each: 'revoked', lines: [{ status: 'revoked {kind} {id}' }] },
                 { each: 'failed', lines: [{ status: 'failed {kind} {id}: {message}' }] },
               ],

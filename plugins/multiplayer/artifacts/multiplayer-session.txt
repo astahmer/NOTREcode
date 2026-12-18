@@ -1,0 +1,42 @@
+$ notre multiplayer … (one session: a thread, an invitation for Bea on a tailnet address, the status, Active exposure, the header line, Revoke all previewed then confirmed)
+$ notre threads new Release notes
+<thread>
+Release notes
+
+$ notre invites create <thread> --role commenter --target person --name Bea
+invite <invite> · commenter · person (up to 1 use(s))
+https://mates.tail1234.ts.net:7340/?thread=<thread>#login=<code>
+
+$ notre multiplayer
+public pages 0 · invitations 1 · guests 0 · people 0 · rules 0 · public URL 0
+public address: https://mates.tail1234.ts.net:7340
+share-links.publicPages         -  share-links is off
+share-links.defaultExpiryDays   -  share-links is off
+invites.ttlSeconds              -  invites
+invites.maxUses                 -  invites
+members.defaultVisibility       -  members
+members.defaultApprovals        -  members
+not checked: share-links: share-links is not loaded; enable it with `notre plugins enable share-links`
+not checked: rules: project rules are not available on this installation yet
+next: notre multiplayer exposure · notre multiplayer revoke-all
+
+$ notre multiplayer exposure
+kind        thread         shared by  audience  role       expires                   id
+invitation  Release notes  owner      Bea       commenter  <time>  <invite>
+1 shared · revoke one with `notre multiplayer revoke <kind> <id> --yes`
+
+$ notre multiplayer summary <thread>
+1 invitation
+Links open on https://mates.tail1234.ts.net:7340
+
+$ notre multiplayer revoke-all
+invitation   Release notes               Bea
+preview only, nothing was revoked. Re-run with --yes to revoke these.
+
+$ notre multiplayer revoke-all --yes
+invitation   Release notes               Bea
+revoked invitation <invite>
+
+$ notre multiplayer exposure
+nothing is shared
+next: share a thread from its Share button, or `notre invites create <thread>`
