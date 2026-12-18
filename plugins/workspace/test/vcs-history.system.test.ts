@@ -18,7 +18,7 @@ import {
   vcsUndo,
   type VcsRevision,
 } from '../src/vcs-contracts.ts'
-import { initGitRepo, initRepo, services, testGit, workspaceKernel } from './harness.ts'
+import { executable, initGitRepo, initRepo, services, testGit, workspaceKernel } from './harness.ts'
 
 /**
  * `vcs.log`, `vcs.show` and the History panel's writes against real repositories: a jj repository with a fork, a merge
@@ -493,6 +493,33 @@ describe('vcs history', () => {
           named.revisions.map(revision => revision.description),
           ['mid', 'base'],
         )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    "jj: the workspaces of one repository share one read of the trunk's titles",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const scratch = yield* fs.makeTempDirectoryScoped()
+        const calls = path.join(scratch, 'calls')
+        const wrapper = path.join(scratch, 'jj-wrapper')
+        yield* fs.writeFileString(wrapper, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\nexec "${yield* executable('jj')}" "$@"\n`)
+        yield* fs.chmod(wrapper, 0o755)
+        const second = `${root}-second`
+        yield* Effect.addFinalizer(() => fs.remove(second, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'second', '-r', 'main', second], { cwd: root })
+        const kernel = yield* workspaceKernel({ command: wrapper })
+
+        yield* kernel.invoke(vcsLog, { root })
+        yield* kernel.invoke(vcsLog, { root: second })
+
+        // Each workspace root kept its own copy of the same titles: on serve, 1.35 MB per workspace the panel opened.
+        const trunkReads = (yield* fs.readFileString(calls)).split('\n').filter(line => line.includes('~ root() -T description.first_line()'))
+        assert.lengthOf(trunkReads, 1)
       }).pipe(Effect.provide(services)),
     60_000,
   )

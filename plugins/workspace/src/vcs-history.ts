@@ -75,6 +75,9 @@ const jjLandedRevset = `(${jjFullRevset}) ~ (${jjWorkRevset})`
 /** Every revision the trunk holds: their first description lines name the work the land queue landed under new ids. */
 const jjTrunkHistoryRevset = `::${jjTrunk} ~ root()`
 
+/** Trunks whose descriptions stay cached: a few repositories open at once, each read again only when its trunk moves. */
+const trunkDescriptionsKept = 4
+
 /**
  * The most revisions the current view reads to fill `limit` once landed copies leave: three in four of a busy repository's
  * work tips can be copies, so the read grows by four until the view is full or this bound is reached.
@@ -461,15 +464,19 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
 
   const landedCopiesOf = makeLandedCopies(jj)
 
-  /** Each repository's trunk descriptions, under its trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. */
-  const trunkDescriptionsByRoot = new Map<string, { readonly heads: string; readonly descriptions: ReadonlySet<string> }>()
+  /**
+   * Trunk descriptions under the trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. Every
+   * workspace of a repository has the same heads, so they share one entry (keyed by root, serve held one 1.35 MB copy
+   * per workspace the panel opened). The oldest entry leaves past `trunkDescriptionsKept`: a moved trunk's old heads.
+   */
+  const trunkDescriptionsByHeads = new Map<string, ReadonlySet<string>>()
 
   /** The trunk's heads and every first description line it holds, read again only when a head moved. */
   const jjTrunkDescriptions = Effect.fn('vcs trunk descriptions jj')(function* (root: string) {
     const heads = lines(yield* jj.text(['log', '--no-graph', '-r', jjTrunk, '-T', 'commit_id ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true }))
     const key = heads.toSorted().join(' ')
-    const cached = trunkDescriptionsByRoot.get(root)
-    if (cached?.heads === key) return { heads: new Set(heads), descriptions: cached.descriptions }
+    const cached = trunkDescriptionsByHeads.get(key)
+    if (cached !== undefined) return { heads: new Set(heads), descriptions: cached }
 
     const output = yield* jj.text(['log', '--no-graph', '-r', jjTrunkHistoryRevset, '-T', 'description.first_line() ++ "\\n"'], {
       cwd: root,
@@ -477,7 +484,9 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
       maxOutputBytes: logOutputBytes,
     })
     const descriptions = new Set(lines(output).map(line => line.trim()))
-    trunkDescriptionsByRoot.set(root, { heads: key, descriptions })
+    trunkDescriptionsByHeads.set(key, descriptions)
+    const oldest = trunkDescriptionsByHeads.keys().next()
+    if (trunkDescriptionsByHeads.size > trunkDescriptionsKept && oldest.done !== true) trunkDescriptionsByHeads.delete(oldest.value)
 
     return { heads: new Set(heads), descriptions }
   })
