@@ -5,6 +5,7 @@ import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import type { Item } from '@notrecode/threads/timeline'
 import { Timeline } from '@notrecode/threads/web/timeline-component'
 import { type TimelineFacts, timelineChannels } from '@notrecode/threads/web/timeline-facts'
+import { ThreadAccess, type ThreadRights } from '@notrecode/threads/web/thread-rights'
 import { QuoteMarks } from '@notrecode/web-plugin/quote-marks'
 import { Effect } from 'effect'
 import { selectionLayer } from '../src/ui-metadata.ts'
@@ -115,9 +116,11 @@ describe('annotating any message', () => {
   )
 
   it('offers Annotate to whoever may comment or send, and never to a viewer', () => {
-    const draws = (reader: string) => slotWhenHolds({ when: selectionLayer.when, params: { threadId: 't1', reader } })
-    assert.isTrue(draws(''), 'a sender (or a server without members) annotates')
-    assert.isTrue(draws('comment'), 'a commenter, member, approver or owner annotates')
-    assert.isFalse(draws('view'), 'a viewer only reads')
+    // The rights `threads.access` names, read into the `reader` param the shell hands every thread region.
+    const draws = (rights: ThreadRights) => slotWhenHolds({ when: selectionLayer.when, params: { threadId: 't1', reader: ThreadAccess.readerOf(rights) } })
+    assert.isTrue(draws(['read', 'comment', 'queue', 'steer', 'approve']), 'a member, approver or owner annotates')
+    assert.isTrue(draws(['read', 'comment']), 'a commenter annotates')
+    assert.isTrue(draws(null), 'unknown rights (a server without members) draw it: the server decides')
+    assert.isFalse(draws(['read']), 'a viewer only reads')
   })
 })
