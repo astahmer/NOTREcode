@@ -126,7 +126,10 @@ describe('web: the thread list sections', () => {
 
           // The View menu: every preset with every thread's count, and Working narrows to the turn under way.
           yield* seeText(page, '#thread-filters', 'All · State')
-          yield* Effect.promise(() => page.locator('#thread-filters').click())
+          // Held like a hand's click: the menu opens on the press, and the release over the button must not close it.
+          yield* Effect.promise(() => page.locator('#thread-filters').click({ delay: 120 }))
+          // The kit keeps the outside-press layer off its active trigger: without that mark the release lands on the layer.
+          yield* Effect.promise(() => page.locator('#thread-filters[data-menu-active]').waitFor({ state: 'attached', timeout: 5_000 }))
           yield* seeText(page, '[data-list-option="filter:working"]', 'Working1')
           yield* seeText(page, '[data-list-option="filter:all"]', 'All threads4')
           yield* filtersPlaced(page)

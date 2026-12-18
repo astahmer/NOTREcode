@@ -3300,9 +3300,10 @@ const makeThreadList = (compact: boolean) =>
           view: (menu: RowMenuParts) =>
             h.div.class(styles.headControl).children(
               menu
-                .trigger({ element: h.button })
+                // The id goes on the element the kit reads it from: it is the trigger's key, which `triggerId` names, so
+                // the kit marks this button active and keeps it out of the menu's outside-click layer.
+                .trigger({ element: h.button.attr('id', 'thread-filters') })
                 .attr('type', 'button')
-                .attr('id', 'thread-filters')
                 .attr('data-filter', model.filter)
                 .attr('data-sort', model.sort)
                 .attr('data-group', model.group)
