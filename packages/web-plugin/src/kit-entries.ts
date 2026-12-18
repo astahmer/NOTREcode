@@ -1,4 +1,5 @@
 import { buttonKit } from './button-classes.kit.ts'
+import { cardTabsKit } from './card-tabs.kit.ts'
 import { checkboxKit } from './checkbox.kit.ts'
 import { choiceMarkKit } from './choice-mark.kit.ts'
 import { columnHandleKit } from './column-handle.kit.ts'
@@ -26,6 +27,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   buttonKit,
   headerChipKit,
   switchKit,
+  cardTabsKit,
   checkboxKit,
   choiceMarkKit,
   tabStripKit,

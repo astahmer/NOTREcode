@@ -21,6 +21,7 @@
     "./header-chip": "./src/header-chip.ts",
     "./hover-card": "./src/hover-card.ts",
     "./ref-card-chip": "./src/ref-card-chip.ts",
+    "./card-tabs": "./src/card-tabs.ts",
     "./hover-intent": "./src/hover-intent.ts",
     "./stack-card": "./src/stack-card.ts",
     "./text-shimmer": "./src/text-shimmer.ts",
