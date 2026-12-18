@@ -347,6 +347,10 @@ drop-stale-package-dirs
                        drop each directory under apps, packages or plugins that git tracks no file in; print STALE_PKGDIR with their names
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
+derived-commit <start epoch seconds>
+                       commit what the derived repair changed and print its note (`; derived …`)
+derived-rerun-files <gates dir>
+                       the files tests.new names, once each: the reds derived_fix reruns
 red-line <gate> <gates dir>
                        the one line a refusal names that red step by
 budget-slow <results.json> <max seconds> <gates dir> <test file>...

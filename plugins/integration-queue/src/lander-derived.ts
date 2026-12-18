@@ -33,4 +33,10 @@ export const LanderDerived = {
 
     return owned && red.some(step => step !== 'features')
   },
+  /** The files a derived repair reruns: each one a new red names (`<file> > <test>`), once. */
+  rerunFiles: (newTests: ReadonlyArray<string>) => [...new Set(newTests.map(id => id.split(' > ')[0] ?? '').filter(file => file !== ''))].toSorted(),
+  note: (input: { readonly files: number; readonly seconds: number }) =>
+    input.files === 0
+      ? `; derived checks re-ran in ${input.seconds}s, no file changed`
+      : `; derived ${input.files} file(s) regenerated and committed in ${input.seconds}s`,
 }

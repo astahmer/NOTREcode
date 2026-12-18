@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Clock, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { LanderBudget } from './lander-budget.ts'
 import { LanderChangeIds } from './lander-change-ids.ts'
 import { LanderDerived } from './lander-derived.ts'
@@ -261,6 +261,29 @@ const dropStalePackageDirs = Effect.fn('lander stale package dirs drop')(functio
   return stale
 })
 
+const derivedCommit = Effect.fn('lander derived commit')(function* (input: { readonly work: string; readonly start: number }) {
+  const elapsed = Clock.currentTimeMillis.pipe(Effect.map(now => Math.floor(now / 1000) - input.start))
+  if (Option.getOrElse(yield* LanderGit.git(input.work, ['status', '--porcelain']), () => '') === '')
+    return LanderDerived.note({ files: 0, seconds: yield* elapsed })
+  yield* LanderGit.gitOrFail({ work: input.work, args: ['add', '-A'] })
+  const files = (yield* LanderGit.gitOrFail({ work: input.work, args: ['diff', '--cached', '--name-only'] })).split('\n').filter(file => file !== '')
+  yield* LanderGit.gitOrFail({
+    work: input.work,
+    args: [
+      'commit',
+      '-q',
+      '-m',
+      'chore(derived): regenerate what the line left stale',
+      '-m',
+      'Derived files come from source. The landing batch regenerates them on the staged tree and commits the result, so a stale copy never refuses a line; the gate checks the committed tree again.',
+      '-m',
+      `Files: ${files.join(' ').slice(0, 300)}`,
+    ],
+  })
+
+  return LanderDerived.note({ files: files.length, seconds: yield* elapsed })
+})
+
 const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: { readonly work: string; readonly base: string; readonly tip: string }) {
   const lines = (text: string) => text.split('\n').filter(line => line !== '')
   const identity = (sha: string) => LanderGit.gitOrFail({ work: input.work, args: ['log', '-1', '--format=%an%x1f%ae%x1f%at%x1f%B', sha] })
@@ -515,6 +538,9 @@ const program = Effect.gen(function* () {
 
     return
   }
+  if (command === 'derived-commit') return yield* Console.log(yield* derivedCommit({ work: '.', start: Number(first) }))
+  if (command === 'derived-rerun-files')
+    return yield* printLines(LanderDerived.rerunFiles(yield* readLines(yield* gateFile({ gates: first, name: 'tests.new' }))))
   if (command === 'carry-change-ids') return yield* Console.log(yield* carryChangeIds({ work: '.', base: first, tip: second }))
   if (command === 'map-age-note') {
     const note = yield* mapAgeNote({ work: first, map: second, stale: Number(third) })
@@ -552,7 +578,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, drop-stale-package-dirs, derived-commit, derived-rerun-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

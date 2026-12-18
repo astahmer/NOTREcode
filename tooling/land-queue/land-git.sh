@@ -662,22 +662,14 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
   ( timeout 900 node --run regen >"$G/derived-regen.log" 2>&1
     timeout 600 node verification/src/scratch/main.ts map --fix >"$G/derived-map.log" 2>&1
     timeout 600 node --run fmt >"$G/derived-fmt.log" 2>&1 ) || true
-  if [ -n "$(git status --porcelain)" ]; then
-    git add -A
-    git commit -q -m "chore(derived): regenerate what the line left stale" \
-      -m "Derived files come from source. The landing batch regenerates them on the staged tree and commits the result, so a stale copy never refuses a line; the gate checks the committed tree again." \
-      -m "Files: $(git diff-tree --no-commit-id --name-only -r HEAD | tr '\n' ' ' | cut -c1-300)"
-    DERIVEDNOTE="; derived $(git diff-tree --no-commit-id --name-only -r HEAD | wc -l | tr -d ' ') file(s) regenerated and committed in $(($(date +%s) - t))s"
-  else
-    DERIVEDNOTE="; derived checks re-ran in $(($(date +%s) - t))s, no file changed"
-  fi
+  DERIVEDNOTE=$(lander derived-commit "$t")
   g fmt cached fmt-check node --run fmt:check
   g regen cached regen-check node --run regen -- --check
   g map node verification/src/scratch/main.ts map --check
   [ "$(cat "$G/features.rc" 2>/dev/null)" != 0 ] && g features node --run features:check
   # A test that only reads a generated file was red because the file was: rerun those files now that it is current.
   if [ "$(cat "$G/tests.rc" 2>/dev/null)" != 0 ] && [ -s "$G/tests.new" ]; then
-    local files; files=$(sed 's/ > .*//' "$G/tests.new" | sort -u | tr '\n' ' ')
+    local files; files=$(lander derived-rerun-files "$G" | tr '\n' ' ')
     timeout 1800 pnpm exec vitest run --maxWorkers=1 $files >"$G/tests-derived.log" 2>&1
     echo $? >"$G/tests.rc"
     failing_ids "$G/tests-derived.log" >"$G/tests.failing"
