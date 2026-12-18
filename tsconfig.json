@@ -32,6 +32,7 @@
     "tooling/burst",
     "tooling/codemods",
     "tooling/composition",
+    "tooling/council",
     "tooling/fleet-lead",
     "tooling/gate-cache",
     "tooling/land-queue",
