@@ -13,8 +13,6 @@
     "./cli/activity": "./src/cli/activity.ts"
   },
   "dependencies": {
-    "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/plugin-host": "workspace:*",

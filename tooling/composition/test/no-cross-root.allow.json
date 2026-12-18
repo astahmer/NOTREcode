@@ -113,7 +113,6 @@
     "packages/web-plugin/test/page-seams.test.ts → ../../../tooling/ui-scenes/kernel.ts",
     "packages/web-testing/src/scene.ts → ../../../tooling/ui-scenes/contracts.ts",
     "packages/web-testing/src/scene.ts → ../../../tooling/ui-scenes/kernel.ts",
-    "plugins/activity/ui/scenes.ts → ../../../tooling/ui-scenes/contracts.ts",
     "plugins/agent-browser/ui/scenes.ts → ../../../tooling/ui-scenes/contracts.ts",
     "plugins/agent-loop/test/timeline-scenes.test.ts → ../../../tooling/ui-scenes/discovery.ts",
     "plugins/agent-loop/ui/scenes.ts → ../../../tooling/ui-scenes/contracts.ts",
