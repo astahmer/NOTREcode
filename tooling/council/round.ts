@@ -11,6 +11,8 @@ const Seat = Schema.Struct({
   name: Schema.String,
   /** The provider family (claude, codex, opencode, mistral…): two accounts of one provider are one voice. */
   provider: Schema.String,
+  /** The exact model the seat ran, kept with an archived round so a later reader knows which voice said what. */
+  model: Schema.optionalKey(Schema.String),
   /** The pictures this seat was given, relative to the round folder. Required for a visual round. */
   images: Schema.Array(Schema.String),
   /** The seat's verbatim answer, relative to the round folder. */

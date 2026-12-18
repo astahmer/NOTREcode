@@ -73,6 +73,11 @@ The owner may name other seats or efforts; his choice wins.
    `/tmp` (`council:check` refuses a round there): they are what the next round re-reads. Seats run from an empty
    folder outside the repository. Only the decision lands, as a `plans/` row or in the owning README; `docs/research`
    is refused.
+7. Before paying for a council, run `node --run council:check -- recall <words…>`: an earlier council may have answered.
+   After the round, list its `findings` (`id`, `text`, the `seats` that raised it, `fate`) in `round.json` and keep it with
+   `council:check -- record <council> <folder>`, which copies it under the private home (`~/.notrecode/councils`), refused
+   rounds included. When a finding lands or is dropped, `resolve <council> <finding> <fate> [revision]`. `stats` counts
+   each seat's rounds, failures, round-1 median and unique findings; rank seats only past ~30 resolved findings each.
 
 ## Seat biases
 
