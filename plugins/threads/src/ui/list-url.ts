@@ -223,6 +223,12 @@ export class ListViews {
     return recent
   }
 
+  /** `views` with `view` put back at `index` (its Undo), unless its scope is kept again already or the list is full. */
+  static restored(views: ReadonlyArray<SavedView>, view: SavedView, index: number): ReadonlyArray<SavedView> {
+    if (views.some(each => ListViews.same(each, view)) || ListViews.full(views)) return views
+    return [...views.slice(0, index), view, ...views.slice(index)]
+  }
+
   /** `views` without the one that lists `scope`. */
   static removed(views: ReadonlyArray<SavedView>, scope: ListScopeFields): ReadonlyArray<SavedView> {
     return views.filter(view => !ListViews.same(view, scope))

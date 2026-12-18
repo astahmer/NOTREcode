@@ -675,8 +675,17 @@ describe('the thread list saved views', () => {
       s.expect(Locator.attr('data-list-option', 'saved:remove')).toBeAbsent()
       s.expect(Locator.attr('data-list-option', 'viewmore:0')).toHaveAttribute('aria-label', 'Actions for Unread · By title')
       viewAction(s, 0, 'remove')
-      s.expectExact(RememberListViews.make({ views: [] })).resolve(RememberListViews, Component.noop)
+      s.expectHas(RememberListViews.make({ views: [] })).resolve(RememberListViews, Component.noop)
       s.expect(Locator.attr('data-list-option', 'saved:0')).toBeAbsent()
+      // One press removes it, and the toast's Undo puts it back where it was.
+      s.expect(Locator.attr('id', 'toast')).toHaveText(/Removed the view “Unread · By title”/u)
+      // An older toast's timer ending leaves this one; its own five seconds have not run yet.
+      s.expectHas(ExpireToast.make({ id: 1 })).resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 0 }))
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([]))
+      s.click(Locator.attr('id', 'toast-undo'))
+      s.expectExact(RememberListViews.make({ views: saved })).resolve(RememberListViews, Component.noop)
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Unread · By title')
+      s.expect(Locator.attr('id', 'toast')).toBeAbsent()
     }),
   )
 

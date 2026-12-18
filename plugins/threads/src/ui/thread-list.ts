@@ -402,6 +402,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SavedCurrentView: {},
   /** A saved view removed from its row's `⋯`. */
   RemovedView: { index: Schema.Number },
+  /** The toast's Undo after a saved view was removed: the view back in its place. */
+  UndoRemovedView: {},
   /** A saved view's row turned into its name field from the row's `⋯`. */
   BeganViewRename: { index: Schema.Number },
   TypedViewName: { value: Schema.String },
@@ -2542,7 +2544,15 @@ const ThreadListDef = Html.component({
     /** The row menu's open submenu, `''` when none. */
     submenu: Schema.Literals(['', 'snooze', 'more']),
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
-    toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, unarchive: Schema.optionalKey(Schema.String) })),
+    toast: Schema.NullOr(
+      Schema.Struct({
+        id: Schema.Int,
+        message: Schema.String,
+        unarchive: Schema.optionalKey(Schema.String),
+        /** A removed saved view and its place, which the toast's Undo puts back. */
+        restoreView: Schema.optionalKey(Schema.Struct({ view: SavedView, index: Schema.Int })),
+      }),
+    ),
     toastSeq: Schema.Int,
     collapsed: Schema.Array(Schema.String),
     activeThreadId: Schema.String,
@@ -2568,7 +2578,10 @@ const ThreadListDef = Html.component({
 })
 
 /** The toast a command raises, with the next id so an old timer never dismisses a newer toast. */
-const startToast = (toastSeq: number, toast: { readonly message: string; readonly unarchive?: string }) => {
+const startToast = (
+  toastSeq: number,
+  toast: { readonly message: string; readonly unarchive?: string; readonly restoreView?: { readonly view: SavedView; readonly index: number } },
+) => {
   const id = toastSeq + 1
   return { toast: { id, ...toast }, toastSeq: id }
 }
@@ -2979,7 +2992,18 @@ const makeThreadList = (compact: boolean) =>
         const view = $.model.views[index]
         // From the views kept now, by scope: another tab may have saved or removed one since, moving the index.
         const views = view === undefined ? kept : ListViews.removed(kept, view)
-        return views.length === kept.length ? $.evolve({ views, viewSubmenu: '' }) : $.evolve({ views, viewSubmenu: '' }).run(RememberListViews.make({ views }))
+        if (view === undefined || views.length === kept.length) return $.evolve({ views, viewSubmenu: '' })
+        // One press takes it, with no question: the toast's Undo puts it back where it was (owner, 2026-12-18).
+        const at = kept.findIndex(each => ListViews.same(each, view))
+        const toasted = startToast($.model.toastSeq, { message: `Removed the view “${view.name}”`, restoreView: { view: kept[at] ?? view, index: at } })
+        return $.evolve({ views, viewSubmenu: '', ...toasted }).run(RememberListViews.make({ views }), ExpireToast.make({ id: toasted.toast.id }))
+      },
+      UndoRemovedView: $ => {
+        const restore = $.model.toast?.restoreView
+        if (restore === undefined) return $.evolve({})
+        const kept = ListViews.read()
+        const views = ListViews.restored(kept, restore.view, restore.index)
+        return views.length === kept.length ? $.evolve({ views, toast: null }) : $.evolve({ views, toast: null }).run(RememberListViews.make({ views }))
       },
       BeganViewRename: ($, { index }) => {
         // Any view, not only the one drawn: renaming never applies it.
@@ -5336,15 +5360,19 @@ const makeThreadList = (compact: boolean) =>
             .attr('aria-atomic', 'true')
             .children(
               h.span.class(styles.toastMessage).children(toast.message),
-              toast.unarchive === undefined
-                ? Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedToast() })
-                    .attr('id', 'toast-dismiss')
-                    .class(buttonClasses.ghostSm)
-                    .children('Dismiss')
-                : Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.UndoArchive({ threadId: toast.unarchive }) })
+              (() => {
+                const undo = (message: ThreadListMessage) =>
+                  Button(h, { props: { type: 'button' }, onPress: message })
                     .attr('id', 'toast-undo')
                     .class(buttonClasses.ghostSm)
-                    .children('Undo'),
+                    .children('Undo')
+                if (toast.unarchive !== undefined) return undo(ThreadListMessage.UndoArchive({ threadId: toast.unarchive }))
+                if (toast.restoreView !== undefined) return undo(ThreadListMessage.UndoRemovedView())
+                return Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedToast() })
+                  .attr('id', 'toast-dismiss')
+                  .class(buttonClasses.ghostSm)
+                  .children('Dismiss')
+              })(),
             ),
         ]
       }
