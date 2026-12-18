@@ -870,6 +870,18 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Land-reaches-serve end-to-end check as a landing gate | DEFERRED | Too slow for a gate; it runs as a periodic check (L8).                                                                                    |
 | `obvious:check` lint for bare ids in FEEDBACK NEEDED  | DEFERRED | The text is an agent's reply, which no check reads today.                                                                                 |
 
+## Rich references (2026-12-18)
+
+| Item                                                               | Status   | Why                                                                                                       |
+| ------------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------------------------------- |
+| Resolve a message's refs once when it is saved, not on each render | DEFERRED | Each chip reads its own operation today; a stored resolution needs a message schema change.               |
+| Tell the agent which refs it wrote resolved to nothing             | DEFERRED | Needs a post-turn check that reads the rendered refs; no seam reads them server-side yet.                 |
+| Show a `jj:` chip whose change was rewritten since the message     | DEFERRED | `vcs.show` answers the current commit; an "edited since" mark needs the commit id recorded at write time. |
+| Backlinks: where an ask, landing or trigger was mentioned          | DEFERRED | Needs an index of refs across threads.                                                                    |
+| Typed `ref` fields in tool results instead of ids in prose         | DEFERRED | Touches every tool's output schema.                                                                       |
+| Thread chips for 4-character ids (`thread:67cd`)                   | DEFERRED | Four hex characters collide across a busy installation; agents are told to write 8.                       |
+| Tap pins the hover card on a phone                                 | DEFERRED | `PreviewCard` opens on hover and focus; a tap opens the panel.                                            |
+
 ## Kernel
 
 | Item                                                                       | Status   | Why                                                                                                                                                                              | Source                        | Date       |
