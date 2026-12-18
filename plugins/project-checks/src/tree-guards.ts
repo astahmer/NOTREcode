@@ -68,6 +68,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/threads/test/ui-watch-tail.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
+  // Seven status-bar chips copied one 20 px segment before the kit had one (2026-12-18).
+  'plugins/ui-kit/test/kit-reuse.test.ts',
   'tooling/agents-md/test/*.test.ts',
   // The frozen barrels of notrecode/no-barrel still offend, each with its reason (2026-12-13, fan-in).
   'tooling/antislop/test/no-barrel.test.ts',

@@ -69,6 +69,10 @@ Read first, do not repeat here:
     screen space, and only touch world attributes when their look changes, not on every pan frame.
 12. Control radius: chips and controls use the `sm`/`md` radius token (`var(--notre-radius-md)`), never a full round
     (`999px`, `50%`) unless the shape is a true circle or dot (`apps/web/test/control-radius.test.ts`).
+13. Kit first: before writing a chip, row, picker, empty state, hover card or popover, look it up in the kit
+    (`kit.catalog`, `packages/web-plugin/src/*.kit.ts`): a status-bar segment is `statusChip`, a panel's nothing-to-show
+    is `PanelParts.empty`. A shape you are about to copy from another plugin goes into `@notrecode/web-plugin` with its
+    `<component>.kit.ts` entry in the same change, then both sites import it (`plugins/ui-kit/test/kit-reuse.test.ts`).
 
 ## 4. Register
 
