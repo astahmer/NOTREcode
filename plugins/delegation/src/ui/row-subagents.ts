@@ -14,7 +14,8 @@ import { threadChanges } from './thread-changes.ts'
 
 /**
  * A working thread's subagents under its row in the thread list (`thread.row.children`), as dshfiles lists them under an
- * active thread (owner 2026-12-11): one line each, a running dot, the name, the model's mark and name, newest first. The
+ * active thread (owner 2026-12-11): one line each, newest first, laid out as the design's compact child row (owner
+ * 2026-12-18): a running dot, the name, the model's mark and name, and its age as the thread rows give theirs. The
  * head of the row's opened Subagents list (owner 2026-12-17): the list draws it only while its chevron is open, and pages
  * the settled ones after it, so this island keeps to the running ones and has no pager of its own. A delegated child opens
  * its own thread; a CLI subagent (Claude Code's own `Agent` call) opens the parent thread, where its call is a row.
@@ -61,7 +62,8 @@ const watchThread = (threadId: string) => threadChanges(threadId).pipe(Stream.ma
 
 /** A subagent no run journals and no message of the thread announces still settles within this. */
 const polls = Stream.tick('30 seconds').pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
-const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Tick({ now }))))
+/** The age reads in minutes: a tick every 10 s turns `now` into `1m` on time without drawing each second. */
+const ticks = Stream.tick('10 seconds').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Tick({ now }))))
 
 /** Newest first: the subagent a person just started sits at the top. */
 const ordered = (rows: ReadonlyArray<TurnChild>) => rows.toSorted((a, b) => b.startedAt - a.startedAt)
@@ -70,7 +72,7 @@ const styles = {
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingLeft: 4, listStyle: 'none' }),
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: '14px minmax(0, 1fr)',
+    gridTemplateColumns: '14px minmax(0, 1fr) auto auto',
     columnGap: 1,
     alignItems: 'center',
     width: '100%',
@@ -89,17 +91,14 @@ const styles = {
   }),
   // A still accent dot while the subagent runs (owner 2026-12-16: no spinner anywhere).
   running: css.class({
-    gridRow: 'span 2',
-    alignSelf: 'start',
     justifySelf: 'center',
-    marginTop: 0.5,
     width: '7px',
     height: '7px',
     borderRadius: 'full',
     backgroundColor: 'accent',
   }),
-  model: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
-  time: css.class({ flex: 'none', marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }),
+  model: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, maxWidth: '120px', color: 'fg-subtle', fontSize: 'xs' }),
+  age: css.class({ minWidth: '26px', color: 'fg-muted', fontSize: 'xs', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
 }
 
 const Model = Schema.Struct({
@@ -108,7 +107,7 @@ const Model = Schema.Struct({
   working: Schema.Boolean,
   rows: Schema.Array(TurnChild),
   error: Schema.String,
-  /** The clock a running row's duration counts to, ticking each second while one runs. */
+  /** The clock a running row's age counts to, ticking while one runs. */
   now: Schema.Number,
 })
 
@@ -123,6 +122,9 @@ const tipOf = (row: TurnChild) =>
   ]
     .filter(Boolean)
     .join('\n')
+
+/** Its age as a thread row gives one: `now`, then `1m`, `12m`, `3h`. */
+const age = (row: TurnChild, now: number) => TextKit.age({ now, at: row.startedAt, style: 'row' })
 
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
@@ -167,19 +169,25 @@ export const RowSubagentsNoDeps = Def.make({
                 .attr('data-tip', tipOf(row))
                 .attr(
                   'aria-label',
-                  `${row.name}, ${row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, ${SubagentLabels.elapsed(row, model.now)}: open it in a tab`,
+                  `${row.name}, ${row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, started ${age(row, model.now)}: open it in a tab`,
                 )
                 .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
                 .children(
                   h.span.class(styles.running).attr('aria-hidden', 'true'),
                   h.span.class(truncate).children(row.name),
+                  row.model === null
+                    ? h.span.attr('aria-hidden', 'true')
+                    : h.span
+                        .class(styles.model)
+                        .children(
+                          providerIcon(h, { agent: '', provider: '', model: row.model }),
+                          h.span.class(truncate).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
+                        ),
                   h.span
-                    .class(styles.model)
-                    .children(
-                      row.model !== null && providerIcon(h, { agent: '', provider: '', model: row.model }),
-                      row.model !== null && h.span.class(truncate).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
-                      h.span.class(styles.time).attr('data-part', 'duration').children(SubagentLabels.elapsed(row, model.now)),
-                    ),
+                    .class(styles.age)
+                    .attr('data-part', 'age')
+                    .attr('data-tip', TextKit.timestamp({ at: row.startedAt }))
+                    .children(age(row, model.now)),
                 ),
             ),
           ),
