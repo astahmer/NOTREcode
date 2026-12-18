@@ -5,6 +5,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema } from 'effect'
 import { forkStatus } from '../contracts.ts'
+import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
  * The status bar's `Upstream · N` (owner round 26), the fork variant of the `Update · N` chip: drawn only while a sync is
@@ -34,36 +35,8 @@ export class LoadDue extends Command.Service<LoadDue>()('fork-chip/Load', { args
 }
 
 const styles = {
-  // The update chip's quiet status segment: 20 px, a hover fill only; the status row gives a finger its 44 px target.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
   // lucide `git-fork`, filled by the text colour.
   icon: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    width: '12px',
-    height: '12px',
-    backgroundColor: 'currentColor',
-    maskRepeat: 'no-repeat',
-    maskPosition: 'center',
-    maskSize: 'contain',
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='18' r='3'/%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Ccircle cx='18' cy='6' r='3'/%3E%3Cpath d='M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9'/%3E%3Cpath d='M12 12v3'/%3E%3C/svg%3E")`,
   }),
 }
@@ -89,9 +62,9 @@ export const ForkChipNoDeps = ForkChipDef.make({
           .attr('aria-label', `Sync the fork: ${model.why}`)
           .attr('data-tip', model.why)
           .attr('data-tip-side', 'top')
-          .class(styles.chip)
+          .class(statusChip.chip)
           .on('click', ForkChipMessage.Clicked())
-          .children(h.span.class(styles.icon).attr('aria-hidden', 'true'), `Upstream · ${model.behind}`),
+          .children(h.span.class(statusChip.icon, styles.icon).attr('aria-hidden', 'true'), `Upstream · ${model.behind}`),
 })
 
 export const ForkChip = ForkChipNoDeps.pipe(Component.provide([LoadDue.layer]))

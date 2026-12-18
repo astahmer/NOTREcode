@@ -16,12 +16,14 @@ import { providerIconKit } from './provider-icon.kit.ts'
 import { qrKit } from './qr.kit.ts'
 import { selectFieldKit } from './select-field.kit.ts'
 import { stackCardKit } from './stack-card.kit.ts'
+import { statusChipKit } from './status-chip.kit.ts'
 import { switchKit } from './switch.kit.ts'
 
 /** This package's components in the kit, each declared beside its component (`<component>.kit.ts`). */
 export const kitEntries: ReadonlyArray<KitEntry> = [
   buttonKit,
   headerChipKit,
+  statusChipKit,
   switchKit,
   checkboxKit,
   selectFieldKit,

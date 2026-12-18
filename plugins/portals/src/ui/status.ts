@@ -10,6 +10,7 @@ import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { Clock, Effect, Layer, Predicate, Schema, Stream } from 'effect'
 import { PortalListed, portalsClose, portalsList, portalsTicket } from '../contracts.ts'
 import { openTab, timeLeft } from './portal-rows.ts'
+import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
  * "2 portals" in the status bar (`statusbar.items`): how many of the focused thread's portals are reachable right now,
@@ -143,27 +144,7 @@ export class ClosePortal extends Command.Service<ClosePortal>()('portals-status/
 }
 
 const styles = {
-  // DSH's quiet status segment: 20 px, a hover fill only; the status row gives a finger its 44 px target.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
   wrap: css.class({ display: 'inline-flex', alignItems: 'center' }),
-  /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
-  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
   // Above the chip, in the top layer the kit places it in: the status row is the window's bottom edge.
   popover: css.class({
     boxSizing: 'border-box',
@@ -349,14 +330,14 @@ export const PortalsStatusNoDeps = PortalsStatusDef.make({
             Settled: () => undefined,
           },
           view: popover => {
-            const portal = popover.portal(h.dialog.class(styles.floating))
+            const portal = popover.portal(h.dialog.class(statusChip.floating))
             return h.span.class(styles.wrap).children(
               popover.trigger({
                 element: h.button
                   .attr('id', 'portals-chip')
                   .attr('aria-label', `Portals on this thread: ${count}`)
                   .attr('data-tip', model.portals.map(row => `${row.title} · ${detailOf(row, model.now)}`).join(', '))
-                  .class(styles.chip)
+                  .class(statusChip.chip)
                   .children(count),
               }),
               ...(portal === undefined
@@ -364,7 +345,7 @@ export const PortalsStatusNoDeps = PortalsStatusDef.make({
                 : [
                     portal.children(
                       popover
-                        .positioner(h.div.class(styles.floating))
+                        .positioner(h.div.class(statusChip.floating))
                         .children(popover.popup(h.div).attr('data-portals-list', '').class(styles.popover).children(listView(h, model))),
                     ),
                   ]),

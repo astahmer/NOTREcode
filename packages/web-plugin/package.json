@@ -19,6 +19,7 @@
     "./anchored-panel": "./src/anchored-panel.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
+    "./status-chip": "./src/status-chip.ts",
     "./hover-card": "./src/hover-card.ts",
     "./hover-intent": "./src/hover-intent.ts",
     "./stack-card": "./src/stack-card.ts",

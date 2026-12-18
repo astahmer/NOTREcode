@@ -6,6 +6,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { FocusedThread } from './focused-thread.ts'
 import { IslandEvents, type IslandModule } from './island.ts'
 import { queryAnswers } from './query-answers.ts'
+import { statusChip } from './status-chip.ts'
 
 /**
  * A plugin's `StatusItem` on the web status bar: its text from its query's answers (`StatusItems.text`, the TUI's and
@@ -16,30 +17,8 @@ import { queryAnswers } from './query-answers.ts'
 export const StatusItemMessage = UiSchema.TaggedEnum({ Answered: { text: Schema.NullOr(Schema.String) }, Pressed: {} })
 
 const styles = {
-  // The status bar's quiet segment (the account and host chips): 20 px, a hover fill only, 44 px under a finger.
-  item: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-    '&[data-tone="accent"]': { color: 'accent-ink' },
-    '&[data-tone="warning"]': { color: 'warning-ink' },
-    '&[data-tone="danger"]': { color: 'danger-ink' },
-    '&:is(button)': { cursor: 'pointer', _hover: { color: 'fg', backgroundColor: 'bg-hover' } },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
-    phone: { height: 'auto', minHeight: '44px' },
-    touch: { height: 'auto', minHeight: '44px' },
-  }),
+  // A declared item lifts itself to a finger's 44 px: it can stand alone, outside a chip row that does it.
+  item: css.class({ phone: { height: 'auto', minHeight: '44px' }, touch: { height: 'auto', minHeight: '44px' } }),
 }
 
 /**
@@ -85,7 +64,7 @@ export const statusItemComponent = (item: StatusItem) =>
       view: (h, text) => {
         if (text === null) return h.span([])
         const chip = (item.command === undefined ? h.span : h.button.attr('type', 'button').on('click', StatusItemMessage.Pressed()))
-          .class(styles.item)
+          .class(statusChip.chip, styles.item)
           .attr('data-status-item', `${item.plugin}.${item.id}`)
           .attr('data-tip', item.title)
         return (item.tone === undefined ? chip : chip.attr('data-tone', item.tone)).children(text)
