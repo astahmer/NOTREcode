@@ -35,7 +35,7 @@ import {
 import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
-import { hereNow, presentCommand, readingMarks, rowAvatars, toolReadingMarks, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
+import { hereNow, hereNowChip, presentCommand, readingMarks, rowAvatars, toolReadingMarks, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -966,7 +966,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         ? [
             contributeUi({
               plugin: 'presence',
-              entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks, presentCommand],
+              entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks, presentCommand, hereNowChip],
             }),
           ]
         : []

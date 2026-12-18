@@ -31,7 +31,7 @@ export const rowAvatars = {
 
 /**
  * "Here now" (M17), under the thread list: each other person, then each agent, on a thread the reader can read, with the
- * thread's title and where in it they are; a press opens their thread and follows them. It reads the page's one shared
+ * thread's title and where in it they are; a press jumps to their place, the row's eye follows them. It reads the page's one shared
  * `presence.overview` stream, the rows' own, so it adds no server stream.
  */
 export const hereNow = {
@@ -40,6 +40,23 @@ export const hereNow = {
   slot: 'sidebar.sections',
   id: 'presence.here-now',
   title: 'Here now',
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/here-now' },
+} satisfies UiContribution
+
+/**
+ * "Here now" on a phone (M17): the thread header is the phone's one top bar (no shell slot holds a global one), so a 44 px
+ * chip there (the stack and the count) opens the same list in a bottom sheet. The same island as the sidebar's: the
+ * header's `threadId` tells it apart. It draws nothing on a wider page, where the sidebar lists everyone, and nothing
+ * while nobody else is here; pinned, after the watching chip, so a phone keeps it while the bar has room.
+ */
+export const hereNowChip = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'thread.header.actions',
+  id: 'presence.here-now-chip',
+  title: 'Here now',
+  pinned: true,
+  after: ['presence.watching'],
   source: { _tag: 'Island', module: '@notrecode/presence/ui/here-now' },
 } satisfies UiContribution
 
