@@ -56,7 +56,7 @@ const answer = (watchers: ReadonlyArray<Watcher>, heartbeatMillis = 15_000): Wat
   heartbeatMillis,
   ttlMillis: 45_000,
   joined: false,
-  self: { participant: 'ada', session: 'web-ada' },
+  self: { participant: 'ada', session: 'web-ada', presenting: false },
 })
 
 const view = (watchers: ReadonlyArray<Watcher>): PresenceView => {

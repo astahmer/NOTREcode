@@ -49,7 +49,7 @@ const answer = (watchers: ReadonlyArray<Watcher>): WatchAnswer => ({
   heartbeatMillis: 15_000,
   ttlMillis: 45_000,
   joined: false,
-  self: { participant: 'lee', session: 'web-lee' },
+  self: { participant: 'lee', session: 'web-lee', presenting: false },
 })
 const view = (watchers: ReadonlyArray<Watcher>): PresenceView => {
   const { joined: _joined, self: _self, ...rest } = answer(watchers)

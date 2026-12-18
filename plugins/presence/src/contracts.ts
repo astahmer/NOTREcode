@@ -125,8 +125,11 @@ export const WatchAnswer = Schema.Struct({
   ...PresenceView.fields,
   /** True when this heartbeat started a lease (first one, or after the previous one expired). */
   joined: Schema.Boolean,
-  /** The caller's own lease, so a client can leave it out or mark it. */
-  self: Schema.Struct({ participant: Schema.String, session: Schema.String }),
+  /**
+   * The caller's own lease, so a client can leave it out or mark it, and whether it presents: a tab that asked to present
+   * and reads false was refused (a guest, hiding where, someone else presents) or lost it (taken over, hidden elsewhere).
+   */
+  self: Schema.Struct({ participant: Schema.String, session: Schema.String, presenting: Schema.Boolean }),
 })
 export type WatchAnswer = typeof WatchAnswer.Type
 
@@ -172,7 +175,14 @@ export const presenceWatch = defineOperation({
     presenting: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. Ignored (false) for an agent or a service, and while the caller hides where it is.',
+          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. Ignored (false) for an agent, a service or a guest, while the caller hides where it is, and while someone else presents on the thread unless `takeOver`.',
+      }),
+    ),
+    /** With `presenting: true`, ends anyone else's presentation on the thread (one presenter at a time, M12). */
+    takeOver: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'With `presenting: true`: take over from whoever else presents on the thread, whose presentation ends. Only after the person confirmed it.',
       }),
     ),
   }),

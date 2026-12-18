@@ -113,6 +113,13 @@ const decodeSubscribers = Schema.decodeUnknownOption(
   Schema.Struct({ watchers: Schema.Array(Schema.Struct({ id: Schema.String, kind: Schema.String, installation: Schema.NullOr(Schema.String) })) }),
 )
 
+/** A guest's participant id (`members`' policy): a guest may follow a presenter, never present. */
+const isGuest = (participant: string) => participant.startsWith('guest:')
+
+/** Whether this tab's own lease presents in the view its heartbeat answers with (a hidden presenter reads as not). */
+const presentsIn = (view: PresenceView, participant: string, session: string) =>
+  view.watchers.some(watcher => watcher.participant === participant && watcher.session === session && watcher.presenting)
+
 /** Watchers that make a thread attended: people, not agents or services. */
 const peopleKinds: ReadonlySet<WatcherKind> = new Set(['human', 'device', 'peer'])
 
@@ -618,6 +625,27 @@ const makePresence = (options: {
       return yield* read(thread, now, threadsLoaded)
     })
 
+  /**
+   * Whether a heartbeat may present (M12): a person offering where they are to follow. An agent or a service cannot
+   * present, nor can a guest or a person hiding where they are. One presenter per thread at a time: a second Present is
+   * refused unless it takes over, which ends the other presentation. Omitted, the lease keeps its flag.
+   */
+  const presentingOf = (
+    input: typeof presenceWatch.input.Type,
+    caller: { readonly thread: string; readonly participant: Participant; readonly kind: WatcherKind; readonly now: number },
+  ) =>
+    Effect.gen(function* () {
+      if (input.presenting !== true) return input.presenting
+      const id = caller.participant.id
+      if (!peopleKinds.has(caller.kind) || isGuest(id) || !(yield* store.sharesWhere(id))) return false
+      const others = yield* store.presentersElse({ thread: caller.thread, participant: id, now: caller.now })
+      if (others.length === 0) return true
+      if (input.takeOver !== true) return false
+      yield* store.handOver({ thread: caller.thread, participant: id })
+
+      return true
+    })
+
   const watch = (input: typeof presenceWatch.input.Type) =>
     Effect.gen(function* () {
       const thread = yield* threadOf(input.thread)
@@ -628,6 +656,7 @@ const makePresence = (options: {
       const session = input.session ?? defaultSession
       yield* sweepIfDue(now)
       yield* expireThread(thread, now)
+      const presenting = yield* presentingOf(input, { thread, participant, kind, now })
       const joined = yield* store.beat({
         thread,
         participant: participant.id,
@@ -638,9 +667,7 @@ const makePresence = (options: {
         runId: input.runId ?? null,
         focus: input.focus,
         following: input.following,
-        // Presenting is a person offering where they are to follow (M12): an agent or a service cannot present, and nor can
-        // a person hiding where they are.
-        presenting: input.presenting === true && (!peopleKinds.has(kind) || !(yield* store.sharesWhere(participant.id))) ? false : input.presenting,
+        presenting,
         // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
         host: yield* thisMachine,
         owner: personOf(participant),
@@ -650,7 +677,9 @@ const makePresence = (options: {
       // A join and a move are presence changes; a plain renewal is not.
       if (joined.joined || joined.focusChanged) yield* announce(thread)
 
-      return { ...(yield* read(thread, now, threadsLoaded)), joined: joined.joined, self: { participant: participant.id, session } }
+      const view = yield* read(thread, now, threadsLoaded)
+
+      return { ...view, joined: joined.joined, self: { participant: participant.id, session, presenting: presentsIn(view, participant.id, session) } }
     })
 
   const leave = (input: typeof presenceLeave.input.Type) =>

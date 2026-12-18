@@ -169,7 +169,7 @@ describe('presence leases', () => {
       const kernel = yield* makeKernelWithBus([makePresencePlugin()])
       const first = yield* kernel.invoke(presenceWatch, { thread: 't1', via: 'web', session: 'tab-a', name: 'Alice' }).pipe(withInvocation(alice))
       assert.deepInclude(first, { thread: 't1', watching: 1, joined: true, heartbeatMillis: 10_000, ttlMillis: 30_000 })
-      assert.deepStrictEqual(first.self, { participant: 'alice', session: 'tab-a' })
+      assert.deepStrictEqual(first.self, { participant: 'alice', session: 'tab-a', presenting: false })
       assert.deepInclude(first.watchers[0], {
         participant: 'alice',
         kind: 'human',

@@ -37,7 +37,7 @@ const answer = (watchers: ReadonlyArray<Watcher>): WatchAnswer => ({
   heartbeatMillis: 15_000,
   ttlMillis: 45_000,
   joined: false,
-  self: { participant: 'ada', session: 'web-ada' },
+  self: { participant: 'ada', session: 'web-ada', presenting: false },
 })
 
 const ada = watcher({ participant: 'ada', name: 'Ada Lovelace' })
