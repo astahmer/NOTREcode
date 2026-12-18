@@ -603,6 +603,82 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "avatar-photos",
+      "title": "See a teammate’s profile picture in every presence face",
+      "summary": "A person who set a profile picture (participants.set) shows it in every presence face: the header’s stack and its people list, the thread rows, Here now (its rows, the phone chip and sheet), the typing line and the reading marks. The picture is cropped round (object-fit cover) inside the person’s colour, which stays visible as a ring. Until the picture arrives, when there is none, or when it cannot be read, the face keeps its initials: no broken image and no layout shift. Faces below 24 px hold one initial, the 24 px header face two. The picture is decoration (alt=\"\"): the name is said by the face’s label. Each island learns the hash from the participants.resolve it already makes for the colour, and the bytes are read with participants.avatar once per hash per page, shared by every face and island. Agents keep their square and never show a picture.",
+      "surfaces": ["web"],
+      "operations": ["participants.resolve", "participants.avatar"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a face below 24 px holds one initial; the header’s 24 px holds two"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a thread row draws the picture once it is read, over the initial that stays until then; an agent keeps its square"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "no picture, or one that cannot be read, leaves the initials"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "Here now draws the picture in a person’s row"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "the header’s stack draws the picture inside the 24 px face, which keeps two initials under it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "the typing line’s 16 px face draws the picture over its one initial"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a reading mark draws the picture over its one initial"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "one participants.resolve names each face’s colour and picture hash; a refused one names none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "each picture is read once per page, however many faces and islands draw it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/avatar-pictures.effect.test.ts",
+          "test": "a picture that cannot be read answers no URL, and a face drawn later tries again"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/avatar.system.test.ts",
+          "test": "the owner sees the teammate's picture on the row, in Here now and in the header, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/avatar-desktop-01-photo.webp",
+          "phone": "plugins/presence/artifacts/avatar-phone-01-photo.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/avatar-desktop-01-photo.webp", "plugins/presence/artifacts/avatar-phone-01-photo.webp"],
+          "recordings": []
+        }
+      }
     }
   ]
 }
