@@ -516,4 +516,35 @@ describe('land', () => {
       }).pipe(Effect.provide(NodeServices.layer)),
     timeout,
   )
+  it.live(
+    'leaves no `wip` commit behind when a gate fails, so the next run lands',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const repository = yield* scratch()
+        // The owner's own template: every `jj new` the land makes would be described "wip" if it leaked in.
+        yield* fs.writeFileString(repository.env.JJ_CONFIG ?? '', `[templates]\nnew_description = '"wip"'\n`, { flag: 'a' })
+        const alpha = yield* agentWorkspace(repository)
+        yield* fs.writeFileString(path.join(alpha, 'src/app.ts'), 'export const app = 2\n')
+        yield* repository.jj(alpha, ['describe', '-m', 'feat: alpha work'])
+        const context: Context = { ...repository.context, cwd: alpha, root: alpha }
+
+        const first = yield* Land.prepareStack(context, 'alpha')
+        yield* Land.checkoutTip(context, first.tip.changeId)
+        // The regeneration refuses here, before any fold: the run ends with its own checkout still in place.
+        yield* Land.releaseOwnCheckout(context, yield* Land.changeIdOf(context, '@'))
+
+        const second = yield* Land.prepareStack(context, 'alpha')
+        assert.strictEqual(second.tip.changeId, first.tip.changeId)
+        yield* Land.checkoutTip(context, second.tip.changeId)
+        yield* Land.foldRegeneratedOutput(context, second.tip.changeId)
+        yield* Land.setBookmark(context, 'main', second.tip.changeId)
+        yield* Land.pushBookmark(context, 'main')
+        yield* Land.verifyPushed(context, { tip: second.tip.changeId })
+        const leftovers = yield* repository.jj(alpha, ['log', '--no-graph', '-r', 'all() ~ ::main@origin', '-T', 'description.first_line() ++ "\\n"'])
+        assert.notInclude(leftovers, 'wip')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    timeout,
+  )
 })
