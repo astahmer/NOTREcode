@@ -6,7 +6,7 @@ import { type InboxEvent, inboxList, inboxWatch } from '@notrecode/inbox/contrac
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Queue, Stream } from 'effect'
+import { Effect, FileSystem, Path, Queue, Stream } from 'effect'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -17,6 +17,19 @@ import { scratch, session } from './harness.ts'
 const as = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: `test:${id}` })
 
 const text = (value: string) => [{ _tag: 'Text' as const, text: value }]
+
+/** A project folder holding `src/a.ts`, for comments on its lines. */
+const project = (lines: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-comments-project-' })
+    yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
+    const file = path.join(root, 'src', 'a.ts')
+    yield* fs.writeFileString(file, `${lines.join('\n')}\n`)
+
+    return { root, write: (next: ReadonlyArray<string>) => fs.writeFileString(file, `${next.join('\n')}\n`) }
+  })
 
 describe('comments', () => {
   it.live('keeps discussions per message: start, reply, resolve, reopen; never on a message the thread does not hold', () =>
@@ -32,7 +45,7 @@ describe('comments', () => {
 
           const opened = yield* kernel.invoke(commentsAdd, { thread: thread.id, message: first.id, text: '  why not a lock?  ' }).pipe(as('lee'))
           assert.deepInclude(opened, { thread: thread.id, parent: null, text: 'why not a lock?', resolvedAt: null })
-          assert.deepStrictEqual(opened.anchor, { kind: 'message', id: first.id, excerpt: 'Use a queue for the retries' }, 'the excerpt is the message')
+          assert.deepInclude(opened.anchor, { kind: 'message', id: first.id, excerpt: 'Use a queue for the retries' }, 'the excerpt is the message')
           assert.strictEqual(opened.author.id, 'lee')
 
           const reply = yield* kernel
@@ -69,7 +82,49 @@ describe('comments', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('a comment never reaches the agent: the context of the next model call holds the message, not the comment', () =>
+  it.live('a comment on a diff line keeps its excerpt and reads Outdated once that line is edited', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const folder = yield* project(['const a = 1', 'const retries = 3', 'export { a }'])
+      yield* session(
+        { home: dirs.home, project: folder.root },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Review', project: folder.root })
+
+          const opened = yield* kernel.invoke(commentsAdd, { thread: thread.id, path: 'src/a.ts', line: 2, text: 'why three?' }).pipe(as('lee'))
+          assert.deepInclude(opened.anchor, { kind: 'diffLine', id: 'src/a.ts:2', excerpt: 'const retries = 3' }, 'the excerpt is the line')
+          assert.strictEqual(opened.anchorState, 'current')
+          const onLine = yield* kernel.invoke(commentsList, { thread: thread.id, path: 'src/a.ts', line: 2 }).pipe(as('lee'))
+          assert.deepStrictEqual(
+            onLine.comments.map(comment => comment.text),
+            ['why three?'],
+          )
+
+          yield* folder.write(['const a = 1', 'const retries = 3', 'export { a, retries }'])
+          const otherLine = yield* kernel.invoke(commentsList, { thread: thread.id }).pipe(as('lee'))
+          assert.strictEqual(otherLine.comments[0]?.anchorState, 'current', 'an edit elsewhere in the file leaves the comment current')
+
+          yield* folder.write(['const a = 1', 'const retries = 5', 'export { a, retries }'])
+          const edited = (yield* kernel.invoke(commentsList, { thread: thread.id }).pipe(as('lee'))).comments[0]
+          assert.strictEqual(edited?.anchorState, 'outdated', 'the edited line marks the comment Outdated')
+          assert.strictEqual(edited?.anchor.excerpt, 'const retries = 3', 'and it keeps the line as it was')
+
+          const reply = yield* kernel
+            .invoke(commentsAdd, { thread: thread.id, path: 'src/a.ts', line: 2, text: 'five now', replyTo: opened.id })
+            .pipe(as('sam'))
+          assert.strictEqual(reply.parent, opened.id, 'an outdated discussion still takes replies')
+
+          const past = yield* Effect.flip(kernel.invoke(commentsAdd, { thread: thread.id, path: 'src/a.ts', line: 40, text: 'x' }))
+          assert.strictEqual(past._tag, 'CommentAnchorUnknown', 'a line past the end of the file is refused')
+          const none = yield* Effect.flip(kernel.invoke(commentsAdd, { thread: thread.id, path: 'src/missing.ts', line: 1, text: 'x' }))
+          assert.strictEqual(none._tag, 'CommentAnchorUnknown', 'so is a file the workspace does not hold')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a comment on a tool call quotes the call; an unknown call is refused', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* session(
@@ -77,12 +132,51 @@ describe('comments', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Review' })
+          yield* kernel
+            .invoke(messagesSend, {
+              thread: thread.id,
+              parts: [{ _tag: 'ToolCall', callId: 'call-1', tool: 'shell.run', input: { command: 'rm -rf build && pnpm build' } }],
+            })
+            .pipe(as('agent'))
+
+          const opened = yield* kernel.invoke(commentsAdd, { thread: thread.id, toolCall: 'call-1', text: 'why wipe build?' }).pipe(as('lee'))
+          assert.deepInclude(opened.anchor, { kind: 'toolCall', id: 'call-1', excerpt: 'shell.run rm -rf build && pnpm build' })
+          assert.strictEqual(opened.anchorState, 'current', 'a recorded call never changes')
+          const onCall = yield* kernel.invoke(commentsList, { thread: thread.id, toolCall: 'call-1' })
+          assert.lengthOf(onCall.comments, 1)
+          assert.lengthOf((yield* kernel.invoke(commentsList, { thread: thread.id, message: 'call-1' })).comments, 0, 'a call is not a message')
+
+          const unknown = yield* Effect.flip(kernel.invoke(commentsAdd, { thread: thread.id, toolCall: 'call-404', text: 'x' }))
+          assert.strictEqual(unknown._tag, 'CommentAnchorUnknown')
+          const both = yield* Effect.flip(kernel.invokeEncoded('comments.add', { thread: thread.id, toolCall: 'call-1', message: 'm', text: 'x' }))
+          assert.include(JSON.stringify(both), 'exactly one', 'one anchor per comment')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a comment never reaches the agent: the context of the next model call holds the message, not the comment', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const folder = yield* project(['const a = 1'])
+      yield* session(
+        { home: dirs.home, project: folder.root },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Review', project: folder.root })
           const message = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: text('Ship the queue-backed retries') }).pipe(as('sam'))
           yield* kernel.invoke(commentsAdd, { thread: thread.id, message: message.id, text: 'PEOPLE-ONLY-REMARK about the deadline' }).pipe(as('lee'))
+          yield* kernel
+            .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'ToolCall', callId: 'call-1', tool: 'fs.read', input: { path: 'src/a.ts' } }] })
+            .pipe(as('agent'))
+          yield* kernel.invoke(commentsAdd, { thread: thread.id, toolCall: 'call-1', text: 'PEOPLE-ONLY-CALL-REMARK' }).pipe(as('lee'))
+          yield* kernel.invoke(commentsAdd, { thread: thread.id, path: 'src/a.ts', line: 1, text: 'PEOPLE-ONLY-LINE-REMARK' }).pipe(as('lee'))
 
           const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: thread.id }))
           assert.include(prompt, 'Ship the queue-backed retries', 'the context reads the thread’s messages')
           assert.notInclude(prompt, 'PEOPLE-ONLY-REMARK', 'and never a comment')
+          assert.notInclude(prompt, 'PEOPLE-ONLY-CALL-REMARK', 'nor one on a tool call')
+          assert.notInclude(prompt, 'PEOPLE-ONLY-LINE-REMARK', 'nor one on a line')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -1,9 +1,12 @@
+import { ContentHash } from '@notrecode/kernel/hash'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
+  type AnchorState,
   type Comment,
+  type CommentAnchor,
   CommentAnchorUnknown,
   type CommentAuthor,
   CommentLimit,
@@ -12,18 +15,28 @@ import {
   type commentsList,
   type commentsResolve,
   type ThreadComments,
+  Anchors,
   maxCommentsPerThread,
   maxExcerptLength,
 } from './contracts.ts'
-import type { CommentStore } from './store.ts'
+import type { CommentStore, StoredComment } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Messages read back, newest first, to find the one a comment is on: comments land on recent messages. */
 const anchorPages = 10
 const anchorPageSize = 500
 
+/** Files read at once to work out the state of a thread's line comments. */
+const fileReads = 4
+/** The fields of a tool call's input that say what it did, first match first: its excerpt shows that one. */
+const callSubjects = ['path', 'file_path', 'command', 'pattern', 'url', 'query'] as const
+
 const ResolvedNames = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
 const Access = Schema.Struct({ rights: Schema.Array(Schema.String) })
+const FileText = Schema.Struct({ text: Schema.String })
+/** `fs.readText`'s refusals that mean the file is not there (any more): its line comments read Outdated. */
+const FileGone = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ _tag: Schema.Literals(['FileNotFound', 'NotAFile']) }) })
+const isFileGone = Schema.is(FileGone)
 
 const notFound = (id: string) =>
   new CommentNotFound({
@@ -31,20 +44,63 @@ const notFound = (id: string) =>
     hint: '`notre comments list <thread>` names the comments of the thread.',
   })
 
-const anchorUnknown = (thread: string, message: string) =>
-  new CommentAnchorUnknown({
-    message: `no message ${message} in thread ${thread}`,
-    hint: 'Comment on a message the thread holds: `notre threads messages <thread>` lists them with their ids.',
-  })
+const anchorUnknown = (thread: string, anchor: { readonly kind: CommentAnchor['kind']; readonly id: string }) => {
+  switch (anchor.kind) {
+    case 'message':
+      return new CommentAnchorUnknown({
+        message: `no message ${anchor.id} in thread ${thread}`,
+        hint: 'Comment on a message the thread holds: `notre threads messages <thread>` lists them with their ids.',
+      })
+    case 'toolCall':
+      return new CommentAnchorUnknown({
+        message: `no tool call ${anchor.id} in thread ${thread}`,
+        hint: 'Comment on a call the thread holds: the callId of a ToolCall part `notre threads messages <thread>` lists.',
+      })
+    case 'diffLine':
+      return new CommentAnchorUnknown({
+        message: `no line ${anchor.id} in the workspace of thread ${thread}`,
+        hint: 'Comment on a line the file holds now, with its path relative to the thread’s workspace and a line from 1.',
+      })
+  }
+}
 
-/** The words of a message a discussion shows on top: its text, on one line, cut to the excerpt's length. */
-const excerptOf = (message: Message): string => {
-  const text = message.parts
-    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-    .join(' ')
-    .replaceAll(/\s+/gu, ' ')
-    .trim()
-  return text.length <= maxExcerptLength ? text : `${text.slice(0, maxExcerptLength - 1).trimEnd()}…`
+/** Words on one line, cut to the excerpt's length. */
+const oneLine = (text: string): string => {
+  const flat = text.replaceAll(/\s+/gu, ' ').trim()
+  return flat.length <= maxExcerptLength ? flat : `${flat.slice(0, maxExcerptLength - 1).trimEnd()}…`
+}
+
+const textOf = (message: Message): string => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+
+const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
+
+/** A tool call's excerpt: the tool, then what it acted on (a path, a command, a pattern), or its input in short. */
+const callExcerpt = (tool: string, input: Schema.Json): string => {
+  const fields = isJsonObject(input) ? input : {}
+  const subject = callSubjects.map(key => fields[key]).find(value => typeof value === 'string')
+  const shown = subject ?? (Object.keys(fields).length === 0 ? '' : JSON.stringify(input))
+  return oneLine(`${tool} ${shown}`)
+}
+
+/** A file's lines as an editor numbers them: a final newline ends the last line, it starts no new one. */
+const linesOf = (text: string): ReadonlyArray<string> => {
+  const lines = text.split(/\r?\n/u)
+  return lines.at(-1) === '' ? lines.slice(0, -1) : lines
+}
+
+/** What a line comment found when it read its file: the lines, the file gone, or no answer (no file tools, refused). */
+type FileRead = ReadonlyArray<string> | 'gone' | 'unknown'
+
+/** Whether a comment's anchored content is still what it was made on, given the files read for this answer. */
+const stateOf = (anchor: CommentAnchor, files: ReadonlyMap<string, FileRead>): AnchorState => {
+  // Messages are never edited in place (an edit forks the thread) and a recorded tool call stays as it ran.
+  if (anchor.kind !== 'diffLine') return 'current'
+  const at = Anchors.lineOf(anchor.id)
+  const read = at === undefined ? undefined : files.get(at.path)
+  if (at === undefined || read === undefined || read === 'unknown' || anchor.rev === '') return 'unknown'
+  if (read === 'gone') return 'outdated'
+  const line = read[at.line - 1]
+  return line !== undefined && ContentHash.long(line) === anchor.rev ? 'current' : 'outdated'
 }
 
 /**
@@ -79,11 +135,41 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
       ),
     )
 
-  const snapshot = (thread: string, may: boolean) =>
-    Effect.map(store.list(thread), comments => ({ thread, comments, canComment: may }) satisfies ThreadComments)
+  /** One workspace file of the thread, read as the caller through `fs.readText`, so no file tool is imported here. */
+  const fileOf = (thread: string, path: string): Effect.Effect<FileRead, never, Kernel> =>
+    Effect.flatMap(Kernel, kernel =>
+      kernel.invokeEncoded('fs.readText', { path, thread }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(FileText)),
+        Effect.map((answer): FileRead => linesOf(answer.text)),
+        Effect.catch(error => Effect.succeed<FileRead>(isFileGone(error) ? 'gone' : 'unknown')),
+      ),
+    )
 
-  /** The message a comment is on, read as the caller; a missing message or an unreadable thread is the same refusal. */
-  const anchored = Effect.fn('comments anchor')(function* (thread: string, message: string) {
+  /** The comments with their anchors' state now: each file a line comment is on is read once. */
+  const withStates = Effect.fn('comments anchor states')(function* (thread: string, stored: ReadonlyArray<StoredComment>) {
+    const lines = stored.flatMap(comment => {
+      const at = comment.anchor.kind === 'diffLine' ? Anchors.lineOf(comment.anchor.id) : undefined
+      return at === undefined ? [] : [at.path]
+    })
+    const read = yield* Effect.forEach(new Set(lines), path => Effect.map(fileOf(thread, path), text => [path, text] as const), { concurrency: fileReads })
+    const files = new Map(read)
+
+    return stored.map((comment): Comment => ({ ...comment, anchorState: stateOf(comment.anchor, files) }))
+  })
+
+  const snapshot = (thread: string, may: boolean, keep: (comment: StoredComment) => boolean = () => true) =>
+    Effect.gen(function* () {
+      const stored = (yield* store.list(thread)).filter(keep)
+      const comments = yield* withStates(thread, stored)
+
+      return { thread, comments, canComment: may } satisfies ThreadComments
+    })
+
+  /** Whether the caller may read the thread's messages: an empty thread is readable, a refused list is not. */
+  const readable = (thread: string) => Effect.flatMap(Kernel, kernel => kernel.invoke(messagesList, { thread, order: 'desc', limit: 1 }).pipe(Effect.isSuccess))
+
+  /** The newest message of the thread `matches` holds, read as the caller; a missing one or an unreadable thread is undefined. */
+  const findMessage = Effect.fn('comments find message')(function* (thread: string, matches: (message: Message) => boolean) {
     const kernel = yield* Kernel
     let cursor: number | undefined
     // Pages follow each other: the next one starts at the cursor the previous one answered.
@@ -91,19 +177,69 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     for (let page = 0; page < anchorPages; page++) {
       const request: typeof messagesList.input.Type =
         cursor === undefined ? { thread, order: 'desc', limit: anchorPageSize } : { thread, order: 'desc', limit: anchorPageSize, cursor }
-      const answer = yield* kernel.invoke(messagesList, request).pipe(Effect.mapError(() => anchorUnknown(thread, message)))
-      const found = answer.messages.find(entry => entry.id === message)
+      const answer = yield* kernel.invoke(messagesList, request).pipe(Effect.option)
+      if (Option.isNone(answer)) return undefined
+      const found = answer.value.messages.find(matches)
       if (found !== undefined) return found
-      if (answer.next === null) break
-      cursor = answer.next
+      if (answer.value.next === null) return undefined
+      cursor = answer.value.next
     }
-    return yield* anchorUnknown(thread, message)
+
+    return undefined
+  })
+
+  /**
+   * The anchor a new discussion hangs on, read as the caller: the message or the tool call in the thread, or the line in
+   * the thread's workspace as it reads now. A missing one, an unreadable thread or a refused read is the same refusal.
+   */
+  const anchored = Effect.fn('comments anchor')(function* (thread: string, named: { readonly kind: CommentAnchor['kind']; readonly id: string }) {
+    const unknown = anchorUnknown(thread, named)
+    switch (named.kind) {
+      case 'message': {
+        const message = yield* findMessage(thread, entry => entry.id === named.id)
+        if (message === undefined) return yield* unknown
+        const words = textOf(message)
+        return { kind: 'message', id: message.id, excerpt: oneLine(words), rev: ContentHash.long(words) } satisfies CommentAnchor
+      }
+      case 'toolCall': {
+        const call = (message: Message) => message.parts.find(part => part._tag === 'ToolCall' && part.callId === named.id)
+        const holder = yield* findMessage(thread, message => call(message) !== undefined)
+        const part = holder === undefined ? undefined : call(holder)
+        if (part?._tag !== 'ToolCall') return yield* unknown
+        return {
+          kind: 'toolCall',
+          id: part.callId,
+          excerpt: callExcerpt(part.tool, part.input),
+          rev: ContentHash.long(`${part.tool}\n${JSON.stringify(part.input)}`),
+        } satisfies CommentAnchor
+      }
+      case 'diffLine': {
+        const at = Anchors.lineOf(named.id)
+        // The thread must be readable before its workspace is: fs.readText alone does not ask.
+        const read = at === undefined || !(yield* readable(thread)) ? 'unknown' : yield* fileOf(thread, at.path)
+        const line = at === undefined || typeof read === 'string' ? undefined : read[at.line - 1]
+        if (at === undefined || line === undefined) return yield* unknown
+        return { kind: 'diffLine', id: Anchors.lineId(at.path, at.line), excerpt: oneLine(line), rev: ContentHash.long(line) } satisfies CommentAnchor
+      }
+    }
   })
 
   const list = Effect.fn('comments list')(function* (request: typeof commentsList.input.Type) {
-    const answer = yield* snapshot(request.thread, yield* canComment(request.thread))
+    const may = yield* canComment(request.thread)
+    const named =
+      request.message !== undefined
+        ? { kind: 'message', id: request.message }
+        : request.toolCall !== undefined
+          ? { kind: 'toolCall', id: request.toolCall }
+          : undefined
+    const linePrefix = request.path === undefined ? undefined : request.line === undefined ? `${request.path}:` : Anchors.lineId(request.path, request.line)
+    const keep = (comment: StoredComment) =>
+      named !== undefined
+        ? comment.anchor.kind === named.kind && comment.anchor.id === named.id
+        : linePrefix === undefined ||
+          (comment.anchor.kind === 'diffLine' && (request.line === undefined ? comment.anchor.id.startsWith(linePrefix) : comment.anchor.id === linePrefix))
 
-    return request.message === undefined ? answer : { ...answer, comments: answer.comments.filter(comment => comment.anchor.id === request.message) }
+    return yield* snapshot(request.thread, may, keep)
   })
 
   const add = Effect.fn('comments add')(function* (request: typeof commentsAdd.input.Type) {
@@ -113,16 +249,24 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
         message: `this thread already holds ${String(maxCommentsPerThread)} comments`,
         hint: 'Resolve the discussions that are done and continue in a new thread, or fork this one (`notre threads fork <thread>`).',
       })
-    const message = yield* anchored(request.thread, request.message)
+    const named = Anchors.of(request)
+    if (named === undefined)
+      return yield* new CommentAnchorUnknown({
+        message: 'a comment names exactly one anchor',
+        hint: 'Give `message`, `toolCall`, or `path` with `line`, and only one of them.',
+      })
     const parent = request.replyTo === undefined ? null : existing.find(comment => comment.id === request.replyTo)
     if (parent === undefined) return yield* notFound(request.replyTo ?? '')
-    // A reply joins its discussion's first comment, on that comment's message: discussions are one level deep (Linear).
+    // A reply joins its discussion's first comment, on that comment's anchor: discussions are one level deep (Linear).
     const root = parent === null ? null : (existing.find(comment => comment.id === parent.parent) ?? parent)
-    if (root !== null && root.anchor.id !== message.id) return yield* notFound(request.replyTo ?? '')
-    const comment: Comment = {
+    if (root !== null && (root.anchor.kind !== named.kind || root.anchor.id !== named.id)) return yield* notFound(request.replyTo ?? '')
+    // A reply keeps its discussion's anchor as it was, so an outdated line still takes replies; the thread must still be readable.
+    if (root !== null && !(yield* readable(request.thread))) return yield* anchorUnknown(request.thread, named)
+    const anchor = root?.anchor ?? (yield* anchored(request.thread, named))
+    const comment: StoredComment = {
       id: WallClock.randomId(),
       thread: request.thread,
-      anchor: root?.anchor ?? { kind: 'message', id: message.id, excerpt: excerptOf(message) },
+      anchor,
       parent: root?.id ?? null,
       author: yield* caller,
       text: request.text.trim(),
@@ -134,7 +278,12 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     yield* store.insert(comment)
     yield* PubSub.publish(changes, request.thread)
 
-    return comment
+    // A new discussion was just read, so it is current; a reply reads its discussion's anchor now.
+    const fresh: ReadonlyArray<Comment> = [{ ...comment, anchorState: 'current' }]
+    const [added] = root === null ? fresh : yield* withStates(request.thread, [comment])
+    const unknown: Comment = { ...comment, anchorState: 'unknown' }
+
+    return added ?? unknown
   })
 
   const resolve = Effect.fn('comments resolve')(function* (request: typeof commentsResolve.input.Type) {
@@ -146,7 +295,12 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     yield* store.resolve({ thread: request.thread, id: rootId, resolved })
     yield* PubSub.publish(changes, request.thread)
     const after = Option.fromNullishOr((yield* store.list(request.thread)).find(comment => comment.id === rootId))
-    return yield* Option.match(after, { onNone: () => Effect.fail(notFound(rootId)), onSome: Effect.succeed })
+    if (Option.isNone(after)) return yield* notFound(rootId)
+    const [stated] = yield* withStates(request.thread, [after.value])
+
+    const unknown: Comment = { ...after.value, anchorState: 'unknown' }
+
+    return stated ?? unknown
   })
 
   const watch = (request: { readonly thread: string }) =>

@@ -1,19 +1,20 @@
 # @notrecode/comments
 
-People's comments on a thread's messages (multiplayer M7, [plans/work/multiplayer.md](../../plans/work/multiplayer.md)):
-a discussion anchored on one message, replies under it, Resolve and Reopen, and `@name` mentions that reach the person's
-inbox. Comments are for the people sharing a thread: they live in this plugin's own SQLite table, never in the thread's
-messages, so the agent's context, which is built from messages, never reads them.
+People's comments on a thread (multiplayer M7 and M13, [plans/work/multiplayer.md](../../plans/work/multiplayer.md)):
+a discussion anchored on one message, one tool call or one line of a workspace file, replies under it, Resolve and
+Reopen, and `@name` mentions that reach the person's inbox. Comments are for the people sharing a thread: they live in
+this plugin's own SQLite table, never in the thread's messages, so the agent's context, which is built from messages,
+never reads them.
 
-| Operation          | What it does                                                                                              |
-| ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `comments.list`    | A thread's comments, oldest first (`message` narrows to one message), and whether the caller may comment. |
-| `comments.watch`   | The same, then all of them again after every change.                                                      |
-| `comments.add`     | A new discussion on a message, or a reply when `replyTo` names a comment of it.                           |
-| `comments.resolve` | Resolves (`resolved: true`) or reopens a discussion, named by any of its comments.                        |
+| Operation          | What it does                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `comments.list`    | A thread's comments, oldest first, and whether the caller may comment; `message`, `toolCall` or `path` (with `line`) narrows.  |
+| `comments.watch`   | The same, then all of them again after every change.                                                                           |
+| `comments.add`     | A new discussion on one anchor (`message`, `toolCall`, or `path` and `line`), or a reply when `replyTo` names a comment of it. |
+| `comments.resolve` | Resolves (`resolved: true`) or reopens a discussion, named by any of its comments.                                             |
 
 Discussions are one level deep, as Linear's: a reply to a reply joins the discussion's first comment. Each comment keeps
-the anchored message's words as its excerpt and its author's name at the time it was written (`participants.resolve`,
+what its anchor quoted as its excerpt and its author's name at the time it was written (`participants.resolve`,
 decision D23), so a rename never rewrites who said what. Nothing is deleted: a resolved discussion stays readable and
 reopens.
 
@@ -28,13 +29,33 @@ so neither plugin imports the other; the inbox gives every participant a comment
 resolved like a message's mentions) a `mentioned` row on that thread titled "Lee mentioned you in a comment"; the commenter
 never gets one.
 
-Not yet: anchors on tool calls and diff lines with Outdated marks (M13), notifications for replies, "Quote in message",
-editing a comment.
+## Anchors
+
+Every comment carries `anchor: {kind, id, excerpt, rev}` and, on each read, `anchorState`:
+
+| `kind`     | `id`          | `excerpt`                                                | `rev` (digest of)      |
+| ---------- | ------------- | -------------------------------------------------------- | ---------------------- |
+| `message`  | message id    | the message's words                                      | the message's words    |
+| `toolCall` | the call's id | the tool and what it acted on (`shell.run rm -rf build`) | the tool and its input |
+| `diffLine` | `path:line`   | the line as it read                                      | the line as it read    |
+
+A message (an edit forks the thread) and a recorded tool call never change, so they read `current`. A line comment is
+read back through `fs.readText` as the caller, in the thread's workspace: `outdated` once that line differs or the file
+is gone (GitHub's Outdated label), `unknown` when the file cannot be read (no file tools, a refused read). The excerpt
+is kept either way, and an outdated discussion still takes replies. The line is the workspace file as it reads now, the
+new side of a diff; an inserted line above moves the text and also reads `outdated` (no line tracking yet).
+
+On the page, a tool row's meta (`timeline.tool.meta`) carries the same Comment island as a message, shown on hover
+until the call has a discussion. Line comments have no page entry yet: the diff's line comments arrive with annotations
+(M14/M15), the one line-comment system.
+
+Not yet: line comments from the diff view, the watch refreshing when a file changes (only a comment change does),
+notifications for replies, "Quote in message", editing a comment.
 
 ## Design
 
-A comment anchors to a whole message, with its words kept as an excerpt (Linear's selection quote; text-range and
-diff-line anchors are later). Comment sits beside the message's Copy, on hover on a desktop and always on a phone; an
+A comment anchors to a whole message, a tool call or one line, with what it quotes kept as an excerpt (Linear's selection
+quote; text ranges are later), and a line that changed reads Outdated (GitHub's pull request review). Comment sits beside the message's Copy, on hover on a desktop and always on a phone; an
 open-discussion count keeps the row's actions visible (Linear's reply count). The popover follows Figma's: the excerpt on
 top, the discussion, one reply field at the foot, a sheet on a phone. One level of replies (Linear); Resolve and Reopen
 (GitHub), nothing deleted; mentions reuse the message mention resolver and inbox row; the members plugin guards

@@ -22,6 +22,20 @@ export const messageComments = {
 } satisfies UiContribution
 
 /**
+ * At the end of a tool call's row (`timeline.tool.meta`): the same island on the call, quiet until the row is hovered or
+ * holds an open discussion. GitHub's review comment on a line, here on what the agent did.
+ */
+export const toolComments = {
+  _tag: 'SlotItem',
+  plugin: 'comments',
+  slot: 'timeline.tool.meta',
+  id: 'comments.tool',
+  title: 'Comments on a tool call',
+  after: ['turn-summary.tool-meta'],
+  source: { _tag: 'Island', module: '@notrecode/comments/ui/message' },
+} satisfies UiContribution
+
+/**
  * The commenter's Comment bar in the composer's place (multiplayer M8): it stands in for the shell's "View only" line
  * (`core:reader`) only when the panel's reader may comment and not send (`reader` is `comment`). GitHub Mobile's sticky
  * Comment bar; Google Docs' commenter, who comments where an editor types.
@@ -42,18 +56,33 @@ export const pageCommands = [
     _tag: 'PageCommand',
     plugin: 'comments',
     id: 'page.comments.add',
-    title: 'Comment on a message',
+    title: 'Comment on a message, a tool call or a line',
     description:
-      'Comment on one message of the focused thread for the people sharing it (the agent never reads comments): a new discussion, or a reply when `replyTo` names a comment of it. Run only when the user asked.',
+      'Comment on one message, one tool call (`toolCall`, its call id) or one line of a workspace file (`path` and `line`) of the focused thread, for the people sharing it (the agent never reads comments): a new discussion, or a reply when `replyTo` names a comment of it. Run only when the user asked.',
     input: PageCommands.input(
-      Schema.Struct({ message: Schema.NonEmptyString, text: Schema.NonEmptyString, replyTo: Schema.optionalKey(Schema.NonEmptyString) }),
+      Schema.Struct({
+        message: Schema.optionalKey(Schema.NonEmptyString),
+        toolCall: Schema.optionalKey(Schema.NonEmptyString),
+        path: Schema.optionalKey(Schema.NonEmptyString),
+        line: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+        text: Schema.NonEmptyString,
+        replyTo: Schema.optionalKey(Schema.NonEmptyString),
+      }),
     ),
     authority: 'human',
     needsThread: true,
     run: {
       _tag: 'Operation',
       operation: 'comments.add',
-      input: { thread: '{threadId}', message: '{input.message}', text: '{input.text}', replyTo: '{input.replyTo}' },
+      input: {
+        thread: '{threadId}',
+        message: '{input.message}',
+        toolCall: '{input.toolCall}',
+        path: '{input.path}',
+        line: '{input.line}',
+        text: '{input.text}',
+        replyTo: '{input.replyTo}',
+      },
     },
   },
   {

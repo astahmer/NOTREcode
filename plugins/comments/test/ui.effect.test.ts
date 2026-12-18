@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Comment } from '@notrecode/comments/contracts'
 import { Effect } from 'effect'
 import { CommentsMessage, Configure, commentsComponent, Popover, WriteComment } from '../src/ui/message.ts'
-import { messageComments, pageCommands } from '../src/ui-metadata.ts'
+import { messageComments, pageCommands, toolComments } from '../src/ui-metadata.ts'
 
 /**
  * The Comment island drawn from data: what each person sees beside a message (nothing, Comment, a count of open
@@ -17,7 +17,8 @@ const author = (id: string, name: string) => ({ id, kind: 'human' as const, inst
 const comment = (id: string, over: Partial<Comment> = {}): Comment => ({
   id,
   thread: 't1',
-  anchor: { kind: 'message', id: 'm1', excerpt: 'Use a queue for the retries' },
+  anchor: { kind: 'message', id: 'm1', excerpt: 'Use a queue for the retries', rev: '' },
+  anchorState: 'current',
   parent: null,
   author: author('guest:inv:1', 'Lee'),
   text: `comment ${id}`,
@@ -38,7 +39,7 @@ const scene = Effect.gen(function* () {
   const s = yield* HtmlScene.make(commentsComponent, {})
 
   s.expectHas(Configure.make())
-  s.resolve(Configure, CommentsMessage.Configured({ threadId: 't1', messageId: 'm1', excerpt: 'Use a queue for the retries' }))
+  s.resolve(Configure, CommentsMessage.Configured({ threadId: 't1', anchorKind: 'message', anchorId: 'm1', excerpt: 'Use a queue for the retries' }))
   return s
 })
 
@@ -46,6 +47,9 @@ describe('the Comment island', () => {
   it('sits beside the message time, and its writes are page commands', () => {
     assert.strictEqual(messageComments.slot, 'timeline.message.meta')
     assert.deepStrictEqual(messageComments.after, ['timestamps.message'])
+    // M13: the same island sits in a tool row's meta, after the row's own summary.
+    assert.strictEqual(toolComments.slot, 'timeline.tool.meta')
+    assert.deepStrictEqual(toolComments.source, messageComments.source)
     assert.deepStrictEqual(
       pageCommands.map(command => command.id),
       ['page.comments.add', 'page.comments.resolve'],
@@ -74,7 +78,7 @@ describe('the Comment island', () => {
       const viewer = yield* scene
       viewer.subscription('comments', watched([], false))
       viewer.expect(trigger).toBeAbsent()
-      viewer.subscription('comments', watched([comment('c1'), comment('c9', { anchor: { kind: 'message', id: 'm2', excerpt: '' } })], false))
+      viewer.subscription('comments', watched([comment('c1'), comment('c9', { anchor: { kind: 'message', id: 'm2', excerpt: '', rev: '' } })], false))
       viewer.expect(trigger).toHaveText('1')
       viewer.expect(trigger).toHaveAttribute('aria-label', '1 open comment')
       viewer.click(trigger)
@@ -98,7 +102,7 @@ describe('the Comment island', () => {
 
       s.type(field, '  @Sam why not?  ')
       s.keydown(field, 'Enter')
-      s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Add', message: 'm1', text: '@Sam why not?', replyTo: null } }))
+      s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Add', anchorKind: 'message', anchorId: 'm1', text: '@Sam why not?', replyTo: null } }))
       s.resolve(WriteComment, CommentsMessage.Answered({ cleared: true }))
       s.expect(field).toHaveValue('')
 
@@ -107,7 +111,7 @@ describe('the Comment island', () => {
       s.expect(field).toHaveAttribute('placeholder', 'Reply to Lee…')
       s.type(field, 'agreed')
       s.click(Locator.attr('data-comments', 'send'))
-      s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Add', message: 'm1', text: 'agreed', replyTo: 'c1' } }))
+      s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Add', anchorKind: 'message', anchorId: 'm1', text: 'agreed', replyTo: 'c1' } }))
       s.resolve(WriteComment, CommentsMessage.Answered({ cleared: true }))
 
       s.click(Locator.attr('data-discussion-resolve', 'resolve'))
@@ -127,6 +131,39 @@ describe('the Comment island', () => {
 
       s.click(Locator.attr('data-comments', 'close'))
       s.expect(popover).toBeAbsent()
+    }),
+  )
+
+  it.effect('on a tool row comments on the call: its discussions only, and Enter sends the call id', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(commentsComponent, {})
+      s.expectHas(Configure.make())
+      s.resolve(Configure, CommentsMessage.Configured({ threadId: 't1', anchorKind: 'toolCall', anchorId: 'call-1', excerpt: 'shell.run' }))
+      const onCall = comment('c3', { anchor: { kind: 'toolCall', id: 'call-1', excerpt: 'shell.run rm -rf build', rev: 'r' } })
+      // A message comment that happens to share the id does not leak onto the call row.
+      s.subscription('comments', watched([onCall, comment('c4', { anchor: { kind: 'message', id: 'call-1', excerpt: '', rev: '' } })], true))
+      s.expect(trigger).toHaveText('1')
+      s.click(trigger)
+      s.expectMount(Popover({}))
+      s.expect(Locator.attr('data-comment', 'c3')).toExist()
+      s.expect(Locator.attr('data-comment', 'c4')).toBeAbsent()
+      s.type(field, 'why rm?')
+      s.keydown(field, 'Enter')
+      s.expectHas(WriteComment.make({ threadId: 't1', write: { _tag: 'Add', anchorKind: 'toolCall', anchorId: 'call-1', text: 'why rm?', replyTo: null } }))
+      s.resolve(WriteComment, CommentsMessage.Answered({ cleared: true }))
+    }),
+  )
+
+  it.effect('marks a discussion whose anchor changed as Outdated and keeps its quote', () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.subscription('comments', watched([comment('c1', { anchorState: 'outdated' }), comment('c5', { text: 'fresh' })], true))
+      s.click(trigger)
+      s.expectMount(Popover({}))
+      s.expect(Locator.attr('data-anchor-state', 'outdated')).toExist()
+      s.expect(Locator.attr('data-discussion-outdated', '')).toHaveText('Outdated')
+      s.expect(Locator.attr('data-anchor-state', 'current')).toExist()
+      s.expect(Locator.attr('data-comments-excerpt', '')).toHaveText('Use a queue for the retries')
     }),
   )
 })

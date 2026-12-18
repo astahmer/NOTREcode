@@ -18,6 +18,7 @@
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:",

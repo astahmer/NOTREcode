@@ -82,9 +82,39 @@
       }
     },
     {
+      "id": "anchors",
+      "title": "Comment on a tool call or a line of the workspace, marked Outdated once that line changes",
+      "summary": "comments.add anchors a discussion on a message, a tool call (toolCall, quoted as the tool and what it acted on) or a line of a file in the thread's workspace (path and line, quoted as that line). Each anchor keeps its excerpt and a digest of what it quotes; every read works out anchorState: a line comment reads outdated once that line was edited or its file is gone, keeping its excerpt, and still takes replies. comments.list narrows by message, toolCall or path and line.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["comments.add", "comments.list", "comments.watch", "fs.readText"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a comment on a diff line keeps its excerpt and reads Outdated once that line is edited"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/comments.test.ts",
+          "test": "a comment on a tool call quotes the call; an unknown call is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "on a tool row comments on the call: its discussions only, and Enter sends the call id"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/comments/test/ui.effect.test.ts",
+          "test": "marks a discussion whose anchor changed as Outdated and keeps its quote"
+        }
+      ]
+    },
+    {
       "id": "people-only",
       "title": "The agent never reads a comment",
-      "summary": "Comments live in the plugin's own table, apart from the thread's messages, so the context of the agent's next model call holds the message and never the comment.",
+      "summary": "Comments live in the plugin's own table, apart from the thread's messages, so the context of the agent's next model call holds the message and never the comment, whether it is on a message, a tool call or a line.",
       "surfaces": ["agent"],
       "operations": ["comments.add", "agent.context"],
       "settings": [],

@@ -2,7 +2,7 @@ import type { Migration } from '@notrecode/storage'
 import { participantKinds } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type Comment, type CommentAuthor, CommentStorageFailure } from './contracts.ts'
+import { type Comment, type CommentAnchor, type CommentAuthor, CommentStorageFailure, anchorKinds } from './contracts.ts'
 
 /**
  * The comments in this plugin's own SQLite table, apart from the thread's messages: the agent loop reads messages, so it
@@ -32,6 +32,11 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // M13: the digest of the anchored content, so a line edited since reads Outdated. Older rows keep '' (unknown).
+    id: '002-anchor-rev',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE comments ADD COLUMN rev TEXT NOT NULL DEFAULT ''`)),
+  },
 ]
 
 const Author = Schema.Struct({
@@ -45,9 +50,10 @@ const AuthorJson = Schema.fromJsonString(Author)
 const CommentRow = Schema.Struct({
   id: Schema.String,
   thread: Schema.String,
-  anchor_kind: Schema.Literal('message'),
+  anchor_kind: Schema.Literals(anchorKinds),
   anchor_id: Schema.String,
   excerpt: Schema.String,
+  rev: Schema.String,
   parent: Schema.NullOr(Schema.String),
   author: AuthorJson,
   text: Schema.String,
@@ -65,10 +71,13 @@ const storageFailure = (cause: { readonly message: string }) =>
     hint: 'Check that the SQLite database file is writable and not locked by another process, then retry; the comments are unchanged.',
   })
 
-const toComment = (row: typeof CommentRow.Type): Comment => ({
+/** A stored comment, without its anchor's state: that is worked out on each read, against the content as it is now. */
+export type StoredComment = Omit<Comment, 'anchorState'>
+
+const toComment = (row: typeof CommentRow.Type): StoredComment => ({
   id: row.id,
   thread: row.thread,
-  anchor: { kind: row.anchor_kind, id: row.anchor_id, excerpt: row.excerpt },
+  anchor: { kind: row.anchor_kind, id: row.anchor_id, excerpt: row.excerpt, rev: row.rev } satisfies CommentAnchor,
   parent: row.parent,
   author: row.author,
   text: row.text,
@@ -79,19 +88,19 @@ const toComment = (row: typeof CommentRow.Type): Comment => ({
 
 export const makeStore = (sql: SqlClient.SqlClient) => ({
   /** One thread's comments, oldest first. */
-  list: (thread: string): Effect.Effect<ReadonlyArray<Comment>, CommentStorageFailure> =>
-    sql`SELECT id, thread, anchor_kind, anchor_id, excerpt, parent, author, text, created_at, resolved_at, resolved_by
+  list: (thread: string): Effect.Effect<ReadonlyArray<StoredComment>, CommentStorageFailure> =>
+    sql`SELECT id, thread, anchor_kind, anchor_id, excerpt, rev, parent, author, text, created_at, resolved_at, resolved_by
         FROM comments WHERE thread = ${thread} ORDER BY created_at ASC, id ASC`.pipe(
       Effect.flatMap(decodeRows),
       Effect.map(rows => rows.map(toComment)),
       Effect.mapError(storageFailure),
     ),
 
-  insert: (comment: Comment): Effect.Effect<void, CommentStorageFailure> =>
+  insert: (comment: StoredComment): Effect.Effect<void, CommentStorageFailure> =>
     Effect.gen(function* () {
       const author = yield* encodeAuthor(comment.author)
-      yield* sql`INSERT INTO comments (id, thread, anchor_kind, anchor_id, excerpt, parent, author, text, created_at)
-        VALUES (${comment.id}, ${comment.thread}, ${comment.anchor.kind}, ${comment.anchor.id}, ${comment.anchor.excerpt}, ${comment.parent},
+      yield* sql`INSERT INTO comments (id, thread, anchor_kind, anchor_id, excerpt, rev, parent, author, text, created_at)
+        VALUES (${comment.id}, ${comment.thread}, ${comment.anchor.kind}, ${comment.anchor.id}, ${comment.anchor.excerpt}, ${comment.anchor.rev}, ${comment.parent},
                 ${author}, ${comment.text}, ${comment.createdAt})`
     }).pipe(Effect.mapError(storageFailure)),
 

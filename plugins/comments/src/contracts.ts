@@ -6,9 +6,10 @@ import { Schema } from 'effect'
  * People's comments on a thread (multiplayer M7, decision D4): a discussion anchored on one message, replies under it,
  * Resolve and Reopen, `@name` mentions that reach the inbox. Comments live in this plugin's own table, never in the
  * thread's messages, so the agent's context (built from messages) never reads them: they are for the people sharing the
- * thread. v1 anchors messages only (D12); the anchor keeps a generic shape so tool calls and diff lines join later.
+ * thread. A discussion hangs on a message, a tool call or a line of a workspace file (M13); the anchor keeps the words it
+ * was made on and a digest of them, so a line edited since reads Outdated while the discussion still quotes it.
  * References: Linear's issue comments (threaded, Resolve), GitHub review conversations (Resolve conversation, the quoted
- * line on top), Figma comments (one popover per thread, reply field at its foot).
+ * line on top, Outdated once the line changes), Figma comments (one popover per thread, reply field at its foot).
  */
 
 /** Characters one comment keeps. */
@@ -20,17 +21,68 @@ export const maxCommentsPerThread = 1_000
 
 const ThreadId = Schema.NonEmptyString.annotate({ description: 'The thread the comments are on.' })
 const CommentId = Schema.NonEmptyString.annotate({ description: 'The comment, as `comments.list` names it.' })
+const LineNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 const Text = Schema.String.check(Schema.isPattern(/\S/u), Schema.isMaxLength(maxTextLength)).annotate({
   description: 'What the person says; `@name` mentions a participant of the thread, who gets an inbox row. Surrounding whitespace is dropped.',
 })
 
-/** What a discussion hangs on. Only `message` in v1; the kind keeps room for tool calls and diff lines. */
-const CommentAnchor = Schema.Struct({
-  kind: Schema.Literals(['message']),
+/** What a discussion hangs on: a message, a tool call (by its call id) or a line of a workspace file (`path:line`). */
+export const anchorKinds = ['message', 'toolCall', 'diffLine'] as const
+export type AnchorKind = (typeof anchorKinds)[number]
+
+export const CommentAnchor = Schema.Struct({
+  kind: Schema.Literals(anchorKinds),
+  /** The message id, the tool call id, or `path:line` with the path relative to the thread's workspace. */
   id: Schema.String,
-  /** The anchored message's words when the comment was made, cut to `maxExcerptLength`: shown on top of the discussion. */
+  /**
+   * The anchored words when the comment was made, on one line, cut to `maxExcerptLength`: the message's text, the call's
+   * tool and its main argument, or the line. Shown on top of the discussion and kept as it was after an edit.
+   */
   excerpt: Schema.String,
+  /** A digest of the whole anchored content when the comment was made; `''` on a comment older than digests. */
+  rev: Schema.String,
 })
+export type CommentAnchor = typeof CommentAnchor.Type
+
+/**
+ * Whether the anchored content is still what the comment was made on, worked out on every read: `outdated` once the
+ * line was edited or is gone (GitHub's Outdated), `unknown` when the file cannot be read back (no file tools, a refused
+ * read). A message (an edit forks the thread) and a recorded tool call never change, so they stay `current`.
+ */
+export const anchorStates = ['current', 'outdated', 'unknown'] as const
+export type AnchorState = (typeof anchorStates)[number]
+
+/** What a `comments.add` names, as one anchor; undefined unless it names exactly one (a `path` always with its `line`). */
+const anchorOf = (input: {
+  readonly message?: string | undefined
+  readonly toolCall?: string | undefined
+  readonly path?: string | undefined
+  readonly line?: number | undefined
+}): { readonly kind: AnchorKind; readonly id: string } | undefined => {
+  const named = [input.message, input.toolCall, input.path ?? input.line].filter(value => value !== undefined).length
+  if (named !== 1) return undefined
+  if (input.message !== undefined) return { kind: 'message', id: input.message }
+  if (input.toolCall !== undefined) return { kind: 'toolCall', id: input.toolCall }
+  if (input.path === undefined || input.line === undefined) return undefined
+  return { kind: 'diffLine', id: lineAnchorId(input.path, input.line) }
+}
+
+/** A line anchor's id: the path as given, then its line. */
+const lineAnchorId = (path: string, line: number) => `${path}:${String(line)}`
+
+/** The path and line a `diffLine` anchor id names; the path may hold `:` itself, the line is after the last one. */
+const lineOfAnchor = (id: string): { readonly path: string; readonly line: number } | undefined => {
+  const at = id.lastIndexOf(':')
+  const line = Number(id.slice(at + 1))
+  return at <= 0 || !Number.isInteger(line) || line < 1 ? undefined : { path: id.slice(0, at), line }
+}
+
+/** The anchor a `comments.add` or `comments.list` names, and a line anchor's id both ways. */
+export class Anchors {
+  static readonly of = anchorOf
+  static readonly lineId = lineAnchorId
+  static readonly lineOf = lineOfAnchor
+}
 
 /** A participant with the name it had when it wrote (D23): a rename never rewrites who said what. */
 export const CommentAuthor = Schema.Struct({ ...ParticipantRef.fields, name: Schema.NullOr(Schema.String) })
@@ -40,6 +92,7 @@ export const Comment = Schema.Struct({
   id: Schema.String,
   thread: Schema.String,
   anchor: CommentAnchor,
+  anchorState: Schema.Literals(anchorStates),
   /** The discussion's first comment this one replies to; null on that first comment. */
   parent: Schema.NullOr(Schema.String),
   author: CommentAuthor,
@@ -61,7 +114,7 @@ export class CommentNotFound extends Schema.TaggedError<CommentNotFound>()('Comm
   hint: Schema.String,
 }) {}
 
-/** The message a comment names is not in the thread (or the thread is not readable). */
+/** The message, tool call or line a comment names is not in the thread or its workspace (or it is not readable). */
 export class CommentAnchorUnknown extends Schema.TaggedError<CommentAnchorUnknown>()('CommentAnchorUnknown', {
   message: Schema.String,
   hint: Schema.String,
@@ -82,10 +135,13 @@ export const commentsList = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'The people’s comments on a thread, oldest first: each with the message it is on, its author, the discussion it replies to and whether that discussion is resolved. `message` narrows to the comments on one message. Comments are never part of the agent’s context. Read-only.',
+    'The people’s comments on a thread, oldest first: each with what it is on (a message, a tool call or a file line) and whether that is still as commented (`anchorState`: current, outdated once the line was edited, unknown), its author, the discussion it replies to and whether that discussion is resolved. `message`, `toolCall` or `path` (with `line`) narrows to the comments on one of them. Comments are never part of the agent’s context. Read-only.',
   input: Schema.Struct({
     thread: ThreadId,
     message: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Only the comments on this message.' })),
+    toolCall: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Only the comments on this tool call (its call id).' })),
+    path: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Only the comments on lines of this workspace file.' })),
+    line: Schema.optionalKey(LineNumber.annotate({ description: 'With `path`: only the comments on this line.' })),
   }),
   output: ThreadComments,
   error: CommentStorageFailure,
@@ -106,13 +162,18 @@ export const commentsAdd = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Comment on a message of a thread, for the people sharing it (the agent never reads comments): a new discussion on `message`, or a reply when `replyTo` names a comment of that discussion. `@name` mentions reach that person’s inbox. Runs only when the user asked. Returns the comment.',
+    'Comment on a thread, for the people sharing it (the agent never reads comments): a new discussion on exactly one of a `message`, a `toolCall` (its call id) or a line of a workspace file (`path` and `line`), or a reply when `replyTo` names a comment of that discussion. A line comment quotes the line and reads Outdated once it is edited. `@name` mentions reach that person’s inbox. Runs only when the user asked. Returns the comment.',
   input: Schema.Struct({
     thread: ThreadId,
-    message: Schema.NonEmptyString.annotate({ description: 'The message the comment is on, as `messages.list` names it.' }),
+    message: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The message the comment is on, as `messages.list` names it.' })),
+    toolCall: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({ description: 'The tool call the comment is on: the `callId` of a ToolCall part of the thread.' }),
+    ),
+    path: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'With `line`: the file the comment is on, relative to the thread’s workspace.' })),
+    line: Schema.optionalKey(LineNumber.annotate({ description: 'With `path`: the line the comment is on, from 1, as the file reads now.' })),
     text: Text,
     replyTo: Schema.optionalKey(CommentId.annotate({ description: 'A comment of the discussion to reply in; omit to start a discussion.' })),
-  }),
+  }).check(Schema.makeFilter(input => anchorOf(input) !== undefined || 'name exactly one anchor: `message`, `toolCall`, or `path` with `line`')),
   output: Comment,
   error: Schema.Union([CommentNotFound, CommentAnchorUnknown, CommentLimit, CommentStorageFailure]),
 })

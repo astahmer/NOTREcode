@@ -12,17 +12,23 @@ import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
 /**
- * Comment, beside a message's Copy (`timeline.message.meta`): a speech bubble with the count of open discussions once
- * there are any, and the message's discussions in a popover (a sheet on a phone), laid out as Linear's and Notion's
+ * Comment, beside a message's Copy (`timeline.message.meta`) and at the end of a tool call's row (`timeline.tool.meta`,
+ * shown on hover until it holds a discussion): a speech bubble with the count of open discussions once there are any,
+ * and the discussions on that message or call in a popover (a sheet on a phone), laid out as Linear's and Notion's
  * comment cards: the message's words as one quoted line on top (Slack's thread header), each discussion with its
  * replies, Resolve and Reply (Linear), then a one-line field that grows as it is written, with the send arrow inside it
  * (Linear, Figma) and, once, who reads comments. With no discussion the card is the quote and the field: the field's
  * "Add a comment…" is the empty state (Notion). A person who may not comment (`canComment`) reads them and gets no field;
- * with no discussion they get no button at all. Every message of a thread follows one shared `comments.watch`.
+ * with no discussion they get no button at all. A discussion whose anchor changed since reads Outdated (GitHub). Every
+ * message and call of a thread follows one shared `comments.watch`.
  */
 
+/** What this island's discussions hang on: the slot it is drawn in says which. */
+const IslandAnchor = Schema.Literals(['message', 'toolCall'])
+type IslandAnchor = typeof IslandAnchor.Type
+
 export const CommentsMessage = UiSchema.TaggedEnum({
-  Configured: { threadId: Schema.String, messageId: Schema.String, excerpt: Schema.String },
+  Configured: { threadId: Schema.String, anchorKind: IslandAnchor, anchorId: Schema.String, excerpt: Schema.String },
   Watched: { answer: ThreadComments, now: Schema.Number },
   WatchFailed: { message: Schema.String },
   Toggled: {},
@@ -39,22 +45,38 @@ export const CommentsMessage = UiSchema.TaggedEnum({
 })
 export type CommentsMessage = typeof CommentsMessage.Type
 
-/** The island's thread and message, read once from the slot's params. */
+/**
+ * The island's thread and anchor, read once from the slot's params: a tool row names its `callId` (and its `tool`, the
+ * quote until a comment keeps its own), a message row its `messageId`.
+ */
 export class Configure extends Command.Service<Configure>()('comments/Configure', { args: {}, success: CommentsMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+      const callId = params['callId'] ?? ''
 
       return () =>
         Effect.succeed(
-          CommentsMessage.Configured({ threadId: params['threadId'] ?? '', messageId: params['messageId'] ?? '', excerpt: params['excerpt'] ?? '' }),
+          callId === ''
+            ? CommentsMessage.Configured({
+                threadId: params['threadId'] ?? '',
+                anchorKind: 'message',
+                anchorId: params['messageId'] ?? '',
+                excerpt: params['excerpt'] ?? '',
+              })
+            : CommentsMessage.Configured({ threadId: params['threadId'] ?? '', anchorKind: 'toolCall', anchorId: callId, excerpt: params['tool'] ?? '' }),
         )
     }),
   )
 }
 
 const Write = Schema.Union([
-  Schema.TaggedStruct('Add', { message: Schema.String, text: Schema.String, replyTo: Schema.NullOr(Schema.String) }),
+  Schema.TaggedStruct('Add', {
+    anchorKind: IslandAnchor,
+    anchorId: Schema.String,
+    text: Schema.String,
+    replyTo: Schema.NullOr(Schema.String),
+  }),
   Schema.TaggedStruct('Resolve', { comment: Schema.String, resolved: Schema.Boolean }),
 ])
 
@@ -69,12 +91,12 @@ export class WriteComment extends Command.Service<WriteComment>()('comments/Writ
 
       return ({ threadId, write }) =>
         (write._tag === 'Add'
-          ? client.invoke(
-              commentsAdd,
-              write.replyTo === null
-                ? { thread: threadId, message: write.message, text: write.text }
-                : { thread: threadId, message: write.message, text: write.text, replyTo: write.replyTo },
-            )
+          ? client.invoke(commentsAdd, {
+              thread: threadId,
+              ...(write.anchorKind === 'toolCall' ? { toolCall: write.anchorId } : { message: write.anchorId }),
+              text: write.text,
+              ...(write.replyTo === null ? {} : { replyTo: write.replyTo }),
+            })
           : client.invoke(commentsResolve, { thread: threadId, comment: write.comment, resolved: write.resolved })
         ).pipe(
           Effect.match({
@@ -104,10 +126,12 @@ const watched = Stream.unwrap(
 
 const Model = Schema.Struct({
   threadId: Schema.String,
-  messageId: Schema.String,
-  /** The message's words as the timeline draws them; a comment's own excerpt (its words when it was made) wins. */
+  anchorKind: IslandAnchor,
+  /** The message id, or the tool call id. */
+  anchorId: Schema.String,
+  /** The message's words (a call's tool) as the timeline draws them; a comment's own excerpt (its words when it was made) wins. */
   excerpt: Schema.String,
-  /** This message's comments, oldest first; `null` until the watch answered: unknown, never "none". */
+  /** This message's (or call's) comments, oldest first; `null` until the watch answered: unknown, never "none". */
   comments: Schema.NullOr(Schema.Array(Comment)),
   canComment: Schema.Boolean,
   now: Schema.Number,
@@ -205,6 +229,9 @@ const styles = {
     '&[data-open-count]': { color: 'accent' },
     phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
   }),
+  // A tool row's Comment with nothing open waits for the row's hover or focus, as the message row's actions do; a touch
+  // screen has no hover, so it stays shown there.
+  quiet: css.class({ hoverable: { '[data-part="tool"]:not(:hover):not(:focus-within) &': { opacity: '0' } } }),
   popover: css.class({
     position: 'fixed',
     zIndex: '30',
@@ -298,6 +325,18 @@ const styles = {
   folded: css.class({ flex: '1 1 0', minWidth: 0, justifyContent: 'flex-start' }),
   foldedText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   resolvedLine: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'fg-subtle', fontSize: 'xs', paddingInlineStart: '6px' }),
+  // GitHub's Outdated label: what the discussion quotes is no longer what the anchor holds.
+  outdated: css.class({
+    alignSelf: 'flex-start',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'full',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+  }),
   foot: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -392,7 +431,15 @@ const discussionView = (h: Html.H<CommentsMessage>, model: Model, discussion: { 
     .class(styles.discussion)
     .attr('data-discussion', root.id)
     .attr('data-resolved', resolved ? 'true' : 'false')
+    .attr('data-anchor-state', root.anchorState)
     .children(
+      !folded &&
+        root.anchorState === 'outdated' &&
+        h.span
+          .class(styles.outdated)
+          .attr('data-discussion-outdated', '')
+          .attr('data-tip', 'Changed since this was written: the quote above is how it read then')
+          .children('Outdated'),
       !folded && commentView(h, model, root, false),
       ...(folded ? [] : discussion.replies.map(reply => commentView(h, model, reply, true))),
       h.div.class(styles.actions).children(
@@ -434,12 +481,13 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
   const ordered = [...discussions.filter(entry => entry.root.resolvedAt === null), ...discussions.filter(entry => entry.root.resolvedAt !== null)]
   const replyingTo = model.replyTo === null ? undefined : comments.find(comment => comment.id === model.replyTo)
   const excerpt = comments[0]?.anchor.excerpt ?? model.excerpt
+  const subject = model.anchorKind === 'toolCall' ? 'this tool call' : 'this message'
   return h.div
     .class(styles.popover)
     .attr('data-comments', 'popover')
     .attr('role', 'dialog')
     .attr('tabindex', '-1')
-    .attr('aria-label', 'Comments on this message')
+    .attr('aria-label', `Comments on ${subject}`)
     .onMount(Popover({}))
     .children(
       h.div
@@ -481,7 +529,7 @@ const popoverView = (h: Html.H<CommentsMessage>, model: Model, comments: Readonl
                 .class(styles.field)
                 .attr('data-comments', 'field')
                 .attr('rows', String(fieldRows(model.draft)))
-                .attr('aria-label', replyingTo === undefined ? 'Comment on this message' : `Reply to ${nameOf(replyingTo)}`)
+                .attr('aria-label', replyingTo === undefined ? `Comment on ${subject}` : `Reply to ${nameOf(replyingTo)}`)
                 .attr('placeholder', replyingTo === undefined ? 'Add a comment…' : `Reply to ${nameOf(replyingTo)}…`)
                 .value(model.draft)
                 .on('input', ({ value }) => CommentsMessage.Typed({ value }))
@@ -519,7 +567,8 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
   init: $ =>
     $.set({
       threadId: '',
-      messageId: '',
+      anchorKind: 'message',
+      anchorId: '',
       excerpt: '',
       comments: null,
       canComment: false,
@@ -533,9 +582,9 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     }).run(Configure.make()),
   subscriptions: () => [Subscription.make('comments', watched)],
   update: {
-    Configured: ($, { threadId, messageId, excerpt }) => $.evolve({ threadId, messageId, excerpt }),
+    Configured: ($, { threadId, anchorKind, anchorId, excerpt }) => $.evolve({ threadId, anchorKind, anchorId, excerpt }),
     Watched: ($, { answer, now }) => {
-      const comments = answer.comments.filter(comment => comment.anchor.id === $.model.messageId)
+      const comments = answer.comments.filter(comment => comment.anchor.kind === $.model.anchorKind && comment.anchor.id === $.model.anchorId)
       const replyTo =
         $.model.replyTo !== null && comments.some(comment => comment.id === $.model.replyTo && comment.resolvedAt === null) ? $.model.replyTo : null
       return $.evolve({ comments, canComment: answer.canComment, now, replyTo })
@@ -548,7 +597,10 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       const text = $.model.draft.trim()
       if (text === '' || $.model.sending) return $.evolve({})
       return $.evolve({ sending: true, error: '' }).run(
-        WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Add', message: $.model.messageId, text, replyTo: $.model.replyTo } }),
+        WriteComment.make({
+          threadId: $.model.threadId,
+          write: { _tag: 'Add', anchorKind: $.model.anchorKind, anchorId: $.model.anchorId, text, replyTo: $.model.replyTo },
+        }),
       )
     },
     Replying: ($, { root }) => $.evolve({ replyTo: root }),
@@ -567,7 +619,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     const label = open === 0 ? (comments.length === 0 ? 'Comment' : 'Comments, all resolved') : open === 1 ? '1 open comment' : `${String(open)} open comments`
     const trigger = h.button
       .attr('type', 'button')
-      .class(styles.trigger)
+      .class(model.anchorKind === 'toolCall' && open === 0 && !model.open ? `${styles.trigger} ${styles.quiet}` : styles.trigger)
       .attr('data-comments', 'open')
       .attr('aria-label', label)
       .attr('data-tip', open === 0 ? 'Comment' : label)
@@ -584,7 +636,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
   },
 })
 
-/** The island the page loads: each message reads its own params (`local`). */
+/** The island the page loads: each message and tool row reads its own params (`local`). */
 export default {
   component: commentsComponent.pipe(Component.provide([Configure.layer, WriteComment.layer], { local: true })),
   events: IslandEvents,

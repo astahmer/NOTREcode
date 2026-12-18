@@ -15,12 +15,13 @@ const author = (id: string, name: string) => ({ id, kind: 'human' as const, inst
 const lee = author('guest:inv:1', 'Lee')
 const sam = author('local', 'Sam')
 
-const anchor = { kind: 'message' as const, id: 'm1', excerpt: 'Retry the upload with a queue, so a dropped connection no longer loses the file.' }
+const anchor = { kind: 'message' as const, id: 'm1', excerpt: 'Retry the upload with a queue, so a dropped connection no longer loses the file.', rev: '' }
 
 const comment = (id: string, over: Partial<Comment>): Comment => ({
   id,
   thread: 't1',
   anchor,
+  anchorState: 'current',
   parent: null,
   author: lee,
   text: '',

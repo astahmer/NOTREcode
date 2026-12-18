@@ -8,7 +8,7 @@ import { makeComments } from './comments.ts'
 import { commentsAdd, commentsList, commentsResolve, commentsWatch, operations } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
-import { commentBar, messageComments, pageCommands } from './ui-metadata.ts'
+import { commentBar, messageComments, pageCommands, toolComments } from './ui-metadata.ts'
 
 /**
  * People's comments on a thread's messages (multiplayer M7): discussions in this plugin's SQLite table, never in the
@@ -34,7 +34,7 @@ export const commentsPlugin = () =>
         contribute(commentsResolve).impl({ name: 'sqlite', strength: 'default', run: comments.resolve }),
         contribute(commentsWatch).impl({ name: 'pubsub', strength: 'default', run: comments.watch }),
         exposures,
-        contributeUi({ plugin: 'comments', entries: [messageComments, commentBar, ...pageCommands] }),
+        contributeUi({ plugin: 'comments', entries: [messageComments, toolComments, commentBar, ...pageCommands] }),
       ]
     }),
   })

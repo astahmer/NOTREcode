@@ -9339,8 +9339,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9359,8 +9361,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": "c1",
                     "author": {
                       "id": "local",
@@ -9379,8 +9383,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9424,8 +9430,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
@@ -9444,8 +9452,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": "c1",
                     "author": {
                       "id": "local",
@@ -9464,8 +9474,10 @@
                     "anchor": {
                       "kind": "message",
                       "id": "m1",
-                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file."
+                      "excerpt": "Retry the upload with a queue, so a dropped connection no longer loses the file.",
+                      "rev": ""
                     },
+                    "anchorState": "current",
                     "parent": null,
                     "author": {
                       "id": "guest:inv:1",
