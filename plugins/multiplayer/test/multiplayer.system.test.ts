@@ -219,6 +219,25 @@ describe('web: Settings › Multiplayer', () => {
           assert.strictEqual(yield* Effect.promise(() => chip.innerText()), '1 guest')
           assert.include(yield* Effect.promise(() => chip.getAttribute('data-tip')), `Links open on http://${tailnetHost}:${String(port)}`)
           yield* shoot(sam, 'desktop-00-chip.png')
+          // On a phone the thread list comes first, and the header keeps one line: its plugin chips fold into the thread's
+          // ⋯ (apps/web/src/web/shell/shell-layout.ts), where the same chip opens Share. Like every header chip on a phone it
+          // draws its icon, its words kept for a screen reader.
+          yield* Effect.promise(() => sam.setViewportSize({ width: phone.width, height: phone.height }))
+          yield* Effect.promise(async () => {
+            const row = sam.locator('#threads li[data-thread]', { hasText: title })
+            await row.waitFor({ state: 'visible', timeout: 30_000 })
+            await row.locator('button').first().click()
+            await sam.locator(`[data-thread-panel="${thread}"] button[aria-label="Thread actions"]:visible`).first().click()
+          })
+          const phoneChip = sam.locator('button[data-multiplayer-reach]:visible').first()
+          yield* Effect.promise(() => phoneChip.waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* Effect.promise(() => phoneChip.getAttribute('aria-label')), 'Who can reach this thread: 1 guest. Open Share')
+          const chipBox = yield* Effect.promise(() => phoneChip.boundingBox())
+          assert.isAtMost((chipBox?.x ?? Number.POSITIVE_INFINITY) + (chipBox?.width ?? 0), phone.width, 'the chip fits a 390 px phone')
+          yield* shoot(sam, 'phone-00-chip.png')
+          yield* Effect.promise(() => sam.keyboard.press('Escape'))
+          yield* Effect.promise(() => sam.setViewportSize({ width: desktop.width, height: desktop.height }))
+          yield* Effect.promise(() => chip.waitFor({ state: 'visible', timeout: 30_000 }))
           yield* Effect.promise(() => chip.click())
           yield* Effect.promise(() => sam.locator('[data-share="sheet"]').waitFor({ state: 'visible', timeout: 30_000 }))
           yield* Effect.promise(() => sam.keyboard.press('Escape'))
