@@ -212,8 +212,11 @@ const roleOfRights = (rights: ReadonlyArray<string>) => (rights.length === 0 ? '
 /** `https://box.ts.net/` and `https://box.ts.net` name one origin; a value that is no URL stays as written. */
 const originOf = (url: string) => (URL.canParse(url) ? new URL(url).origin : url)
 
-const liveInvite = (invite: Invite, now: number) =>
-  invite.status === 'pending' || invite.status === 'joined' || (invite.status === 'expired' && invite.joined.length > 0 && invite.expiresAt > now - 1)
+/**
+ * An invitation still reaches its thread while its link redeems, or after it expired while a guest it let in stays signed
+ * in: expiry ends the link, never the sessions (only `invites.revoke` does). Revoked is gone.
+ */
+const liveInvite = (invite: Invite) => invite.status === 'pending' || invite.status === 'joined' || (invite.status === 'expired' && invite.joined.length > 0)
 
 export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
   definePlugin({
@@ -265,7 +268,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           else if (invites._tag === 'Refused') unavailable.push({ source: 'invites', reason: invites.message })
           else
             for (const invite of invites.value.invites) {
-              if (!liveInvite(invite, at) || !mine(invite.createdBy)) continue
+              if (!liveInvite(invite) || !mine(invite.createdBy)) continue
               const lastJoined = invite.joined.reduce<number | null>((last, guest) => (last === null || guest.at > last ? guest.at : last), null)
               rows.push({
                 kind: 'invitation',
@@ -578,7 +581,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           const accessed: Access | null = access._tag === 'Read' ? access.value : null
           const people =
             accessed === null ? 0 : accessed.grants.filter(grant => !grant.participant.startsWith('guest:') && grant.participant !== accessed.createdBy).length
-          const live = invites._tag === 'Read' ? invites.value.invites.filter(invite => liveInvite(invite, at)) : []
+          const live = invites._tag === 'Read' ? invites.value.invites.filter(liveInvite) : []
           // A caller who may not list the invitations still sees that they exist: one guest grant pattern per invitation.
           const guestPatterns = accessed === null ? 0 : accessed.grants.filter(grant => grant.participant.startsWith('guest:')).length
           const guests = live.reduce((total, invite) => total + invite.joined.length, 0)

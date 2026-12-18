@@ -44,6 +44,13 @@ interface World {
   /** `web-auth.publicUrl` as config answers it: the address the owner set, not a running public URL. */
   readonly publicUrl: string | null
   readonly calls: Array<string>
+  /** More rows than the shared fixtures: invitations, grants on t2, project rules (members' `orgs.rules.list`), a thread nobody may read. */
+  readonly more?: {
+    readonly invites?: ReadonlyArray<ReturnType<typeof invite>>
+    readonly grants?: ReadonlyArray<typeof Schema.Json.Type>
+    readonly rules?: typeof Schema.Json.Type
+    readonly unreadable?: string
+  }
 }
 
 const owner = (input: FixtureInput) => input.thread
@@ -96,6 +103,7 @@ const invite = (fields: {
   thread: string
   createdBy: string
   joined: ReadonlyArray<{ participant: string; name: string | null; at: number }>
+  expiresAt?: number
 }) => ({
   id: fields.id,
   thread: fields.thread,
@@ -105,11 +113,12 @@ const invite = (fields: {
   rights: ['read', 'comment'],
   createdBy: fields.createdBy,
   createdAt: 30,
-  expiresAt: later,
+  expiresAt: fields.expiresAt ?? later,
   maxUses: 1,
   uses: fields.joined.length,
   revokedAt: null,
-  status: fields.joined.length > 0 ? 'joined' : 'pending',
+  // invites' own order: expired before joined (plugins/invites/src/plugin.ts statusOf).
+  status: (fields.expiresAt ?? later) <= now ? 'expired' : fields.joined.length > 0 ? 'joined' : 'pending',
   joined: fields.joined,
 })
 
@@ -156,16 +165,23 @@ const fixtures = (world: World) => {
       contribution: contribute(operation).impl({
         name: 'fixture',
         run: (input: FixtureInput) =>
-          Effect.sync(() => {
-            if (kind === 'mutation') world.calls.push(`${id} ${JSON.stringify(input)}`)
-            return run(input)
+          // A throw is the owning plugin's refusal: a failure, as a real operation answers one.
+          Effect.try({
+            try: () => {
+              if (kind === 'mutation') world.calls.push(`${id} ${JSON.stringify(input)}`)
+              return run(input)
+            },
+            catch: error => error,
           }),
       }),
     }
   }
   const me = op('members.me')
   const entries = [
-    call('threads.access', 'query', input => (owner(input) === 't2' ? access.t2 : access.t1)),
+    call('threads.access', 'query', input => {
+      if (owner(input) === world.more?.unreadable) throw new Error('not found')
+      return owner(input) === 't2' ? { ...access.t2, grants: [...access.t2.grants, ...(world.more?.grants ?? [])] } : access.t1
+    }),
     // threads.get takes `{thread}` (plugins/threads/src/contracts.ts); any other input reads no title.
     call('threads.get', 'query', input => {
       const id = input.thread
@@ -177,7 +193,7 @@ const fixtures = (world: World) => {
     call('shareLinks.revoke', 'mutation'),
     call('invites.list', 'query', input => ({
       thread: owner(input) ?? null,
-      invites: invites.filter(row => owner(input) === undefined || row.thread === owner(input)),
+      invites: [...invites, ...(world.more?.invites ?? [])].filter(row => owner(input) === undefined || row.thread === owner(input)),
     })),
     call('invites.revoke', 'mutation'),
     call('web.publicOrigin', 'query', () => ({ origin: world.origin })),
@@ -205,6 +221,7 @@ const fixtures = (world: World) => {
       if (key === 'web-auth.publicUrl') return { settings: [{ key, plugin: 'web-auth', value: world.publicUrl }] }
       return { settings: [{ key, plugin: key.slice(0, key.indexOf('.')), value: key === 'invites.maxUses' ? 3 : 'shared' }] }
     }),
+    ...(world.more?.rules === undefined ? [] : [call('orgs.rules.list', 'query', () => world.more?.rules ?? null)]),
   ]
   return definePlugin({
     id: 'sharing-fixture',
@@ -240,9 +257,9 @@ const samGrant = new Set([
 const asSam = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(as('sam'), Effect.provideService(CallerGrant, samGrant))
 const asRoot = as('root')
 
-const scene = (origin: string | null = 'https://box.ts.net:8443', publicUrl: string | null = null) =>
+const scene = (origin: string | null = 'https://box.ts.net:8443', publicUrl: string | null = null, more?: World['more']) =>
   Effect.gen(function* () {
-    const world: World = { origin, publicUrl, calls: [] }
+    const world: World = { origin, publicUrl, calls: [], ...(more === undefined ? {} : { more }) }
     const kernel = yield* makeKernel([fixtures(world), makeMultiplayerPlugin({ now: Effect.succeed(now) })])
 
     return { kernel, world }
@@ -318,6 +335,28 @@ describe('multiplayer.exposure', () => {
         const { kernel } = yield* scene()
         const inventory = yield* kernel.invoke(multiplayerExposure, { thread: 't1' }).pipe(asRoot)
         assert.deepStrictEqual(keys(inventory.rows), ['grant:lee', 'guest:guest:inv_1:1', 'invitation:inv_1', 'public-page:sl_1'])
+      }),
+    ),
+  )
+
+  it.effect('an expired invitation whose guests are still signed in stays exposure, and Revoke all revokes it', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // The link no longer redeems, but the sessions it opened stand until the invitation is revoked.
+        const { kernel, world } = yield* scene(null, null, {
+          invites: [
+            invite({ id: 'inv_3', thread: 't2', createdBy: 'sam', joined: [{ participant: 'guest:inv_3:1', name: 'Cy', at: 400 }], expiresAt: 500 }),
+            invite({ id: 'inv_4', thread: 't2', createdBy: 'sam', joined: [], expiresAt: 500 }),
+          ],
+        })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asSam)
+        assert.deepStrictEqual(keys(inventory.rows), ['grant:kim', 'guest:guest:inv_3:1', 'invitation:inv_2', 'invitation:inv_3', 'public-page:sl_2'])
+        const summary = yield* kernel.invoke(multiplayerSummary, { thread: 't2' }).pipe(asSam)
+        assert.strictEqual(summary.counts.guests, 1)
+        const result = yield* kernel.invoke(multiplayerRevokeAll, { scope: 'mine', confirm: true }).pipe(asSam)
+        assert.deepStrictEqual(result.failed, [])
+        assert.include(world.calls, 'invites.revoke {"id":"inv_3","confirm":true}')
+        assert.notInclude(world.calls, 'invites.revoke {"id":"inv_4","confirm":true}')
       }),
     ),
   )
