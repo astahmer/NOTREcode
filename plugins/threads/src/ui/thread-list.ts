@@ -3325,7 +3325,8 @@ const makeThreadList = (compact: boolean) =>
       )
       const projectsLabel = fewWords(pickedProjects.map(projectWords), 'All')
       const scopeLabel = pickedProjects.length === 0 ? statesLabel : shownStates.length === 0 ? projectsLabel : `${statesLabel}, ${projectsLabel}`
-      const viewLabel = `${scopeLabel} · ${groupWords[model.group]}`
+      // A saved view drawn now names the button, as Linear's and GitHub's saved views do; otherwise the scope does.
+      const viewLabel = model.views.find(view => ListViews.same(view, model))?.name ?? `${scopeLabel} · ${groupWords[model.group]}`
 
       /**
        * The View menu (Linear's display options, DSH's filters popover): Show with each preset's count and Reset, then

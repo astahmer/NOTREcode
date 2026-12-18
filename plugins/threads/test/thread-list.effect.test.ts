@@ -587,6 +587,8 @@ describe('the thread list saved views', () => {
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([done, unread]))
       globalThis.history.replaceState(null, '', '/?p.threads.filter=done')
       const s = yield* loadedScene([thread('a', 2)])
+      // The button names the saved view drawn now, not its scope.
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Done')
       s.expect(Locator.attr('data-list-option', 'saved:rename')).toExist()
       listOption(s, 'saved:rename')
       s.mounted(SelectRenameTitle)
@@ -600,6 +602,7 @@ describe('the thread list saved views', () => {
       s.expectExact(RememberListViews.make({ views: [{ ...done, name: 'Shipped' }, unread] })).resolve(RememberListViews, Component.noop)
       s.expect(Locator.attr('id', 'thread-view-name')).toBeAbsent()
       s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Shipped')
       listOption(s, 'saved:rename')
       s.mounted(SelectRenameTitle)
       s.type(Locator.attr('id', 'thread-view-name'), 'Never kept')
