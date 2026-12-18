@@ -20,7 +20,6 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:",

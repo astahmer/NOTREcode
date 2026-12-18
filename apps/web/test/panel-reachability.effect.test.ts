@@ -129,7 +129,10 @@ describe('panel titles in a menu of views', () => {
       )
       const review = titles.find(entry => entry.id === 'review')
       assert.strictEqual(review?.title, 'Thread review')
-      assert.strictEqual(titles.find(entry => entry.id === 'reviews')?.title, 'Reviews', 'a view of every thread keeps its title')
+      assert.isUndefined(
+        titles.find(entry => entry.id === 'reviews'),
+        'a review waiting for a person is a card, not a view',
+      )
       assert.isUndefined(
         titles.find(entry => entry.id === 'thread'),
         'the thread view is no work surface, so it never sits beside Threads',

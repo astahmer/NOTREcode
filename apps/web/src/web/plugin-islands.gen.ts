@@ -120,7 +120,6 @@ export const pluginIslands = {
   '@notrecode/prompt-stash/ui/prompts': () => import('@notrecode/prompt-stash/ui/prompts'),
   '@notrecode/relay/ui/devices': () => import('@notrecode/relay/ui/devices'),
   '@notrecode/reviews/ui/diff-stat': () => import('@notrecode/reviews/ui/diff-stat'),
-  '@notrecode/reviews/ui/pending': () => import('@notrecode/reviews/ui/pending'),
   '@notrecode/reviews/ui/review': () => import('@notrecode/reviews/ui/review'),
   '@notrecode/reviews/ui/review-card': () => import('@notrecode/reviews/ui/review-card'),
   '@notrecode/runs/ui/elsewhere': () => import('@notrecode/runs/ui/elsewhere'),
