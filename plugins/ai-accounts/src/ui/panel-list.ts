@@ -79,7 +79,9 @@ const styles = {
     minHeight: '48px',
     paddingBlock: 0.75,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    cursor: 'grab',
     _hover: { backgroundColor: 'bg-hover' },
+    _active: { cursor: 'grabbing' },
     '&[data-disabled] [data-dim]': { opacity: 0.5 },
     // A phone stacks the windows under the name: two lines, never a sideways scroll.
     paneCompact: { rowGap: 0.75 },
@@ -183,10 +185,26 @@ interface ListInput<M> {
   readonly onOpen: (account: string) => M
   readonly onToggle: (account: string, enabled: boolean) => M
   readonly onMenu: (account: string, at: { readonly x: number; readonly y: number }) => M
+  /** Put `account` in front of `before` in its kind, or at the end when `before` is null: a drop. */
+  readonly onPlace: (account: string, before: string | null) => M
+  /** One place earlier or later in its kind: Alt+↑/↓. */
+  readonly onStep: (account: string, direction: 'earlier' | 'later') => M
 }
 
-const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<QuotaWindow>, width: number, input: ListInput<M>) => {
+/** What a dragged row carries, per kind: a row drops only among the accounts of its own kind. */
+const dragTypeOf = (kind: AccountKind) => `application/x-notrecode-account-${kind}`
+
+const row = <M>(
+  h: Html.Tags<M>,
+  view: AccountView,
+  peers: ReadonlyArray<AccountView>,
+  columns: ReadonlyArray<QuotaWindow>,
+  width: number,
+  input: ListInput<M>,
+) => {
   const account = view.account
+  const dragType = dragTypeOf(account.kind)
+  const at = peers.findIndex(peer => peer.account.id === account.id)
   const status = AccountParts.accountStatus(view)
   const windows = view.quota?.windows ?? []
   const plan = view.quota?.plan ?? view.auth?.plan
@@ -255,6 +273,27 @@ const row = <M>(h: Html.Tags<M>, view: AccountView, columns: ReadonlyArray<Quota
     .class(styles.rowGrid, styles.row)
     .attr('data-account-row', account.id)
     .attr('data-disabled', account.enabled ? undefined : '')
+    .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+    .draggable({ [dragType]: account.id }, { effectAllowed: 'move' })
+    .dropTarget({ accepts: [dragType], dropEffect: 'move' })
+    .on('drop', ({ data, y, height }) => {
+      // The landing queue's halves: the upper half drops in front of this row, the lower half behind it.
+      const dragged = data[dragType] ?? ''
+      if (dragged === '' || dragged === account.id) return undefined
+      const rest = peers.filter(peer => peer.account.id !== dragged)
+      const behind = rest[rest.findIndex(peer => peer.account.id === account.id) + 1]?.account.id ?? null
+      return input.onPlace(dragged, y < height / 2 ? account.id : behind)
+    })
+    .on(
+      'keydown',
+      ({ key, alt, editable }) => {
+        if (!alt || editable) return undefined
+        if (key === 'ArrowUp' && at > 0) return input.onStep(account.id, 'earlier')
+        if (key === 'ArrowDown' && at < peers.length - 1) return input.onStep(account.id, 'later')
+        return undefined
+      },
+      { preventDefault: true },
+    )
     .style({
       '--account-columns': template(width),
       '--account-windows': compactTemplate(windows.length === 0 ? 0 : columns.length),
@@ -302,7 +341,7 @@ const list = <M>(h: Html.Tags<M>, input: ListInput<M>) => {
                   ),
                 ...columns.map(column => h.span.key(column.id).class(styles.headLabel).children(QuotaWindowView.labelOf(column))),
               ),
-            h.ul.class(styles.rows).children(...views.map(view => row(h, view, columns, width, input))),
+            h.ul.class(styles.rows).children(...views.map(view => row(h, view, views, columns, width, input))),
           )
       }),
     )

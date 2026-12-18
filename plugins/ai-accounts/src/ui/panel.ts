@@ -219,6 +219,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
     PressedCheck: ($, { account }) => $.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
     PressedAdopt: ($, { kind }) => $.evolve({ busy: true, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Adopt', kind } })),
+    DroppedAccount: ($, { account, before }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Place', account, before } })),
     PressedMove: ($, { account, direction }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction } })),
     PressedAddAccount: $ => $.evolve({ adding: true }),
     ClosedAddAccount: ($, { added }) => {
@@ -259,6 +260,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             onOpen: account => PanelMessage.Selected({ target: `account:${account}` }),
             onToggle: (account, enabled) => PanelMessage.ToggledShown({ account, enabled }),
             onMenu: (account, at) => PanelMessage.OpenedMenu({ target: `account:${account}`, x: at.x, y: at.y }),
+            onPlace: (account, before) => PanelMessage.DroppedAccount({ account, before }),
+            onStep: (account, direction) => PanelMessage.PressedMove({ account, direction }),
           })
     const detailBody = () => {
       if (selectedAccount !== undefined) {
