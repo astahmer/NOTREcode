@@ -171,6 +171,8 @@ const AuthorProfile = Schema.Struct({
   initials: Schema.String,
   color: Schema.Literals(['cobalt', 'green', 'ink']),
   handle: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The profile picture's content hash (`participants.avatar` reads its bytes); `null` or absent draws the initials. */
+  avatar: Schema.optionalKey(Schema.NullOr(Schema.Struct({ hash: Schema.String }))),
 })
 
 /**
@@ -181,6 +183,7 @@ const AuthorProfile = Schema.Struct({
 const Names = Schema.Record(Schema.String, AuthorProfile)
 const ResolvedProfiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, ...AuthorProfile.fields })) })
 const decodeProfiles = Schema.decodeUnknownOption(ResolvedProfiles)
+const decodePicture = Schema.decodeUnknownOption(Schema.Struct({ mediaType: Schema.String, base64: Schema.String }))
 
 const StartMode = Schema.Literals(['folder', 'workspace'])
 const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
@@ -337,6 +340,8 @@ export const ThreadViewModel = Schema.Struct({
   names: Names,
   /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
   askedNames: Schema.Array(Schema.String),
+  /** The authors' profile pictures as `data:` URLs by hash: `''` while one loads or after it failed (the initials stay). */
+  pictures: Schema.Record(Schema.String, Schema.String),
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
   /**
@@ -597,6 +602,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   },
   /** `participants.resolve` answered for the authors the timeline had no profile for. */
   ReceivedNames: { profiles: Schema.Array(Profile) },
+  /** An author's profile picture arrived, or could not be read (`url: ''`). */
+  ReceivedPicture: { hash: Schema.String, url: Schema.String },
   /**
    * The thread's most recent run, read when the view opens (a reload shows the run state it ended in). `active`: it is
    * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
@@ -760,6 +767,23 @@ class ResolveNames extends Command.Service<ResolveNames>()('ResolveNames', { arg
             onFailure: () => ThreadViewMessage.ReceivedNames({ profiles: [] }),
             onSuccess: message => message,
           }),
+        )
+    }),
+  )
+}
+
+/** One author's profile picture, by its hash: `participants.avatar`'s bytes as a `data:` URL, `''` when it cannot be read. */
+class LoadPicture extends Command.Service<LoadPicture>()('LoadPicture', { args: { hash: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ hash }) =>
+        client.invokeById('participants.avatar', { hash }).pipe(
+          Effect.flatMap(answer => Effect.fromOption(decodePicture(answer))),
+          Effect.map(bytes => ThreadViewMessage.ReceivedPicture({ hash, url: `data:${bytes.mediaType};base64,${bytes.base64}` })),
+          // A picture that cannot be read leaves the initials: the author line never waits on it.
+          Effect.orElseSucceed(() => ThreadViewMessage.ReceivedPicture({ hash, url: '' })),
         )
     }),
   )
@@ -1519,6 +1543,7 @@ const AwaitStop = Command.make('AwaitStop', { args: { runId: Schema.String, mill
 const layer = Layer.mergeAll(
   LoadContext.layer,
   ResolveNames.layer,
+  LoadPicture.layer,
   LoadEarlier.layer,
   LoadReplay.layer,
   LoadReplayPage.layer,
@@ -1545,6 +1570,7 @@ type ThreadViewServices =
   | LoadReplay
   | LoadReplayPage
   | ResolveNames
+  | LoadPicture
   | LoadEarlier
   | LoadThumb
   | SteerQueued
@@ -1699,7 +1725,12 @@ const liveItemsOf = (model: ThreadViewModel) => {
     subagentSince: MirroredWorks.workingSince(model),
     waiting: model.waitingOut,
     steers: model.steers,
-    names: new Map(Object.entries(model.names)),
+    names: new Map(
+      Object.entries(model.names).map(([participant, profile]) => {
+        const picture = profile.avatar == null ? '' : (model.pictures[profile.avatar.hash] ?? '')
+        return [participant, { ...profile, avatar: picture === '' ? undefined : picture }]
+      }),
+    ),
     expanded: model.expanded,
     pinned: tool => pageRegistry.of().hasItems(`timeline.card:${tool}`),
     partViews: kind => pageRegistry.of().hasItems(`timeline.part:${kind}`),
@@ -2629,20 +2660,37 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
     },
-    ReceivedNames: (message): ThreadViewStep =>
-      only({
-        ...model,
-        // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
-        names: {
-          ...model.names,
-          ...Object.fromEntries(
-            message.profiles.map(profile => [
-              profile.participant,
-              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color, handle: profile.handle ?? null },
-            ]),
-          ),
+    ReceivedNames: (message): ThreadViewStep => {
+      // Each picture is read once per view, whatever the number of its author's messages: a hash is the picture's content.
+      const hashes = [...new Set(message.profiles.flatMap(profile => (profile.avatar == null ? [] : [profile.avatar.hash])))].filter(
+        hash => model.pictures[hash] === undefined,
+      )
+      return {
+        model: {
+          ...model,
+          // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
+          names: {
+            ...model.names,
+            ...Object.fromEntries(
+              message.profiles.map(profile => [
+                profile.participant,
+                {
+                  name: profile.name,
+                  kind: profile.kind,
+                  initials: profile.initials,
+                  color: profile.color,
+                  handle: profile.handle ?? null,
+                  avatar: profile.avatar ?? null,
+                },
+              ]),
+            ),
+          },
+          pictures: { ...model.pictures, ...Object.fromEntries(hashes.map(hash => [hash, ''])) },
         },
-      }),
+        commands: hashes.map(hash => LoadPicture.make({ hash })),
+      }
+    },
+    ReceivedPicture: (message): ThreadViewStep => only({ ...model, pictures: { ...model.pictures, [message.hash]: message.url } }),
     ReceivedEarlier: (message): ThreadViewStep => {
       // Only the open that asked can take the answer, and only the page it is still waiting for: a reply for a thread
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
@@ -3222,6 +3270,7 @@ const emptyModel: ThreadViewModel = {
   imageMenu: null,
   names: {},
   askedNames: [],
+  pictures: {},
   pending: [],
   preparing: 0,
   held: '',

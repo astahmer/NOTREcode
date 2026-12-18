@@ -21,7 +21,7 @@ import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
-import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
+import { type AuthorName, type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '@notrecode/threads/timeline'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { CommandLines } from '@notrecode/web-plugin/command-line'
@@ -422,6 +422,43 @@ const styles = {
     phone: { minWidth: 0, overflowWrap: 'anywhere', $raw: { fontSize: 'max(var(--notre-conversation-text, 14px), 15px)' } },
   }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  // The author line with its face (M20 in the timeline): the face before the name, centred on the line.
+  authorFaced: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  /**
+   * The author's face, 18 px: a person's circle in their profile colour with their first initial, an agent's square
+   * corners; a picture sits over the initials inside a ring of the colour, as the presence faces draw it.
+   */
+  face: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '18px',
+    height: '18px',
+    borderRadius: 'full',
+    overflow: 'hidden',
+    fontSize: '3xs',
+    fontWeight: 'semibold',
+    lineHeight: 'none',
+  }),
+  faceAgent: css.class({ borderRadius: 'md' }),
+  faceColor: {
+    cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
+    green: css.class({ backgroundColor: 'success', color: 'bg' }),
+    ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
+  },
+  facePhoto: css.class({
+    position: 'absolute',
+    top: '1.5px',
+    left: '1.5px',
+    width: 'calc(100% - 3px)',
+    height: 'calc(100% - 3px)',
+    borderRadius: 'full',
+    objectFit: 'cover',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  }),
   chipState: css.class({
     flex: 'none',
     alignSelf: 'center',
@@ -2302,6 +2339,34 @@ export const Timeline = TimelineDef.make({
 
     const mailRepeats = mailRepeatsOf(facts.items)
 
+    /** The line over another author's message: their face (picture, else initial in their colour), then their name. */
+    const authorLine = (item: { readonly author: string | undefined; readonly authorName: AuthorName | undefined }) => {
+      if (item.author === undefined) return []
+      const profile = item.authorName
+      const face =
+        profile === undefined
+          ? []
+          : [
+              h.span
+                .attr('aria-hidden', 'true')
+                .attr('data-part', 'author-face')
+                .class(classes(styles.face, styles.faceColor[profile.color], profile.kind === 'agent' && styles.faceAgent))
+                .children(
+                  profile.initials.slice(0, 1),
+                  ...(profile.avatar === undefined || profile.kind === 'agent'
+                    ? []
+                    : [h.img.attr('src', profile.avatar).attr('alt', '').attr('draggable', 'false').attr('data-part', 'author-photo').class(styles.facePhoto)]),
+                ),
+            ]
+      return [
+        h.p
+          .class(classes(styles.author, profile !== undefined && styles.authorFaced))
+          .attr('data-part', 'author')
+          .attr('data-tip', profile?.handle ?? undefined)
+          .children(...face, item.author),
+      ]
+    }
+
     /**
      * A mail's head over its body: the sender, the mail it answers as that mail's chip once its read found it (its short
      * id while the read is out or found nothing), and how many identical mails the card stands for.
@@ -2397,14 +2462,7 @@ export const Timeline = TimelineDef.make({
                         .children(mailHead(mail, mailRepeats.counts.get(item.key) ?? 1, refsOf(item.key, triggerOf)), ...body),
                     ]
                   : [
-                      ...(item.author === undefined
-                        ? []
-                        : [
-                            h.p
-                              .class(styles.author)
-                              .attr('data-tip', item.authorName?.handle ?? undefined)
-                              .children(item.author),
-                          ]),
+                      ...authorLine(item),
                       ...body,
                     ]),
                 ...(foldable
@@ -2436,14 +2494,7 @@ export const Timeline = TimelineDef.make({
             .attr('id', item.live ? id('thread-streaming') : undefined)
             .attr('aria-busy', item.live ? 'true' : undefined)
             .children(
-              ...(item.author === undefined
-                ? []
-                : [
-                    h.p
-                      .class(styles.author)
-                      .attr('data-tip', item.authorName?.handle ?? undefined)
-                      .children(item.author),
-                  ]),
+              ...authorLine(item),
               h.div.class(classes(prose, item.live && styles.liveCaret)).children(
                 ...markdownNodes(
                   h,
