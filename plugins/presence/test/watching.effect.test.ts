@@ -71,7 +71,7 @@ const view = (watchers: ReadonlyArray<Watcher>): PresenceView => {
   }
 }
 
-const seen = (watchers: ReadonlyArray<Watcher>, heartbeatMillis?: number) => WatchingMessage.Seen({ answer: answer(watchers, heartbeatMillis) })
+const seen = (watchers: ReadonlyArray<Watcher>, heartbeatMillis?: number) => WatchingMessage.Seen({ answer: answer(watchers, heartbeatMillis), sent: false })
 
 type WatchingModel = Component.Model<typeof WatchingNoDeps>
 
