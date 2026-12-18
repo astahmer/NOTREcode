@@ -271,6 +271,11 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/present.effect.test.ts",
+          "test": "the palette’s Present while hiding where does not claim to present: the page stops at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.effect.test.ts",
           "test": "is a page command the palette lists: Present and Stop presenting, run by a person only"
         },
         {

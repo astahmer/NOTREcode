@@ -169,6 +169,7 @@ describe('present: the presenter', () => {
     s.expect(presentingSelf).toBeAbsent()
     s.subscription('presenting', WatchingMessage.PresentingChanged({ on: true }))
     s.expectHas(Announce.make({ session, following: '' }))
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
     s.expect(presentingSelf).toExist()
     s.subscription('present-escape', WatchingMessage.PressedPresent({ on: false }))
     s.expectHas(PublishPresent.make({ on: false }))
@@ -179,8 +180,8 @@ describe('present: the presenter', () => {
     s.resolve(Watch, seen([lee, sam]))
     s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
     s.subscription('presenting', WatchingMessage.PresentingChanged({ on: true }))
-    s.childEmit(Popover, 'presence-list', opened)
     s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
+    s.childEmit(Popover, 'presence-list', opened)
     s.resolve(Announce, WatchingMessage.Changed({ view: view([lee, sam]) }))
     s.click(Locator.attr('id', 'presence-share-where'))
     s.resolve(SetVisibility, WatchingMessage.VisibilitySet({ shareWhere: false }))
@@ -188,6 +189,22 @@ describe('present: the presenter', () => {
     s.resolve(PublishPresent, WatchingMessage.PresentingChanged({ on: false }))
     s.childEmit(Popover, 'presence-list', opened)
     s.expect(Locator.attr('data-part', 'present')).toHaveAttribute('disabled', '')
+  })
+
+  it('the palette’s Present while hiding where does not claim to present: the page stops at once', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([lee, sam]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    // Not read yet: starting asks whether Lee shares where, and a "no" ends it before anyone is told.
+    s.subscription('presenting', WatchingMessage.PresentingChanged({ on: true }))
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: false }))
+    s.expectHas(PublishPresent.make({ on: false }))
+    s.resolve(PublishPresent, WatchingMessage.PresentingChanged({ on: false }))
+    s.expect(presentingSelf).toBeAbsent()
+    // Known: the press does not turn the page on at all.
+    s.subscription('presenting', WatchingMessage.PresentingChanged({ on: true }))
+    s.expectHas(PublishPresent.make({ on: false }))
+    s.expect(presentingSelf).toBeAbsent()
   })
 
   it('is a page command the palette lists: Present and Stop presenting, run by a person only', () => {

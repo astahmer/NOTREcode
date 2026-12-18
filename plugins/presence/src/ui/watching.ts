@@ -488,7 +488,9 @@ export const WatchingNoDeps = WatchingDef.make({
   update: {
     ListOpened: $ => $.evolve({ open: true }).run(...($.model.shareWhere === null ? [ReadVisibility.make()] : [])),
     ListClosed: $ => $.evolve({ open: false }),
-    VisibilityRead: ($, { shareWhere }) => $.evolve({ shareWhere }),
+    // A page that started presenting before the chip knew it hides where stops now: the server never announced it (M12).
+    VisibilityRead: ($, { shareWhere }) =>
+      $.evolve({ shareWhere }).run(...(shareWhere === false && $.model.presenting ? [PublishPresent.make({ on: false })] : [])),
     ToggledVisibility: $ => $.run(SetVisibility.make({ where: $.model.shareWhere !== true })),
     // Hiding where ends presenting (M12): the page stops, not only this lease.
     VisibilitySet: ($, { shareWhere }) =>
@@ -522,10 +524,13 @@ export const WatchingNoDeps = WatchingDef.make({
     WidthChanged: ($, { narrow }) => $.evolve({ narrow, open: false }),
     PressedPresent: ($, { on }) => $.evolve({ open: false }).run(PublishPresent.make({ on })),
     // The lease says so at once (a hidden tab says it when shown again), so everyone else's banner comes or goes now.
+    // A person hiding where cannot present (the palette's Present included): the page stops rather than claim it does.
     PresentingChanged: ($, { on }) => {
       if ($.model.presenting === on) return $
+      if (on && $.model.shareWhere === false) return $.run(PublishPresent.make({ on: false }))
       const turned = $.evolve({ presenting: on })
-      return $.model.hidden ? turned : turned.run(Announce.make({ session: $.model.session, following: $.model.following }))
+      const read = on && $.model.shareWhere === null ? [ReadVisibility.make()] : []
+      return $.model.hidden ? turned.run(...read) : turned.run(Announce.make({ session: $.model.session, following: $.model.following }), ...read)
     },
     PressedIgnore: ($, { participant }) => $.evolve({ ignored: [...$.model.ignored, participant] }),
     // The followed one's press stops; any other follows them, in their colour for the frame.
