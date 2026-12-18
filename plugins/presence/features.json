@@ -250,9 +250,14 @@
           "test": "marks whoever types with a beating dot, first among the faces, and says so"
         },
         {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing-beat.test.ts",
+          "test": "hears an edit, and a send by a button that empties the field with no input event"
+        },
+        {
           "kind": "system",
           "file": "plugins/presence/test/typing.system.test.ts",
-          "test": "the owner reads the teammate typing above her composer and on the thread's row, until a pause or a send"
+          "test": "the owner reads the teammate typing above her composer and on the thread's row, at 1280 and 390 px, until a pause or a send"
         },
         {
           "kind": "debt",
