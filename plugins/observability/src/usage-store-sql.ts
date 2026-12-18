@@ -87,6 +87,14 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE UNIQUE INDEX usage_entries_by_source ON usage_entries (source, source_id) WHERE source IS NOT NULL`
     }),
   },
+  {
+    id: '010_usage_model_calls',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows already written stood for one request each, but a CLI turn's row: 1 is what most meant, and the rest is unknown.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN model_calls INTEGER NOT NULL DEFAULT 1`
+    }),
+  },
 ]
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
@@ -102,6 +110,7 @@ const EntryRow = Schema.Struct({
   cachedTokens: Schema.Number,
   cacheWriteTokens: Schema.Number,
   reasoningTokens: Schema.Number,
+  modelCalls: Schema.Number,
   costMicros: Schema.Number,
   measured: Schema.Number,
   purpose: Schema.NullOr(UsagePurpose),
@@ -124,6 +133,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
     cachedTokens: row.cachedTokens,
     cacheWriteTokens: row.cacheWriteTokens,
     reasoningTokens: row.reasoningTokens,
+    ...(row.modelCalls === 1 ? {} : { modelCalls: row.modelCalls }),
     costMicros: row.costMicros,
     measured: row.measured === 1,
     purpose: row.purpose,
@@ -137,7 +147,7 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
 }
 
 const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
-  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", cost_micros AS "costMicros", measured, purpose, outcome,
+  cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", model_calls AS "modelCalls", cost_micros AS "costMicros", measured, purpose, outcome,
   duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at`
 
 /** One slot as SQL sums it: `current` is 0 or 1. */
@@ -244,6 +254,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         const column = groupExpression(query.groupBy)
         return sql`SELECT ${column} AS "key",
             COUNT(*) AS "calls",
+            SUM(model_calls) AS "modelCalls",
             SUM(input_tokens) AS "inputTokens",
             SUM(output_tokens) AS "outputTokens",
             SUM(cached_tokens) AS "cachedTokens",
@@ -355,10 +366,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           Effect.mapError(toStoreError),
         ),
       append: entry =>
-        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, measured,
+        sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
             purpose, outcome, duration_ms, ttft_ms, reason, at)
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
-            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
+            ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
             ${entry.ttftMs}, ${entry.reason}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
       importEntries: input =>
         Effect.gen(function* () {

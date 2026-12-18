@@ -152,6 +152,7 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
     const group = groups.get(key) ?? {
       key,
       calls: 0,
+      modelCalls: 0,
       inputTokens: 0,
       outputTokens: 0,
       cachedTokens: 0,
@@ -163,6 +164,7 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
     groups.set(key, {
       key,
       calls: group.calls + 1,
+      modelCalls: group.modelCalls + (entry.modelCalls ?? 1),
       inputTokens: group.inputTokens + entry.inputTokens,
       outputTokens: group.outputTokens + entry.outputTokens,
       cachedTokens: group.cachedTokens + entry.cachedTokens,

@@ -53,6 +53,11 @@ export const UsageRecordInput = Schema.Struct({
    * or recorder that predates the field reported nothing, and the output count already includes whatever it reasoned.
    */
   reasoningTokens: Schema.optionalKey(Count),
+  /**
+   * The model requests this row totals, when one row stands for several: a CLI agent's turn (Claude Code's `num_turns`).
+   * Omitted records 1, what every recorder that writes one row per request meant.
+   */
+  modelCalls: Schema.optionalKey(Count),
   costMicros: Count,
   /** False when tokens or cost were estimated instead of reported by the provider. */
   measured: Schema.Boolean,
@@ -84,6 +89,8 @@ export const UsageEntry = Schema.Struct({
   cacheWriteTokens: Count,
   /** The part of `outputTokens` spent reasoning: the part an effort setting moves first. */
   reasoningTokens: Count,
+  /** The model requests the row totals; absent reads 1. */
+  modelCalls: Schema.optionalKey(Count),
   costMicros: Count,
   measured: Schema.Boolean,
   /** `null` for calls recorded before the purpose was: they read as `other`. */
@@ -121,7 +128,10 @@ export type UsageQuery = typeof UsageQuery.Type
 export const UsageGroup = Schema.Struct({
   /** The participant, thread, model, provider, account or project, or the hour's start in epoch milliseconds; `null` groups entries recorded without one. */
   key: Schema.NullOr(Schema.String),
+  /** Rows recorded: one per model request, or one per turn for a CLI agent (`modelCalls` counts its requests). */
   calls: Count,
+  /** Model requests: a CLI agent's row counts each request its turn made. */
+  modelCalls: Count,
   inputTokens: Count,
   outputTokens: Count,
   cachedTokens: Count,

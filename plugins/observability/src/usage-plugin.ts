@@ -195,7 +195,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
     }
   return {
     turns: options.turns,
-    steps: usage.calls,
+    steps: usage.modelCalls,
     tokens: usage.inputTokens + usage.outputTokens,
     // Two decimals: at 99 % a whole percent hides the difference between a 1 % and a 0.1 % miss (owner 2026-12-11).
     cacheHit: usage.inputTokens === 0 ? null : Math.round((usage.cachedTokens / usage.inputTokens) * 10_000) / 100,
@@ -250,6 +250,7 @@ export const usagePlugin = definePlugin({
               cachedTokens: input.cachedTokens,
               cacheWriteTokens: input.cacheWriteTokens ?? 0,
               reasoningTokens: input.reasoningTokens ?? 0,
+              ...(input.modelCalls === undefined || input.modelCalls === 1 ? {} : { modelCalls: input.modelCalls }),
               costMicros: input.costMicros,
               measured: input.measured,
               purpose: input.purpose ?? 'other',

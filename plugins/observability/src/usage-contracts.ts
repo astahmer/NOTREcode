@@ -8,7 +8,7 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const ThreadUsage = Schema.Struct({
   /** Agent turns run in the thread (`runs.list`); `null` when no runs plugin answered. */
   turns: Schema.NullOr(Count),
-  /** Model calls recorded for the thread. */
+  /** Model requests made in the thread: a CLI agent's turn counts each request it made. */
   steps: Count,
   /** Input and output tokens together. */
   tokens: Count,

@@ -81,6 +81,7 @@ describe('usage groups by hour', () => {
     const first = {
       key: String(TEN_AM),
       calls: 2,
+      modelCalls: 2,
       inputTokens: 20,
       outputTokens: 8,
       cachedTokens: 4,

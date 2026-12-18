@@ -10,6 +10,8 @@ const UsageFields = {
   cachedTokens: Count,
   /** The part of `inputTokens` the CLI wrote into its prompt cache on this call (`cache_creation_input_tokens` or its ledger). */
   cacheWriteTokens: Schema.optionalKey(Count),
+  /** The model requests these figures total, when the CLI reports them per turn (Claude Code's `num_turns`). */
+  modelCalls: Schema.optionalKey(Count),
   costMicros: Count,
 }
 
