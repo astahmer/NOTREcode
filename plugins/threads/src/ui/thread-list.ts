@@ -3114,7 +3114,9 @@ const makeThreadList = (compact: boolean) =>
 
       /**
        * What plugins draw under a top-level row (`thread.row.children`, delegation's running subagents, as dshfiles lists
-       * them under an active thread): each item gets the row's thread and whether a turn of it works now.
+       * them under an active thread): each item gets the row's thread and whether it is active, a turn of it working or a
+       * subagent of it known. The params key the island: a count in them mounted it again at each new subagent, and the
+       * fresh mount drew nothing until its first read, so the lines flickered.
        */
       const rowChildren = (threadId: string) => {
         const state = stateOf(threadId)
@@ -3123,8 +3125,7 @@ const makeThreadList = (compact: boolean) =>
           // Its subagents count too: a thread whose subagents work while its own turn is idle still lists them.
           params: {
             threadId,
-            working: String(state === 'working' || state === 'waiting'),
-            subagents: String((model.facts[threadId]?.subagents ?? 0) + loadedChildrenOf(threadId).length),
+            active: String(state === 'working' || state === 'waiting' || (model.facts[threadId]?.subagents ?? 0) + loadedChildrenOf(threadId).length > 0),
           },
           key: `children:${threadId}`,
           // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).

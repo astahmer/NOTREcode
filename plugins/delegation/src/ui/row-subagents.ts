@@ -19,7 +19,8 @@ import { threadChanges } from './thread-changes.ts'
  * the settled ones after it, so this island keeps to the running ones and has no pager of its own. A delegated child opens
  * its own thread; a CLI subagent (Claude Code's own `Agent` call) opens the parent thread, where its call is a row.
  *
- * It reads `delegation.running` for its row only while the thread works (`working` param), again whenever the thread
+ * It reads `delegation.running` for its row only while the thread is active (`active` param: a turn works or it has a
+ * subagent), again whenever the thread
  * gains a message and every 2 s while a child runs; an idle row draws nothing and reads nothing.
  */
 
@@ -39,7 +40,7 @@ export class LoadRowSubagents extends Command.Service<LoadRowSubagents>()('row-s
 
       const threadId = params.threadId ?? ''
       // A thread whose own turn is idle while its subagents work still lists them (owner 2026-12-14).
-      const working = params['working'] === 'true' || Number(params['subagents'] ?? '0') > 0
+      const working = params['active'] === 'true'
       return () =>
         Effect.flatMap(Clock.currentTimeMillis, now =>
           threadId === '' || !working

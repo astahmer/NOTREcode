@@ -1674,6 +1674,56 @@ describe("a thread's sub-threads in the list", () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-18: the running subagents under a working row blinked away and back. The row's island is cached by its
+  // params, and they carried the subagent count: every new or settled subagent mounted a new island, which draws nothing
+  // until its first read. It now takes whether the row has anything to list, which a new subagent leaves alone.
+  it.effect('keeps one subagents island under a row while its subagents change', () =>
+    Effect.gen(function* () {
+      const before = pageRegistry.of()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageRegistry.provide(before)))
+      pageRegistry.provide({ ...before, hasItems: slot => slot === 'thread.row.children' })
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      const drawn = new Set<string>()
+      pageSlots.provide({
+        ordered: (slot, params) => {
+          if (slot !== 'thread.row.children') return []
+          drawn.add(JSON.stringify(params))
+          return [{ id: 'delegation.row' }]
+        },
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      const s = yield* loadedScene([thread('lead', 3), thread('sub-a', 2), thread('sub-b', 1)], { facts: 'pending' })
+      const facts = Subscription.keyOf('facts', ['lead,sub-a,sub-b', 0])
+      s.subscription(
+        facts,
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking', subagents: 1 },
+            { ...fact('sub-a', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            fact('sub-b', false),
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
+      // A second subagent starts.
+      s.subscription(
+        facts,
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), state: 'working', activity: 'Thinking', subagents: 2 },
+            { ...fact('sub-a', false), state: 'working', activity: 'Using Bash', parent: 'lead' },
+            { ...fact('sub-b', false), state: 'working', activity: 'Thinking', parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
+      assert.deepStrictEqual([...drawn], [JSON.stringify({ threadId: 'lead', active: 'true' })], 'one island input, so one island')
+    }).pipe(Effect.scoped),
+  )
+
   // Owner 2026-12-17: every old parent drew its finished subagents. Expand subagents opens a running or waiting parent
   // alone, and Only running subagents (a View option, on by default) draws just its running ones.
   it.effect('scene: a settled parent stays folded, a running one draws its running subagents, and the option draws them all', () =>
