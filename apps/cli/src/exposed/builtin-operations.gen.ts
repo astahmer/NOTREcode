@@ -782,6 +782,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"web-auth","enabled":true,"conditional":false,"operations":["web.login","web.redeem","web.sessions","web.revoke","web.extend","web.guestLogin","web.guestSessions","web.guestRevoke","web.requestAccess","web.requestStatus","web.accessRequests","web.approveAccess","web.denyAccess"]},
   {"id":"notification-os","enabled":false,"conditional":false,"operations":[]},
   {"id":"invites","enabled":true,"conditional":false,"operations":["invites.*"]},
+  {"id":"multiplayer","enabled":false,"conditional":false,"operations":["multiplayer.*"]},
   {"id":"drop","enabled":false,"conditional":false,"operations":["drop.*"]},
   {"id":"tweet-context","enabled":false,"conditional":false,"operations":["tweets.*","animations.*"]},
   {"id":"compositions","enabled":true,"conditional":false,"operations":["operations.configure","operations.options","compositions.*"]},

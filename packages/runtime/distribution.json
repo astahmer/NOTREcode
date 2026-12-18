@@ -74,6 +74,7 @@
     "@notrecode/members",
     "@notrecode/memory",
     "@notrecode/models",
+    "@notrecode/multiplayer",
     "@notrecode/notification-os",
     "@notrecode/notification-routing",
     "@notrecode/observability",
@@ -445,6 +446,10 @@
           },
           "invites": {
             "source": "notrecode:standard"
+          },
+          "multiplayer": {
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "drop": {
             "source": "notrecode:standard"

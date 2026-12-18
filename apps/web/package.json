@@ -69,6 +69,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/memory": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/multiplayer": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/participants": "workspace:*",
