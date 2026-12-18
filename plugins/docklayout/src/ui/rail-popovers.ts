@@ -246,7 +246,6 @@ interface ListedKind {
   readonly needs?: ReadonlyArray<string>
   readonly opensIn?: string
   readonly rail?: boolean
-  readonly workSurface?: boolean
 }
 
 export interface RailPopoverInputs<M, R> {
@@ -853,24 +852,21 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
 const newThreadKind = 'thread'
 
 /**
- * The group menu's views (owner 2026-12-18): New thread first, as on the new tab's launcher (the thread view is no work
- * surface, so the offers leave it out), then what the new tab offers, recent first, under one search (VS Code's quick
+ * The group menu's views (owner 2026-12-18): New thread first, as on the new tab's launcher (a thread view opens from its
+ * thread, so the offers leave it out), then what the new tab offers, recent first, under one search (VS Code's quick
  * open, Raycast). The list scrolls within its own height, so the group's actions and the layouts stay in view.
  */
-const groupViews = <M, R>(
-  inputs: RailPopoverInputs<M, R>,
-  options: { readonly group: string; readonly threadId: string | undefined },
-): ReadonlyArray<LayoutChild<M, R>> => {
+const groupViews = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly group: string }): ReadonlyArray<LayoutChild<M, R>> => {
   const { h, wrap, model, messages: LayoutMessage } = inputs
   const recent = model.recent.flatMap(id => model.layout.panels[id]?.kind ?? [])
   const newThread = inputs.kinds.flatMap(kind => (kind.id === newThreadKind ? [{ ...kind, title: 'New thread' }] : []))
-  const offered = PanelOffers.recentFirst(PanelOffers.of(inputs.kinds, { threadId: options.threadId }), recent)
+  const offered = PanelOffers.recentFirst(PanelOffers.of(inputs.kinds), recent)
   const views = PanelOffers.matching([...newThread, ...offered], model.menuText)
   const openView = (kind: ListedKind) =>
     wrap(
       LayoutMessage.OpenedPanel({
         kind: kind.id,
-        params: kind.workSurface === true && options.threadId !== undefined ? { threadId: options.threadId } : {},
+        params: {},
         to: { _tag: 'Center', group: options.group },
       }),
     )

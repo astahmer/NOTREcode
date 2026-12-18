@@ -47,7 +47,6 @@ export const reviewPanel = {
   _tag: 'PanelKind',
   plugin: 'reviews',
   id: 'review',
-  workSurface: true,
   title: 'Review',
   category: 'code',
   icon: 'branch',

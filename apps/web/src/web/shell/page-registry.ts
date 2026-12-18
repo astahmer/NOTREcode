@@ -27,20 +27,16 @@ ShellLayout.registerKinds(pageRegistry)
 // replaces it with `replace: settingControls.pickerId(kind)` or draws first with a lower `rank`.
 registerSettingPickers(pageRegistry)
 
-// What a plugin's view may offer to open (the new tab's launcher, from the same offers the rail `+` lists): a thread tab
-// as New thread, a thread view while one is focused, so it opens on that thread as `page.panel.open` does. The shell's
-// descriptions, the offers policy and the focused-thread reader load with the list, never with the first paint.
+// What a plugin's view may offer to open (the new tab's launcher, from the same offers the rail `+` lists), after the
+// thread tab as New thread. The shell's descriptions and the offers policy load with the list, never with the first paint.
 pagePanels.provide(() =>
-  Promise.all([import('./view-descriptions.ts'), import('@notrecode/web-plugin/panel-offers'), import('@notrecode/web-plugin/focused-thread')]).then(
-    ([{ viewDescriptions }, { PanelOffers }, { focusedThread }]) =>
-      PanelOffers.of(pageRegistry.kinds(), { threadId: focusedThread.current() }).map(kind => ({
-        kind: kind.id,
-        title: kind.id === shellKinds.thread ? 'New thread' : PanelOffers.title(kind),
-        ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords']),
-        params: kind.params ?? [],
-        thread: (kind.params ?? []).includes('threadId') || (kind.needs ?? []).includes('threadId'),
-        description: kind.description ?? viewDescriptions.get(kind.id),
-      })),
+  Promise.all([import('./view-descriptions.ts'), import('@notrecode/web-plugin/panel-offers')]).then(([{ viewDescriptions }, { PanelOffers }]) =>
+    [...pageRegistry.kinds().filter(kind => kind.id === shellKinds.thread), ...PanelOffers.of(pageRegistry.kinds())].map(kind => ({
+      kind: kind.id,
+      title: kind.id === shellKinds.thread ? 'New thread' : PanelOffers.title(kind),
+      ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords']),
+      description: kind.description ?? viewDescriptions.get(kind.id),
+    })),
   ),
 )
 

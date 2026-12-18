@@ -8,7 +8,6 @@ export const branchMapPanel = {
   _tag: 'PanelKind',
   plugin: 'branch-map',
   id: 'branch-map',
-  workSurface: true,
   title: 'Branch map',
   icon: 'branch',
   multiple: true,

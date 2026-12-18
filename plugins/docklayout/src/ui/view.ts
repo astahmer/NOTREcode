@@ -1866,7 +1866,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               // The views load with the rail popovers' chunk: a page whose group menu nobody opens carries none of them.
               ...(railPopoversLoaded === undefined
                 ? [h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))]
-                : railPopoversLoaded.groupViews(popoverInputs, { group: group.id, threadId: inputs.focusedThreadId })),
+                : railPopoversLoaded.groupViews(popoverInputs, { group: group.id })),
               ...presetItems({ separated: true }),
             ]
           : open === tabsKey

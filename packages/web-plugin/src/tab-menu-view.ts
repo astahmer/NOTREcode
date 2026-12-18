@@ -56,6 +56,8 @@ const TabFacts = Schema.Struct({
       input: Schema.Record(Schema.String, Schema.Json),
     }),
   ),
+  /** The views of this thread (`PanelOffers.ofThread`), `icon` the mask class the registry resolved: the menus of views leave them to the thread's Views ›. */
+  threadViews: Schema.Array(Schema.Struct({ kind: Schema.String, title: Schema.String, icon: Schema.UndefinedOr(Schema.String) })),
 })
 export type TabFacts = typeof TabFacts.Type
 
@@ -104,6 +106,8 @@ interface Entry {
   readonly value: string
   readonly label: string
   readonly icon: keyof typeof iconMasks
+  /** The mask class a registered view resolved its icon to, drawn instead of `icon`. */
+  readonly mask?: string | undefined
   readonly disabled?: boolean
   /** A submenu's own row has entries. */
   readonly entries?: ReadonlyArray<Entry>
@@ -122,6 +126,15 @@ const copyEntries: ReadonlyArray<Entry> = [
   { value: 'copy:id', label: 'Copy thread ID', icon: 'copy' },
   { value: 'copy:link', label: 'Copy thread link', icon: 'link' },
 ]
+
+/** The thread's Views › entries, titled without the `Thread` the menu already says. */
+const viewEntries = (facts: TabFacts): ReadonlyArray<Entry> =>
+  facts.threadViews.map(view => ({
+    value: `view:${view.kind}`,
+    label: view.title.replace(/^Thread /, '').replace(/^./, first => first.toUpperCase()),
+    icon: 'panel',
+    mask: view.icon,
+  }))
 
 /** The Layout › entries the tab's group menu offers, for where the group is. */
 const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
@@ -181,6 +194,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
           { value: 'mention', label: 'Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
+          ...(facts.threadViews.length === 0 ? [] : [{ value: 'views', label: 'Views', icon: 'panel', entries: viewEntries(facts) } satisfies Entry]),
           ...(header ? [{ value: 'replay', label: 'Replay this thread', icon: 'clock' } satisfies Entry] : []),
         ] satisfies ReadonlyArray<Entry>,
       ]),
@@ -253,6 +267,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('thread.mark', { ...thread, mark: option })
     case 'copy':
       return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
+    case 'view':
+      return option === '' ? undefined : run('panel.open', { kind: option, params: thread })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
     case 'sidebar':
@@ -364,7 +380,7 @@ export const TabMenuView = TabMenuDef.make({
       Settled: () => undefined,
     }
     const body = (entry: Entry) => [
-      h.span.class(iconMasks[entry.icon]).attr('aria-hidden', 'true'),
+      h.span.class(entry.mask ?? iconMasks[entry.icon]).attr('aria-hidden', 'true'),
       h.span.class(classes(styles.label, truncate)).children(entry.label),
     ]
     const item = (menu: MenuParts, entry: Entry) =>

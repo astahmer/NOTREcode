@@ -65,7 +65,6 @@ export const previewPanel = {
   _tag: 'PanelKind',
   plugin: 'processes',
   id: 'preview',
-  workSurface: true,
   title: 'Preview',
   category: 'code',
   description: 'The web app a thread builds, in a browser beside it.',

@@ -16,10 +16,6 @@ export interface OpenableView {
   readonly plugin?: string
   /** The words the view's registry entry declares beyond its title (`PanelKind.keywords`). */
   readonly keywords?: string
-  /** The params the view reads (`PanelKind.params`): `threadId` fills from the focused thread when it is offered. */
-  readonly params?: ReadonlyArray<string>
-  /** Whether the view shows one thread, so the launcher opens it with the focused thread's id. */
-  readonly thread?: boolean
   /** How many things wait in it (`PanelKind.badge`): the query whose answer holds the count, and where. */
   readonly badge?: {
     readonly operation: string

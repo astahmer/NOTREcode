@@ -26,6 +26,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   shown: true,
   binding: 'none',
   pluginEntries: [],
+  threadViews: [],
   ...over,
 })
 

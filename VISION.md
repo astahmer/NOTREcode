@@ -536,7 +536,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 176. ✓ Who needs approval is chosen where it matters: a thread's choice in its Share dialog, and the default for new threads in Settings; there is no panel for it. missing: none.
 
-177. ✓ The new tab and the rail + list only views you work in; a view of one thread that is not a place to work (annotations, checkpoints, portals, archive holds…) lives beside its thread, in the thread's header and in the palette, and a saved layout keeps it. missing: none.
+177. ◐ A thread's own views (files, review, browser, preview, portals, checkpoints, branch map and the rest) open from the thread itself, its header icons and its ⋯ › Views, never from the new tab or the rail's list of views, and a link to one still opens it. missing: portals, problems, media, a running preview and checkpoints as cards beside the thread when they have something; approval mode in the composer and archive holds in the archive confirm.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

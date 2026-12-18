@@ -33,6 +33,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   shown: true,
   binding: 'none',
   pluginEntries: [subscriptions],
+  threadViews: [],
   ...over,
 })
 
@@ -52,6 +53,33 @@ describe("a tab's menu lists the plugins' entries", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
       s.expect(Locator.attr('data-tab-menu-item', 'mention')).toHaveText('Mention thread')
+    }),
+  )
+
+  // Owner 2026-12-18: a thread's views open from the thread, not from the new tab or the rail.
+  it.effect("a thread's Views › lists its views and opens one on the thread", () =>
+    Effect.gen(function* () {
+      const threadViews = [
+        { kind: 'agent-browser', title: 'Thread browser', icon: 'mask-monitor' },
+        { kind: 'portals', title: 'Portals', icon: undefined },
+      ]
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadViews }), submenu: 'views', header: false })
+      s.expect(Locator.attr('data-tab-menu-item', 'view:agent-browser'))
+        .toHaveText('Browser')
+        .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'view:portals' }))
+        .emitted({ _tag: 'Ran', command: { id: 'page.panel.open', input: { kind: 'portals', params: { threadId: 't1' } } } })
+    }),
+  )
+
+  it.effect('a tab that is not a thread has no Views', () =>
+    Effect.sync(() => {
+      const views = [{ kind: 'portals', title: 'Portals', icon: undefined }]
+      assert.notInclude(
+        sectionsOf(facts({ threadId: '', threadViews: views }), true)
+          .flat()
+          .map(entry => entry.value),
+        'views',
+      )
     }),
   )
 

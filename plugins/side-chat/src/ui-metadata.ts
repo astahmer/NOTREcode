@@ -5,7 +5,6 @@ export const sideChatPanel = {
   _tag: 'PanelKind',
   plugin: 'side-chat',
   id: 'side-chat',
-  workSurface: true,
   title: 'Side chat',
   category: 'agents',
   icon: 'chat',

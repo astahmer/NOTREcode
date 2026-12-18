@@ -900,12 +900,6 @@ export const UiContribution = Schema.Union([
     /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
     newTab: Schema.optionalKey(Schema.Boolean),
     /**
-     * `true`: a view of one thread that is a place to work (files, a review, a browser, a preview), so the new tab's
-     * launcher and the rail `+` offer it. A thread view without it lives beside its thread (a context card, the thread
-     * header, the palette) and stays out of those menus. Only read for a kind that reads or is keyed by `threadId`.
-     */
-    workSurface: Schema.optionalKey(Schema.Boolean),
-    /**
      * The job the view serves, which groups it where every view is listed (a phone's More sheet): `agents` (the agents,
      * their mail, tools and prompts), `work` (tasks, plans, runs), `code` (version control, reviews, files, terminals), `system` (the machine, usage, storage, updates) or
      * `people` (accounts, access, sharing). Without one it is listed under Other.

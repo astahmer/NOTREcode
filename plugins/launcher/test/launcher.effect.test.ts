@@ -29,28 +29,6 @@ describe('the launcher', () => {
     }),
   )
 
-  // Owner 2026-12-17 item 1: a view of one thread (Annotations, Checkpoints) sat among the installation's views under From
-  // plugins. It is listed apart, under This thread: it opens pinned to the focused thread.
-  it.effect('lists a view of one thread under This thread, apart from the views of the whole installation', () =>
-    Effect.gen(function* () {
-      const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
-      const annotations = {
-        kind: 'annotations',
-        title: 'Annotations',
-        description: null,
-        icon: null,
-        plugin: 'annotations',
-        thread: true,
-        count: 0,
-        tone: 'accent' as const,
-      }
-      s.resolve(LoadViews, LauncherMessage.Loaded({ views: [...views, annotations] })).resolve(Refine, LauncherMessage.Refined({ off: [], counts: [] }))
-      s.expect(Locator.inside(Locator.attr('aria-label', 'This thread'), Locator.attr('data-launcher-view', 'annotations'))).toExist()
-      s.expect(Locator.inside(Locator.attr('aria-label', 'From plugins'), Locator.attr('data-launcher-view', 'annotations'))).toBeAbsent()
-      s.expect(Locator.inside(Locator.attr('aria-label', 'From plugins'), Locator.attr('data-launcher-view', 'vcs-history'))).toExist()
-    }),
-  )
-
   it.effect('leads with New thread and New project, as VS Code’s empty editor group and Arc’s new tab lead with what to start', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(LauncherNoDeps, {})).mounted(FocusSearch)
