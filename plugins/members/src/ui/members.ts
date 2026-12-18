@@ -104,20 +104,18 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
           Effect.flatMap(listed => {
             const selected = org !== '' ? org : (listed.orgs[0]?.id ?? '')
             if (selected === '') return Effect.succeed(loaded({ enforced: listed.enforced, orgs: listed.orgs, org: '', members: [], roles: [] }))
-            return client
-              .invoke(orgsGet, { org: selected })
-              .pipe(
-                Effect.map(detail =>
-                  loaded({
-                    enforced: listed.enforced,
-                    orgs: listed.orgs,
-                    org: selected,
-                    members: detail.members,
-                    roles: detail.roles,
-                    projects: detail.projects,
-                  }),
-                ),
-              )
+            return client.invoke(orgsGet, { org: selected }).pipe(
+              Effect.map(detail =>
+                loaded({
+                  enforced: listed.enforced,
+                  orgs: listed.orgs,
+                  org: selected,
+                  members: detail.members,
+                  roles: detail.roles,
+                  projects: detail.projects,
+                }),
+              ),
+            )
           }),
           Effect.match({ onSuccess: message => message, onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }),
         )
@@ -220,14 +218,12 @@ export class LoadRules extends Command.Service<LoadRules>()('members-island/Load
       const client = yield* KernelClient
 
       return () =>
-        client
-          .invoke(orgsRulesList, {})
-          .pipe(
-            Effect.match({
-              onSuccess: listed => MembersMessage.RulesLoaded({ rules: [...listed.rules] }),
-              onFailure: () => MembersMessage.RulesLoaded({ rules: [] }),
-            }),
-          )
+        client.invoke(orgsRulesList, {}).pipe(
+          Effect.match({
+            onSuccess: listed => MembersMessage.RulesLoaded({ rules: [...listed.rules] }),
+            onFailure: () => MembersMessage.RulesLoaded({ rules: [] }),
+          }),
+        )
     }),
   )
 }
