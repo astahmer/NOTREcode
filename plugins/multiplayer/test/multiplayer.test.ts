@@ -361,6 +361,19 @@ describe('multiplayer.exposure', () => {
     ),
   )
 
+  it.effect('a person share that stands until removed (`until: null`) is listed with no end', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene(null, null, { grants: [{ participant: 'max', rights: ['read'], grantedBy: 'sam', at: 46, until: null }] })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asSam)
+        assert.deepStrictEqual(keys(inventory.rows), ['grant:kim', 'grant:max', 'invitation:inv_2', 'public-page:sl_2'])
+        assert.isNull(inventory.rows.find(row => row.id === 'max')?.expiresAt)
+        const summary = yield* kernel.invoke(multiplayerSummary, { thread: 't2' }).pipe(asSam)
+        assert.strictEqual(summary.counts.people, 2)
+      }),
+    ),
+  )
+
   it.effect('a guest is refused every multiplayer operation', () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -126,7 +126,8 @@ const Access = Schema.Struct({
       rights: Schema.Array(Schema.String),
       grantedBy: Schema.String,
       at: Schema.Int,
-      until: Schema.optionalKey(Schema.Int),
+      // members writes `null` for a share that stands until it is removed.
+      until: Schema.optionalKey(Schema.NullOr(Schema.Int)),
     }),
   ),
   enforced: Schema.Boolean,
