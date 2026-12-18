@@ -580,6 +580,34 @@ describe('the thread list saved views', () => {
     }),
   )
 
+  it.effect('scene: Rename this view names the view drawn now in a field over the search; empty saves nothing, Escape leaves it', () =>
+    Effect.gen(function* () {
+      const done = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
+      const unread = { name: 'Unread', filter: 'unread', project: '', sort: 'recent', group: 'state' } as const
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([done, unread]))
+      globalThis.history.replaceState(null, '', '/?p.threads.filter=done')
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(Locator.attr('data-list-option', 'saved:rename')).toExist()
+      listOption(s, 'saved:rename')
+      s.mounted(SelectRenameTitle)
+      s.expect(Locator.attr('id', 'thread-search')).toBeAbsent()
+      s.expect(Locator.attr('id', 'thread-view-name')).toHaveValue('Done')
+      s.type(Locator.attr('id', 'thread-view-name'), '  ')
+      s.keydown(Locator.attr('id', 'thread-view-name'), 'Enter')
+      s.expect(Locator.attr('id', 'thread-view-name-empty')).toExist()
+      s.type(Locator.attr('id', 'thread-view-name'), 'Shipped')
+      s.keydown(Locator.attr('id', 'thread-view-name'), 'Enter')
+      s.expectExact(RememberListViews.make({ views: [{ ...done, name: 'Shipped' }, unread] })).resolve(RememberListViews, Component.noop)
+      s.expect(Locator.attr('id', 'thread-view-name')).toBeAbsent()
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
+      listOption(s, 'saved:rename')
+      s.mounted(SelectRenameTitle)
+      s.type(Locator.attr('id', 'thread-view-name'), 'Never kept')
+      s.keydown(Locator.attr('id', 'thread-view-name'), 'Escape')
+      s.expect(Locator.attr('id', 'thread-search')).toExist()
+    }),
+  )
+
   it.effect('scene: Save this view adds to the views another tab kept since, never over them', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])

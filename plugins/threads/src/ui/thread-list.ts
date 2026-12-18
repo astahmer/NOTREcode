@@ -400,6 +400,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SavedCurrentView: {},
   /** The saved view that matches the scope drawn now, removed. */
   RemovedCurrentView: {},
+  BeganViewRename: {},
+  TypedViewName: { value: Schema.String },
+  CommittedViewName: {},
+  CancelledViewName: {},
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
@@ -2261,6 +2265,8 @@ const ThreadListDef = Html.component({
     project: Schema.String,
     /** The views saved on this device (`ListViews`), offered at the top of the View menu. */
     views: Schema.Array(SavedView),
+    /** The saved view being renamed in the field over the search, and the name typed so far. */
+    viewName: Schema.NullOr(Schema.Struct({ view: SavedView, name: Schema.String })),
     /** The View menu's open submenu: Project, Sort or Group; `''` when none. */
     viewSubmenu: Schema.Literals(['', 'project', 'sort', 'group']),
     /** One line per row (the default) or a second line with what the run does or asks (`list-display.ts`). */
@@ -2392,6 +2398,7 @@ const makeThreadList = (compact: boolean) =>
         group: ListUrl.read().group,
         project: ListUrl.read().project,
         views: ListViews.read(),
+        viewName: null,
         viewSubmenu: '',
         dense: readListDisplay().dense,
         modelLogos: readListDisplay().modelLogos,
@@ -2762,6 +2769,25 @@ const makeThreadList = (compact: boolean) =>
         const views = ListViews.removed(kept, $.model)
         return views.length === kept.length ? $.evolve({ views }) : $.evolve({ views }).run(RememberListViews.make({ views }))
       },
+      BeganViewRename: $ => {
+        const view = $.model.views.find(each => ListViews.same(each, $.model))
+        return view === undefined ? $.evolve({}) : $.evolve({ filtersOpen: false, viewSubmenu: '', viewName: { view, name: view.name } })
+      },
+      TypedViewName: ($, { value }) => ($.model.viewName === null ? $.evolve({}) : $.evolve({ viewName: { ...$.model.viewName, name: value } })),
+      CommittedViewName: $ => {
+        const editing = $.model.viewName
+        if (editing === null) return $.evolve({})
+        const name = editing.name.trim()
+        // An empty name saves nothing: the field stays open and says why.
+        if (name === '') return $.evolve({})
+        // From the views kept now: another tab or list may have saved or removed one since.
+        const kept = ListViews.read()
+        const views = ListViews.renamed(kept, editing.view, name)
+        return name === editing.view.name
+          ? $.evolve({ viewName: null, views: kept })
+          : $.evolve({ viewName: null, views }).run(RememberListViews.make({ views }))
+      },
+      CancelledViewName: $ => $.evolve({ viewName: null }),
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
         return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '', selected: [] }).run(
@@ -3350,15 +3376,18 @@ const makeThreadList = (compact: boolean) =>
         // Saved views lead the menu; the scope drawn now is saved, or removed when it is one of them. Nothing to offer
         // while the list is on its default scope and no view is saved.
         const currentView = model.views.findIndex(view => ListViews.same(view, model))
-        const viewAction =
+        const viewActions =
           currentView !== -1
-            ? { value: 'saved:remove', label: 'Remove this view' }
+            ? [
+                { value: 'saved:rename', label: 'Rename this view' },
+                { value: 'saved:remove', label: 'Remove this view' },
+              ]
             : ListViews.isDefault(model) || ListViews.full(model.views)
-              ? null
-              : { value: 'saved:save', label: 'Save this view' }
+              ? []
+              : [{ value: 'saved:save', label: 'Save this view' }]
         const items = [
           ...model.views.map((view, index) => ({ value: `saved:${index}`, label: view.name })),
-          ...(viewAction === null ? [] : [viewAction]),
+          ...viewActions,
           { value: 'filter:all', label: 'All threads' },
           ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
           { value: 'view:project', label: 'Project' },
@@ -3370,12 +3399,10 @@ const makeThreadList = (compact: boolean) =>
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
-          if (kind === 'saved')
-            return option === 'save'
-              ? ThreadListMessage.SavedCurrentView()
-              : option === 'remove'
-                ? ThreadListMessage.RemovedCurrentView()
-                : ThreadListMessage.PickedView({ index: Number(option) })
+          if (kind === 'saved' && option === 'save') return ThreadListMessage.SavedCurrentView()
+          if (kind === 'saved' && option === 'remove') return ThreadListMessage.RemovedCurrentView()
+          if (kind === 'saved' && option === 'rename') return ThreadListMessage.BeganViewRename()
+          if (kind === 'saved') return ThreadListMessage.PickedView({ index: Number(option) })
           if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ToggledShow({ state: option })
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
@@ -3517,7 +3544,7 @@ const makeThreadList = (compact: boolean) =>
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'View')
                   .children(
-                    ...(model.views.length === 0 && viewAction === null
+                    ...(model.views.length === 0 && viewActions.length === 0
                       ? []
                       : [
                           ...(model.views.length === 0 ? [] : [h.div.class(styles.menuHeading).children('Views')]),
@@ -3529,15 +3556,14 @@ const makeThreadList = (compact: boolean) =>
                               .attr('data-tip', view.name)
                               .children(h.span.class(classes(styles.menuLabel, truncate)).children(view.name), check(menu, `saved:${index}`, 'checkbox')),
                           ),
-                          ...(viewAction === null
-                            ? []
-                            : [
-                                menu
-                                  .item({ element: h.div, value: viewAction.value, closeOnClick: false })
-                                  .class(classes(styles.menuEntry, styles.menuMuted))
-                                  .attr('data-list-option', viewAction.value)
-                                  .children(h.span.class(classes(styles.menuLabel, truncate)).children(viewAction.label)),
-                              ]),
+                          ...viewActions.map(action =>
+                            menu
+                              // Rename closes the menu for the name field; Save and Remove keep it open on the list they changed.
+                              .item({ element: h.div, value: action.value, closeOnClick: action.value === 'saved:rename' })
+                              .class(classes(styles.menuEntry, styles.menuMuted))
+                              .attr('data-list-option', action.value)
+                              .children(h.span.class(classes(styles.menuLabel, truncate)).children(action.label)),
+                          ),
                           menu.separator(h.div.class(styles.menuSeparator)),
                         ]),
                     h.div.class(styles.menuHead).children(
@@ -4777,6 +4803,28 @@ const makeThreadList = (compact: boolean) =>
       const headItems = listSlot('threads.list-head')
       const headNamesProject = headItems.length > 0 && soleProject(model.project) !== ''
 
+      /** The saved view's name, over the search while it is renamed (owner 2026-12-18): Enter keeps it, Escape leaves it. */
+      const viewNameField = (editing: { readonly view: SavedView; readonly name: string }) =>
+        h.div.class(styles.searchBox).children(
+          h.input
+            .attr('id', 'thread-view-name')
+            .class(styles.search)
+            .attr('type', 'text')
+            .attr('aria-label', `Rename the view ${editing.view.name}`)
+            .attr('placeholder', 'View name')
+            .value(editing.name)
+            .onMount(selectAllMount)
+            .on('input', ({ value }) => ThreadListMessage.TypedViewName({ value }))
+            .on(
+              'keydown',
+              ({ key }) => (key === 'Enter' ? ThreadListMessage.CommittedViewName() : key === 'Escape' ? ThreadListMessage.CancelledViewName() : undefined),
+              { preventDefault: true },
+            ),
+          h.span.class(srOnly).children('Enter to save, Escape to cancel'),
+          ...(editing.name.trim() === ''
+            ? [h.span.attr('id', 'thread-view-name-empty').class(inlineError).attr('role', 'alert').children('A view needs a name.')]
+            : []),
+        )
       const sections = sidebarSections()
       const card = rowCard()
       const list = h.div
@@ -4800,30 +4848,32 @@ const makeThreadList = (compact: boolean) =>
                     .class(classes(styles.headButton, styles.newThread))
                     .children('New'),
               ),
-          h.div.class(styles.searchBox).children(
-            h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
-            h.input
-              .attr('id', 'thread-search')
-              .class(styles.search)
-              .attr('type', 'search')
-              .attr('data-page-search', '')
-              .attr('aria-label', 'Search threads')
-              .attr('placeholder', 'Search threads')
-              .value(model.query)
-              .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
-              .on(
-                'keydown',
-                ({ key }) =>
-                  key === 'Escape'
-                    ? ThreadListMessage.ClearedQuery()
-                    : key === 'ArrowDown' && order[0] !== undefined
-                      ? ThreadListMessage.MovedCursor({ threadId: order[0] })
-                      : undefined,
-                { preventDefault: true },
+          model.viewName !== null
+            ? viewNameField(model.viewName)
+            : h.div.class(styles.searchBox).children(
+                h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+                h.input
+                  .attr('id', 'thread-search')
+                  .class(styles.search)
+                  .attr('type', 'search')
+                  .attr('data-page-search', '')
+                  .attr('aria-label', 'Search threads')
+                  .attr('placeholder', 'Search threads')
+                  .value(model.query)
+                  .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
+                  .on(
+                    'keydown',
+                    ({ key }) =>
+                      key === 'Escape'
+                        ? ThreadListMessage.ClearedQuery()
+                        : key === 'ArrowDown' && order[0] !== undefined
+                          ? ThreadListMessage.MovedCursor({ threadId: order[0] })
+                          : undefined,
+                    { preventDefault: true },
+                  ),
+                // The palette's key, which finds threads too: hidden while a query is typed and on a touch screen.
+                model.query === '' && h.kbd.class(styles.searchKey).attr('aria-hidden', 'true').children(paletteKey),
               ),
-            // The palette's key, which finds threads too: hidden while a query is typed and on a touch screen.
-            model.query === '' && h.kbd.class(styles.searchKey).attr('aria-hidden', 'true').children(paletteKey),
-          ),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),

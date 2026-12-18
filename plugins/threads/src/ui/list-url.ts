@@ -203,6 +203,11 @@ export class ListViews {
   }
 
   /** `views` without the one that lists `scope`. */
+  /** `views` with the one that lists `scope` named `name`, in its place. */
+  static renamed(views: ReadonlyArray<SavedView>, scope: ListScopeFields, name: string): ReadonlyArray<SavedView> {
+    return views.map(view => (ListViews.same(view, scope) ? { ...view, name } : view))
+  }
+
   static removed(views: ReadonlyArray<SavedView>, scope: ListScopeFields): ReadonlyArray<SavedView> {
     return views.filter(view => !ListViews.same(view, scope))
   }
