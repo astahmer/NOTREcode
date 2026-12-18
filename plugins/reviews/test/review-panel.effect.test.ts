@@ -161,14 +161,46 @@ describe('line comments in the Review panel', () => {
     }),
   )
 
-  it.effect('opens no comment input without the annotations plugin', () =>
+  it.effect('draws no comment hook without the annotations plugin: the lines are text, not buttons', () =>
     Effect.gen(function* () {
       const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
       s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: null, diff: twoFiles({ a: false, b: false }) }))
         .resolve(HighlightDiff, plain)
         .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
+        .expect(Locator.attr('data-line', '2'))
+        .toExist()
+        .expect(Locator.attr('aria-label', 'Comment on new line 2 of a.ts'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-comment-hook'))
+        .toBeAbsent()
+    }),
+  )
+
+  // Multiplayer M14 (D53): who comments is read from `threads.access`. A commenter (and a member, an owner) holds
+  // `comment` and draws the hook; a viewer holds only `read` and draws none, and its drafts are never listed.
+  it.effect('a commenter draws Comment on each changed line', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], rights: ['read', 'comment'], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
+        .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
         .click(Locator.attr('aria-label', 'Comment on new line 2 of a.ts'))
         .expect(Locator.attr('data-review-editor', ''))
+        .toExist()
+    }),
+  )
+
+  it.effect('a viewer draws no Comment: its rights name no comment, so no line is a comment hook', () =>
+    Effect.gen(function* () {
+      const s = (yield* HtmlScene.make(ReviewNoDeps, {})).resolve(reviewUrl.reading, reviewUrl.defaults)
+      s.resolve(LoadThreadDiff, ReviewMessage.Loaded({ comments: [], rights: ['read'], diff: twoFiles({ a: false, b: false }) }))
+        .resolve(HighlightDiff, plain)
+        .expectMount(RevealHunk({ file: 'a.ts', hunk: 0, to: 'file', reveal: 0 }))
+        .expect(Locator.attr('data-line', '2'))
+        .toExist()
+        .expect(Locator.attr('aria-label', 'Comment on new line 2 of a.ts'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-comment-hook'))
         .toBeAbsent()
     }),
   )

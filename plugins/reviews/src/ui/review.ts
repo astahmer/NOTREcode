@@ -37,7 +37,9 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
  *
  * A changed line is a button that opens the line comment input (`data-comment-hook`). A comment is an annotation draft on
  * the file's line (`annotations.add`, called by id so the annotations plugin stays optional): the same draft list the
- * Files panel's comments and the timeline's annotations join, sent with the person's next message.
+ * Files panel's comments and the timeline's annotations join, sent with the person's next message. Who comments is read
+ * from `threads.access` (multiplayer M14): a person without `comment` (a viewer), like a server without annotations, sees
+ * the lines as text with no hook.
  */
 
 /** One line's tokens as the Files viewer's highlighter coloured them (`@notrecode/web-plugin/highlight`, golden rule 15). */
@@ -60,16 +62,29 @@ const LineComment = Schema.Struct({ id: Schema.String, path: Schema.String, star
 type LineComment = typeof LineComment.Type
 
 const DraftsAnswer = Schema.Struct({ annotations: Schema.Array(LineComment) })
+
+/**
+ * The person's rights on the thread (`threads.access`, multiplayer M14), read by operation id as plain words like the
+ * annotations: null while unknown (no members plugin), where nothing is refused and the server stays the one that decides.
+ */
+const ThreadRights = Schema.NullOr(Schema.Array(Schema.String))
+type ThreadRights = typeof ThreadRights.Type
+const AccessAnswer = Schema.Struct({ rights: Schema.Array(Schema.String) })
+const mayComment = (rights: ThreadRights) => rights === null || rights.includes('comment')
 const ReviewsConfig = Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
 
 /** This panel's shareable state: the file tree's filter (`p.reviews.<panel>.q`), so a link opens the same files. */
 export const reviewUrl = PanelUrl.make({ plugin: 'reviews', fields: { q: Schema.String }, defaults: { q: '' } })
 
 export const ReviewMessage = UiSchema.TaggedEnum({
-  /** The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input. */
+  /**
+   * The change set and the comments waiting on it; `comments` is null without the annotations plugin: no comment input.
+   * `rights` is the person's on the thread (`threads.access`); one without `comment` (a viewer) draws no comment hook.
+   */
   Loaded: {
     diff: ThreadDiff,
     comments: Schema.NullOr(Schema.Array(LineComment)),
+    rights: Schema.optionalKey(ThreadRights),
     /** `reviews.markViewedOnScroll`, read with the change set; absent reads as off. */
     markViewedOnScroll: Schema.optionalKey(Schema.Boolean),
   },
@@ -148,10 +163,21 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
             Effect.all(
               [
                 client.invoke(reviewsThreadDiff, revision === undefined || revision === '' ? { threadId } : { threadId, revision }),
-                client.invokeById('annotations.list', { threadId }).pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
-                  Effect.map(answer => answer.annotations.filter(draft => draft.path !== '')),
-                  Effect.orElseSucceed(() => null),
+                // The person's rights first (unknown without the members plugin), and their drafts only when they comment:
+                // a viewer's panel asks for none.
+                client.invokeById('threads.access', { thread: threadId }).pipe(
+                  Effect.flatMap(Schema.decodeUnknownEffect(AccessAnswer)),
+                  Effect.map((access): ThreadRights => access.rights),
+                  Effect.orElseSucceed((): ThreadRights => null),
+                  Effect.flatMap(rights =>
+                    mayComment(rights)
+                      ? client.invokeById('annotations.list', { threadId }).pipe(
+                          Effect.flatMap(Schema.decodeUnknownEffect(DraftsAnswer)),
+                          Effect.map(answer => ({ rights, comments: answer.annotations.filter(draft => draft.path !== '') })),
+                          Effect.orElseSucceed(() => ({ rights, comments: null })),
+                        )
+                      : Effect.succeed({ rights, comments: null }),
+                  ),
                 ),
                 // The panel's own setting; out of reach (no config plugin, a guest) reads as off.
                 client.invokeById('config.get', { plugin: 'reviews' }, { readOnly: true }).pipe(
@@ -163,7 +189,7 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
               { concurrency: 'unbounded' },
             ).pipe(
               Effect.match({
-                onSuccess: ([diff, comments, markViewedOnScroll]) => ReviewMessage.Loaded({ diff, comments, markViewedOnScroll }),
+                onSuccess: ([diff, { rights, comments }, markViewedOnScroll]) => ReviewMessage.Loaded({ diff, comments, rights, markViewedOnScroll }),
                 onFailure: error => ReviewMessage.Failed({ message: describeError(error) }),
               }),
             ),
@@ -729,6 +755,11 @@ const styles = {
   cellDel: css.class(cellBase, { cursor: 'pointer', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)' } }),
   cellContext: css.class(cellBase, { cursor: 'pointer', _hover: { backgroundColor: 'bg-hover' } }),
   cellEmpty: css.class(cellBase, { backgroundColor: 'bg-muted' }),
+  // The lines of a person who does not comment (a viewer, multiplayer M14): the same tints, read as text, no pointer.
+  lineAddText: css.class(lineBase, { cursor: 'default', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)' } }),
+  lineDelText: css.class(lineBase, { cursor: 'default', $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)' } }),
+  cellAddText: css.class(cellBase, { $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-success) 10%, transparent)' } }),
+  cellDelText: css.class(cellBase, { $raw: { backgroundColor: 'color-mix(in srgb, var(--notre-color-danger) 10%, transparent)' } }),
   num: css.class(numBase),
   numAdd: css.class(numBase, { backgroundColor: 'success-subtle' }),
   numDel: css.class(numBase, { backgroundColor: 'danger-subtle' }),
@@ -815,6 +846,11 @@ const statusStyle = {
 } satisfies Record.ReadonlyRecord<DiffFile['status'], string>
 const lineStyle = { context: styles.line, add: styles.lineAdd, delete: styles.lineDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
 const cellStyle = { context: styles.cellContext, add: styles.cellAdd, delete: styles.cellDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
+const lineTextStyle = { context: styles.lineStatic, add: styles.lineAddText, delete: styles.lineDelText } satisfies Record.ReadonlyRecord<
+  DiffLine['kind'],
+  string
+>
+const cellTextStyle = { context: styles.cell, add: styles.cellAddText, delete: styles.cellDelText } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
 const numStyle = { context: styles.num, add: styles.numAdd, delete: styles.numDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
 const wordStyle = { context: styles.wordAdd, add: styles.wordAdd, delete: styles.wordDel } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
 const sign = { context: ' ', add: '+', delete: '−' } satisfies Record.ReadonlyRecord<DiffLine['kind'], string>
@@ -1201,33 +1237,40 @@ const textParts = (h: Html.H<typeof ReviewMessage.Type>, line: Pick<LineRow, 'ki
   ]
 }
 
+/** What a changed line anchors on, commentable or not. */
+const anchored = (line: LineRow) => ({ 'data-line': String(numberOf(line)), 'data-side': sideOf(line), 'data-kind': line.kind })
+
 /** The attributes every commentable line carries: what it anchors on, and the hook the annotations' comments plug into. */
 const commentable = (input: { readonly file: FileRow; readonly line: LineRow; readonly editing: boolean }) => ({
   type: 'button',
-  'data-line': String(numberOf(input.line)),
-  'data-side': sideOf(input.line),
-  'data-kind': input.line.kind,
+  ...anchored(input.line),
   'data-editing': String(input.editing),
   'data-comment-hook': '',
   'aria-label': `Comment on ${sideOf(input.line)} line ${numberOf(input.line)} of ${input.file.path}`,
 })
 
-/** One unified line: both numbers, its sign and its text; a press opens its comment input. */
+/** One unified line: both numbers, its sign and its text; a press opens its comment input when the person comments. */
 const lineButton = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, line: LineRow, range: Range | undefined) => {
+  const children = [
+    h.span.class(numStyle[line.kind]).children(line.oldLine === null ? '' : String(line.oldLine)),
+    h.span.class(numStyle[line.kind]).children(line.newLine === null ? '' : String(line.newLine)),
+    h.span.class(styles.sign).children(sign[line.kind]),
+    h.span
+      .attr('data-line-text', '')
+      .class(styles.text)
+      .children(...textParts(h, line, range, model.tones[file.path]?.[toneKey(line)])),
+  ]
+  if (model.comments === null)
+    return h.div
+      .attrs(anchored(line))
+      .class(lineTextStyle[line.kind])
+      .children(...children)
   const editing = isEditing(model, file, line)
   return h.button
     .attrs(commentable({ file, line, editing }))
     .class(editing ? styles.lineOn : lineStyle[line.kind])
     .on('click', () => ReviewMessage.OpenedEditor({ file: file.path, line: numberOf(line), side: sideOf(line) }))
-    .children(
-      h.span.class(numStyle[line.kind]).children(line.oldLine === null ? '' : String(line.oldLine)),
-      h.span.class(numStyle[line.kind]).children(line.newLine === null ? '' : String(line.newLine)),
-      h.span.class(styles.sign).children(sign[line.kind]),
-      h.span
-        .attr('data-line-text', '')
-        .class(styles.text)
-        .children(...textParts(h, line, range, model.tones[file.path]?.[toneKey(line)])),
-    )
+    .children(...children)
 })
 
 /** One side of a split row: the line's number on that side; the side a comment anchors on is a button. */
@@ -1244,6 +1287,11 @@ const splitCell = ReviewDef.fragment((h, model: ReviewModel, file: FileRow, entr
     return h.div
       .attr('data-aside', side)
       .class(styles.cell)
+      .children(...children)
+  if (model.comments === null)
+    return h.div
+      .attrs(anchored(line))
+      .class(cellTextStyle[line.kind])
       .children(...children)
   const editing = isEditing(model, file, line)
   return h.button
@@ -1841,7 +1889,7 @@ export const ReviewNoDeps = ReviewDef.make({
       reviewUrl.load(values => ReviewMessage.ReadUrl(values)),
     ),
   update: {
-    Loaded: ($, { diff, comments, markViewedOnScroll }) => {
+    Loaded: ($, { diff, comments, rights, markViewedOnScroll }) => {
       const file = diff.files.some(known => known.path === $.model.file)
         ? $.model.file
         : ((shownFiles(diff, '').find(known => !known.viewed) ?? shownFiles(diff, '')[0])?.path ?? '')
@@ -1849,7 +1897,7 @@ export const ReviewNoDeps = ReviewDef.make({
       return $.evolve({
         threadId: diff.threadId,
         diff,
-        comments: comments === null ? null : [...comments],
+        comments: comments === null || !mayComment(rights ?? null) ? null : [...comments],
         file,
         editing: null,
         draft: '',
