@@ -19,6 +19,7 @@ import { qrKit } from './qr.kit.ts'
 import { selectFieldKit } from './select-field.kit.ts'
 import { stackCardKit } from './stack-card.kit.ts'
 import { switchKit } from './switch.kit.ts'
+import { tabStripKit } from './tab-strip.kit.ts'
 
 /** This package's components in the kit, each declared beside its component (`<component>.kit.ts`). */
 export const kitEntries: ReadonlyArray<KitEntry> = [
@@ -27,6 +28,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   switchKit,
   checkboxKit,
   choiceMarkKit,
+  tabStripKit,
   selectFieldKit,
   comboFieldKit,
   countBadgeKit,
