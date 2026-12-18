@@ -597,8 +597,10 @@ const makePresence = (options: {
         runId: input.runId ?? null,
         focus: input.focus,
         following: input.following,
-        // Presenting is offering where one is to follow: a caller hiding where it is cannot present (M12).
-        presenting: input.presenting === true && !(yield* store.sharesWhere(participant.id)) ? false : input.presenting,
+        // Presenting is a person offering where they are to follow (M12): an agent or a service cannot present, and nor can
+        // a person hiding where they are.
+        presenting:
+          input.presenting === true && (!peopleKinds.has(kind) || !(yield* store.sharesWhere(participant.id))) ? false : input.presenting,
         // Where it comes from (owner round 41): the machine this heartbeat runs on, and the person it acts for.
         host: yield* thisMachine,
         owner: personOf(participant),

@@ -168,11 +168,11 @@ export const presenceWatch = defineOperation({
         description: 'Who the caller’s tab follows (a participant or `run:<id>`), so that person is told; omit to keep it, null for nobody.',
       }),
     ),
-    /** Whether the caller's tab presents (M12); omit to keep it. A change announces itself; a caller hiding where cannot present. */
+    /** Whether the caller's tab presents (M12); omit to keep it. A change announces itself; only a person sharing where presents. */
     presenting: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. Ignored (false) while the caller hides where it is.',
+          'Whether the caller’s tab presents, so everyone else on the thread is offered to follow it; omit to keep it. Ignored (false) for an agent or a service, and while the caller hides where it is.',
       }),
     ),
   }),

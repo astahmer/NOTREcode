@@ -226,6 +226,11 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/present.test.ts",
+          "test": "a person presents, an agent does not: an agent heartbeat asking to present is not announced as presenting"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/present.test.ts",
           "test": "leaving ends presenting: the lease goes with it, and a new lease does not bring it back"
         },
         {

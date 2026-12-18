@@ -97,6 +97,17 @@ describe('presence present: who presents (M12)', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
+  it.effect('a person presents, an agent does not: an agent heartbeat asking to present is not announced as presenting', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([makePresencePlugin()])
+      const builder: Invocation = { participant: { id: 'builder', kind: 'agent' }, scope: {}, correlationId: 'corr-builder' }
+      const answer = yield* kernel.invoke(presenceWatch, { thread: 't1', session: 'run-1', presenting: true }).pipe(withInvocation(builder))
+      assert.deepStrictEqual(presentingIn(answer.watchers, 'builder'), [false])
+      assert.deepStrictEqual(presentingIn((yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(lee))).watchers, 'builder'), [false])
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
   it.effect('leaving ends presenting: the lease goes with it, and a new lease does not bring it back', () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(10_000)

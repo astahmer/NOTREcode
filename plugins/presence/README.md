@@ -81,7 +81,7 @@ A person can present a thread: **Present** in the header's people list, or the p
 
 Presenting is the page's state, not one chip's (`src/ui/present.ts`): the press sends one `notre:presence.present` event on `document` that every chip hears and keeps its last value on `<html>`, so the chip of each thread Sam opens next presents there too. On the server it is a flag on the lease (`presence.watch { presenting }`, omit to keep it; migration 006), answered as `Watcher.presenting` by every view, a change announced at once. Followers are taken along by the follow they already have: `presence.whereabouts` follows Sam's latest lease to the next thread, and names only threads the follower can read.
 
-Privacy: a person who hides where they are cannot present (the heartbeat's flag is dropped), is never announced as presenting (every view masks it), and hiding ends presenting on every thread, so showing where again does not bring it back. No timer or stream runs while nobody presents: the Escape listener exists only while presenting, and the page listener only while a chip is mounted.
+Only a person presents: an agent's or a service's heartbeat asking to is answered as not presenting. Privacy: a person who hides where they are cannot present (the heartbeat's flag is dropped), is never announced as presenting (every view masks it), and hiding ends presenting on every thread, so showing where again does not bring it back. No timer or stream runs while nobody presents: the Escape listener exists only while presenting, and the page listener only while a chip is mounted.
 
 ## Where an agent comes from (owner round 41)
 
