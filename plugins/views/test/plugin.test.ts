@@ -103,6 +103,26 @@ describe('the views plugin', () => {
     }).pipe(Effect.provide(services)),
   )
 
+  it.effect('a view’s project scope is its layout’s: set on the view, the layout carries it; switched on the page, the view reports it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot
+      yield* kernel.invoke(layoutSet, { device: 'desk', document: layoutOf('threads') })
+      yield* kernel.invoke(viewsEnable, {})
+      // Scoped before the view was ever arranged: the layout it takes from the device on first read carries it.
+      yield* kernel.invoke(viewsUpdate, { id: 'main', projectScope: true })
+      const shown = yield* kernel.invoke(layoutGet, { device: 'desk' })
+      assert.strictEqual(shown.document?.layout.projectScope, true)
+      const rescoped = yield* kernel.invoke(viewsUpdate, { id: 'main', projectScope: false })
+      assert.strictEqual(rescoped.layout?.layout.projectScope, false)
+      const created = yield* kernel.invoke(viewsCreate, { name: 'Client', projectScope: true })
+      assert.strictEqual(created.layout?.layout.projectScope, true)
+      const page = layoutOf('threads')
+      yield* kernel.invoke(layoutSet, { device: 'desk', document: { ...page, layout: { ...page.layout, projectScope: false } } })
+      const workspace = yield* kernel.invoke(viewsList, {})
+      assert.strictEqual(workspace.list.find(view => view.id === 'main')?.projectScope, false)
+    }).pipe(Effect.provide(services)),
+  )
+
   it.effect('turning views off parks every view but the active one, whose layout becomes the device’s; on brings them back unchanged', () =>
     Effect.gen(function* () {
       const kernel = yield* boot

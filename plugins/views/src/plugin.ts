@@ -408,9 +408,11 @@ export const viewsPlugin = () =>
                 const found = Workspaces.find(stored.workspace, input.id)
                 if (found === undefined) return yield* missing(input.id, false)
                 const { id: _id, ...fields } = input
-                const view: View = { ...found, ...fields }
+                const view: View = Workspaces.withScope({ ...found, ...fields })
+                // A new project scope on the view shown changes the layout a page reads, so it reloads.
+                const replaced = stored.workspace.active === view.id && view.projectScope !== found.projectScope
 
-                return { next: { ...stored, workspace: Workspaces.replace(stored.workspace, view) }, result: view }
+                return { next: { ...stored, workspace: Workspaces.replace(stored.workspace, view) }, result: view, replaced }
               }),
             ),
         }),
@@ -603,7 +605,7 @@ export const viewsPlugin = () =>
                 const seeded = yield* change(current => {
                   if (!current.seed || !current.workspace.enabled) return Effect.succeed({ next: null, result: undefined })
                   const view = Workspaces.active(current.workspace)
-                  const workspace = Workspaces.replace(current.workspace, { ...view, layout: own.document ?? view.layout })
+                  const workspace = Workspaces.replace(current.workspace, Workspaces.withScope({ ...view, layout: own.document ?? view.layout }))
                   return Effect.succeed({ next: { ...current, workspace, seed: false }, result: undefined })
                 }).pipe(Effect.mapError(asLayoutFailure))
 
@@ -621,7 +623,12 @@ export const viewsPlugin = () =>
                   Effect.gen(function* () {
                     if (!(yield* shownOn(current.workspace, input.device))) return { next: null, result: false }
                     const view = Workspaces.active(current.workspace)
-                    const workspace = Workspaces.replace(current.workspace, { ...view, layout: input.document })
+                    // The page's own project-scope switch lives in the layout; the view reports what its layout says.
+                    const workspace = Workspaces.replace(current.workspace, {
+                      ...view,
+                      layout: input.document,
+                      projectScope: input.document.layout.projectScope ?? false,
+                    })
 
                     return { next: { ...current, workspace, seed: false }, result: true }
                   }),

@@ -60,6 +60,15 @@ const nextColor = (workspace: Workspace): ViewColor => {
   return palette.find(color => !used.has(color)) ?? palette[all(workspace).length % palette.length] ?? mainColor
 }
 
+/**
+ * The view with its layout carrying its project scope: the bubbles read `projectScope` from the layout (VP4), so a view
+ * created or updated with `projectScope` writes it there too. A view never arranged yet has no layout to carry it.
+ */
+const withScope = (view: View): View =>
+  view.layout === null || (view.layout.layout.projectScope ?? false) === view.projectScope
+    ? view
+    : { ...view, layout: { ...view.layout, layout: { ...view.layout.layout, projectScope: view.projectScope } } }
+
 const newView = (
   workspace: Workspace,
   input: {
@@ -69,15 +78,16 @@ const newView = (
     readonly layout?: LayoutDocument
     readonly projectScope?: boolean
   },
-): View => ({
-  id: mintId(workspace, input.name),
-  name: input.name,
-  color: input.color ?? nextColor(workspace),
-  projects: input.projects ?? [],
-  // A copy of the active view's arrangement, as a new browser window opens on the one in front.
-  layout: input.layout ?? active(workspace).layout,
-  projectScope: input.projectScope ?? false,
-})
+): View =>
+  withScope({
+    id: mintId(workspace, input.name),
+    name: input.name,
+    color: input.color ?? nextColor(workspace),
+    projects: input.projects ?? [],
+    // A copy of the active view's arrangement, as a new browser window opens on the one in front.
+    layout: input.layout ?? active(workspace).layout,
+    projectScope: input.projectScope ?? false,
+  })
 
 /** Without the view `id`; removing the active one shows the view listed before it (or the next). */
 const without = (workspace: Workspace, id: string): Workspace => {
@@ -111,6 +121,7 @@ export class Workspaces {
   static readonly palette = named
   static readonly initial = initial
   static readonly active = active
+  static readonly withScope = withScope
   static readonly find = find
   static readonly replace = replace
   static readonly newView = newView
