@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Select } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
-import { iconMasks } from './icons.ts'
+import { iconMasks, isMask } from './icons.ts'
 
 /**
  * The page's one select (owner round 3: no native `select`, \"always prefer ours\"): ui-kit's `Select`, which owns the
@@ -12,7 +12,13 @@ import { iconMasks } from './icons.ts'
  * trigger carries the `id` and `aria-label` the native select carried, and each option its `data-value`.
  */
 
-const Option = Schema.Struct({ value: Schema.String, label: Schema.String, disabled: Schema.optionalKey(Schema.Boolean) })
+const Option = Schema.Struct({
+  value: Schema.String,
+  label: Schema.String,
+  disabled: Schema.optionalKey(Schema.Boolean),
+  /** The tip an option shows on hover, when its label is short for something longer (a folder's path). */
+  title: Schema.optionalKey(Schema.String),
+})
 
 const SelectFieldProps = Schema.Struct({
   id: Schema.String,
@@ -24,6 +30,8 @@ const SelectFieldProps = Schema.Struct({
   placeholder: Schema.optionalKey(Schema.String),
   /** `true`: as wide as its container, like a form field; else as wide as its label. */
   wide: Schema.optionalKey(Schema.Boolean),
+  /** An icon mask's name (`iconMasks`) drawn before the value, saying what the select picks (a machine, a folder). */
+  icon: Schema.optionalKey(Schema.String),
 })
 
 const SelectFieldMessage = UiSchema.TaggedEnum({ Opened: {}, Closed: {}, Picked: { value: Schema.String } })
@@ -59,9 +67,10 @@ const styles = {
     touch: { height: '44px' },
   }),
   wide: css.class({ width: '100%' }),
-  value: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  value: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   // The thread list's scope select's own chevron, not a text glyph: one chevron across every select of the app.
   chevron: css.class({ flex: 'none', color: 'fg-muted' }),
+  lead: css.class({ flex: 'none', color: 'fg-muted' }),
   // Until the kit has placed it (`--anchor-width` written) the list sits at the viewport's corner: hidden and
   // untouchable for that first frame, so it never flashes there or takes a click meant for something else.
   positioner: css.class({
@@ -141,7 +150,8 @@ export const SelectField = SelectFieldDef.make({
         value: props.value,
         disabled: props.disabled === true,
         alignItemWithTrigger: false,
-        placeholder: props.placeholder ?? '',
+        // The kit reads an empty value as nothing picked: an option valued '' ("This machine") names the trigger itself.
+        placeholder: props.placeholder ?? props.options.find(option => option.value === '')?.label ?? '',
       },
       onEmit: {
         RequestedOpen: () => SelectFieldMessage.Opened(),
@@ -150,13 +160,16 @@ export const SelectField = SelectFieldDef.make({
         Settled: () => undefined,
       },
       view: select =>
-        h.span.children(
+        h.span.class(props.wide === true ? styles.wide : undefined).children(
           select
             .trigger(h.button)
             .attr('aria-label', props.label)
             .attr('data-select-field', props.id)
             .class(props.wide === true ? `${styles.trigger} ${styles.wide}` : styles.trigger)
             .children(
+              ...(props.icon !== undefined && isMask(props.icon)
+                ? [h.span.class(`${iconMasks[props.icon]} ${styles.lead}`).attr('aria-hidden', 'true').attr('data-select-icon', props.icon)]
+                : []),
               select.value(h.span.class(styles.value)),
               select.icon(h.span.class(`${iconMasks.chevronDown} ${styles.chevron}`).attr('aria-hidden', 'true')),
             ),
@@ -169,6 +182,7 @@ export const SelectField = SelectFieldDef.make({
                   .class(styles.item)
                   .attr('data-value', option.value)
                   .attr('data-select-option', props.id)
+                  .attr('data-tip', option.title)
                   .children(select.itemText(h.div).children(option.label), ...(indicator === undefined ? [] : [indicator.children('✓')]))
               }),
             ),

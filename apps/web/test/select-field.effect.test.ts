@@ -22,4 +22,28 @@ describe('the select field', () => {
       s.childEmit(Select, 'select', SelectEvents.Picked({ value: 'title', reason: 'item-press' })).emitted(SelectFieldEvents.Changed({ value: 'title' }))
     }),
   )
+
+  it.effect('leads with the icon it names and tips an option with its title', () =>
+    Effect.gen(function* () {
+      const options = [
+        { value: '/srv/app', label: 'app', title: '/srv/app' },
+        { value: '/srv/docs', label: 'docs', title: '/srv/docs' },
+      ]
+      const s = yield* HtmlScene.make(SelectField, { id: 'folder', label: 'Project folder', icon: 'folder', value: '/srv/app', options })
+      s.expect(Locator.inside(Locator.attr('id', 'folder'), Locator.attr('data-select-icon', 'folder'))).toExist()
+      s.childEmit(Select, 'select', SelectEvents.RequestedOpen({ reason: 'trigger-press' }))
+      s.expect(Locator.attr('data-value', '/srv/docs')).toHaveAttribute('data-tip', '/srv/docs')
+    }),
+  )
+
+  it.effect('names its trigger after an option valued with the empty string', () =>
+    Effect.gen(function* () {
+      const options = [
+        { value: '', label: 'This machine' },
+        { value: 'build-box', label: 'build-box' },
+      ]
+      const s = yield* HtmlScene.make(SelectField, { id: 'machine', label: 'Machine', value: '', options })
+      s.expect(Locator.attr('id', 'machine')).toHaveText('This machine')
+    }),
+  )
 })

@@ -19,10 +19,11 @@ export const selectFieldKit: KitEntry = {
     { name: 'id', type: 'string', description: 'The trigger id; a label points at it.' },
     { name: 'label', type: 'string', description: 'Its accessible name.' },
     { name: 'value', type: 'string', description: 'The chosen option.' },
-    { name: 'options', type: 'ReadonlyArray<{ value, label }>', description: 'The choices.' },
+    { name: 'options', type: 'ReadonlyArray<{ value, label, title? }>', description: 'The choices; a title is the tip an option shows on hover.' },
     { name: 'placeholder', type: 'string', description: 'What the trigger says while value names no option.' },
     { name: 'wide', type: 'boolean', default: 'false', description: 'As wide as its container.' },
     { name: 'disabled', type: 'boolean', default: 'false', description: 'Not openable.' },
+    { name: 'icon', type: 'string', description: 'An icon mask drawn before the value: what the select picks.' },
   ],
   usage: "SelectField(h, { key: 'model', props: { id: 'model', label: 'Model', value, options }, onEmit: ({ value }) => Message.Picked({ value }) })",
   examples: [
@@ -47,6 +48,27 @@ export const selectFieldKit: KitEntry = {
         SelectField(h, {
           key: 'kit-select-empty',
           props: { id: 'kit-select-empty', label: 'Model', value: '', placeholder: 'Pick a model', wide: true, options: models },
+          onEmit: ({ value }) => act(`Picked ${value}`),
+        }),
+    },
+    {
+      id: 'icon',
+      label: 'Icon, option tips',
+      states: ['default'],
+      code: "SelectField(h, { key, props: { id, label: 'Project folder', icon: 'folder', value, options: [{ value, label, title: path }] }, onEmit })",
+      render: (h, act) =>
+        SelectField(h, {
+          key: 'kit-select-icon',
+          props: {
+            id: 'kit-select-icon',
+            label: 'Project folder',
+            icon: 'folder',
+            value: '/srv/app',
+            options: [
+              { value: '/srv/app', label: 'app', title: '/srv/app' },
+              { value: '/srv/docs', label: 'docs', title: '/srv/docs' },
+            ],
+          },
           onEmit: ({ value }) => act(`Picked ${value}`),
         }),
     },
