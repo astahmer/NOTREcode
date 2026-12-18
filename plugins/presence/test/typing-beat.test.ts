@@ -19,6 +19,9 @@ const fieldIn = () => {
   return { form, field }
 }
 
+/** The reader is listening once its fiber has run to its first wait: a few turns of the scheduler, no clock. */
+const listening = Effect.repeat(Effect.yieldNow, { times: 4 })
+
 const type = (field: HTMLElement, text: string) => {
   field.textContent = text
   field.dataset.empty = text === '' ? 'true' : 'false'
@@ -30,7 +33,7 @@ describe('the composer typing beat', () => {
     Effect.gen(function* () {
       const { form, field } = fieldIn()
       const heard = yield* Effect.forkChild(Stream.runCollect(keystrokesOf(field).pipe(Stream.take(3))))
-      yield* Effect.sleep('10 millis')
+      yield* listening
 
       type(field, 'Shall we')
       type(field, 'Shall we pair')
@@ -47,12 +50,11 @@ describe('the composer typing beat', () => {
     Effect.gen(function* () {
       const { form, field } = fieldIn()
       const heard = yield* Effect.forkChild(Stream.runCollect(keystrokesOf(field).pipe(Stream.take(2))))
-      yield* Effect.sleep('10 millis')
+      yield* listening
 
       // A shared draft's remote edit sets the value: text, no input event, nothing heard.
       field.textContent = 'from Bea'
       field.dataset.empty = 'false'
-      yield* Effect.sleep('10 millis')
       type(field, 'from Bea and me')
       // Select all and delete: the input event and the mark both say empty; the beat stops once either way.
       type(field, '')
