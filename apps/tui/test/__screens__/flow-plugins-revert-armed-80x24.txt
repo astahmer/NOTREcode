@@ -14,7 +14,7 @@
 │ │   ○ Session archive         builtin · no version · 1 op                  │ │
 │ │   ○ AI accounts             builtin · no version · 3 ops                 │ │
 │ │   ○ Agent runtimes          builtin · no version · 0 ops                 │ │
-│ │   ● Plugin manager          builtin · 0.1.0 · 46 ops                     │ │
+│ │   ● Plugin manager          builtin · 0.1.0 · 48 ops                     │ │
 │ │   ● hello                   hot · 1.1.0+bb7735b0969f · 1 op              │ │
 │ │   ● #2 active               installation/hello.plugin.ts                 │ │
 │ │ › · #1 good                 installation/hello.plugin.ts                 │─┘
