@@ -483,7 +483,7 @@ export const NotificationInboxNoDeps = Definition.make({
                             .attr('data-part', 'title')
                             .class(styles.title)
                             .children(...InlineMarkdown(h, item.title))
-                        : Link.on(Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id, intent: 'current' }) }), {
+                        : Link.on(h.button.attr('type', 'button'), {
                             as: 'button',
                             activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
                           })
