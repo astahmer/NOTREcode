@@ -1424,3 +1424,62 @@ describe('a child nothing will wake', () => {
     20_000,
   )
 })
+
+const approvalsGetMode = defineOperation({
+  id: 'approvals.getMode',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ mode: Schema.String, source: Schema.String }),
+})
+
+/** Full access, as a live install runs: an MCP client's writes (the delegation and what it creates) go through. */
+const fullAccess = definePlugin({
+  id: 'fixture.full-access',
+  version: '1.0.0',
+  operations: [approvalsGetMode],
+  setup: Effect.succeed([
+    contribute(approvalsGetMode).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ mode: 'full-access', source: 'default' }) }),
+  ]),
+})
+
+describe('a delegation over a turn’s MCP gateway', () => {
+  // 2026-12-18: under warm sessions a Claude Code turn's gateway names only its thread, so agent.delegate arrived as
+  // participant `mcp:claude-code` with a random correlation id, found no calling turn, and the child had no model.
+  it.live(
+    'is the thread’s running turn: the child inherits its agent and is listed under it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'warm lead' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Hold the thread while the child starts.' }] })
+            const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'holder' })
+            yield* kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
+              Stream.runHead,
+            )
+            const gateway = { participant: { id: 'mcp:claude-code', kind: 'mcp' as const }, scope: { thread: thread.id }, correlationId: 'mcp:random' }
+            const delegated = yield* kernel
+              .invoke(agentDelegate, { tasks: [{ task: 'Task: hold the line', title: 'warm child' }] })
+              .pipe(Effect.provideService(CurrentInvocation, gateway))
+            assert.strictEqual(delegated.children[0]?.agent, 'holder', 'the child runs on the calling turn’s agent')
+            const ofTurn = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
+            assert.deepInclude(
+              ofTurn.map(child => child.name),
+              'warm child',
+            )
+            yield* Deferred.succeed(released, undefined)
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released), fullAccess],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs the holding turn and its child.
+    20_000,
+  )
+})
