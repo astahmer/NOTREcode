@@ -53,6 +53,9 @@ const forbiddenEverything = () =>
     'Revoke what you shared with `notre multiplayer revoke-all --scope mine --yes`, or ask the installation owner.',
   )
 
+/** One answer for a thread that does not exist and one the caller may not read: the summary never tells them apart. */
+const unknownThread = () => failure('not-found', 'no such thread', 'Use a thread id from `notre threads list`.')
+
 const forbiddenTunnel = () =>
   failure('forbidden', 'only the person who started the public URL, or the installation owner, can stop it', 'Ask them to run `notre tunnel stop`.')
 
@@ -582,6 +585,9 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             ],
             { concurrency: 'unbounded' },
           )
+          // members refused the thread (unknown, or not the caller's to read): no line, never `Private`. Without members
+          // there is no access control to ask, and the line is built from what the other plugins answer.
+          if (access._tag === 'Refused') return yield* unknownThread()
           const accessed: Access | null = access._tag === 'Read' ? access.value : null
           const people =
             accessed === null ? 0 : accessed.grants.filter(grant => !grant.participant.startsWith('guest:') && grant.participant !== accessed.createdBy).length

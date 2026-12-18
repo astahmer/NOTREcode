@@ -552,6 +552,17 @@ describe('multiplayer.summary', () => {
     ),
   )
 
+  it.effect('a thread the caller may not read is not found, never Private', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene(null, null, { unreadable: 't9' })
+        const failure = yield* failureOf(kernel.invoke(multiplayerSummary, { thread: 't9' }).pipe(asSam))
+        assert.strictEqual(failure.reason, 'not-found')
+        assert.notInclude(failure.message, 't9')
+      }),
+    ),
+  )
+
   it.effect('a guest on the address set in web-auth.publicUrl is shared, not on the internet', () =>
     Effect.scoped(
       Effect.gen(function* () {
