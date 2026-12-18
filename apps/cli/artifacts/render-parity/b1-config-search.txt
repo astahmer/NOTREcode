@@ -1,53 +1,68 @@
 $ notre config search port
-KEY                                VALUE                  SOURCE
-chat-bridge.transport              gateway                default
+KEY                                       VALUE                  SOURCE
+chat-bridge.transport                     gateway                default
   How this server hears Discord: `gateway` holds Discord’s Gateway connection
   itself; `relay` dials out to the Cloudflare chat-bridge Worker
   (chat-bridge.relayUrl), which reads Discord and receives slash commands, so
   the server needs no public address. Posting goes to Discord’s REST API either
   way.
-plugins.imports                    file                   default
+plugins.imports                           file                   default
   What one plugin version is made of: its own file (`file`, the default) or the
   file together with everything it imports (`closure`), which reloads a plugin
   when a helper file it imports changes. `closure` loads plugin files through
   Vite, so it needs a NOTREcode checkout.
-portals.defaultTtlSeconds          (plugin default)       default
+portals.defaultTtlSeconds                 (plugin default)       default
   How long a portal a thread opens stays reachable when `portals.open` names no
   lifetime. Default 28 800 seconds (8 hours), or `maxTtlSeconds` when that is
   lower.
-portals.enabled                    false                  default
+portals.enabled                           false                  default
   Load the portals plugin. A thread’s local dev server, opened as a portal for
   everyone who may read the thread: localhost only, an expiry, a revoke and an
   audit trail.
-portals.maxTtlSeconds              (plugin default)       default
+portals.maxTtlSeconds                     (plugin default)       default
   The longest a portal may live, and the lifetime `portals.extend` may reach
   without an approval. Default 604 800 seconds (7 days).
-portals.panel                      true                   default
+portals.panel                             true                   default
   Contribute the status-bar count of this thread's open portals. Default true.
-portals.publish                    (plugin default)       default
+portals.publish                           (plugin default)       default
   The public-link tunnel `portals.publish` runs. Unset, the default: public
   links are off and nothing leaves this machine.
-relay.portalBurst                  (plugin default)       default
+relay.portalBurst                         (plugin default)       default
   Portal records the installation's relay socket may send at once. Default 240.
-relay.portalRecordsPerSecond       (plugin default)       default
+relay.portalRecordsPerSecond              (plugin default)       default
   Portal records per second on the installation's relay socket, across every
   open portal. Default 120: portals leave the hub's 200/s to device traffic, so
   one page load through a portal never starves a phone.
-server.port                        7340                   default
+server.port                               7340                   default
   The port `notre serve` binds; 0 picks a free one.
-tailscale.notrePort                (plugin default)       default
+tailscale.notrePort                       (plugin default)       default
   The port a notrecode on another tailnet machine serves on, used when
   suggesting machines to pair. Default: 7340.
-tailscale.serveHttpsPort           (plugin default)       default
+tailscale.serveHttpsPort                  (plugin default)       default
   The HTTPS port `notre tailscale serve start` serves this notrecode on.
   Default: 8444.
-tunnel.funnelHttpsPort             (plugin default)       default
+tunnel.funnelHttpsPort                    (plugin default)       default
   The public HTTPS port Funnel answers on (Tailscale allows 443, 8443 and
   10000). Unset: the first of 8443, 10000 and 443 no `tailscale serve` entry
   holds.
-agent-plan.stepTiming              (plugin default)       default
+agent-plan.stepTiming                     (plugin default)       default
   Report how long each step took. Default on.
-ai-accounts.dshCredentials         true                   default
+agent-runtimes.claudeBuiltinSubagents     false                  default
+  Let Claude Code's built-in Agent/Task subagents run inside a claude-code turn.
+  Off by default: they use a 5-minute prompt cache, so an idle gap rewrites a
+  300–500k-token prompt, while delegation through notrecode's agent.delegate
+  runs a child thread and reports cache use per step. Set true to keep Claude
+  Code's subagents. Default false.
+agent-runtimes.claudeNonessentialTraffic  false                  default
+  Let Claude Code send nonessential network traffic (auto-update checks,
+  telemetry, error reporting). Off by default: the CLI starts with
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and DISABLE_AUTOUPDATER=1. Set true
+  to restore the CLI’s own traffic. Default false.
+agent-runtimes.claudePruneTools           true                   default
+  Remove Claude Code's tools that cannot work in a headless notrecode turn
+  (ScheduleWakeup, CronCreate, CronDelete, CronList, ReportFindings), about
+  1,900 prompt tokens saved per request. Set false to keep them. Default true.
+ai-accounts.dshCredentials                true                   default
   Resolve a `secret:NAME` nothing else holds from the keys DSH already uses,
   read at call time and never copied: a name from `refs` in
   `$DSH_HOME/.credentials.yaml` (else DSH's own default home), or `DSH_<ROW>`
@@ -55,116 +70,113 @@ ai-accounts.dshCredentials         true                   default
   Command Code row (its `refs` key, else the one Vibe or the Command Code CLI
   saved). What accounts imported from DSH use. Default true; false stops reading
   those files.
-ai-accounts.exhaustedCooldownMs    (plugin default)       default
+ai-accounts.exhaustedCooldownMs           (plugin default)       default
   How long a runtime-reported exhaustion lasts when the provider reported no
   reset. Default 15 minutes.
-ai-accounts.managerTimeoutMs       (plugin default)       default
+ai-accounts.managerTimeoutMs              (plugin default)       default
   How long `harness.update` lets a CLI installer run before it is stopped and
   the update reported failed. Default: 10 minutes.
-ai-accounts.probeOnSelect          true                   default
+ai-accounts.probeOnSelect                 true                   default
   Re-read stale auth status and quota on `accounts.select` through the CLIs (at
   most one process per stale account and TTL, no tokens), waiting at most
   `probeDeadlineMs`. Default true. False: routing uses only what
   `accounts.status`, `accounts.quota`, turn reports and runtime refusals
   recorded.
-ai-accounts.versionProbeTimeoutMs  (plugin default)       default
+ai-accounts.versionProbeTimeoutMs         (plugin default)       default
   Per executable or registry request time limit for harness versions. A
   Node-based launcher (GitHub Copilot CLI) measured 6.8 s cold on a machine
   under load, so a tighter limit reports a healthy CLI as `timeout`. Default: 10
   seconds.
-artifacts.allowRemotePaths         (plugin default)       default
+artifacts.allowRemotePaths                (plugin default)       default
   Let remote callers (MCP clients, transport tokens, relay devices: anyone but
   the installation's own participant and local agents) attach files by `path`,
   inside the workspace root only, like agents. Off by default.
-carrier-iroh.bindAddr              (plugin default)       default
+carrier-iroh.bindAddr                     (plugin default)       default
   Local address the endpoint binds. Default `0.0.0.0:0`: any interface, an
   ephemeral port.
-carrier-lan.bindAddr               (plugin default)       default
+carrier-lan.bindAddr                      (plugin default)       default
   Local address the listener binds. Default `0.0.0.0:0`: every interface (what a
   LAN peer needs), an ephemeral port.
-chat-bridge.relayUrl               (plugin default)       default
+chat-bridge.relayUrl                      (plugin default)       default
   The Cloudflare chat-bridge Worker the relay transport dials, e.g.
   https://notrecode-chat-bridge.<account>.workers.dev.
-compute-microvm.engines            (plugin default)       default
+compute-microvm.engines                   (plugin default)       default
   The isolation engines to consider, in order of preference; the first one the
   host supports wins. Default strongest first.
-compute.healthMisses               (plugin default)       default
+compute.healthMisses                      (plugin default)       default
   Consecutive missed health probes before a machine is reported unhealthy and
   takes no new work. Default 2.
-config.enabled                     true                   default
+config.enabled                            true                   default
   Load the config plugin. Settings registry:
   config.get/set/unset/diff/search/schema, export and import, and named user
   profiles (profiles.*).
-config.shareMaxBytes               4096                   default
+config.shareMaxBytes                      4096                   default
   Largest export, in share-string characters, that config.export also returns as
   a pasteable notre1. string.
-delegation.injectSettled           (plugin default)       default
+delegation.injectSettled                  (plugin default)       default
   Describe every child that settled to its coordinator as a `child-settled`
   entry on `agent.context.inject`, so its next step reads that the child
   finished. Off by default: it adds prompt tokens at the moment the coordinator
   wakes, and `delegation.report` already carries the same results.
-delegation.maxChildren             (plugin default)       default
+delegation.maxChildren                    (plugin default)       default
   Children one thread may have unreported at once. Default 8.
-discovery.peerTimeoutMillis        (plugin default)       default
+delegation.stalledMinutes                 (plugin default)       default
+  After how many minutes a child with no live run and nothing due to wake it is
+  reported to its coordinator as stalled, and the coordinator woken. Default 30;
+  0 turns it off.
+discovery.peerTimeoutMillis               (plugin default)       default
   How long one peer answer may take before that source is reported as timed out.
   Default 5000.
-dsh-compat.enabled                 false                  default
+dsh-compat.enabled                        false                  default
   Load the dsh-compat plugin. DSH/Cordis plugin compatibility: inspect, import
   (isolated, tools as operations), sync from upstream, and map DSH profiles.
-external-hooks.hooks               (plugin default)       default
+external-hooks.hooks                      (plugin default)       default
   Handlers kept in the configuration itself, in the `hooks` shape of Claude
   Code's settings (a Claude Code plugin's `hooks/hooks.json` imported as a pack
   lands here). Like every file outside `<home>/hooks.json`, each waits for
   hooks.approve.
-federation.publicUrl               http://127.0.0.1:7340  installation
+federation.publicUrl                      http://127.0.0.1:7340  installation
   The URL peers reach this installation at; derived from server.host and
   server.port when unset.
-fleet.minFreeDiskMb                8192                   default
+fleet.minFreeDiskMb                       8192                   default
   A worker reporting less free disk than this many MB takes no new work.
-goals.blockedAfterRounds           (plugin default)       default
+goals.blockedAfterRounds                  (plugin default)       default
   Consecutive rounds an agent must report the same block before the goal blocks.
   Default 3.
-project-checks.afterTurn           (plugin default)       default
+memory.redactLiterals                     (plugin default)       default
+  Extra literal secrets to redact from notes, on top of the ported credential
+  shapes; short literals are ignored.
+project-checks.afterTurn                  (plugin default)       default
   off (default), report (run when a turn stops) or verify (also keep a failing
   turn going once).
-server.restartReadyMs              120000                 default
+server.restartReadyMs                     120000                 default
   How long `notre serve` waits for the next server of a takeover before it
   reports that the old one keeps serving, in milliseconds.
-swarm.executor                     (plugin default)       default
+swarm.executor                            (plugin default)       default
   The agent every task that names none runs: the `executor` preset (files,
   shell, report), never the whole catalog. Default `executor`.
-thread-notify.enabled              true                   default
+thread-notify.enabled                     true                   default
   Load the thread-notify plugin. A thread an agent creates or asks to watch
   reports each finished turn back to the creating thread: status and a bounded
   answer.
-threads.settleAfterHours           24                     default
+threads.settleAfterHours                  24                     default
   Hours without a write before a thread counts as settled: the thread list draws
   it under Done, and `threads.housekeeping` reports it. Default 24.
-tracing.enabled                    false                  default
+tracing.enabled                           false                  default
   Load the tracing plugin. One span per operation call, kept in a local trace
   store (traces.list, traces.get, runs.inspect) and optionally exported to an
   OpenTelemetry collector.
-tracing.otlp                       (plugin default)       default
+tracing.otlp                              (plugin default)       default
   Export spans to an OpenTelemetry collector over OTLP/HTTP (JSON). Off unless
   an endpoint is set.
-usage.enabled                      true                   default
+usage.enabled                             true                   default
   Load the usage plugin. usage.record and usage.report over SQLite.
-watchtower.weekly                  (plugin default)       default
+watchtower.weekly                         (plugin default)       default
   The weekly run kind (`watchtower.weekly`): when it skips because a scan is
   fresh, and where it writes the report.
-web-auth.allowInsecureOrigins      (plugin default)       default
+web-auth.allowInsecureOrigins             (plugin default)       default
   Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway:
   loopback and tailnet origins need no entry. The page shows a warning bar for
   such an origin, since the session token then travels in the clear.
-webmcp.origins                     (plugin default)       default
-  Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*`
-  matches any port). Replaces the defaults: loopback, and the origins this
-  installation serves (server.host:server.port, a wildcard bind’s LAN addresses,
-  plugins.builtin.federation.config.publicUrl). Add a hosted or foreign origin
-  here.
-whiteboard.enabled                 false                  default
-  Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
-  agents draw shapes, text and arrows, read boards back and export PNG/SVG
-  (whiteboard.*).
-47 settings found
+52 settings found
 
