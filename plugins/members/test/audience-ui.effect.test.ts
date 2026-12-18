@@ -1,10 +1,12 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { IslandParams } from '@notrecode/web-plugin'
+import { Effect, Fiber, Layer, Stream } from 'effect'
 import { audienceLabel } from '../src/audience.ts'
 import type { ThreadAccess } from '../src/contracts.ts'
 import { AudienceBadgeMessage, HeaderAudienceNoDeps, LoadBadge, RowAudienceNoDeps } from '../src/ui/audience-badge.ts'
+import { audienceChanged, ownThreadChanges } from '../src/ui/audience-signal.ts'
 import { ComposerAudienceMessage, ComposerAudienceNoDeps, KeepPrivate, LoadAudience, shownOf } from '../src/ui/composer-audience.ts'
 import { composerAudience, headerAudience, rowAudience } from '../src/ui-metadata.ts'
 
@@ -130,6 +132,38 @@ describe('the header and row chips', () => {
       const row = yield* HtmlScene.make(RowAudienceNoDeps, {})
       row.resolve(LoadBadge, AudienceBadgeMessage.Loaded({ badge }))
       row.expect(Locator.attr('data-audience', 'rule')).toHaveText('via project rule')
+    }),
+  )
+
+  it.effect('scene: Keep private on this page makes the thread’s header read again and say "Private"', () =>
+    Effect.gen(function* () {
+      const badgeOf = (access: ThreadAccess) => {
+        const audience = audienceLabel(access)
+        return { kind: audience.kind, label: audience.label, row: audience.row, detail: audience.detail }
+      }
+      const header = yield* HtmlScene.make(HeaderAudienceNoDeps, {})
+      header.resolve(LoadBadge, AudienceBadgeMessage.Loaded({ badge: badgeOf(ruled) }))
+      header.expect(Locator.attr('data-audience', 'rule')).toHaveText('Backend · via project rule')
+      header.subscription('audience', AudienceBadgeMessage.Changed())
+      header.resolve(LoadBadge, AudienceBadgeMessage.Loaded({ badge: badgeOf(kept) }))
+      header.expect(Locator.attr('data-audience', 'private')).toHaveText('Private')
+    }),
+  )
+
+  it.effect('the page’s signal reaches only the chips of the thread it names, and only while they are drawn', () =>
+    Effect.gen(function* () {
+      const heard = yield* ownThreadChanges.pipe(
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.provide(Layer.succeed(IslandParams, IslandParams.of({ threadId: 't1' }))),
+        Effect.forkChild,
+      )
+      yield* Effect.yieldNow
+      yield* audienceChanged('t2')
+      yield* audienceChanged('t1')
+      assert.strictEqual((yield* Fiber.join(heard)).length, 1)
+      // The stream that ended took its listener with it, so a later change has nobody to tell.
+      yield* audienceChanged('t1')
     }),
   )
 

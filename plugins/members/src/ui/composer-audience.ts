@@ -9,12 +9,13 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { audienceLabel } from '../audience.ts'
 import { type ThreadAccess, threadsAccess, threadsKeepPrivate } from '../contracts.ts'
+import { audienceChanged } from './audience-signal.ts'
 
 /**
  * Who a new thread reaches, above the composer before its first message (multiplayer D71, D74): "Shared with Backend ·
  * Keep private" when a project rule shared it, else "Private" or the organization it is open to. Keep private takes the
- * rule's grants away for good. Read once when the composer opens: nothing polls, and a thread with a message, or an
- * installation with no organization, draws nothing.
+ * rule's grants away for good, and tells the thread's header and row on this page to read again. Read once when the
+ * composer opens: nothing polls, and a thread with a message, or an installation with no organization, draws nothing.
  */
 
 export const Shown = Schema.Struct({
@@ -65,6 +66,8 @@ export class KeepPrivate extends Command.Service<KeepPrivate>()('members-compose
 
       return () =>
         client.invoke(threadsKeepPrivate, { thread }).pipe(
+          // The header and row chips of this thread read it again.
+          Effect.tap(() => audienceChanged(thread)),
           Effect.match({
             onSuccess: access => ComposerAudienceMessage.Kept({ shown: shownOf(access) }),
             onFailure: error => ComposerAudienceMessage.Failed({ message: `Could not keep this thread private (${describeError(error)}).` }),
