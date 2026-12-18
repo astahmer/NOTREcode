@@ -653,6 +653,13 @@ describe('the thread list saved views', () => {
       s.expectExact(RememberListViews.make({ views: saved })).resolve(RememberListViews, Component.noop)
       // What the command does, which the scene stands in for.
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify(saved))
+      // The new row opens as a field, its generated name selected: Enter keeps it, typing names it (council, 2026-12-18).
+      s.mounted(SelectRenameTitle)
+      s.expect(Locator.attr('data-view-name', '')).toHaveValue('Unread · By title')
+      s.keydown(Locator.attr('data-view-name', ''), 'Enter')
+      // Focus goes back to the view's row in the menu that stayed open.
+      s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
       s.click(Locator.attr('id', 'thread-filters-reset'))
       s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-filter', '')
       s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Unread · By title')
@@ -667,7 +674,7 @@ describe('the thread list saved views', () => {
     }),
   )
 
-  it.effect('scene: Rename this view names the view drawn now in a field over the search; empty saves nothing, Escape leaves it', () =>
+  it.effect('scene: Rename this view turns the view row into a field in the menu; empty or taken names save nothing, Escape leaves it', () =>
     Effect.gen(function* () {
       const done = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
       const unread = { name: 'Unread', filter: 'unread', project: '', sort: 'recent', group: 'state' } as const
@@ -679,22 +686,63 @@ describe('the thread list saved views', () => {
       s.expect(Locator.attr('data-list-option', 'saved:rename')).toExist()
       listOption(s, 'saved:rename')
       s.mounted(SelectRenameTitle)
-      s.expect(Locator.attr('id', 'thread-search')).toBeAbsent()
-      s.expect(Locator.attr('id', 'thread-view-name')).toHaveValue('Done')
-      s.type(Locator.attr('id', 'thread-view-name'), '  ')
-      s.keydown(Locator.attr('id', 'thread-view-name'), 'Enter')
-      s.expect(Locator.attr('id', 'thread-view-name-empty')).toExist()
-      s.type(Locator.attr('id', 'thread-view-name'), 'Shipped')
-      s.keydown(Locator.attr('id', 'thread-view-name'), 'Enter')
-      s.expectExact(RememberListViews.make({ views: [{ ...done, name: 'Shipped' }, unread] })).resolve(RememberListViews, Component.noop)
-      s.expect(Locator.attr('id', 'thread-view-name')).toBeAbsent()
+      // In the menu, where the view's row was, not over the search (owner, 2026-12-18: reusing the search bar was clunky).
+      s.expect(Locator.attr('id', 'thread-search')).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-view-name', ''))).toHaveValue('Done')
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toBeAbsent()
+      // The other rows wait while the name is typed; a phone's sheet offers Cancel, having no Escape.
+      s.expect(Locator.attr('data-list-option', 'filter:all')).toHaveAttribute('data-disabled')
+      // and the sheet is about the name while it is typed; Clear filters waits too.
+      s.expect(Locator.attr('data-sheet-cancel', 'Rename view')).toExist()
+      s.expect(Locator.attr('data-sheet-done', 'Rename view')).toExist()
+      s.expect(Locator.attr('id', 'thread-filters-reset')).toHaveAttribute('data-waiting')
+      // Emptying is part of typing: the empty name says so only once Enter (or the sheet's Done) asks to keep it.
+      s.type(Locator.attr('data-view-name', ''), '  ')
+      s.expect(Locator.attr('id', 'thread-view-name-error')).toBeAbsent()
+      s.click(Locator.attr('data-sheet-done', 'Rename view'))
+      s.expect(Locator.attr('id', 'thread-view-name-error')).toHaveText('A view needs a name.')
+      s.expect(Locator.attr('data-view-name', '')).toExist()
+      s.type(Locator.attr('data-view-name', ''), ' unread ')
+      s.keydown(Locator.attr('data-view-name', ''), 'Enter')
+      s.expect(Locator.attr('id', 'thread-view-name-error')).toHaveText('Another view has this name.')
+      // A press elsewhere leaves a name that cannot be kept in the field, with its reason, not dropped unseen.
+      s.blur(Locator.attr('data-view-name', ''))
+      s.expect(Locator.attr('data-view-name', '')).toHaveValue(' unread ')
+      s.expect(Locator.attr('id', 'thread-view-name-error')).toHaveText('Another view has this name.')
+      // The count shows near the cap, in the line the keys use.
+      s.type(Locator.attr('data-view-name', ''), 'x'.repeat(31))
+      s.expect(Locator.attr('data-view-name-count', '')).toHaveText('31/40')
+      s.type(Locator.attr('data-view-name', ''), 'Shipped')
+      s.expect(Locator.attr('data-view-name-count', '')).toBeAbsent()
+      // Enter that picks an input method's candidate keeps the field open.
+      s.fire(Locator.attr('data-view-name', ''), 'keydown', { key: 'Enter', composing: true }).expectIgnored()
+      s.expect(Locator.attr('data-view-name', '')).toHaveValue('Shipped')
+      s.keydown(Locator.attr('data-view-name', ''), 'Enter')
+      s.expectHas(RememberListViews.make({ views: [{ ...done, name: 'Shipped' }, unread] }))
+        .resolve(RememberListViews, Component.noop)
+        .resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
       s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
       s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Shipped')
       listOption(s, 'saved:rename')
       s.mounted(SelectRenameTitle)
-      s.type(Locator.attr('id', 'thread-view-name'), 'Never kept')
-      s.keydown(Locator.attr('id', 'thread-view-name'), 'Escape')
-      s.expect(Locator.attr('id', 'thread-search')).toExist()
+      s.type(Locator.attr('data-view-name', ''), 'Never kept')
+      s.keydown(Locator.attr('data-view-name', ''), 'Escape')
+      s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      // The menu's own Escape asks to close it: that leaves the name too, never keeps it, and the menu stays open.
+      s.childEmit(Menu, 'list-filters', MenuEvents.RequestedClose({ reason: 'escape-key' }))
+      s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Shipped')
+      s.expect(Locator.attr('data-list-option', 'saved:rename')).toExist()
+      // The sheet's Cancel leaves it the same way.
+      listOption(s, 'saved:rename')
+      s.mounted(SelectRenameTitle)
+      s.type(Locator.attr('data-view-name', ''), 'Never kept')
+      s.click(Locator.attr('data-sheet-cancel', 'Rename view'))
+      s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
     }),
   )
 
@@ -710,6 +758,7 @@ describe('the thread list saved views', () => {
         RememberListViews,
         Component.noop,
       )
+      s.mounted(SelectRenameTitle)
     }),
   )
 
