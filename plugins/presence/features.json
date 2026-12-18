@@ -214,7 +214,7 @@
     {
       "id": "here-now",
       "title": "See who else is where now, from the sidebar or the terminal",
-      "summary": "A compact \"Here now\" section under the thread list names each other person, then each agent, on a thread the reader can read: their avatar, their name, the thread's title and where they are (\"message 12\" on the open thread, replaying, or what the agent is running). A press on someone opens their thread and follows them, and a second press stops; a press on the title only opens it. On a phone, past three entries the list folds to its count until opened. It draws from the one shared presence.overview stream; `notre presence here` prints the same list. It never names a thread the reader cannot read, never a person who chose \"Hide where I am\", and never the reader.",
+      "summary": "A compact \"Here now\" section under the thread list names each other person, then each agent, on a thread the reader can read: their avatar, their name, the thread's title and where they are (\"message 12\" on the open thread, replaying, or what the agent is running). People on the reader's open thread come first, then the active ones, then the agents (two or more fold into one \"N agents running\" row that opens on a press), then the idle; five rows show, then \"+N\". A press on a row jumps to their place (the thread, scrolled to their message or tool call) and follows no one; the row's eye button follows them, in their colour, and a second press stops. A guest is tagged \"guest\". On a phone the thread header carries a 44 px chip (faces and a count) that opens the same list in a bottom sheet. An agent is listed only while it heartbeats a place. It draws from the one shared presence.overview stream; `notre presence here` prints the same list. It never names a thread the reader cannot read, never a person who chose \"Hide where I am\", and never the reader.",
       "surfaces": ["web", "cli"],
       "operations": ["presence.here", "presence.overview"],
       "proof": [
@@ -231,30 +231,46 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/here-now.effect.test.ts",
-          "test": "lists people first, then agents, each with the thread’s title and where they are"
+          "test": "lists each one with the thread’s title and where they are, and tags a guest"
         },
         {
           "kind": "unit",
           "file": "plugins/presence/test/here-now.effect.test.ts",
-          "test": "a press on someone opens their thread and follows them, a second press stops; a press on the title only opens it"
+          "test": "a row press jumps to their place and follows no one; the eye follows, in their colour, and stops on a second press"
         },
         {
           "kind": "unit",
           "file": "plugins/presence/test/here-now.effect.test.ts",
-          "test": "on a phone, past three entries the list folds to its count until it is opened"
+          "test": "puts people on the open thread first, then the active ones, then the agents, then the idle ones"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "folds the agents into one row that opens on a press"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "shows five rows, then \"+N\" counting the rest and the faces the overview left out"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "on a phone the thread header’s chip counts everyone and opens the same list in a bottom sheet"
         },
         {
           "kind": "system",
           "file": "plugins/presence/test/here-now.system.test.ts",
-          "test": "the owner sees where the teammate is, opens her thread from its title and follows her from her name, at 1280 and 390 px"
+          "test": "the owner sees where the teammate is, jumps to her thread from her row and follows her from its eye, at 1280 and 390 px"
         },
         {
           "kind": "cli",
           "recording": "plugins/presence/evidence/notre-presence-here.txt"
         },
         {
-          "kind": "debt",
-          "id": "HN1"
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/here-now-desktop-01-mate-here.webp",
+          "phone": "plugins/presence/artifacts/here-now-phone-01-mate-here.webp"
         }
       ],
       "evidence": {
