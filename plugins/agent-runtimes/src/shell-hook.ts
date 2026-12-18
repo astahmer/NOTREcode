@@ -55,22 +55,31 @@ export interface ShellGuardCall<E> {
   readonly explain: (error: E) => { readonly message: string; readonly hint: string }
 }
 
+/** What one hook invocation answers: the text to print on stdout (a deny), and whether its claim holds a slot to give back. */
+export interface ShellHookAnswer {
+  readonly printed: string | undefined
+  readonly held: boolean
+}
+
+const silent: ShellHookAnswer = { printed: undefined, held: false }
+const deny = (reason: string): ShellHookAnswer => ({ printed: denyOutput(reason), held: false })
+
 /**
- * Runs one hook invocation: the text to print on stdout (a deny), or none. Nothing it does fails: an error on a Pre
- * event denies the command, and an error giving a slot back is dropped (the lease frees it).
+ * Runs one hook invocation. Nothing it does fails: an error on a Pre event denies the command, and an error giving a slot
+ * back is dropped (the lease frees it).
  */
-export const runShellHook = <E>(stdin: string, call: ShellGuardCall<E>): Effect.Effect<string | undefined> => {
+export const runShellHook = <E>(stdin: string, call: ShellGuardCall<E>): Effect.Effect<ShellHookAnswer> => {
   const step = shellHookStep(stdin)
-  if (step._tag === 'Ignore') return Effect.succeed(undefined)
-  if (step._tag === 'Deny') return Effect.succeed(denyOutput(step.reason))
-  if (step._tag === 'Release') return call.guard({ _tag: 'Release', key: step.key }).pipe(Effect.ignore, Effect.as(undefined))
+  if (step._tag === 'Ignore') return Effect.succeed(silent)
+  if (step._tag === 'Deny') return Effect.succeed(deny(step.reason))
+  if (step._tag === 'Release') return call.guard({ _tag: 'Release', key: step.key }).pipe(Effect.ignore, Effect.as(silent))
 
   return call.guard({ _tag: 'Claim', command: step.command, key: step.key }).pipe(
-    Effect.map(result => (result._tag === 'Allowed' ? undefined : denyOutput(sentences(result.message, result.hint)))),
+    Effect.map(result => (result._tag === 'Allowed' ? { printed: undefined, held: result.held } : deny(sentences(result.message, result.hint)))),
     Effect.catch(error => {
       const explained = call.explain(error)
-      return Effect.succeed(denyOutput(sentences(explained.message, explained.hint)))
+      return Effect.succeed(deny(sentences(explained.message, explained.hint)))
     }),
-    Effect.catchDefect(defect => Effect.succeed(denyOutput(`the NOTREcode shell guard failed (${String(defect)}), so it refused the command. ${disableHint}`))),
+    Effect.catchDefect(defect => Effect.succeed(deny(`the NOTREcode shell guard failed (${String(defect)}), so it refused the command. ${disableHint}`))),
   )
 }

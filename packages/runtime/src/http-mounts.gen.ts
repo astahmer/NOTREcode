@@ -4,6 +4,7 @@ import type { HttpMountModule } from '@notrecode/transport/http-mount'
 // One row per `notrecode.mounts` route a shipped plugin declares: the server profile mounts what each module answers.
 // oxfmt-ignore
 export const httpMounts: ReadonlyArray<{ readonly plugin: string; readonly prefix: `/${string}`; readonly load: () => Promise<HttpMountModule> }> = [
+  { plugin: "agent-runtimes", prefix: "/agent-runtimes/shell-hook", load: () => import('@notrecode/agent-runtimes/http-mount') },
   { plugin: "artifacts", prefix: "/artifacts/", load: () => import('@notrecode/artifacts/http-mount') },
   { plugin: "cache", prefix: "/v8/artifacts/", load: () => import('@notrecode/cache/http-mount') },
   { plugin: "mcp", prefix: "/mcp", load: () => import('@notrecode/mcp/http-mount') },

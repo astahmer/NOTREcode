@@ -2568,6 +2568,9 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7

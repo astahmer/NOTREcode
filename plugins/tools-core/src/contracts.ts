@@ -543,7 +543,8 @@ export const ShellGuardInput = Schema.Union([
 export type ShellGuardInput = typeof ShellGuardInput.Type
 
 export const ShellGuardResult = Schema.Union([
-  Schema.TaggedStruct('Allowed', {}),
+  /** `held`: this answer took a spawn slot the caller gives back with `Release`; without one there is nothing to release. */
+  Schema.TaggedStruct('Allowed', { held: Schema.Boolean }),
   Schema.TaggedStruct('Refused', { message: Schema.String, hint: Schema.String }),
 ])
 export type ShellGuardResult = typeof ShellGuardResult.Type

@@ -13,7 +13,8 @@
     "./keeper/keeper-main": "./src/keeper/keeper-main.ts",
     "./history": "./src/history.ts",
     "./cli/shell-hook": "./src/cli/shell-hook.ts",
-    "./shell-hook": "./src/shell-hook.ts"
+    "./shell-hook": "./src/shell-hook.ts",
+    "./http-mount": "./src/http-mount.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -29,10 +30,17 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
     "id": "agent-runtimes",
+    "mounts": [
+      {
+        "prefix": "/agent-runtimes/shell-hook",
+        "module": "./http-mount"
+      }
+    ],
     "entries": {
       "keeper": "./keeper/keeper-main"
     },

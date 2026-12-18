@@ -59,15 +59,16 @@ export const shellGuardContribution = Effect.fn('shell guard contribution')(func
         yield* releaseExpired(now)
         if (input._tag === 'Release') {
           yield* releaseKey(input.key)
-          return { _tag: 'Allowed' } as const
+          return { _tag: 'Allowed', held: false } as const
         }
         // A hook that fires twice for one tool call holds one slot.
         yield* releaseKey(input.key)
         const decision = yield* claimSpawnSlot(input.command)
         if (decision._tag === 'Refused') return { _tag: 'Refused', message: decision.message, hint: decision.hint } as const
-        if (decision._tag === 'Granted') leases.set(input.key, { ticket: decision.ticket, expiresAt: now + leaseMs })
+        if (decision._tag !== 'Granted') return { _tag: 'Allowed', held: false } as const
+        leases.set(input.key, { ticket: decision.ticket, expiresAt: now + leaseMs })
 
-        return { _tag: 'Allowed' } as const
+        return { _tag: 'Allowed', held: true } as const
       }),
   })
 })

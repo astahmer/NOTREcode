@@ -24,7 +24,7 @@ const installation = Effect.gen(function* () {
     runShellHook(Schema.encodeSync(Schema.fromJsonString(ClaudeBash))(stdin), {
       guard: input => kernel.invoke(shellGuard, input),
       explain: error => (error._tag === 'OperationDenied' ? { message: error.reason, hint: error.hint ?? '' } : { message: error._tag, hint: '' }),
-    })
+    }).pipe(Effect.map(answer => answer.printed))
 }).pipe(Effect.provide(NodeServices.layer))
 
 /** The stdin Claude Code hands a Bash hook (`--settings` from `claudeShellHookSettings`). */
@@ -91,11 +91,11 @@ describe("a launched Claude Code session's Bash hook", () => {
 
   it.effect('denies a hook input it cannot read instead of letting the command through', () =>
     Effect.gen(function* () {
-      const printed = yield* runShellHook('not json', {
+      const answer = yield* runShellHook('not json', {
         guard: () => Effect.die('the guard is not asked about an unreadable input'),
         explain: () => ({ message: '', hint: '' }),
       })
-      assert.include(reasonOf(printed), 'could not read')
+      assert.include(reasonOf(answer.printed), 'could not read')
     }),
   )
 })

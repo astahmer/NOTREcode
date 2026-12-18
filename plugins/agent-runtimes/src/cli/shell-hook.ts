@@ -73,12 +73,12 @@ export const shellHookCommand = defineCliCommand({
     Effect.gen(function* () {
       const out = yield* Output
       const stdin = yield* readInput('-').pipe(Effect.orElseSucceed(() => ''))
-      const printed =
+      const answer =
         prepared === undefined
           ? yield* Effect.flatMap(Caller, caller =>
               runShellHook(stdin, { guard: input => caller.invoke(shellGuard, input), explain: error => ({ message: error.message, hint: error.hint }) }),
             )
           : yield* runShellHook(stdin, { guard: guardOnServe(prepared), explain: error => ({ message: error.message, hint: error.hint }) })
-      if (printed !== undefined) yield* out.line(printed)
+      if (answer.printed !== undefined) yield* out.line(answer.printed)
     }).pipe(Effect.withSpan('agent-runtimes shell-hook')),
 })

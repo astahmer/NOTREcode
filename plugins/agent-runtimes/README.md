@@ -454,10 +454,14 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     CLI reads past 600k without the claim. Keep it for bounded single-purpose turns.
 11. **A launched CLI's own shell meets notrecode's shell guards** (`shellHook`, on by default, with `mcpGateway`).
     Claude Code gets a per-launch `--settings` and Codex `-c hooks.PreToolUse` / `hooks.PostToolUse`, both running
-    `notre agent-runtimes shell-hook`, which asks `shell.guard`: a command that moves local `main` or runs past its
-    spawn limit is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one).
-    While a `notre serve` runs for the home, the hook sends `shell.guard` to it (`POST /invoke`, about 0.4 s a call)
-    so every call claims from that serve's one lease map; without one it boots a kernel of its own (about 1–2 s).
+    a short `/bin/sh` script that asks `shell.guard`: a command that moves local `main` or runs past its spawn limit
+    is denied before it runs, and the Post event gives the slot back (a 15-minute lease frees a lost one). The script
+    reads the home's `servers/served.json` and the owner token (`secrets/SERVER_OWNER`, file backend) and POSTs the
+    event with `curl` to the serve's `/agent-runtimes/shell-hook` mount, so every call claims from that serve's one
+    lease map (about 38 ms a Pre event, `verification/bench/shell-hook`). A Pre that took a slot (answer 201) leaves a
+    marker under `servers/shell-hook/`; a Post with no marker exits without a request (about 16 ms). With no serve
+    answering, or another secrets backend, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
+    of its own (about 0.5–2 s).
     The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
     trusts the hook's hash, so before a turn a short `codex app-server` lists the hooks and records that trust through
     Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust cannot be recorded fails with the

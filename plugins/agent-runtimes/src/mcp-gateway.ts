@@ -67,6 +67,42 @@ const gatewayCore = [
 /** One word for `sh`: bare when it is plainly safe, single-quoted otherwise. */
 const shellQuote = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)
 
+/**
+ * The launched session's Bash hook as `/bin/sh` and curl, since a CLI boot per hook event cost ~0.45 s: it posts the owner
+ * token (`secret:SERVER_OWNER`, the file `notre serve` mints) and the hook's stdin to the home's running serve
+ * (`http-mount.ts`), and runs `fallback` (the CLI hook, which boots) only when no serve answers. A Pre whose claim holds a
+ * spawn slot leaves a marker named by its tool call id; a Post without one has nothing to give back and posts nothing.
+ * Only an unescaped `"hook_event_name":"Post` counts as a Post: the same text inside a command arrives escaped.
+ */
+const shellHookScript = (options: { readonly home: string; readonly fallback: ReadonlyArray<string> }) => {
+  const mark = '{ mkdir -p "$m" && : > "$m/$id"; find "$m" -type f -mmin +30 -delete; } >/dev/null 2>&1'
+  return [
+    `h=${shellQuote(options.home)}`,
+    'm="$h/servers/shell-hook"',
+    'in=$(cat)',
+    'post=',
+    'case $in in *"\\"hook_event_name\\":\\"Post"*) post=1;; esac',
+    'id=${in#*"\\"tool_use_id\\":\\""}',
+    '[ "$id" = "$in" ] && id=',
+    'id=${id%%"\\""*}',
+    'case $id in *[!A-Za-z0-9_-]*) id=;; esac',
+    'if [ -n "$post" ] && [ -n "$id" ]; then [ -e "$m/$id" ] || exit 0; rm -f "$m/$id"; fi',
+    'j=; t=',
+    '{ read -r j < "$h/servers/served.json"; read -r t < "$h/secrets/SERVER_OWNER"; } 2>/dev/null',
+    'u=${j#*"\\"url\\":\\""}',
+    'u=${u%%"\\""*}',
+    'if [ -n "$j" ] && [ -n "$t" ]; then',
+    'out=$(printf "%s\\n%s" "$t" "$in" | curl -s --max-time 5 --data-binary @- -w "%{http_code}" "$u/agent-runtimes/shell-hook")',
+    'code=${out#"${out%???}"}',
+    'body=${out%???}',
+    'if [ "$code" = 200 ]; then [ -n "$body" ] && printf "%s\\n" "$body"; exit 0; fi',
+    `if [ "$code" = 201 ]; then [ -n "$id" ] && ${mark}; exit 0; fi`,
+    'fi',
+    `[ -z "$post" ] && [ -n "$id" ] && ${mark}`,
+    `printf "%s" "$in" | NOTRECODE_HOME="$h" ${options.fallback.map(shellQuote).join(' ')}`,
+  ].join('\n')
+}
+
 /** How the gateway a CLI turn is handed is built. */
 export class McpGatewayServers {
   /**
@@ -98,8 +134,8 @@ export class McpGatewayServers {
     if (options.shellHook !== true) return server
     // The same line for every turn of this installation: Codex trusts a hook by the hash of its command, so a thread or run
     // id in it would ask for trust again on each turn. The guard is installation-wide and needs neither.
-    const words = [`NOTRECODE_HOME=${shellQuote(options.home)}`, ...[...notre, 'agent-runtimes', 'shell-hook'].map(shellQuote)]
-    return { ...server, shellHook: words.join(' ') }
+    const script = shellHookScript({ home: options.home, fallback: [...notre, 'agent-runtimes', 'shell-hook'] })
+    return { ...server, shellHook: `/bin/sh -c ${shellQuote(script)}` }
   }
 
   /** `for` the CLI this process runs as. */
