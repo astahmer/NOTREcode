@@ -1088,9 +1088,6 @@ importers:
       '@notrecode/themes':
         specifier: workspace:*
         version: link:../../plugins/themes
-      '@notrecode/thread-notify':
-        specifier: workspace:*
-        version: link:../../plugins/thread-notify
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads

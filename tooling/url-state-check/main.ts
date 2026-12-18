@@ -81,10 +81,6 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
     "Add channels' query is a combobox popover over a pending pick; it is cleared when the popover opens, closes or adds",
   ],
   [
-    'plugins/thread-notify/src/ui/subscriptions.ts',
-    "the thread picker's search is a popover over a pending choice; it is cleared when the picker opens, closes or picks",
-  ],
-  [
     'plugins/mcp/src/ui/servers.ts',
     "one component is both Settings › MCP servers and the composer's /mcp-servers popover: its search filters that popover's few servers and goes with it",
   ],

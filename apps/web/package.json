@@ -101,7 +101,6 @@
     "@notrecode/team": "workspace:*",
     "@notrecode/terminal": "workspace:*",
     "@notrecode/themes": "workspace:*",
-    "@notrecode/thread-notify": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/timestamps": "workspace:*",
     "@notrecode/tools-core": "workspace:*",

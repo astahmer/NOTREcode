@@ -142,7 +142,6 @@ export const pluginIslands = {
   '@notrecode/task-collab/ui/tasks': () => import('@notrecode/task-collab/ui/tasks'),
   '@notrecode/team/ui/team': () => import('@notrecode/team/ui/team'),
   '@notrecode/terminal/ui/terminal': () => import('@notrecode/terminal/ui/terminal'),
-  '@notrecode/thread-notify/ui/subscriptions': () => import('@notrecode/thread-notify/ui/subscriptions'),
   '@notrecode/threads/ui/breadcrumb': () => import('@notrecode/threads/ui/breadcrumb'),
   '@notrecode/threads/ui/holds': () => import('@notrecode/threads/ui/holds'),
   '@notrecode/threads/ui/thread-list': () => import('@notrecode/threads/ui/thread-list'),

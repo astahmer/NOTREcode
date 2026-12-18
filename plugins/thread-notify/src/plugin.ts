@@ -24,7 +24,7 @@ import {
   threadsUnsubscribe,
 } from './contracts.ts'
 import { makeWatchStore, type WatchRecord } from './store.ts'
-import { subscriptionsCommand, subscriptionsMenuItem, subscriptionsPanel } from './ui-metadata.ts'
+import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, unsubscribeCommand } from './ui-metadata.ts'
 import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
@@ -102,11 +102,14 @@ const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
 })
 
 /**
- * The plugin's UI (`plans/work/plugin-ui.md` §7): one panel kind, drawn by its own Effect UI island, which the shell
- * loads when the panel is first opened — the Subscriptions panel (`ui/subscriptions.ts`) lists both directions and
- * mutes or stops one pair.
+ * The plugin's UI (`plans/work/plugin-ui.md` §7): one context card drawn by the shared column reader, plus the commands
+ * around it. A thread's subscriptions are about that thread, so they sit beside it rather than in a panel that had to be
+ * opened on one (owner, 2026-12-18).
  */
-const subscriptionsUi = contributeUi({ plugin: 'thread-notify', entries: [subscriptionsPanel, subscriptionsCommand, subscriptionsMenuItem] })
+const subscriptionsUi = contributeUi({
+  plugin: 'thread-notify',
+  entries: [subscriptionsCard, subscriptionsCommand, unsubscribeCommand, subscriptionsMenuItem],
+})
 
 /**
  * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one

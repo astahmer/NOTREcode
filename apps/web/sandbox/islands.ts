@@ -680,21 +680,6 @@ const drawn = {
         })
       }),
   },
-  'thread-notify': {
-    draw: ({ element, client }: SceneDraw) =>
-      Effect.gen(function* () {
-        const module = yield* loading(() => import('@notrecode/thread-notify/ui/subscriptions'))
-        yield* mountIsland({
-          component: module.Subscriptions,
-          events: module.SubscriptionsEvents,
-          props: {},
-          element,
-          // Opened on no thread: the panel reads the newest one, as the rail opens it.
-          layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {})),
-          onEvent: () => {},
-        })
-      }),
-  },
   diagrams: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
