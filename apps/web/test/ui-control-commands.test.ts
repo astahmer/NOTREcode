@@ -232,6 +232,7 @@ describe('the web command catalog', () => {
       'status.menu',
       'status.move',
       // A tab's menu and its entries (`shell/tab-menu-view.ts`): the layout and the thread entries a person runs from a tab.
+      'tab.bind',
       'tab.close',
       'tab.closeothers',
       'tab.closeright',
