@@ -388,7 +388,7 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
-  it.effect('scene: the newest waiting card gathers the thread’s older question first, from a subagent, and Submit answers both', () =>
+  it.effect('scene: the newest waiting card leaves a subagent’s question to the dock and answers its own', () =>
     Effect.gen(function* () {
       const older = question({
         id: 'q-sub',
@@ -407,33 +407,13 @@ describe('a question rendered rich, recommended and gathered', () => {
           .expectMount(PluginComposer.Completion({})),
       )
       s.expect(Locator.attr('data-question-progress'))
-        .toHaveText('1 / 2')
-        .expect(Locator.attr('data-question-origin', 't-child'))
-        .toHaveText('Subagent · Migrate the schema')
-        .childEmit(RadioGroup, 'choices:q-sub', RadioGroupEvents.Picked({ value: 'Drop' }))
-        .click(Locator.attr('data-question-next', 'q-sub'))
+        .toBeAbsent()
         .expect(Locator.attr('data-question-origin'))
         .toBeAbsent()
-        .childEmit(RadioGroup, 'choices:q-own', RadioGroupEvents.Picked({ value: 'Yes' }))
-        .click(Locator.attr('data-question-submit', 'q-own'))
-        .expectHas(
-          AnswerQuestions.make({
-            entries: [
-              { id: 'q-sub', draft: { selected: ['Drop'], custom: '' }, skip: false },
-              { id: 'q-own', draft: { selected: ['Yes'], custom: '' }, skip: false },
-            ],
-          }),
-        )
-        .resolve(
-          AnswerQuestions,
-          QuestionCardMessage.Loaded({
-            questions: [{ ...own, status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } }],
-            pending: [],
-            thread: 't-1',
-          }),
-        )
-        .expect(Locator.attr('data-answer'))
-        .toHaveText('Answered: Yes')
+        .expect(Locator.attr('data-question-choice', 'Drop'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-question-choice', 'Yes'))
+        .toExist()
     }),
   )
 

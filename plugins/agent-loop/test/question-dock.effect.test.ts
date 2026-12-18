@@ -91,4 +91,16 @@ describe('the questions dock above the composer', () => {
         .toExist()
     }),
   )
+
+  it.effect('scene: the timeline card of an ask the dock holds keeps one waiting line and no form', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.expectHas(ReadQuestion.make())
+        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()], pending: [question()], thread: 't-1' }))
+        .expect(Locator.attr('data-question-waiting', 'q-1'))
+        .toHaveText('Database — Waiting')
+        .expect(Locator.attr('data-question-choice', 'Postgres'))
+        .toBeAbsent()
+    }),
+  )
 })

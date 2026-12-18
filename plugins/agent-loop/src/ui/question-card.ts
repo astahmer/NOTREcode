@@ -332,15 +332,23 @@ const batchOf = (question: Question) => question.batch?.id ?? question.id
  * The questions this card's form answers, oldest ask first. The card whose call holds the newest question waiting on the
  * person gathers the whole thread's (`pending`); an older card answers nothing here, since a later card holds the form.
  */
-const formOf = (model: { readonly questions: ReadonlyArray<Question>; readonly pending: ReadonlyArray<Question> }): ReadonlyArray<Question> => {
-  const own = model.questions.filter(waitsOnPerson)
+const formOf = (model: {
+  readonly questions: ReadonlyArray<Question>
+  readonly pending: ReadonlyArray<Question>
+  readonly thread: string
+  readonly dock: boolean
+}): ReadonlyArray<Question> => {
+  // A question the dock holds is answered only there; the timeline card keeps its one waiting line.
+  const answersHere = (question: Question) => model.dock || model.thread === '' || !dockHolds({ question, thread: model.thread })
+  const own = model.questions.filter(question => waitsOnPerson(question) && answersHere(question))
   if (own.length === 0) return []
   const batches = new Set(model.questions.map(batchOf))
-  const newest = model.pending.at(-1)
+  const pending = model.pending.filter(answersHere)
+  const newest = pending.at(-1)
   if (newest === undefined) return own
   if (!batches.has(batchOf(newest))) return []
-  const listed = new Set(model.pending.map(question => question.id))
-  return [...model.pending, ...own.filter(question => !listed.has(question.id))]
+  const listed = new Set(pending.map(question => question.id))
+  return [...pending, ...own.filter(question => !listed.has(question.id))]
 }
 
 /** A question the form may hold: the call's own or one the thread gathered into it. */
@@ -392,9 +400,10 @@ const settledForm = (
     drafts[question.id] = savedDraft(question.id) ?? model.drafts[question.id] ?? EMPTY_DRAFT
     skipped[question.id] = model.skipped[question.id] ?? savedSkip(question.id)
   }
-  const openCount = formOf({ questions, pending }).length
+  const thread = loaded.thread ?? model.thread
+  const openCount = formOf({ questions, pending, thread, dock }).length
   const index = Math.min(model.index, Math.max(0, openCount - 1))
-  return { questions, pending, thread: loaded.thread ?? model.thread, dock, drafts, skipped, index }
+  return { questions, pending, thread, dock, drafts, skipped, index }
 }
 
 /** Each write to a question shown in `thread` (asked, answered, passed up), settled into one read per burst. */
