@@ -94,6 +94,17 @@ describe('web: reading marks in the timeline', () => {
             assert.strictEqual(yield* Effect.promise(() => owner.locator('#messages [data-part="caret"], #messages [data-part="selection"]').count()), 0)
             const box = yield* Effect.promise(() => mark.boundingBox())
             assert.isAtMost(box?.height ?? 99, 16, 'a mark is 16 px: quieter than a row avatar')
+            if (viewport.touch === true) {
+              // The face stays 16 px; its press area reaches the 44 px a thumb needs (AGENTS.md, writing plugins, rule 5).
+              const press = yield* Effect.promise(() =>
+                mark.evaluate(element => {
+                  const after = getComputedStyle(element, '::after')
+                  return { width: Number.parseFloat(after.width), height: Number.parseFloat(after.height) }
+                }),
+              )
+              assert.isAtLeast(press.width, 44, 'a mark is pressed with a thumb on a phone')
+              assert.isAtLeast(press.height, 44, 'a mark is pressed with a thumb on a phone')
+            }
             // It sits at the right end of the message's row.
             const right = yield* Effect.promise(() =>
               mark.evaluate(element => {
