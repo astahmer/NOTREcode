@@ -736,31 +736,40 @@ export const runExternalProcess = <E>(
           // session's spool names the messages it already took: they are not written again, and the lines that answered
           // them settle the turn (posting only what no server acknowledged).
           const tracked = session === undefined ? [] : (session.resume?.uuids ?? session.messages.map(message => message.uuid))
-          const earlier =
-            session === undefined || tracker === undefined || Option.isNone(warm)
-              ? Option.none<Spooled>()
-              : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
-          const prior = Option.match(earlier, {
-            onNone: () => [],
-            onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
-          })
-          const firstTaken = prior.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
-          // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
-          const before = wake !== undefined ? prior.filter(line => line.seq <= wake.after) : firstTaken < 0 ? prior : prior.slice(0, firstTaken)
-          tracker?.seed(before.map(line => line.text))
-          const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => SessionLines.uuidsNamed(line.text)))
-          /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
-          let readThrough: number | null = null
-          if (firstTaken >= 0 && tracker !== undefined) {
-            const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
-            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
-            for (const line of prior.slice(firstTaken)) {
-              yield* keptLine({ ...line, replay: line.seq <= acked })
-              lastSeq = line.seq
-              readThrough = line.seq
-              if (yield* tracker.observe(line.text)) return { exitCode: 0, signal: null }
+          // Its own generator: this turn's frame lives as long as the turn, and would keep the whole spool (every line the
+          // session printed) alive with it (heap of serve 16131, 2026-12-18: 394 lines, 8.6 MB, under one warm turn).
+          const spoolRead = yield* Effect.gen(function* () {
+            const earlier =
+              session === undefined || tracker === undefined || Option.isNone(warm)
+                ? Option.none<Spooled>()
+                : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
+            const prior = Option.match(earlier, {
+              onNone: () => [],
+              onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
+            })
+            const firstTaken = prior.findIndex(line => SessionLines.uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
+            // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
+            const before = wake !== undefined ? prior.filter(line => line.seq <= wake.after) : firstTaken < 0 ? prior : prior.slice(0, firstTaken)
+            tracker?.seed(before.map(line => line.text))
+            const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => SessionLines.uuidsNamed(line.text)))
+            let readThrough: number | null = null
+            if (firstTaken >= 0 && tracker !== undefined) {
+              const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
+              // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+              for (const line of prior.slice(firstTaken)) {
+                yield* keptLine({ ...line, replay: line.seq <= acked })
+                readThrough = line.seq
+                if (yield* tracker.observe(line.text)) return { taken, readThrough, answered: true }
+              }
             }
-          }
+
+            return { taken, readThrough, answered: false }
+          })
+          const taken = spoolRead.taken
+          /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
+          const readThrough = spoolRead.readThrough
+          if (readThrough !== null) lastSeq = readThrough
+          if (spoolRead.answered) return { exitCode: 0, signal: null }
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
