@@ -122,6 +122,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerAttachments, 'core:files', 100),
   coreItem(ThreadRegions.composerStart, 'core:attach', 100),
   coreItem(ThreadRegions.composerStart, 'core:plan', 200),
+  // The thread's own auto-retry after a quota reset: a tick the row keeps, beside plan mode.
+  coreItem(ThreadRegions.composerStart, 'core:quota', 250),
   // t3code's folder chip, quiet: where an open thread runs (a new thread picks it in the start bar).
   coreItem(ThreadRegions.composerStart, 'core:folder', 300),
   // DSH's order (owner round 5): more actions, the model (the models plugin's seat, rank 200), the tool running now, the

@@ -25,7 +25,7 @@ const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
-  'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
+  'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:queue', 'core:context'],
@@ -131,6 +131,7 @@ describe('the thread panel’s regions as slots', () => {
       // The card's control row: two regions inside the card, DSH's start and end groups.
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '[data-context-island="plus"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:plan', '[data-context-island="plan"]'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:quota', '[data-context-island="quota"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:send', '#send'))
 
@@ -219,6 +220,8 @@ describe('the thread panel’s region items as data', () => {
       // The end group leaves 200 to the models plugin's seat and 300 to the tool running now, between More and the
       // context ring: the core items keep their places around them.
       ['thread.composer.end', [100, 400, 500]],
+      // The auto-retry chip sits between plan mode and the folder chip, closer to plan.
+      ['thread.composer.start', [100, 200, 250, 300]],
       ['thread.composer.dock', [100, 400, 500]],
       // Replay sits between the run state and the trail.
       ['thread.header', [200, 300, 500, 600, 650, 660, 700]],

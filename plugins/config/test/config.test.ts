@@ -95,6 +95,13 @@ describe('settings registry', () => {
     assert.deepInclude(port, { plugin: 'runtime', default: 7340, hasDefault: true, scopes: ['installation'], apply: 'reconnect', secret: false })
     assert.strictEqual(port?.jsonSchema['type'], 'integer')
     assert.deepInclude(registry.byKey.get('approvals.mode')?.info, { scopes: ['installation', 'project', 'thread'], default: 'ask' })
+    // The composer's auto-retry tick writes a thread's own value over the installation's.
+    assert.deepInclude(registry.byKey.get('agent-runtimes.quotaResume')?.info, {
+      scopes: ['installation', 'project', 'thread'],
+      default: false,
+      path: ['plugins', 'builtin', 'agent-runtimes', 'config', 'quotaResume'],
+    })
+
     assert.deepInclude(registry.byKey.get('tracing.enabled')?.info, { plugin: 'tracing', default: false, path: ['plugins', 'builtin', 'tracing', 'enabled'] })
     assert.deepInclude(registry.byKey.get('runs.pollIntervalMillis')?.info, {
       plugin: 'runs',

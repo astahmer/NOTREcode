@@ -645,14 +645,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.catchCause(cause => Effect.logWarning('the keeper spool sweep did not finish; it runs again at the next boot', { cause })),
       )
       /**
-       * A turn every account refused for quota before any output fails; with `quotaResume` on, one follow-up reads the same
-       * input in strict quota mode, so it parks on the earliest reset the account plugin names and starts a CLI only once
-       * an account proves headroom. It waits for the failed run to settle first, whichever drive settles it, and its run
-       * id derives from that run, so one failure starts at most one follow-up and a chain stops at `maxQuotaResumes`.
+       * Whether this thread wants the follow-up: its own `agent-runtimes.quotaResume`, else the value the generation was
+       * built with (the project's or the installation's). A kernel without `config.resolve` keeps the latter.
+       */
+      const resumeQuotaIn = (threadId: string) =>
+        resolveSetting({ key: 'agent-runtimes.quotaResume', threadId, schema: Schema.Boolean, threadOnly: true }).pipe(
+          Effect.map(Option.getOrElse((): boolean => definition.quotaResume === true)),
+        )
+      /**
+       * A turn every account refused for quota before any output fails; with `quotaResume` on for its thread, one follow-up
+       * reads the same input in strict quota mode, so it parks on the earliest reset the account plugin names and starts a
+       * CLI only once an account proves headroom. It waits for the failed run to settle first, whichever drive settles it,
+       * and its run id derives from that run, so one failure starts at most one follow-up and a chain stops at
+       * `maxQuotaResumes`.
        */
       const resumeAfterQuota = (spent: { readonly runId: string; readonly threadId: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          if (!(yield* resumeQuotaIn(spent.threadId))) return
           const runId = quotaResumeOf(spent.runId)
           if (runId === null)
             return yield* Effect.logWarning('a turn was refused for quota again after its follow-ups; no further follow-up starts', {
@@ -702,7 +712,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
-        quotaSpent: spent => (definition.quotaResume === true ? Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)) : Effect.void),
+        quotaSpent: spent => Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)),
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => bus.publish(agentEventsTopic, event),

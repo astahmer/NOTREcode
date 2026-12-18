@@ -85,7 +85,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
     description:
-      'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. Off by default. Default false.',
+      'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. A thread sets its own from the composer, so one thread waits for a reset and another fails as before. Off by default. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' }))).annotate({
@@ -106,6 +106,8 @@ export const agentRuntimesBuiltin = {
     'Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
   enabledByDefault: false,
   config: AgentRuntimesConfig,
+  // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
+  threadSettings: ['quotaResume'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

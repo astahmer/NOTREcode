@@ -60,7 +60,7 @@ interface QueueAdd<M> {
 }
 
 /** The header's own part the context view draws. */
-type ContextPart = 'meter' | 'plan' | 'plus'
+type ContextPart = 'meter' | 'plan' | 'plus' | 'quota'
 
 /** What the panel hears of the context view: approving a plan started the build turn, which the header follows. */
 type ContextEvent = { readonly _tag: 'StartedRun'; readonly runId: string }

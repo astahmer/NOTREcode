@@ -296,6 +296,11 @@ parks on `quota-reset:<n>` until the earliest reset the account plugin names (an
 else its cooldown), then runs on the account it proved. Without a known reset the strict admission refuses, so nothing
 spins.
 
+`agent-runtimes.quotaResume` is thread-scoped too (`notre config set agent-runtimes.quotaResume true --thread <id>`): the
+composer's auto-retry chip writes that thread layer, and the turn reads it with `config.resolve` before the follow-up
+starts, so one thread waits for a reset while another fails as before. With no layer set the value the plugin's generation
+was built with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
+
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
 after three in a row. A turn a person starts begins a new chain. A person's message sent through `agent.run` while a
 follow-up is still `waiting` cancels it and runs a turn of its own, which reads both messages. A run settled by

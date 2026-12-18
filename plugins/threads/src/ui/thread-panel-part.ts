@@ -1358,7 +1358,7 @@ const contextView = <M>(
   h: Html.H<M>,
   inputs: {
     readonly panel: string
-    readonly part: 'meter' | 'plan' | 'plus'
+    readonly part: 'meter' | 'plan' | 'plus' | 'quota'
     readonly wrap: (message: ThreadPanelMessage) => M
   },
 ) =>
@@ -1713,6 +1713,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                               {
                                                 'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
                                                 'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                                                'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
                                                 // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
                                                 'core:folder': () =>
                                                   model.threadView.threadId === ''
