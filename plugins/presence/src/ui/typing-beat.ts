@@ -10,7 +10,7 @@ import { presenceTyping } from '../contracts.ts'
  * The composer says its person types (plan §8.1): drawn inside the thread composer's form (`thread.composer.binder`),
  * this hidden item listens to the field's own edits and sends `presence.typing`. It reads keystrokes, not the draft, so
  * the others see "is typing" before a draft is shared, and it never reads the text. One call starts it, one renewal
- * every half window keeps it, and a send (Enter, the Send button) or an emptied field ends it at once; a quiet field
+ * every half window keeps it, and a send or an emptied field (a sent message empties it) ends it at once; a quiet field
  * lets it lapse on the server. Nothing runs until a key is pressed; a refused call (a viewer who may not type here)
  * stops it for good.
  */
@@ -69,6 +69,33 @@ const isEmpty = (field: Element) => {
   return text.trim() === ''
 }
 
+/**
+ * What the field does, for as long as the stream is read: its `input` is a person's edit (a shared draft's remote edit
+ * sets the value without one), and its `data-empty` mark turning true is an emptied field. The composer clears the
+ * field by setting its value once a message leaves, whichever way it left (Enter, the Send, Queue or Steer button, an
+ * answer's submit), so the mark is how a send reaches the beat; a send that fails keeps the text and keeps typing. An
+ * Enter is no send on its own: it may pick a reference.
+ */
+export const keystrokesOf = (field: Element): Stream.Stream<Keystroke> =>
+  Stream.callback<Keystroke>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const onInput = () => void Queue.offerUnsafe(queue, isEmpty(field) ? 'empty' : 'edit')
+        const emptied = new MutationObserver(() => {
+          if (field.getAttribute('data-empty') === 'true') Queue.offerUnsafe(queue, 'empty')
+        })
+        field.addEventListener('input', onInput)
+        emptied.observe(field, { attributes: true, attributeFilter: ['data-empty'] })
+        return { onInput, emptied }
+      }),
+      ({ onInput, emptied }) =>
+        Effect.sync(() => {
+          field.removeEventListener('input', onInput)
+          emptied.disconnect()
+        }),
+    ),
+  )
+
 /** Listens to the field of the form this element is drawn in, for as long as the element is on the page. */
 export const TypingBeat = Mount.makeStream('PresenceTypingBeat', { args: { threadId: Schema.String } }, (element: Element, { threadId }) =>
   Stream.callback<never, never, KernelClient>(() =>
@@ -78,28 +105,7 @@ export const TypingBeat = Mount.makeStream('PresenceTypingBeat', { args: { threa
       // Drawn outside a composer form there is nothing to listen to.
       if (form === null || field === null) return yield* Effect.never
       const client = yield* KernelClient
-      const keystrokes = yield* Queue.unbounded<Keystroke>()
       const beat = yield* Ref.make(firstBeat)
-
-      // The field's `input` is a person's edit; a shared draft's remote edit sets the value without one.
-      const onInput = () => void Queue.offerUnsafe(keystrokes, isEmpty(field) ? 'empty' : 'edit')
-      const onKey = (event: Event) => {
-        if (event instanceof KeyboardEvent && event.key === 'Enter' && !event.shiftKey && !event.isComposing) Queue.offerUnsafe(keystrokes, 'send')
-      }
-      const onSubmit = () => void Queue.offerUnsafe(keystrokes, 'send')
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          field.addEventListener('input', onInput)
-          field.addEventListener('keydown', onKey)
-          form.addEventListener('submit', onSubmit)
-        }),
-        () =>
-          Effect.sync(() => {
-            field.removeEventListener('input', onInput)
-            field.removeEventListener('keydown', onKey)
-            form.removeEventListener('submit', onSubmit)
-          }),
-      )
 
       const say = (typing: boolean) =>
         client.invoke(presenceTyping, { thread: threadId, typing }).pipe(
@@ -110,7 +116,7 @@ export const TypingBeat = Mount.makeStream('PresenceTypingBeat', { args: { threa
       // Leaving the thread mid-word ends the flag rather than leaving it to lapse.
       yield* Effect.addFinalizer(() => Effect.flatMap(Ref.get(beat), current => (current.typing && !current.muted ? say(false) : Effect.void)))
 
-      return yield* Stream.fromQueue(keystrokes).pipe(
+      return yield* keystrokesOf(field).pipe(
         Stream.runForEach(keystroke =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
