@@ -205,7 +205,7 @@ export const multiplayerSummary = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'One line saying who can reach a thread, for its header chip: `Private`, `Organization`, `2 guests · 1 public page`, or `Reachable from the internet` when a public page or invitation is served on a public address. Cheap: reads the thread’s access, invitations, public pages and public address, never probes a tunnel. Read-only.',
+    'One line saying who can reach a thread, for its header chip: `Private`, `Organization`, `2 guests · 1 public page`, or `Reachable from the internet` when a public page or invitation is served on a running public URL (a tunnel; the address set in web-auth.publicUrl only says where links open). Cheap: reads the thread’s access, invitations, public pages, public address and that setting, never probes a tunnel. Read-only.',
   input: Schema.Struct({ thread: threadRef }),
   output: ThreadSummary,
   error: MultiplayerFailure,

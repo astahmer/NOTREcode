@@ -337,8 +337,10 @@ const styles = {
   rowText: css.class({ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
   label: css.class({ fontSize: 'sm', fontWeight: 'medium' }),
   control: css.class({ flex: 'none', maxWidth: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1 }),
-  list: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
-  // Active exposure: one 44 px row per thing, its columns aligned; a phone stacks each into a card with its labels.
+  // The table's width, not the window's, decides the layout: the Settings dialog is narrower than a desktop window.
+  list: css.class({ listStyle: 'none', margin: 0, padding: 0, containerType: 'inline-size' }),
+  // Active exposure: one 44 px row per thing, its columns aligned; narrower than the columns (a phone, the Settings
+  // dialog), each row stacks into a card with its labels.
   exposureRow: css.class({
     display: 'grid',
     gridTemplateColumns: '7rem minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(7rem, 1.2fr) 6rem 4rem 4rem 4rem 5.5rem',
@@ -350,7 +352,7 @@ const styles = {
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
     fontSize: 'sm',
-    phone: {
+    paneTable: {
       display: 'flex',
       flexDirection: 'column',
       alignItems: 'stretch',
@@ -364,13 +366,13 @@ const styles = {
       backgroundColor: 'bg-raised',
     },
   }),
-  headRow: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', phone: { display: 'none' } }),
-  cell: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', phone: { whiteSpace: 'normal' } }),
-  // The column name each value carries on a phone card, where there is no header row.
-  cellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', marginRight: 1, phone: { display: 'inline' } }),
+  headRow: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', paneTable: { display: 'none' } }),
+  cell: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paneTable: { whiteSpace: 'normal' } }),
+  // The column name each value carries on a card, where there is no header row.
+  cellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', marginRight: 1, paneTable: { display: 'inline' } }),
   muted: css.class({ color: 'fg-muted' }),
   kind: css.class({ fontWeight: 'medium' }),
-  action: css.class({ display: 'flex', justifyContent: 'flex-end', phone: { justifyContent: 'flex-start', marginTop: 0.5 } }),
+  action: css.class({ display: 'flex', justifyContent: 'flex-end', paneTable: { justifyContent: 'flex-start', marginTop: 0.5 } }),
 }
 
 const Model = Schema.Struct({
@@ -466,6 +468,8 @@ const Definition = Html.component({ name: 'MultiplayerSettings', model: Model, m
                     id: `multiplayer-option-${option.key}`,
                     label: option.label,
                     value,
+                    // The kit's Select draws an empty value as its placeholder: the default reads as itself, not a blank box.
+                    placeholder: option.defaultLabel,
                     disabled: !admin || !available || model.busy,
                     options: [
                       { value: '', label: option.defaultLabel },

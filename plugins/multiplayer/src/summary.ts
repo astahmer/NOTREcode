@@ -15,13 +15,19 @@ export interface SummaryFacts {
   readonly organization: boolean
   /** The address a link opens on from outside this machine; null when there is none. */
   readonly publicOrigin: string | null
+  /**
+   * That address is a running public URL (a tunnel), not the `web-auth.publicUrl` the owner set: a tailnet or LAN name
+   * reaches only that network, so only a tunnel makes the thread reachable from the internet.
+   */
+  readonly internet: boolean
 }
 
 const counted = (count: number, one: string, many: string) => `${String(count)} ${count === 1 ? one : many}`
 
 /**
  * The chip's line, from the most to the least open: `Reachable from the internet` when something a stranger can open (a
- * public page, an invitation, a guest) is served on a public address; else what reaches outside the owner, joined with
+ * public page, an invitation, a guest) is served on a running public URL (a tunnel; the address set in
+ * `web-auth.publicUrl` is a tailnet or LAN name, so it only says where links open); else what reaches outside the owner, joined with
  * ` · `; else `Organization` when the thread is shared by role; else `Private`.
  */
 export const summaryOf = (facts: SummaryFacts): ThreadSummary => {
@@ -33,10 +39,14 @@ export const summaryOf = (facts: SummaryFacts): ThreadSummary => {
   ].filter(part => part !== null)
   const counts = { people: facts.people, guests: facts.guests, invitations: facts.invitations, publicPages: facts.publicPages }
   const strangers = facts.guests + facts.invitations + facts.publicPages
-  if (facts.publicOrigin !== null && strangers > 0)
+  if (facts.internet && facts.publicOrigin !== null && strangers > 0)
     return { thread: facts.thread, line: 'Reachable from the internet', detail: `${parts.join(' · ')} · on ${facts.publicOrigin}`, reach: 'internet', counts }
-  if (parts.length > 0)
-    return { thread: facts.thread, line: parts.join(' · '), detail: facts.organization ? 'and its organization by role' : '', reach: 'shared', counts }
+  if (parts.length > 0) {
+    const where = facts.publicOrigin !== null && strangers > 0 ? `Links open on ${facts.publicOrigin}` : null
+    const detail = [facts.organization ? 'and its organization by role' : null, where].filter(part => part !== null).join('. ')
+
+    return { thread: facts.thread, line: parts.join(' · '), detail, reach: 'shared', counts }
+  }
   if (facts.organization)
     return { thread: facts.thread, line: 'Organization', detail: 'Every member of its organization, by role', reach: 'organization', counts }
   return { thread: facts.thread, line: 'Private', detail: 'Not shared with anyone by name, link or rule', reach: 'private', counts }

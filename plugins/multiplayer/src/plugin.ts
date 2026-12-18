@@ -209,6 +209,9 @@ const reachesTunnel = (caller: Caller, operation: string) => caller.grant === un
 
 const roleOfRights = (rights: ReadonlyArray<string>) => (rights.length === 0 ? 'none' : rights.join(', '))
 
+/** `https://box.ts.net/` and `https://box.ts.net` name one origin; a value that is no URL stays as written. */
+const originOf = (url: string) => (URL.canParse(url) ? new URL(url).origin : url)
+
 const liveInvite = (invite: Invite, now: number) =>
   invite.status === 'pending' || invite.status === 'joined' || (invite.status === 'expired' && invite.joined.length > 0 && invite.expiresAt > now - 1)
 
@@ -383,7 +386,7 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
       const withNames = (rows: ReadonlyArray<ExposureRow>) =>
         Effect.gen(function* () {
           const threads = [...new Set(rows.flatMap(row => (row.thread === null ? [] : [row.thread])))]
-          const titles = yield* Effect.forEach(threads, id => read('threads.get', { id }, decodeThreadTitle), { concurrency: 4 })
+          const titles = yield* Effect.forEach(threads, id => read('threads.get', { thread: id }, decodeThreadTitle), { concurrency: 4 })
           const titleOf = new Map(
             threads.map((id, index) => {
               const title = titles[index]
@@ -556,12 +559,14 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           const invocation = yield* CurrentInvocation
           if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
           const at = yield* now
-          const [access, invites, links, origin] = yield* Effect.all(
+          const [access, invites, links, origin, publicUrl] = yield* Effect.all(
             [
               read('threads.access', { thread: input.thread }, decodeAccess),
               read('invites.list', { thread: input.thread }, decodeInvites),
               read('shareLinks.list', { thread: input.thread }, decodeShareLinks),
               read('web.publicOrigin', {}, decodeOrigin),
+              // The address the owner set: an origin other than it is a running public URL. A config read, never a tunnel probe.
+              read('config.get', { key: 'web-auth.publicUrl' }, decodeSetting),
             ],
             { concurrency: 'unbounded' },
           )
@@ -575,6 +580,9 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
           const invitations = invites._tag === 'Read' ? live.filter(invite => invite.joined.length === 0).length : guestPatterns
           const publicPages =
             links._tag === 'Read' ? links.value.filter(link => link.revokedAt === null && (link.expiresAt === null || link.expiresAt > at)).length : 0
+          const address = origin._tag === 'Read' ? origin.value.origin : null
+          const setting = publicUrl._tag === 'Read' ? publicUrl.value.settings[0]?.value : undefined
+          const setUrl = typeof setting === 'string' && setting !== '' ? setting : null
 
           return summaryOf({
             thread: input.thread,
@@ -583,7 +591,9 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
             invitations,
             publicPages,
             organization: accessed !== null && accessed.enforced && accessed.visibility === 'shared' && accessed.org !== null,
-            publicOrigin: origin._tag === 'Read' ? origin.value.origin : null,
+            publicOrigin: address,
+            // Unread setting: say the internet rather than under-warn.
+            internet: address !== null && (setUrl === null || originOf(setUrl) !== originOf(address)),
           })
         })
 

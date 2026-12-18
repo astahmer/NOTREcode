@@ -41,6 +41,8 @@ const op = (id: string, kind: 'query' | 'mutation' = 'query') => defineOperation
 
 interface World {
   readonly origin: string | null
+  /** `web-auth.publicUrl` as config answers it: the address the owner set, not a running public URL. */
+  readonly publicUrl: string | null
   readonly calls: Array<string>
 }
 
@@ -164,8 +166,10 @@ const fixtures = (world: World) => {
   const me = op('members.me')
   const entries = [
     call('threads.access', 'query', input => (owner(input) === 't2' ? access.t2 : access.t1)),
+    // threads.get takes `{thread}` (plugins/threads/src/contracts.ts); any other input reads no title.
     call('threads.get', 'query', input => {
-      const id = input.id ?? ''
+      const id = input.thread
+      if (id === undefined) throw new Error('threads.get needs its thread')
       return { id, title: id === 't1' ? 'Release notes' : 'Design' }
     }),
     call('threads.unshare', 'mutation'),
@@ -196,6 +200,7 @@ const fixtures = (world: World) => {
       const key = input.key ?? ''
       // share-links is not loaded: its keys are unknown to config, which refuses them.
       if (key.startsWith('share-links.')) throw new Error('unknown key')
+      if (key === 'web-auth.publicUrl') return { settings: [{ key, plugin: 'web-auth', value: world.publicUrl }] }
       return { settings: [{ key, plugin: key.slice(0, key.indexOf('.')), value: key === 'invites.maxUses' ? 3 : 'shared' }] }
     }),
   ]
@@ -233,9 +238,9 @@ const samGrant = new Set([
 const asSam = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(as('sam'), Effect.provideService(CallerGrant, samGrant))
 const asRoot = as('root')
 
-const scene = (origin: string | null = 'https://box.ts.net:8443') =>
+const scene = (origin: string | null = 'https://box.ts.net:8443', publicUrl: string | null = null) =>
   Effect.gen(function* () {
-    const world: World = { origin, calls: [] }
+    const world: World = { origin, publicUrl, calls: [] }
     const kernel = yield* makeKernel([fixtures(world), makeMultiplayerPlugin({ now: Effect.succeed(now) })])
 
     return { kernel, world }
@@ -430,20 +435,26 @@ describe('multiplayer.revokeAll', () => {
 })
 
 describe('multiplayer.summary', () => {
-  const facts = { thread: 't', people: 0, guests: 0, invitations: 0, publicPages: 0, organization: false, publicOrigin: null }
+  const facts = { thread: 't', people: 0, guests: 0, invitations: 0, publicPages: 0, organization: false, publicOrigin: null, internet: false }
 
   it('says Private, Organization, the parts, or Reachable from the internet', () => {
     assert.deepInclude(summaryOf(facts), { line: 'Private', reach: 'private' })
     assert.deepInclude(summaryOf({ ...facts, organization: true }), { line: 'Organization', reach: 'organization' })
     assert.deepInclude(summaryOf({ ...facts, guests: 2, publicPages: 1 }), { line: '2 guests · 1 public page', reach: 'shared', detail: '' })
     assert.deepInclude(summaryOf({ ...facts, people: 1, organization: true }), { line: '1 person', detail: 'and its organization by role' })
-    assert.deepInclude(summaryOf({ ...facts, guests: 1, publicOrigin: 'https://box.ts.net' }), {
+    assert.deepInclude(summaryOf({ ...facts, guests: 1, publicOrigin: 'https://box.ts.net', internet: true }), {
       line: 'Reachable from the internet',
       detail: '1 guest · on https://box.ts.net',
       reach: 'internet',
     })
     // People named on a thread are not strangers: a public address alone does not make it reachable from the internet.
-    assert.deepInclude(summaryOf({ ...facts, people: 2, publicOrigin: 'https://box.ts.net' }), { line: '2 people', reach: 'shared' })
+    assert.deepInclude(summaryOf({ ...facts, people: 2, publicOrigin: 'https://box.ts.net', internet: true }), { line: '2 people', reach: 'shared' })
+    // The address the owner set (a tailnet or LAN name) is not the internet: only a running public URL is.
+    assert.deepInclude(summaryOf({ ...facts, guests: 1, publicOrigin: 'http://box.tail1234.ts.net:7340' }), {
+      line: '1 guest',
+      detail: 'Links open on http://box.tail1234.ts.net:7340',
+      reach: 'shared',
+    })
   })
 
   it.effect('reads one thread’s access, invitations, pages and address, never the tunnel', () =>
@@ -464,6 +475,16 @@ describe('multiplayer.summary', () => {
         const t1 = yield* kernel.invoke(multiplayerSummary, { thread: 't1' }).pipe(asRoot)
         assert.deepInclude(t1, { line: 'Reachable from the internet', reach: 'internet' })
         assert.strictEqual(t1.detail, '1 person · 1 guest · 1 public page · on https://box.ts.net:8443')
+      }),
+    ),
+  )
+
+  it.effect('a guest on the address set in web-auth.publicUrl is shared, not on the internet', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene('https://box.tail1234.ts.net', 'https://box.tail1234.ts.net/')
+        const t1 = yield* kernel.invoke(multiplayerSummary, { thread: 't1' }).pipe(asRoot)
+        assert.deepInclude(t1, { line: '1 person · 1 guest · 1 public page', reach: 'shared' })
       }),
     ),
   )
