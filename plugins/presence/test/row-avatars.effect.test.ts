@@ -63,7 +63,7 @@ describe('the presence row avatars', () => {
     }),
   )
 
-  it.effect('marks whoever types with a beating dot, first among the faces, and says so', () =>
+  it.effect('marks whoever types with a still dot, first among the faces, and says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
       s.expectHas(Configure.make()).resolve(Configure, RowAvatarsMessage.Configured({ threadId: 't1' }))

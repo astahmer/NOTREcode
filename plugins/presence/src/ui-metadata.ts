@@ -44,8 +44,9 @@ export const hereNow = {
 } satisfies UiContribution
 
 /**
- * Who is typing in the thread's composer (plan §8.1): "Lee is typing…" with their faces, just above the composer card,
- * read from the page's one `presence.overview` stream. Under the agent's dock rows (plan 100 to 350), nearest the field.
+ * Who is typing in the thread's composer (plan §8.1): "Lee is typing…" with their faces, in a fixed 20 px line just above
+ * the composer card, read from the page's one `presence.overview` stream. Under the agent's dock rows (plan 100 to 350),
+ * nearest the field: the one slot under the card (`thread.composer.meter`) is hidden on a phone.
  */
 export const typingLine = {
   _tag: 'SlotItem',

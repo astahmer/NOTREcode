@@ -7,7 +7,7 @@ import { keystrokesOf } from '../src/ui/typing-beat.ts'
  * What the composer's typing beat hears from its field (plan §8.1): a person's edit, and a field emptied by a send. The
  * Send, Queue and Steer buttons sit outside the composer's form and the composer clears the field by setting its value,
  * so a send reaches the beat as the field turning empty (`data-empty`), with no `input` and no `submit`. What each
- * keystroke then sends is `typing-line.effect.test.ts`.
+ * keystroke then sends is `typing-line.effect.test.ts`. Focus leaving the field is a blur, which ends typing too.
  */
 
 const fieldIn = () => {
@@ -61,6 +61,28 @@ describe('the composer typing beat', () => {
 
       assert.deepStrictEqual(yield* Fiber.join(heard), ['edit', 'empty'])
       form.remove()
+    }),
+  )
+
+  it.live('hears focus leaving the field as a blur, and nothing from focus moving inside it', () =>
+    Effect.gen(function* () {
+      const { form, field } = fieldIn()
+      const inner = document.createElement('span')
+      const elsewhere = document.createElement('button')
+      field.append(inner)
+      document.body.append(elsewhere)
+      const heard = yield* Effect.forkChild(Stream.runCollect(keystrokesOf(field).pipe(Stream.take(2))))
+      yield* listening
+
+      type(field, 'Shall we')
+      // The editor moves focus to its own part: still typing.
+      field.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: inner }))
+      // Another control (or another tab, no related target) takes focus: typing ends.
+      field.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: elsewhere }))
+
+      assert.deepStrictEqual(yield* Fiber.join(heard), ['edit', 'blur'])
+      form.remove()
+      elsewhere.remove()
     }),
   )
 })

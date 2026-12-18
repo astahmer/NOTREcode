@@ -20,7 +20,8 @@ import { typingSentence, typistsOf } from './typing-words.ts'
  * Every row follows one `presence.overview` stream (the transport shares it and replays its last answers to a row drawn
  * late), so a page of rows holds one server stream. The server already left out the reader, threads they cannot read
  * and people who hide where they are; the row draws what it is given and nothing while nobody else is there. Whoever
- * types in the thread's composer comes first and wears a small beating dot (plan §8.2.3).
+ * types in the thread's composer comes first and wears a small still dot (plan §8.2.3): motion in the navigation is noise
+ * (council, 2026-12-18), and the words are the composer's typing line.
  */
 
 export const RowAvatarsMessage = UiSchema.TaggedEnum({
@@ -78,7 +79,7 @@ const watch = (threadId: string) =>
 const styles = {
   wrap: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
   extra: css.class({ marginLeft: 0.25, fontVariantNumeric: 'tabular-nums' }),
-  /** A typist's face wears a small beating dot at its lower right (plan §8.2.3); still for reduced motion. */
+  /** A typist's face wears a small still dot at its lower right (plan §8.2.3): no animation, so nothing for reduced motion to stop. */
   typing: css.class({
     position: 'absolute',
     right: '-3px',
@@ -91,10 +92,6 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'bg',
     backgroundColor: 'accent',
-    animationName: 'pulse',
-    animationDuration: 'slow',
-    animationIterationCount: 'infinite',
-    '@media (prefers-reduced-motion: reduce)': { animationName: 'none' },
   }),
 }
 

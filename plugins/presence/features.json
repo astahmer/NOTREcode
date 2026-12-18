@@ -268,7 +268,7 @@
     {
       "id": "typing",
       "title": "See who is typing in a thread",
-      "summary": "While someone types in a thread's composer, the others on the thread read \"Lee is typing…\", \"Lee and Bea are typing…\" or \"3 people are typing…\" with their faces above their composer, and that person's face on the thread's row wears a small beating dot. The composer sends presence.typing on its own keystrokes (before any draft is shared), renewing every half window; the flag lapses typingMillis after the last keystroke and a send ends it at once. presence.overview carries it, so the reader is never shown themself, a person who hides where they are and an agent are never typing, and a thread the reader cannot read is never named.",
+      "summary": "While someone types in a thread's composer, the others on the thread read \"Lee is typing…\", \"Lee and Bea are typing…\" or \"Several people are typing…\" with their 16 px faces, in a fixed 20 px line held just above their composer so it never moves, and that person's face on the thread's row wears a small still dot. The composer sends presence.typing from the first keystroke that leaves text (before any draft is shared), renewing every half window; the flag lapses typingMillis (5 s) after the last keystroke, and a send, an emptied composer or a blur ends it at once. presence.overview carries it, so the reader is never shown themself, a person who hides where they are and an agent are never typing, and a thread the reader cannot read is never named.",
       "surfaces": ["web"],
       "operations": ["presence.typing", "presence.overview"],
       "settings": ["presence.typingMillis"],
@@ -296,17 +296,17 @@
         {
           "kind": "unit",
           "file": "plugins/presence/test/typing-line.effect.test.ts",
-          "test": "says who types by first name, with their faces, and goes when they stop"
+          "test": "says who types by first name, with one-initial faces, and empties its held line when they stop"
         },
         {
           "kind": "unit",
           "file": "plugins/presence/test/typing-line.effect.test.ts",
-          "test": "starts on the first edit, renews only after half the window, and stops once on send or an emptied field"
+          "test": "starts on the first edit, renews only after half the window, and stops once on send, an emptied field or a blur"
         },
         {
           "kind": "unit",
           "file": "plugins/presence/test/row-avatars.effect.test.ts",
-          "test": "marks whoever types with a beating dot, first among the faces, and says so"
+          "test": "marks whoever types with a still dot, first among the faces, and says so"
         },
         {
           "kind": "unit",
@@ -314,13 +314,24 @@
           "test": "hears an edit, and a send by a button that empties the field with no input event"
         },
         {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing-beat.test.ts",
+          "test": "hears focus leaving the field as a blur, and nothing from focus moving inside it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing-line.effect.test.ts",
+          "test": "holds the line while another person is on the thread, never for agents alone"
+        },
+        {
           "kind": "system",
           "file": "plugins/presence/test/typing.system.test.ts",
           "test": "the owner reads the teammate typing above her composer and on the thread's row, at 1280 and 390 px, until a pause or a send"
         },
         {
-          "kind": "debt",
-          "id": "TYP1"
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/typing-desktop-01-mate-typing.webp",
+          "phone": "plugins/presence/artifacts/typing-phone-01-mate-typing.webp"
         }
       ]
     },
