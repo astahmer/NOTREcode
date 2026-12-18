@@ -758,3 +758,9 @@ code's first answer (`runTui`'s `onLive`) instead of polling for a frame, which 
 | ID   | Claim                                                                  | Where                                                       | Status                                                                                        |
 | ---- | ---------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | SCR1 | Claude Code launch and message rows render at desktop and phone widths | `plugins/delegation/test/subagent-tool-rows.system.test.ts` | OPEN 2026-12-15: capture the desktop and phone screenshots and add them to the feature proof. |
+
+## TYP — Who is typing captures (multiplayer M17)
+
+| ID   | Claim                                                                                           | Where                                         | Status                                                                                                                                      |
+| ---- | ----------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| TYP1 | The "is typing" line above the composer and the row face's typing dot render at 1280 and 390 px | `plugins/presence/test/typing.system.test.ts` | OPEN 2026-12-18: written, not run (no Playwright on the build machine); run it, capture the desktop and phone pair and add it to the proof. |

@@ -11,6 +11,7 @@ Who is watching a thread now: people in the web app or a terminal, paired device
 | `presence.leave`    | mutation     | `notre presence leave <thread> [--session s]`                                             | Drops the caller's lease now instead of waiting for it to expire.                                                                                                                                                                                                                                                                                                                                                                                             |
 | `presence.changed`  | subscription | — (Internal: tools are unary)                                                             | The view first, then a new view when someone joins, leaves or expires, or a run of the thread starts or ends (its `runs.watch` lifecycle steps). A renewal sends nothing. Ends with `PresenceDenied` when the caller loses read access.                                                                                                                                                                                                                       |
 | `presence.overview` | subscription | — (Internal: tools are unary)                                                             | Who else is on each thread, for the thread list's rows (M11): one snapshot per change or heartbeat tick, a row per thread with at most three faces (`watchers`, seen last first) and `watching` counting everyone. Leaves out the caller, stale and expired leases, every thread the caller cannot read or this installation does not hold (only a thread `threads.get` answers for the caller stands on a row) and every person who chose "Hide where I am". |
+| `presence.typing`   | mutation     | — (Internal: the composer sends it on keystrokes)                                         | Who is typing (M17): `typing: true` flags the caller as typing in the thread for `typingMillis` from this call, `false` (a send, an emptied field) ends it at once. Needs the caller to read the thread (`threads.get`); an agent is never recorded. `presence.overview` carries it: a typist is first among the row's faces with `typing: true` and the row counts its typists in `typing`.                                                                  |
 
 One `exposeTools` declaration gives `watch`, `list` and `leave` as agent tools, MCP tools, generated `notre presence …` commands and palette actions. The thread defaults to the caller's scope, so an agent calls `presence_watch { runId }` without naming its thread. Recorded session against a real `notre` on a temp home: [artifacts/presence-session.txt](artifacts/presence-session.txt).
 
@@ -53,6 +54,7 @@ On by default (`notre plugins disable presence` turns it off). The entry cost is
 | `sweepEveryMillis` | `60000` | How often a heartbeat may also clear other threads' expired leases.                      |
 | `includeRuns`      | `true`  | List active agent runs of the thread from `runs.list`.                                   |
 | `maxWatchers`      | `50`    | Watchers one answer lists at most; `watching` still counts everyone.                     |
+| `typingMillis`     | `5000`  | How long after the last keystroke a person still reads as typing (renewed at half).      |
 | `panel`            | `true`  | Contribute who is watching (avatars) to `thread.header.actions` and `thread.row.badges`. |
 
 ## UI: the watching chip
@@ -75,6 +77,12 @@ A `SlotItem` in `thread.row.badges` (`rowAvatars` in `src/ui-metadata.ts`), sour
 
 The rows list leases only: a person or agent that heartbeats (an open thread header), not the runs `presence.list` reads from `runs.list`. A person who chose "Hide where I am" is on no row at all, since where they are is the thread itself (§8.2.3); turning it back on announces every thread they hold a lease in, so the rows redraw at once.
 
+## UI: who is typing (M17)
+
+Two `SlotItem`s (`src/ui-metadata.ts`). `typingBeat` sits inside the composer form (`thread.composer.binder`, the island `@notrecode/presence/ui/typing-beat`): a hidden element that listens to the editor's own `input` events (a person's edit; a shared draft's remote edit sets the value without one), Enter without Shift and the form's `submit`. The first edit calls `presence.typing { typing: true }`, edits within half of `typingMillis` call nothing, a later edit renews, and a send or an emptied field calls `typing: false` once. It never reads the text, only whether the field is empty, so the line shows whether or not the draft is shared. A refused call mutes it; leaving the thread mid-word sends the stop. `typingLine` sits above the composer (`thread.composer.dock`, the island `@notrecode/presence/ui/typing-line`): it reads its thread's row of the page's one `presence.overview` stream (`src/ui/overview.ts`, shared with the row avatars) and says "Lee is typing…", "Lee and Bea are typing…" or "3 people are typing…" with their faces, as a polite `role="status"`. The row avatars draw a pulsing dot on a typist's face (still under reduced motion) and add "Lee is typing…" to their label.
+
+Server side, a keystroke writes one row of `presence_typing` (migration 006) and announces the thread only when the flag starts or stops; the overview follower, only while one is open, reads again at the earliest lapse so the line goes a few seconds after the last keystroke with no timer while nobody looks.
+
 ## Where an agent comes from (owner round 41)
 
 An agent is not just a name: its avatars' hover card, the "Following <agent>" tag (the shell's follow frame and the replay scrubber) and every row of the people list read `notrecode · on mac-1 · mine` — the agent, the machine that runs it, and the person whose installation it works for. That is `Watcher.origin`, answered by every presence view.
@@ -96,6 +104,8 @@ Browser proof: [`apps/web/test/presence.system.test.ts`](../../apps/web/test/pre
 
 Row presence (M11): [`test/rows.system.test.ts`](test/rows.system.test.ts) (the teammate reads a thread the owner shared; the owner's list, at 1280 and 390 px, shows her circle on that row and on no other, and lets her go once she closes her page; screenshots [`rows-desktop-01-mate-here.webp`](artifacts/rows-desktop-01-mate-here.webp), [`rows-phone-01-mate-here.webp`](artifacts/rows-phone-01-mate-here.webp)).
 
+Who is typing (M17): `test/typing.test.ts` (a keystroke puts the typist on the row, a renewal changes nothing, four seconds of quiet or a send takes them off; never the caller, a hidden person or an agent; a typist with no lease is first among the faces; no thread the caller cannot read is named, and typing there is refused), `test/typing-line.effect.test.ts` (the line names typists by first name with their faces and goes when they stop; the beat starts on the first edit, renews only after half the window and stops once on send or an emptied field), `test/row-avatars.effect.test.ts` (the typist's beating dot), `test/settings.test.ts` (five seconds by default). Browser: [`test/typing.system.test.ts`](test/typing.system.test.ts), written, not run on the build machine (no Playwright): mate types in a shared thread, the owner sees the line and the row dot, both go after a pause and at once on Enter; mate never sees herself.
+
 ## Open items
 
 1. A members revocation does not publish on `presence.changes`, so a `presence.changed` follower that lost access ends at the next presence change, not at once.
@@ -103,6 +113,7 @@ Row presence (M11): [`test/rows.system.test.ts`](test/rows.system.test.ts) (the 
 3. Leaving on unload is best effort: the island has no `sendBeacon`, so a call cut by the unload leaves the lease to expire after `ttlMillis`.
 4. `presence.overview` re-reads every live lease on each heartbeat tick per follower (deduplicated before it is sent), and caps at 200 threads before the read check, so a reader of many busy unreadable threads could miss a readable one past the cap.
 5. The row avatars have no sandbox scene: the scene viewer draws one island per plugin (`apps/web/sandbox/islands.ts`), and presence's is the header chip, so `row-presence` has its screenshot pair from the browser proof but no `evidence.web` scene.
+6. Who is typing has no screenshot pair yet: `typing.system.test.ts` is written but not run, so `typing` stands on debt `TYP1` (`plans/17-verification-debt.md`) and the surfaces cap reads 131 until its captures land.
 
 ## Progress
 
@@ -111,3 +122,4 @@ Row presence (M11): [`test/rows.system.test.ts`](test/rows.system.test.ts) (the 
 3. Owner round 41: `Watcher.origin` (machine + owner, `you` for the reader's own), recorded per lease (`host`, `owner` columns, migration 005) and read from a run's own record; the chip names an agent `notrecode · on mac-1 · mine` in its hover card, its people list and the follow tag. `presence.test.ts` (2) and `watching.effect.test.ts` prove it.
 4. 2026-12-13 (composition wave 2e): the chip is a typed Effect UI island (`src/ui/watching.ts`) declared in `src/ui-metadata.ts`; the raw `ui/watching.js` module, its `serveUiFolder` serving and the docklayout dependency are gone.
 5. 2026-12-18 (multiplayer M11): `presence.overview` and the row avatars on `thread.row.badges`; the avatar look moves to `src/ui/avatar.ts`, shared with the header; turning "Hide where I am" on or off announces the person's threads.
+6. 2026-12-18 (multiplayer M17): `presence.typing` (Internal, `@default` and `@guest`), the typing flag on `presence.overview`, the composer's typing beat and line, the row dot; `typingMillis` (5 s).

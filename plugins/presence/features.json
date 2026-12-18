@@ -207,6 +207,60 @@
       ]
     },
     {
+      "id": "typing",
+      "title": "See who is typing in a thread",
+      "summary": "While someone types in a thread's composer, the others on the thread read \"Lee is typing…\", \"Lee and Bea are typing…\" or \"3 people are typing…\" with their faces above their composer, and that person's face on the thread's row wears a small beating dot. The composer sends presence.typing on its own keystrokes (before any draft is shared), renewing every half window; the flag lapses typingMillis after the last keystroke and a send ends it at once. presence.overview carries it, so the reader is never shown themself, a person who hides where they are and an agent are never typing, and a thread the reader cannot read is never named.",
+      "surfaces": ["web"],
+      "operations": ["presence.typing", "presence.overview"],
+      "settings": ["presence.typingMillis"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing.test.ts",
+          "test": "a keystroke puts the typist on the row, a few seconds of quiet or a send takes them off"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing.test.ts",
+          "test": "never shows the caller, a person who hides where they are, or an agent"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing.test.ts",
+          "test": "puts a typist with no lease on the row, first among its faces"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing.test.ts",
+          "test": "names no thread the caller cannot read, and refuses to type there"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing-line.effect.test.ts",
+          "test": "says who types by first name, with their faces, and goes when they stop"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/typing-line.effect.test.ts",
+          "test": "starts on the first edit, renews only after half the window, and stops once on send or an emptied field"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/row-avatars.effect.test.ts",
+          "test": "marks whoever types with a beating dot, first among the faces, and says so"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/typing.system.test.ts",
+          "test": "the owner reads the teammate typing above her composer and on the thread's row, until a pause or a send"
+        },
+        {
+          "kind": "debt",
+          "id": "TYP1"
+        }
+      ]
+    },
+    {
       "id": "privacy",
       "title": "Presence follows the thread's read right",
       "summary": "Every presence call first asks threads.get as the caller, so someone who cannot read a private thread neither sees nor joins its presence: the refusal is `PresenceDenied` with the command that fixes access, and a refused heartbeat writes nothing. With no members plugin loaded, presence is open like the thread itself.",
