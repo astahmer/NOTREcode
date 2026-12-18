@@ -15,6 +15,7 @@ import {
   Match,
   Option,
   Predicate,
+  PubSub,
   Queue,
   Record,
   Schedule,
@@ -99,6 +100,18 @@ export interface StreamOptions extends RequestOptions {
   readonly replay?: boolean
 }
 
+/** A guess at what one read answers once a write succeeds: `update` maps its last answer to the expected one. */
+interface Overlay {
+  readonly update: OptimisticPatch['update']
+  settled: boolean
+}
+
+interface OptimisticPatch {
+  readonly operation: string
+  readonly input: Schema.Json
+  readonly update: (answer: Schema.Json | undefined) => Schema.Json | undefined
+}
+
 /** What the client holds unconsumed right now: open streams and the elements queued across them. */
 export interface Backlog {
   readonly streams: number
@@ -130,6 +143,20 @@ export interface TransportClient {
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
    */
   readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>, options?: StreamOptions) => Stream.Stream<O, E | ClientError>
+  /**
+   * What a view shows for one read: the last answer a `remember` call kept, with every pending `optimistic` patch on
+   * top, then every change to it; `undefined` until something answered. Absent on a client that remembers nothing.
+   */
+  readonly watch?: (operation: string, input: Schema.Json) => Stream.Stream<Schema.Json | undefined>
+  /**
+   * Shows `patches` at once in every `watch` of their reads while `write` runs. A failure takes them back; a success
+   * keeps each until its read answers again, so the view never flashes the value from before the write. An answer that
+   * arrives meanwhile is drawn under the patches, never over them.
+   */
+  readonly optimistic?: <A, E, R>(options: {
+    readonly patches: ReadonlyArray<OptimisticPatch>
+    readonly write: Effect.Effect<A, E, R>
+  }) => Effect.Effect<A, E, R>
   /** The server's current kernel generation, then every change. */
   readonly generations: Stream.Stream<GenerationInfo>
   readonly status: Stream.Stream<ConnectionStatus>
@@ -693,11 +720,23 @@ export const connect = Effect.fn('client connect')(function* (
   const answers = new Map<string, { readonly value: Schema.Json; at: number }>()
   // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh.
   let writes = 0
+  // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
+  // succeeded (`settled`), until the read answers again.
+  const overlays = new Map<string, Array<Overlay>>()
+  const changed = yield* PubSub.unbounded<string>()
+  const shown = (key: string) => (overlays.get(key) ?? []).reduce<Schema.Json | undefined>((answer, patch) => patch.update(answer), answers.get(key)?.value)
+  const keepOverlays = (key: string, keep: (patch: Overlay) => boolean) => {
+    const kept = (overlays.get(key) ?? []).filter(keep)
+    if (kept.length === 0) overlays.delete(key)
+    else overlays.set(key, kept)
+    PubSub.publishUnsafe(changed, key)
+  }
   const remember = (key: string, value: Schema.Json, at: number) => {
     answers.delete(key)
     answers.set(key, { value, at })
     const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
     if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
+    keepOverlays(key, patch => !patch.settled)
   }
 
   // A read sent after a write must see it, so a write ends the joins it may change: those its `invalidates` names, or all.
@@ -831,6 +870,42 @@ export const connect = Effect.fn('client connect')(function* (
 
   const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))?.value
 
+  const watch: NonNullable<TransportClient['watch']> = (operation, input) => {
+    const key = sharingKey(operation, input)
+    return Stream.unwrap(
+      Effect.map(PubSub.subscribe(changed), changes =>
+        Stream.concat(Stream.make(key), Stream.fromSubscription(changes)).pipe(
+          Stream.filter(changedKey => changedKey === key),
+          Stream.map(() => shown(key)),
+        ),
+      ),
+    )
+  }
+
+  const optimistic: NonNullable<TransportClient['optimistic']> = options =>
+    Effect.suspend(() => {
+      const placed = options.patches.map(patch => {
+        const key = sharingKey(patch.operation, patch.input)
+        const pending = { update: patch.update, settled: false }
+        overlays.set(key, [...(overlays.get(key) ?? []), pending])
+        PubSub.publishUnsafe(changed, key)
+        return { key, pending }
+      })
+      return options.write.pipe(
+        Effect.onExit(exit =>
+          Effect.sync(() => {
+            for (const { key, pending } of placed) {
+              if (exit._tag === 'Success') {
+                pending.settled = true
+                continue
+              }
+              keepOverlays(key, patch => patch !== pending)
+            }
+          }),
+        ),
+      )
+    })
+
   /** One `Stream` request, resubscribed across reconnects and lags; elements are the server's encoded output. */
   const subscribe = (
     operation: AnyOperation,
@@ -916,6 +991,8 @@ export const connect = Effect.fn('client connect')(function* (
     invoke,
     invokeById,
     remembered,
+    watch,
+    optimistic,
     stream,
     generations: SubscriptionRef.changes(generation).pipe(Stream.filter(Predicate.isNotUndefined)),
     status: SubscriptionRef.changes(status),

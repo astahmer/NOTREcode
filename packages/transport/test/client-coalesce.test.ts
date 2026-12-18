@@ -184,6 +184,68 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('an optimistic write shows at once in every view of the read, and a failure takes it back in each', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
+        const watch = t.client.watch
+        const optimistic = t.client.optimistic
+        assert.isDefined(watch)
+        assert.isDefined(optimistic)
+        const views = yield* Effect.forEach([1, 2], () =>
+          Effect.gen(function* () {
+            const seen = yield* Queue.unbounded<Schema.Json | undefined>()
+            yield* Effect.forkScoped(Stream.runForEach(watch('coalesce.read', { key: 'a' }), value => Queue.offer(seen, value)))
+            assert.strictEqual(yield* Queue.take(seen), 'value of a')
+
+            return seen
+          }),
+        )
+        const gate = yield* Deferred.make<void>()
+        const writing = yield* Effect.forkScoped(
+          optimistic({
+            patches: [{ operation: 'coalesce.read', input: { key: 'a' }, update: () => 'answered' }],
+            write: Deferred.await(gate).pipe(Effect.andThen(Effect.fail('refused'))),
+          }).pipe(Effect.flip),
+        )
+        for (const seen of views) assert.strictEqual(yield* Queue.take(seen), 'answered', 'the guess shows before the server answers')
+        yield* Deferred.succeed(gate, undefined)
+        assert.strictEqual(yield* Fiber.join(writing), 'refused')
+        for (const seen of views) assert.strictEqual(yield* Queue.take(seen), 'value of a', 'the failure rolls the guess back')
+      }),
+    )
+
+    it.effect('an answer that arrives during an optimistic write is drawn under the guess, and the next answer after it succeeds replaces it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const remember = t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, remember: true })
+        yield* remember
+        const watch = t.client.watch
+        const optimistic = t.client.optimistic
+        assert.isDefined(watch)
+        assert.isDefined(optimistic)
+        const seen = yield* Queue.unbounded<Schema.Json | undefined>()
+        yield* Effect.forkScoped(Stream.runForEach(watch('coalesce.read', { key: 'a' }), value => Queue.offer(seen, value)))
+        assert.strictEqual(yield* Queue.take(seen), 'value of a')
+        const gate = yield* Deferred.make<void>()
+        const writing = yield* Effect.forkScoped(
+          optimistic({
+            patches: [{ operation: 'coalesce.read', input: { key: 'a' }, update: answer => `${String(answer)}, answered` }],
+            write: Deferred.await(gate).pipe(Effect.andThen(t.client.invoke(write, { key: 'a' }))),
+          }),
+        )
+        assert.strictEqual(yield* Queue.take(seen), 'value of a, answered')
+        yield* remember
+        assert.strictEqual(yield* Queue.take(seen), 'value of a, answered', 'a read answered mid-write keeps the guess on top')
+        yield* Deferred.succeed(gate, undefined)
+        yield* Fiber.join(writing)
+        yield* remember
+        assert.strictEqual(yield* Queue.take(seen), 'value of a', 'the first answer after the write is the truth')
+      }),
+    )
+
     it.effect('twenty identical calls by id that the caller marks read-only make one server call; unmarked ones are not merged', () =>
       Effect.gen(function* () {
         const t = yield* start
