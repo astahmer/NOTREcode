@@ -2,7 +2,16 @@ import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsApprovalsSet, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import {
+  ApprovalPolicy,
+  orgsList,
+  type Right,
+  ThreadAccess,
+  threadsAccess,
+  threadsApprovalsSet,
+  threadsShare,
+  threadsUnshare,
+} from '@notrecode/members/contracts'
 import { participantsResolve } from '@notrecode/participants/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
@@ -82,6 +91,8 @@ export const ShareChange = Schema.Union([
   Schema.TaggedStruct('Role', { thread: Schema.String, participant: Schema.String, label: Schema.String, role: RoleChoice }),
   /** Who needs approval in this thread (D39); Nobody asks first. */
   Schema.TaggedStruct('Approvals', { thread: Schema.String, policy: ApprovalPolicy }),
+  /** A team picked from Invite by name's suggestions: every member reaches the thread, at most as a commenter (D73). */
+  Schema.TaggedStruct('Org', { thread: Schema.String, org: Schema.String, label: Schema.String, role: Schema.Literals(['viewer', 'commenter']) }),
 ])
 export type ShareChange = typeof ShareChange.Type
 
@@ -119,6 +130,20 @@ const Reach = Schema.Struct({
 })
 type Reach = typeof Reach.Type
 
+/** One of the caller's organizations, offered under Invite by name (D73): its name and how many members it has. */
+export const OrgChoice = Schema.Struct({ id: Schema.String, name: Schema.String, members: Schema.NullOr(Schema.Number) })
+export type OrgChoice = typeof OrgChoice.Type
+
+/** The teams whose name holds what was typed, those already sharing the thread left out. */
+const orgSuggestions = (orgs: ReadonlyArray<OrgChoice>, typed: string, access: ThreadAccess | null): ReadonlyArray<OrgChoice> => {
+  const needle = typed.trim().toLowerCase()
+  if (needle === '') return []
+  const granted = new Set((access?.grants ?? []).map(grant => grant.participant))
+  return orgs.filter(org => !granted.has(`org:${org.id}`) && (org.name.toLowerCase().includes(needle) || org.id.toLowerCase().includes(needle))).slice(0, 5)
+}
+
+const membersText = (count: number | null) => (count === null ? 'team' : count === 1 ? '1 member' : `${count} members`)
+
 /** What a person asked for before the server was reachable: done the moment it is. */
 const Pending = Schema.Struct({ from: Schema.Literals(['link', 'name']), target: LinkTarget, name: Schema.String, role: RoleChoice })
 
@@ -132,6 +157,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
     links: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
     reach: Reach,
+    /** The caller's organizations, suggested under Invite by name; absent when the members plugin offers none. */
+    orgs: Schema.optionalKey(Schema.Array(OrgChoice)),
   },
   /** Make reachable from the internet, and its Stop. */
   ClickedReach: {},
@@ -150,6 +177,8 @@ export const ShareMessage = UiSchema.TaggedEnum({
   TypedName: { value: Schema.String },
   PickedInviteRole: { value: Schema.String },
   ClickedInvite: {},
+  /** A team from Invite by name's suggestions: shared with every member of it. */
+  PickedOrg: { id: Schema.String, name: Schema.String },
   /** General access: Restricted or anyone with the link, and that link's role. */
   PickedGeneral: { value: Schema.String },
   PickedGeneralRole: { value: Schema.String },
@@ -272,7 +301,16 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 Effect.map(answer => Object.fromEntries(answer.profiles.map(profile => [profile.participant, profile.name] as const))),
                 Effect.orElseSucceed((): Record<string, string> => ({})),
               )
-              const [page, named, reached] = yield* Effect.all([client.invoke(invitesList, { thread }), names, reach], { concurrency: 'unbounded' })
+              // The caller's teams, for Invite by name to suggest (D73); none when membership is not enforced.
+              const teams = client.invoke(orgsList, {}).pipe(
+                Effect.map(answer =>
+                  answer.enforced ? answer.orgs.map((org): OrgChoice => ({ id: org.id, name: org.name, members: org.members ?? null })) : [],
+                ),
+                Effect.orElseSucceed((): ReadonlyArray<OrgChoice> => []),
+              )
+              const [page, named, reached, orgs] = yield* Effect.all([client.invoke(invitesList, { thread }), names, reach, teams], {
+                concurrency: 'unbounded',
+              })
               // The links still worth copying, read when the sheet opens, so a Copy never waits on the network (a
               // clipboard write must follow the press): pending people and the link for anyone.
               const copyable = page.invites.filter(invite => invite.status === 'pending' || (invite.target === 'anyone' && invite.status === 'joined'))
@@ -290,10 +328,11 @@ export class LoadShare extends Command.Service<LoadShare>()('invites/LoadShare',
                 threadId: thread,
                 access,
                 invites: page.invites,
-                names: named,
+                names: { ...Object.fromEntries(orgs.map(org => [`org:${org.id}`, org.name] as const)), ...named },
                 links: Object.fromEntries(kept.flat()),
                 now,
                 reach: reached,
+                orgs,
               })
             }).pipe(Effect.catch(() => Effect.succeed(ShareMessage.Hidden())))
     }),
@@ -434,6 +473,7 @@ const changed = (change: ShareChange): string =>
     Revoke: revoke => (revoke.label === anyoneLabel ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
     Role: role => `${role.label}: ${roleOptions.find(option => option.value === role.role)?.label ?? role.role}.`,
     Approvals: approvals => `Needs approval: ${policyLabel[approvals.policy]}.`,
+    Org: org => `Shared with ${org.label}: every member can ${org.role === 'viewer' ? 'view' : 'comment'}.`,
   })
 
 /** A change the person made; the sheet reads who has access again afterwards. */
@@ -460,6 +500,7 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
           Unshare: unshare => settled(unshare, client.invoke(threadsUnshare, { thread: unshare.thread, with: unshare.participant })),
           Role: role => settled(role, client.invoke(threadsShare, { thread: role.thread, with: role.participant, rights: [...roleRights[role.role]] })),
           Approvals: approvals => settled(approvals, client.invoke(threadsApprovalsSet, { thread: approvals.thread, policy: approvals.policy })),
+          Org: org => settled(org, client.invoke(threadsShare, { thread: org.thread, with: `org:${org.org}`, rights: [...roleRights[org.role]] })),
         })
     }),
   )
@@ -542,6 +583,25 @@ const styles = {
   name: css.class({ fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   fixed: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', paddingInline: 1.25 }),
+  suggestions: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
+  suggestion: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    width: '100%',
+    minHeight: '32px',
+    paddingInline: 1,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'start',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    touch: { minHeight: '44px' },
+  }),
   // A pending person's Copy beside their role, both at the row's end.
   controls: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none' }),
   // The sheet's foot: the approval summary on the left, Copy link on the right; a phone stacks them, Copy link full width.
@@ -590,6 +650,8 @@ const Model = Schema.Struct({
   /** The invite row: the name typed and the role picked (a named person defaults to commenter, D17). */
   inviteName: Schema.String,
   inviteRole: RoleChoice,
+  /** The caller's teams Invite by name suggests as the name is typed. */
+  orgs: Schema.Array(OrgChoice),
   minted: Schema.NullOr(Minted),
   /** The invite-by-name row's Copy, and the foot's Copy link: each says Copied once its copy landed. */
   copied: Schema.Boolean,
@@ -708,6 +770,32 @@ const mintedRow = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name')
             .on('click', ShareMessage.ToggledQr({ from: 'name' }))
             .children(h.span.class(iconMasks.qr).attr('aria-hidden', 'true')),
         )
+
+/** The caller's teams whose name holds what was typed, each "Backend · 4 members": picking one shares with the team (D73). */
+const orgSuggestionList = (h: Html.H<ShareMessage>, model: Model) => {
+  const matches = orgSuggestions(model.orgs, model.inviteName, model.access)
+  return matches.length === 0
+    ? null
+    : h.ul
+        .class(styles.suggestions)
+        .attr('data-share', 'org-suggestions')
+        .attr('aria-label', 'Teams')
+        .children(
+          ...matches.map(org =>
+            h.li.key(org.id).children(
+              h.button
+                .attr('type', 'button')
+                .class(styles.suggestion)
+                .attr('data-share', 'org-suggestion')
+                .attr('data-org', org.id)
+                .attr('aria-label', `Share with ${org.name}, ${membersText(org.members)}`)
+                .disabled(model.busy)
+                .on('click', ShareMessage.PickedOrg({ id: org.id, name: org.name }))
+                .children(h.span.class(classes(headerChip.icon, iconMasks.users)).attr('aria-hidden', 'true'), `${org.name} · ${membersText(org.members)}`),
+            ),
+          ),
+        )
+}
 
 const qrView = (h: Html.H<ShareMessage>, model: Model, from: 'link' | 'name') =>
   model.qrOpen && model.qr !== null && model.qrFrom === from ? kitQr(h, { code: model.qr, label: 'QR code of the link' }).attr('data-share', 'qr-code') : null
@@ -883,6 +971,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
               .disabled(model.busy || model.inviteName.trim() === '')
               .children('Invite'),
           ),
+        orgSuggestionList(h, model),
         mintedRow(h, model, 'name'),
         qrView(h, model, 'name'),
       ),
@@ -1074,6 +1163,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       notice: '',
       inviteName: '',
       inviteRole: 'commenter',
+      orgs: [],
       minted: null,
       copied: false,
       copiedLink: false,
@@ -1089,8 +1179,18 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       pending: null,
     }).run(LoadShare.make()),
   update: {
-    Loaded: ($, { threadId, access, invites, names, links, now, reach }) =>
-      $.evolve({ threadId, access, invites: [...invites], names: { ...names }, links: { ...links }, now, reach, busy: false }),
+    Loaded: ($, { threadId, access, invites, names, links, now, reach, orgs }) =>
+      $.evolve({
+        threadId,
+        access,
+        invites: [...invites],
+        names: { ...names },
+        links: { ...links },
+        now,
+        reach,
+        busy: false,
+        orgs: [...(orgs ?? $.model.orgs)],
+      }),
     ClickedReach: $ =>
       $.model.reaching ? $ : $.evolve({ reaching: true, reachError: '', reachLink: null }).run(SetReach.make({ on: true, provider: $.model.reach.provider })),
     ClickedStopReach: $ =>
@@ -1124,6 +1224,15 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       }).run(LoadShare.make()),
     Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false }),
     TypedName: ($, { value }) => $.evolve({ inviteName: value }),
+    // A team is shared with, never invited: no link, at most commenter whatever role is picked (D73).
+    PickedOrg: ($, { id, name }) =>
+      $.model.busy
+        ? $
+        : $.evolve({ busy: true, error: '', notice: '', inviteName: '' }).run(
+            RunShareChange.make({
+              change: { _tag: 'Org', thread: $.model.threadId, org: id, label: name, role: $.model.inviteRole === 'viewer' ? 'viewer' : 'commenter' },
+            }),
+          ),
     PickedInviteRole: ($, { value }) => {
       const role = decodeRole(value)
       return role._tag === 'Some' ? $.evolve({ inviteRole: role.value }) : $
