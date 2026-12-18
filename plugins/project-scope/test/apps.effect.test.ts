@@ -9,6 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { scopedProjectAttribute, scopedTabProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { projectScopePlugin } from '../src/index.ts'
@@ -106,7 +107,9 @@ describe('the project’s apps', () => {
       const glyph = (kind: string) => Locator.inside(Locator.attr('data-project-app', kind), Locator.attr('aria-hidden', 'true'))
       s.expect(glyph('threads')).toHaveAttribute('class', wears(iconMasks.threads))
       s.expect(glyph('vcs-history')).toHaveAttribute('class', wears(iconMasks.graph))
-      s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('aria-label', 'Threads')
+      // Each wears its title under its glyph, as column 1's launchers do (the tip names it whole).
+      s.expect(Locator.inside(Locator.attr('data-project-app', 'threads'), Locator.attr('data-part', 'app-label'))).toHaveText('Threads')
+      s.expect(Locator.inside(Locator.attr('data-project-app', 'vcs-history'), Locator.attr('data-part', 'app-label'))).toHaveText('VCS')
       s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('data-tip', 'Threads')
       // A kind that declares no icon wears the mark a view without one wears elsewhere (Organize rail), not a keyboard key.
       s.subscription('registry', AppsMessage.RegistryChanged())
@@ -115,12 +118,30 @@ describe('the project’s apps', () => {
     }),
   )
 
-  it.effect('in the drawer: a row of labelled apps under the project’s name', () =>
+  it.effect('in the drawer: one tinted box, the project’s name its first row, then a row of labelled apps', () =>
     Effect.gen(function* () {
       const s = yield* mountedApps({ compact: false, scoped: app.path, tab: app.path })
       s.expect(column).toHaveAttribute('data-placement', 'drawer')
       s.expect(Locator.attr('data-project-app', 'vcs-history')).toHaveText('VCS')
       s.expect(Locator.attr('data-part', 'apps-name')).toHaveText('app')
+      // The name is not a caption floating over the box: it is the box's first row, the apps after it.
+      const nav = s.current.get(column)
+      const box = nav.children?.[0]
+      assert.strictEqual(box?.children?.[0]?.attrs?.['data-part'], 'apps-name', 'the name is the tinted box’s first row')
+      assert.include(box?.attrs?.['class'] ?? '', viewToneOf(app.path).tint, 'and the box wears the project’s tint')
+    }),
+  )
+
+  it.effect('VP8: the app whose view is on screen is filled and aria-current, the others not', () =>
+    Effect.gen(function* () {
+      const s = yield* mountedApps({ compact: true, scoped: app.path, tab: app.path })
+      s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('aria-current', false)
+      s.subscription('shown', AppsMessage.ShownChanged({ kinds: ['thread', 'threads'] }))
+      s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('aria-current', 'true')
+      s.expect(Locator.attr('data-project-app', 'vcs-history')).toHaveAttribute('aria-current', false)
+      s.subscription('shown', AppsMessage.ShownChanged({ kinds: ['vcs-history'] }))
+      s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('aria-current', false)
+      s.expect(Locator.attr('data-project-app', 'vcs-history')).toHaveAttribute('aria-current', 'true')
     }),
   )
 
@@ -151,7 +172,7 @@ describe('the phone’s project chip', () => {
     }),
   )
 
-  it.effect('names the scoped project beside its mini bubble, says All for All (VP12), and opens the menu', () =>
+  it.effect('names the scoped project beside its mini bubble, All beside All’s (VP12), and opens the menu', () =>
     Effect.gen(function* () {
       page({ scoped: lib.path })
       const s = yield* HtmlScene.make(ChipNoDeps, {})
@@ -161,8 +182,9 @@ describe('the phone’s project chip', () => {
       s.expect(Locator.attr('data-part', 'chip-bubble')).toHaveText('LI')
       s.click(chip).emitted(IslandEvents.RunCommand({ command: 'menu.toggle', input: {} }))
       s.subscription('scope', ChipMessage.ScopeChanged({ project: '' }))
-      s.expect(Locator.attr('data-part', 'chip-bubble')).toHaveText('All')
-      s.expect(Locator.attr('data-part', 'chip-name')).toBeAbsent()
+      // M1: All is a mini bubble and a name too, never a bare bubble.
+      s.expect(Locator.attr('data-part', 'chip-bubble')).toExist()
+      s.expect(Locator.attr('data-part', 'chip-name')).toHaveText('All')
       s.expect(chip).toHaveAttribute('aria-label', 'Project: All projects. Open the menu')
     }),
   )

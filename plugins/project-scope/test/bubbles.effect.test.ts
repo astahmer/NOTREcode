@@ -14,6 +14,7 @@ import {
   scopedProjectAttribute,
   scopedTabProjectAttribute,
 } from '@notrecode/web-plugin/page-focus'
+import { css } from '@notrecode/design/css'
 import { Effect } from 'effect'
 import { projectScopeBuiltin } from '../src/builtin.ts'
 import { projectScopePlugin } from '../src/index.ts'
@@ -119,6 +120,20 @@ describe('the project bubbles', () => {
       s.expect(Locator.attr('data-project-scope', 'row')).toExist()
       s.expect(Locator.attr('data-project-scope', 'rail')).toBeAbsent()
       s.expect(bubble(lib.path)).toExist()
+    }),
+  )
+
+  // A row's pill is a bar under the lit bubble: its own class, never the rail's combined with an override. Two atomic
+  // classes setting the same properties leave the winner to the stylesheet's order, which drew a 3 × 3 dot.
+  it.effect('the drawer row’s pill lies under the lit bubble and never wears the rail pill’s upright bar', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true, compact: false })
+      s.resolve(WriteScope, Component.noop)
+      const atoms = (s.current.get(Locator.attr('data-part', 'pill')).attrs?.['class'] ?? '').split(' ')
+      assert.include(atoms, css.class({ width: '18px' }), 'a bar as wide as the bubble’s middle')
+      assert.include(atoms, css.class({ height: '3px' }), 'and 3 px tall')
+      assert.notInclude(atoms, css.class({ height: '18px' }), 'not the rail pill’s height')
+      assert.notInclude(atoms, css.class({ width: '3px' }), 'nor its width')
     }),
   )
 

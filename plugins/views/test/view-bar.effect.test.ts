@@ -9,6 +9,7 @@ import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents } from '@notrecode/web-plugin'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { css } from '@notrecode/design/css'
 import { Effect, Layer } from 'effect'
 import type { View, Workspace } from '../src/contracts.ts'
 import { viewsPlugin } from '../src/plugin.ts'
@@ -100,6 +101,21 @@ describe('the view bar', () => {
       s.expect(tab('main')).toHaveText('Main')
       s.expect(stripe).toHaveAttribute('data-view-stripe', 'review')
       s.expect(stripe).toHaveAttribute('style', 'background-color:#f59e0b')
+    }),
+  )
+
+  // B4, VP8: a dark bar in either scheme, from the preset's tokens: the inverse surface in light, the navigation tone in
+  // dark; the inactive tabs wear the ink that reads on it.
+  it.effect('is a dark bar in light and dark, its inactive tabs in the ink that reads on it', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(on('review')))
+      const atoms = (locator: Locator.Locator) => (s.current.get(locator).attrs?.['class'] ?? '').split(' ')
+      assert.include(atoms(bar), css.class({ backgroundColor: 'bg-inverse' }), 'dark in light')
+      assert.include(atoms(bar), css.class({ _dark: { backgroundColor: 'bg-sidebar' } }), 'and the navigation tone in dark')
+      assert.notInclude(atoms(bar), css.class({ backgroundColor: 'bg-sidebar' }), 'never the light sidebar tone in light')
+      assert.include(atoms(tab('main')), css.class({ color: 'fg-inverse' }))
+      assert.include(atoms(tab('main')), css.class({ _dark: { color: 'fg-muted' } }))
     }),
   )
 

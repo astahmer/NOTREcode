@@ -13,8 +13,10 @@ import { FollowingView, KnownProject, ScopeParts } from './parts.ts'
 /**
  * The project's apps (views-and-projects VP8, VP11): the views that follow the project (`PanelKind.project: 'follows'`,
  * today Threads and VCS history) on the scoped project's tint, its name on top. Beside the rail (`compact`) it is the
- * second 60 px column, the bubbles' neighbour (`shell.rail-project-apps`); in the phone's drawer it is a row of labelled
- * buttons under the bubbles' row. A press opens or shows that view through the page's own `panel.open`.
+ * second 60 px column, the bubbles' neighbour (`shell.rail-project-apps`), each app a glyph over a short label; in the
+ * phone's drawer it is one tinted box under the bubbles' row, the project's name its first row, then a row of labelled
+ * buttons. A press opens or shows that view through the page's own `panel.open`; the app whose view is on screen
+ * (`data-shown-panel-kinds`) is filled and `aria-current`.
  *
  * It reads what the bubbles write (`data-scoped-project`, `data-scoped-tab-project`) and draws only while the page scopes
  * a project, so with project scope off, or the bubbles not drawn, it takes no room. When a bubble press scoped another
@@ -34,6 +36,8 @@ export const AppsMessage = UiSchema.TaggedEnum({
   ScopeChanged: { project: Schema.NullOr(Schema.String) },
   /** The active tab's project as the bubbles follow it: `null` for none. */
   TabChanged: { project: Schema.NullOr(Schema.String) },
+  /** The panel kinds the page shows now (the focused tab's, each side dock's): their apps are marked selected. */
+  ShownChanged: { kinds: Schema.Array(Schema.String) },
   ClickedView: { kind: Schema.String },
   ClickedBack: {},
 })
@@ -73,6 +77,8 @@ const AppsModel = Schema.Struct({
   views: Schema.Array(FollowingView),
   scoped: Schema.NullOr(Schema.String),
   tab: Schema.NullOr(Schema.String),
+  /** The panel kinds on screen, as the shell writes them (`data-shown-panel-kinds`). */
+  shown: Schema.Array(Schema.String),
 })
 type AppsModel = typeof AppsModel.Type
 
@@ -94,33 +100,44 @@ const styles = {
     borderRightStyle: 'solid',
     borderRightColor: 'border',
   }),
-  // M1's drawer: the project's name as a quiet label, then its apps side by side on its tint.
+  // M1's drawer: one box on the project's tint, its name the first row, then its apps side by side.
   drawer: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1 }),
-  drawerApps: css.class({ display: 'flex', alignItems: 'stretch', gap: 0.5, padding: 0.5, borderRadius: 'sm' }),
+  drawerBox: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, padding: 0.5, borderRadius: 'sm' }),
+  drawerApps: css.class({ display: 'flex', alignItems: 'stretch', gap: 0.5 }),
   all: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted' }),
   name: css.class({ maxWidth: '100%', paddingInline: 0.25, fontSize: 'xs', fontWeight: 'medium', lineHeight: 'tight', textAlign: 'center' }),
-  drawerName: css.class({ paddingInline: 1, fontSize: 'xs', fontWeight: 'medium', lineHeight: 'tight', color: 'fg-subtle' }),
+  drawerName: css.class({ paddingInline: 0.5, paddingTop: 0.25, fontSize: 'xs', fontWeight: 'medium', lineHeight: 'tight' }),
+  // The app whose view is shown is filled with the page's own surface, as the rail fills its selected item.
   app: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 0.75,
     boxSizing: 'border-box',
-    width: '30px',
-    height: '30px',
     padding: 0,
     borderWidth: 0,
     borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'inherit',
     fontFamily: 'sans',
-    fontSize: 'xs',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg' },
+    _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '&[aria-current="true"]': { backgroundColor: 'bg', color: 'fg' },
   }),
+  // Column 2's app: the rail item's shape, its glyph over a short label (column 1's launchers).
+  railApp: css.class({
+    flexDirection: 'column',
+    gap: 0.25,
+    width: '100%',
+    minHeight: '40px',
+    paddingBlock: 0.25,
+    paddingInline: 0.25,
+    fontSize: '3xs',
+    lineHeight: 'snug',
+  }),
+  railLabel: css.class({ maxWidth: '100%' }),
   // A thumb's app: as wide as the row shares, 44 px tall, its label beside its glyph.
-  drawerApp: css.class({ flex: '1 1 0', width: 'auto', height: '44px' }),
+  drawerApp: css.class({ flex: '1 1 0', gap: 0.75, height: '44px', fontSize: 'xs' }),
   glyph: css.class({ width: '16px', height: '16px', flex: 'none' }),
   // "Active tab: <project> · Back" (VP10): small, under the apps, the way back a link.
   activeTab: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25, fontSize: 'xs', lineHeight: 'tight', textAlign: 'center' }),
@@ -140,7 +157,7 @@ const AppsDef = Html.component({ name: 'ProjectApps', model: AppsModel, message:
 
 export const AppsNoDeps = AppsDef.make({
   init: $ =>
-    $.set({ compact: null, projects: [], views: [], scoped: scopedProject.current() ?? null, tab: pageScope.tab() ?? null }).run(
+    $.set({ compact: null, projects: [], views: [], scoped: scopedProject.current() ?? null, tab: pageScope.tab() ?? null, shown: [] }).run(
       LoadAppsProjects.make(),
       LoadAppsViews.make(),
     ),
@@ -152,6 +169,7 @@ export const AppsNoDeps = AppsDef.make({
     RegistryChanged: $ => $.run(LoadAppsViews.make()),
     ScopeChanged: ($, { project }) => $.evolve({ scoped: project }),
     TabChanged: ($, { project }) => $.evolve({ tab: project }),
+    ShownChanged: ($, { kinds }) => $.evolve({ shown: kinds }),
     ClickedView: ($, { kind }) => $.emit(IslandEvents.OpenPanel({ kind, params: {} })),
     ClickedBack: $ => {
       const tab = $.model.tab
@@ -166,6 +184,7 @@ export const AppsNoDeps = AppsDef.make({
     ),
     Subscription.make('scope', scopedProject.changes.pipe(Stream.map(project => AppsMessage.ScopeChanged({ project: project ?? null })))),
     Subscription.make('tab', pageScope.tabs.pipe(Stream.map(project => AppsMessage.TabChanged({ project: project ?? null })))),
+    Subscription.make('shown', pageScope.shownKinds.pipe(Stream.map(kinds => AppsMessage.ShownChanged({ kinds })))),
     Subscription.make('registry', ScopeParts.registryChanges.pipe(Stream.map(() => AppsMessage.RegistryChanged()))),
   ],
   view: (h, model) => {
@@ -180,14 +199,17 @@ export const AppsNoDeps = AppsDef.make({
         .key(view.kind)
         .attr('type', 'button')
         .attr('data-project-app', view.kind)
-        .attr('aria-label', compact ? view.title : undefined)
+        .attr('aria-current', model.shown.includes(view.kind) ? 'true' : undefined)
         .attr('data-tip', compact ? view.title : undefined)
         .attr('data-tip-side', 'right')
-        .class(compact ? styles.app : classes(styles.app, styles.drawerApp))
+        .class(classes(styles.app, compact ? styles.railApp : styles.drawerApp))
         .on('click', AppsMessage.ClickedView({ kind: view.kind }))
         // The kind's own icon (its registration resolved the declared name to a mask); a kind that declares none wears the
-        // generic view mark Organize rail gives it.
-        .children(h.span.class(classes(styles.glyph, view.icon ?? iconMasks.panel)).attr('aria-hidden', 'true'), ...(compact ? [] : [view.title])),
+        // generic view mark Organize rail gives it. Its title under it on the rail (truncated: the tip names it whole).
+        .children(
+          h.span.class(classes(styles.glyph, view.icon ?? iconMasks.panel)).attr('aria-hidden', 'true'),
+          compact ? h.span.class(classes(styles.railLabel, truncate)).attr('data-part', 'app-label').children(view.title) : view.title,
+        ),
     )
     const activeTab =
       ring === null
@@ -219,7 +241,7 @@ export const AppsNoDeps = AppsDef.make({
       .attr('data-project-apps', scoped)
       .attr('data-placement', 'drawer')
       .attr('aria-label', `${name}: its views`)
-      .children(label, h.div.class(classes(styles.drawerApps, tint)).children(...apps), activeTab)
+      .children(h.div.class(classes(styles.drawerBox, tint)).children(label, h.div.class(styles.drawerApps).children(...apps)), activeTab)
   },
 })
 

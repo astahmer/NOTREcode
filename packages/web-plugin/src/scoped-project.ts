@@ -5,6 +5,7 @@ import {
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
   scopedTabProjectAttribute,
+  shownPanelKindsAttribute,
 } from './page-focus.ts'
 
 const page = () => (typeof globalThis.document === 'undefined' ? undefined : globalThis.document.documentElement)
@@ -93,6 +94,8 @@ const focusedTab = (): FocusedTab => ({
   draft: page()?.getAttribute(focusedDraftProjectAttribute) ?? '',
 })
 
+const shownKinds = (): ReadonlyArray<string> => (page()?.getAttribute(shownPanelKindsAttribute) ?? '').split(' ').filter(kind => kind !== '')
+
 /**
  * What the project-scope plugin reads to drive the scoped project (VP4, VP9): whether the layout shown turns scope on,
  * and the focused tab. Each `changes` leaves the value at subscription out (a mount reads it with the plain reader).
@@ -107,4 +110,6 @@ export const pageScope = {
   setTab,
   /** That project now first, then each change of it: a reader mounted between two writes misses none. */
   tabs: watched([scopedTabProjectAttribute], tab, project => project ?? '\u0000'),
+  /** The panel kinds the page shows (the focused tab's, each side dock's shown view), now first, then each change. */
+  shownKinds: watched([shownPanelKindsAttribute], shownKinds, kinds => kinds.join(' ')),
 }

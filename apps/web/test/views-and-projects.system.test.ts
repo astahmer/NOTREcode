@@ -43,6 +43,24 @@ const box = (page: Page, selector: string) =>
     Effect.flatMap(found => (found === null ? Effect.die(new Error(`${selector} has no box`)) : Effect.succeed(found))),
   )
 
+/**
+ * Hides the WebMCP pairing strip the dev page pairs itself with ("An agent can drive this page"), so the screenshots show
+ * the views and the columns, not the pairing. A page that never paired has none to hide.
+ */
+const hidePairing = Effect.fn('pairing hide')(function* (page: Page) {
+  // Hidden, the strip folds into the status bar's chip (`data-webmcp-hidden`): only the open strip over the page counts.
+  const strip = page.locator('[data-webmcp-pairing]:not([data-webmcp-hidden="true"])')
+  const shown = yield* Effect.promise(() =>
+    strip.waitFor({ state: 'visible', timeout: 20_000 }).then(
+      () => true,
+      () => false,
+    ),
+  )
+  if (!shown) return
+  yield* Effect.promise(() => strip.locator('button[aria-label="Hide"]').click())
+  yield* Effect.promise(() => strip.waitFor({ state: 'detached', timeout: 20_000 }))
+})
+
 const style = (page: Page, selector: string, property: string) =>
   Effect.promise(() =>
     page
@@ -59,10 +77,20 @@ describe('web: views and project scope', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const { open, pageErrors, home } = yield* openSession('[]')
+          // The scripted provider answers each seeded thread's one message.
+          const { open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]))
           const project = path.join(home, '..', 'app')
           yield* fs.makeDirectory(project, { recursive: true })
           yield* notreCli(home, ['projects', 'add', project])
+          // A couple of threads in the project, so the scoped list shows rows rather than an empty state. A thread nothing
+          // was sent in is a draft the list folds away: each gets one message.
+          for (const [title, message] of [
+            ['Fix the login redirect', 'The login redirect loops on Safari.'],
+            ['Release notes for 0.4', 'Draft the release notes.'],
+          ] as const) {
+            const created = yield* notreCli(home, ['threads', 'new', title, '--project', project])
+            yield* notreCli(home, ['threads', 'send', created.split('\n')[0]?.trim() ?? '', message])
+          }
           // Both plugins ship off (VP2): the running server picks the change up as any `notre plugins enable` does.
           yield* notreCli(home, ['plugins', 'enable', 'project-scope'])
           yield* notreCli(home, ['plugins', 'enable', 'views'])
@@ -80,14 +108,21 @@ describe('web: views and project scope', () => {
           yield* seeAttached(wide, '[data-view-tab="view-2"][aria-selected="true"]')
           yield* seeText(wide, '[data-project-apps=""] [data-part="apps-name"]', 'All')
           // VP8: the second column sits right of the 60 px rail, as wide as it, before the list.
+          // VP8 (B8): All and the projects head column 1, above its launchers.
+          const firstInRail = yield* Effect.promise(() => wide.locator('[data-wb-rail="left"] > *').first().getAttribute('data-rail-projects'))
+          assert.strictEqual(firstInRail, 'rail', 'the bubbles are the rail’s first item')
           const rail = yield* box(wide, '[data-wb-rail="left"]')
           const column = yield* box(wide, '[data-project-apps][data-placement="rail"]')
           assert.strictEqual(Math.round(column.width), 60, 'the second column is 60 px wide')
           assert.isAtMost(Math.abs(column.x - (rail.x + rail.width)), 1, 'it starts where the rail ends')
+          // The view switch reloaded the page, which pairs it again: hide the strip once it is back, then shoot.
+          yield* hidePairing(wide)
           yield* shot(wide, 'views-and-projects-desktop-01-columns.png')
           // A press on a project's bubble tints the column with it and names it on top.
           yield* Effect.promise(() => wide.locator(`[data-project-bubble="${project}"]`).click())
           yield* seeText(wide, `[data-project-apps="${project}"] [data-part="apps-name"]`, 'app')
+          // The project's threads are listed, and the second screenshot shows them.
+          yield* seeVisible(wide, '[data-wb-root] >> text="Fix the login redirect" >> nth=0', 30_000)
           yield* shot(wide, 'views-and-projects-desktop-02-project.png')
           // Back to All, as the phone shows it (VP12).
           yield* Effect.promise(() => wide.locator('[data-project-bubble=""]').click())
@@ -104,7 +139,9 @@ describe('web: views and project scope', () => {
           // VP11, VP12: the chip under the tabs names All and opens the menu.
           yield* seeVisible(small, '[data-scope-chip=""]', 30_000)
           yield* shot(small, 'views-and-projects-phone-01-thread.png')
-          yield* seeText(small, '[data-scope-chip=""] [data-part="chip-bubble"]', 'All')
+          yield* seeText(small, '[data-scope-chip=""] [data-part="chip-name"]', 'All')
+          const chip = yield* box(small, '[data-scope-chip=""]')
+          assert.isAtLeast(Math.round(chip.height), 44, 'the chip is a 44 px target')
           yield* Effect.promise(() => small.locator('[data-scope-chip=""]').click())
           yield* seeVisible(small, '#sidebar [data-view-drawer]', 30_000)
           yield* seeVisible(small, '#sidebar [data-project-scope="row"]')
@@ -113,6 +150,9 @@ describe('web: views and project scope', () => {
             small.locator('#sidebar [data-drawer-part]').evaluateAll(parts => parts.map(part => part.getAttribute('data-drawer-part'))),
           )
           assert.deepStrictEqual(order, ['views', 'projects', 'apps', 'actions', 'list', 'foot'])
+          // The lit bubble's pill in the row is a bar under it, not a dot.
+          const pill = yield* box(small, '#sidebar [data-project-scope="row"] [data-part="pill"]')
+          assert.deepStrictEqual([Math.round(pill.width), Math.round(pill.height)], [18, 3], 'the row’s pill is an 18 × 3 bar')
           const choice = yield* box(small, '#sidebar [data-view-choice]')
           assert.isAtLeast(Math.round(choice.height), 44, 'a view button is a 44 px target')
           yield* shot(small, 'views-and-projects-phone-02-drawer.png')

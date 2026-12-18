@@ -1,7 +1,7 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * The project bubbles under the rail's `+` (`shell.rail-projects`, views-and-projects V2): All and one bubble per known
+ * The project bubbles at the rail's top, above its launchers (`shell.rail-projects`, views-and-projects V2): All and one bubble per known
  * project; the phone's drawer draws the same item as a row (VP11). It reads `projects.list`, so it draws only while the threads
  * plugin serves it; nothing drawn, the page writes no scoped project and every view keeps its own picker.
  */

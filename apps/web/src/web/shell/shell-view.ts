@@ -192,8 +192,9 @@ export const makeShellView = (options: ShellViewOptions) => {
   const fills = (model: ShellModel, name: ShellRegions[keyof ShellRegions]) => Regions.fills(registry, model, name)
 
   /**
-   * The projects under the rail's + (`shell.rail-projects`, Discord's server column): a hairline, then the slot's items.
-   * A phone draws them in its menu (`compact: false`). A slot nothing fills (or every item hidden) draws no line.
+   * The projects at the rail's top (`shell.rail-projects`, Discord's server column, VP8): the slot's items, then a hairline
+   * over the launchers. A phone draws them in its menu (`compact: false`). A slot nothing fills (or every item hidden)
+   * draws no line.
    */
   const railProjects = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
     !fills(model, ShellRegions.railProjects)
@@ -914,8 +915,9 @@ export const makeShellView = (options: ShellViewOptions) => {
                         .attr('data-rail-top', '')
                         .children(railFoot(h, model, { compact: true, pick: { only: lifted }, key: 'rail-top' }))
                     : null,
-                // Under the rail's +: the projects, Discord's servers (Martin Ledoux, 2026-12-07), so tools above keep growing.
-                railBelowAdd: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
+                // At the rail's top, above the launchers and the +: the projects, Discord's servers (VP8, B8). Nothing fills the
+                // slot (project scope off): no head, and the rail is today's.
+                railHead: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
                 // Beside the rail: the project's apps, VP8's second column, drawn by the project-scope plugin while scope is on.
                 railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model, { compact: true }) : null),
                 // A thread's header is the phone's one bar: the switcher folds to its end (the thread's header keeps the room).

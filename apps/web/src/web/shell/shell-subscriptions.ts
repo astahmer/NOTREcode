@@ -10,6 +10,7 @@ import {
   followingAttribute,
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
+  shownPanelKindsAttribute,
 } from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -475,6 +476,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     const draft =
       ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined
     document.documentElement.setAttribute(focusedDraftProjectAttribute, ShellLayout.projectOf(draft))
+    // The views shown now (the focused tab's, each side dock's unless folded), for the project's apps to mark theirs (VP8).
+    document.documentElement.setAttribute(shownPanelKindsAttribute, ShellRead.shownKinds(model).join(' '))
     // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
     document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
     const connected = model.status === 'connected'

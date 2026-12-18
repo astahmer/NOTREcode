@@ -10,7 +10,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
- * The project bubbles (views-and-projects V2, V3), drawn in the rail under its `+` (`shell.rail-projects`, Discord's
+ * The project bubbles (views-and-projects V2, V3), drawn at the rail's top, above its launchers (`shell.rail-projects`, Discord's
  * server column): All, then one bubble per known project (`projects.list`), the lit one with Discord's pill. In the
  * phone's drawer (`compact: 'false'`) the same bubbles are one row that scrolls sideways (VP11). The project's apps are
  * their own island beside the rail (`apps.ts`, VP8's second column).
@@ -138,7 +138,7 @@ const styles = {
     paddingInline: 1,
     paddingBlock: 0.75,
   }),
-  // Discord's server icon: a 30 px plate, the rail's square, whose corners round more while it rests.
+  // Discord's server icon: a plate (its size is `railBubble` or `rowBubble`), whose corners round more while it rests.
   bubble: css.class({
     position: 'relative',
     display: 'inline-flex',
@@ -146,8 +146,6 @@ const styles = {
     justifyContent: 'center',
     flex: 'none',
     boxSizing: 'border-box',
-    width: '30px',
-    height: '30px',
     padding: 0,
     borderWidth: 0,
     borderRadius: 'md',
@@ -158,12 +156,13 @@ const styles = {
     cursor: 'pointer',
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   }),
-  // A thumb's bubble in the drawer: 44 px, the touch target itself.
+  // The rail's bubble is 30 px; a thumb's in the drawer 44 px, the touch target itself. Each its own size, never both.
+  railBubble: css.class({ width: '30px', height: '30px' }),
   rowBubble: css.class({ width: '44px', height: '44px' }),
   all: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted', _hover: { color: 'fg' } }),
   allLit: css.class({ backgroundColor: 'fg', color: 'bg' }),
   // Discord's pill: a 3 px bar on the rail's edge beside the lit bubble.
-  pill: css.class({
+  railPill: css.class({
     position: 'absolute',
     left: '-7px',
     top: '6px',
@@ -173,8 +172,18 @@ const styles = {
     backgroundColor: 'fg',
     pointerEvents: 'none',
   }),
-  // In the row the pill lies under the lit bubble (M1).
-  rowPill: css.class({ left: '13px', top: 'auto', bottom: '-6px', width: '18px', height: '3px' }),
+  // In the row the pill lies under the lit bubble (M1). Its own class, never combined with the rail's: two atomic classes
+  // that set the same properties leave the winner to the stylesheet's order (it drew a 3 × 3 dot).
+  rowPill: css.class({
+    position: 'absolute',
+    left: '13px',
+    bottom: '-6px',
+    width: '18px',
+    height: '3px',
+    borderRadius: 'sm',
+    backgroundColor: 'fg',
+    pointerEvents: 'none',
+  }),
 }
 
 const ProjectBubblesDef = Html.component({ name: 'ProjectBubbles', model: ProjectBubblesModel, message: ProjectBubblesMessage, events: IslandEvents })
@@ -256,10 +265,10 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     const compact = model.compact
     const ring = ringed(model)
     const allLit = model.scoped === ''
-    const size = compact ? styles.bubble : classes(styles.bubble, styles.rowBubble)
+    const size = classes(styles.bubble, compact ? styles.railBubble : styles.rowBubble)
     const pill = () =>
       h.span
-        .class(compact ? styles.pill : classes(styles.pill, styles.rowPill))
+        .class(compact ? styles.railPill : styles.rowPill)
         .attr('data-part', 'pill')
         .attr('aria-hidden', 'true')
     const all = h.button

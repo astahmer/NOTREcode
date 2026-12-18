@@ -1162,10 +1162,11 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly railTop?: (side: 'left' | 'right', lifted: ReadonlyArray<string>) => LayoutChild<M, RV> | null
   /**
-   * Drawn under the rail's +, before its foot (Discord's server column under its Home): the host's own list, such as
-   * its projects, so the views and launchers above it can keep growing. `null` draws nothing.
+   * Drawn at the very top of the rail, above its views and launchers (Discord's server column under its Home): the host's
+   * own list, such as its projects; the views, the launchers and the + follow it. `null` draws nothing, and the rail is
+   * the one it is without a head.
    */
-  readonly railBelowAdd?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  readonly railHead?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
   /**
    * Drawn beside the rail, between it and the area's list (VS Code's activity bar next to its side bar): the host's own
    * column, such as the project's apps (views-and-projects VP8). It takes no room while it draws nothing.
@@ -2656,6 +2657,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ),
         )
         .children(
+          inputs.railHead?.(side) ?? null,
           ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div
             .attr('role', 'tablist')
@@ -2676,7 +2678,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ...(dock.stack?.edge === 'top' ? [] : stackedItems),
           railTopZone(side),
           group !== undefined && railAddButton(side),
-          inputs.railBelowAdd?.(side) ?? null,
           !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
       const beside = inputs.railBeside?.(side) ?? null

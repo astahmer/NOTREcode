@@ -9,7 +9,7 @@ Two new shell concepts, each its own plugin and each off on a fresh install:
 
 The mockups are on the Doop canvas `0_GiHd9ZvH` ("NOTREcode — Vues & Projets"): frames B4 (the owner's own view bar), B8 (desktop layout), B9 (juggling sequence), M1 (phone). Decisions taken on the canvas are also in its Memory.
 
-**Resume here:** V1–V6 merged on local branch `vp/integrate` (worktree `.claude/worktrees/vp-integrate`, head `48600b00`; nothing pushed). Typecheck clean, regen current; remaining reds are on origin/main too. Next (V7): rail per VP8 (Threads and VCS leave column 1 once scope is on; column 2 icons fall back to ⌘), the four VP1 combinations as one system test, the `replicate-best` council on the four screenshots in `apps/web/artifacts/views-and-projects/`, per-device views switch (VP3), a CLI-applied preset with the same active view does not reload an open page.
+**Resume here:** V1–V7 built on local branch `vp/integrate` (nothing pushed). A one-seat design review scored the first captures 5/10; defects 1–7 fixed and recaptured. Next: a real `replicate-best` council (two providers at least) on the new captures, then land. Open: the phone header still shows the drawer toggle next to the project chip; the dark-scheme view bar has no screenshot; VP13 waits for the owner.
 
 ## 1. Decisions
 

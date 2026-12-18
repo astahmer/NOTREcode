@@ -1,4 +1,4 @@
-import type { Layout, Panel } from '@notrecode/docklayout/tree'
+import { type Layout, Layouts, type Panel } from '@notrecode/docklayout/tree'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import type { PageUrlState } from '../url-state.ts'
 import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'
@@ -12,6 +12,25 @@ import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
 const focusedPanel = (layout: Layout): Panel | undefined => {
   const group = layout.active === null ? undefined : layout.groups[layout.active]
   return group === undefined ? undefined : layout.panels[group.active]
+}
+
+/**
+ * The panel kinds on screen: the focused tab's, then each side dock's shown view unless the dock is folded (what the rail
+ * marks selected), each once. The project's apps mark theirs from it (VP8).
+ */
+const shownKinds = (model: Pick<ShellModel, 'panels'>): ReadonlyArray<string> => {
+  const layout = model.panels.layout
+  const docked = (['left', 'right'] as const).flatMap(side =>
+    Layouts.docksOf(layout)[side].collapsed
+      ? []
+      : Layouts.dockGroups(layout, side).flatMap(id => {
+          const group = layout.groups[id]
+          const panel = group === undefined ? undefined : layout.panels[group.active]
+          return panel === undefined ? [] : [panel.kind]
+        }),
+  )
+  const focused = focusedPanel(layout)
+  return [...new Set([...(focused === undefined ? [] : [focused.kind]), ...docked])]
 }
 
 const threadPanelsOf = (layout: Layout): ReadonlyArray<Panel> => Object.values(layout.panels).filter(panel => panel.kind === shellKinds.thread)
@@ -133,6 +152,7 @@ const contextColumnWidthOf = (state: ContextColumnState): number => state.width 
 /** What the shell's update, subscriptions and view read from its Model. */
 export class ShellRead {
   static readonly focusedPanel = focusedPanel
+  static readonly shownKinds = shownKinds
   static readonly threadPanelsOf = threadPanelsOf
   static readonly currentThread = currentThread
   static readonly currentThreadId = currentThreadId

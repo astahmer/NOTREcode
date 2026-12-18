@@ -114,12 +114,15 @@ export const SelectName = Mount.make('ViewRenameSelectAll', { args: {} }, (eleme
 const selectName = SelectName({}).pipe(Mount.map(() => Component.noop))
 
 const styles = {
-  // One 28 px bar over the whole page, the chrome's own tone; a phone keeps only the stripe (VP11).
+  // One 28 px dark bar over the whole page (B4, VP8), dark in either scheme: the inverse surface in light, the navigation
+  // tone in dark (the media viewer's rule). A phone keeps only the stripe (VP11).
   bar: css.class({
     display: 'flex',
     flexDirection: 'column',
     flex: '0 0 auto',
-    backgroundColor: 'bg-sidebar',
+    backgroundColor: 'bg-inverse',
+    _dark: { backgroundColor: 'bg-sidebar' },
+    _osDark: { backgroundColor: 'bg-sidebar' },
   }),
   tabs: css.class({
     display: 'flex',
@@ -143,14 +146,20 @@ const styles = {
     borderTopLeftRadius: 'sm',
     borderTopRightRadius: 'sm',
     backgroundColor: 'transparent',
-    color: 'fg-muted',
+    // On the dark bar: the inverse ink in light, the muted ink in dark.
+    color: 'fg-inverse',
+    _dark: { color: 'fg-muted' },
+    _osDark: { color: 'fg-muted' },
     fontFamily: 'sans',
     fontSize: 'xs',
     whiteSpace: 'nowrap',
     cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   }),
-  active: css.class({ fontWeight: 'medium', _hover: { backgroundColor: 'transparent' } }),
+  // An inactive tab is dimmed until hovered; the active one is filled with its colour (`style`), never both classes'
+  // opacity at once.
+  inactive: css.class({ opacity: 0.8, _hover: { opacity: 1 } }),
+  active: css.class({ fontWeight: 'medium' }),
   dot: css.class({ flex: 'none', width: '8px', height: '8px', borderRadius: 'round' }),
   add: css.class({
     display: 'inline-flex',
@@ -162,10 +171,13 @@ const styles = {
     borderWidth: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
-    color: 'fg-muted',
+    color: 'fg-inverse',
+    opacity: 0.8,
+    _dark: { color: 'fg-muted' },
+    _osDark: { color: 'fg-muted' },
     fontSize: 'sm',
     cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    _hover: { opacity: 1 },
   }),
   stripe: css.class({ height: '3px', flex: 'none', phone: { height: '6px' } }),
   // The phone drawer's views (M1): one button per view in a row that wraps, the active one filled with its colour.
@@ -320,7 +332,7 @@ export const ViewBarNoDeps = ViewBarDef.make({
         .attr('aria-selected', String(active))
         .attr('data-view-tab', view.id)
         .attr('data-active', active ? '' : undefined)
-        .class(active ? classes(styles.tab, styles.active) : styles.tab)
+        .class(classes(styles.tab, active ? styles.active : styles.inactive))
         .on('contextmenu', ViewBarMessage.OpenedMenu({ id: view.id }), { preventDefault: true })
       const filled = active ? button.style({ backgroundColor: view.color, color: inkOn(view.color) }) : button
       return MenuTrigger(h, {

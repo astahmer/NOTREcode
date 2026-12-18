@@ -28,6 +28,13 @@ export const scopedTabProjectAttribute = 'data-scoped-tab-project'
 export const layoutProjectScopeAttribute = 'data-layout-project-scope'
 
 /**
+ * The panel kinds the page shows now, space-separated: the focused tab's and each side dock's shown view (not folded).
+ * The shell writes it beside the focused thread; the project-scope plugin's apps read it to mark the app whose view is
+ * shown (VP8), as the rail marks its own.
+ */
+export const shownPanelKindsAttribute = 'data-shown-panel-kinds'
+
+/**
  * The folder the focused new-thread tab opens in (its `params.project`), `''` for none or while a thread tab is focused:
  * a new thread has no thread id to read its project from (VP9). The shell writes it beside the focused thread.
  */

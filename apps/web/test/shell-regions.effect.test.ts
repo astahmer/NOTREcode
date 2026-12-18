@@ -225,6 +225,12 @@ describe('the shell’s regions as slots', () => {
       on.root.send(ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['threads', 'project-scope'] }))
       yield* until(on.element, () => on.element.querySelector('[data-ui-region="shell.rail-projects"]') !== null)
       assert.deepStrictEqual(items(on.element, 'shell.rail-projects'), ['project-scope.bubbles'])
+      // VP8 (B8): All and the projects head the rail, above its views, launchers and +; the global items stay in its foot.
+      assert.strictEqual(
+        on.element.querySelector('[data-wb-rail="left"]')?.firstElementChild?.getAttribute('data-rail-projects'),
+        'rail',
+        'the projects are the rail’s first child',
+      )
       assert.isFalse(root.hasAttribute('data-scoped-project'), 'a layout that keeps scope off scopes no project')
 
       for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
@@ -316,6 +322,9 @@ describe('the shell’s regions as slots', () => {
       const glyph = on.element.querySelector(`[data-project-app="${threadListPanel.id}"] [aria-hidden="true"]`)
       assert.include(glyph?.className ?? '', iconMasks.threads, 'Threads wears its own icon in column 2')
       assert.notInclude(glyph?.className ?? '', iconMasks.command)
+      // The list the left dock shows is the one column 2 marks: the shell names the shown kinds, the apps fill theirs.
+      assert.include(document.documentElement.getAttribute('data-shown-panel-kinds')?.split(' ') ?? [], threadListPanel.id)
+      yield* until(on.element, () => on.element.querySelector(`[data-project-app="${threadListPanel.id}"]`)?.getAttribute('aria-current') === 'true')
       assert.isTrue(
         Object.values(on.model().panels.layout.panels).some(panel => panel.kind === threadListPanel.id),
         'the thread list stays open in the layout',

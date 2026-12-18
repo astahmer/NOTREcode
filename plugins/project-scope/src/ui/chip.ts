@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, truncate } from '@notrecode/web-plugin/design'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect, Schema, Stream } from 'effect'
@@ -11,7 +12,7 @@ import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
  * The phone's project chip (views-and-projects VP11, VP12; the M1 mockup): beside the drawer button of the phone's bar
- * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's own bubble; a press opens the app menu
+ * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's bubble and All, one 44 px target; a press opens the app menu
  * (`page.menu.toggle`), where the bubbles' row changes it. A wide page draws none (its rail has the bubbles), and it draws
  * nothing while the page scopes no project.
  */
@@ -81,7 +82,9 @@ const styles = {
     fontSize: '2xs',
     fontWeight: 'semibold',
   }),
-  all: css.class({ width: 'auto', paddingInline: 0.75, backgroundColor: 'fg', color: 'bg' }),
+  // All's mini bubble: the rail's dark All plate, a stack glyph in it, since the name beside it says All.
+  all: css.class({ backgroundColor: 'fg', color: 'bg' }),
+  allGlyph: css.class({ width: '14px', height: '14px' }),
   name: css.class({ maxWidth: '120px' }),
 }
 
@@ -113,9 +116,9 @@ export const ChipNoDeps = ChipDef.make({
           .class(classes(styles.bubble, all ? styles.all : viewToneOf(scoped).solid))
           .attr('data-part', 'chip-bubble')
           .attr('aria-hidden', 'true')
-          .children(all ? 'All' : ScopeParts.initialsOf(name)),
-        // All's bubble says All itself (VP12); a project's names it beside its initials.
-        ...(all ? [] : [h.span.class(classes(truncate, styles.name)).attr('data-part', 'chip-name').children(name)]),
+          .children(all ? h.span.class(classes(styles.allGlyph, iconMasks.layers)) : ScopeParts.initialsOf(name)),
+        // M1: the mini bubble, then the project's name, or All (VP12).
+        h.span.class(classes(truncate, styles.name)).attr('data-part', 'chip-name').children(name),
       )
   },
 })
