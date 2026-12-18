@@ -603,6 +603,82 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "agents-choice",
+      "title": "Choose how agents show to you: grouped, all or hidden",
+      "summary": "Each person picks how agents show in presence, in Settings › Presence or the ⋯ menu of Here now's header: Grouped (the default) folds two agents or more into one \"N agents running\" row of Here now, All lists each agent on its own row, Hidden has the server leave agents out of that person's header stack and people list, row avatars, Here now and reading marks. Hidden still shows an agent waiting for your approval. The choice is stored per person on the server with \"Hide where I am\" (presence.visibility, presence.setVisibility), so every device follows it, and it changes nothing for anyone else. Each choice is a 44 px target on a phone.",
+      "surfaces": ["web"],
+      "operations": ["presence.visibility", "presence.setVisibility"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "grouped is the default, and the choice round-trips without touching \"hide where I am\""
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "hidden drops agents from the header, rows and Here now, except the one waiting for approval; Sam still sees both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "a change re-reads the header Bea follows at once, and showing agents again brings them back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "a database from before the setting gains it: a stored \"hide where I am\" stays, and the agents read grouped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/agents.test.ts",
+          "test": "keeps people, the reader itself and an agent waiting for approval"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "all lists every agent on its own row, grouped folds them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/here-now.effect.test.ts",
+          "test": "the head’s ⋯ menu stores the pick with presence.setVisibility and draws it at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/settings-section.effect.test.ts",
+          "test": "is a general section of the plugins group, drawn by the settings island"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/settings-section.effect.test.ts",
+          "test": "reads the choice, and a press stores the new one with presence.setVisibility"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/settings-section.effect.test.ts",
+          "test": "a refused write says so and shows the choice that still holds"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/agents.system.test.ts",
+          "test": "Hidden takes the agents out of the owner’s Here now but keeps the one waiting for his approval in the header, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/agents-desktop-01-hidden.webp",
+          "phone": "plugins/presence/artifacts/agents-phone-01-hidden.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": ["plugins/presence/artifacts/agents-desktop-01-hidden.webp", "plugins/presence/artifacts/agents-phone-01-hidden.webp"],
+          "recordings": []
+        }
+      }
     }
   ]
 }
