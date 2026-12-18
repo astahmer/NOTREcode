@@ -1,7 +1,10 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeMembersPlugin } from '@notrecode/members'
 import { membersAdd, orgsCreate, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
@@ -9,7 +12,7 @@ import { makePresencePlugin, presenceHere, presenceOverview, presenceSetVisibili
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { HereEntry } from '../src/contracts.ts'
 import { Here } from '../src/here.ts'
@@ -36,6 +39,47 @@ const database = Layer.unwrap(
     return SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped(), 'presence.db') })
   }),
 ).pipe(Layer.provideMerge(NodeServices.layer))
+
+/** A runs.list answering the active runs as the runs plugin does; the asked states and limit are recorded. */
+const runsList = defineOperation({
+  id: 'runs.list',
+  kind: 'query',
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.String),
+    states: Schema.optionalKey(Schema.Array(Schema.String)),
+    limit: Schema.optionalKey(Schema.Number),
+  }),
+  output: Schema.Array(
+    Schema.Struct({
+      runId: Schema.String,
+      kind: Schema.String,
+      threadId: Schema.NullOr(Schema.String),
+      state: Schema.String,
+      createdAt: Schema.Number,
+      updatedAt: Schema.Number,
+    }),
+  ),
+})
+const runsAsked: Array<typeof runsList.Input.Type> = []
+const activeRuns = definePlugin({
+  id: 'runs-fixture',
+  version: '1.0.0',
+  operations: [runsList],
+  setup: Effect.succeed([
+    contribute(runsList).impl({
+      name: 'fixture',
+      strength: 'default',
+      run: input =>
+        Effect.sync(() => {
+          runsAsked.push(input)
+          return [
+            { runId: 'r1', kind: 'agent.turn', threadId: null, state: 'waitingApproval', createdAt: 1_000, updatedAt: 4_000 },
+            { runId: 'r-elsewhere', kind: 'agent.turn', threadId: null, state: 'running', createdAt: 1_000, updatedAt: 4_000 },
+          ]
+        }),
+    }),
+  ]),
+})
 
 const linesOf = (here: ReadonlyArray<HereEntry>) => here.map(entry => [entry.participant, entry.kind, entry.name, entry.title, entry.place, entry.follow])
 
@@ -116,6 +160,37 @@ describe('presence.here: who else is where, for the sidebar and the terminal (M1
           ['agent:coder', 'agent', 'coder', 'Release notes', 'working', 'run:r1'],
         ],
         'the section’s entries are the overview’s faces, people first',
+      )
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an agent’s place is its run’s state, read in one runs.list for every face, and a run no lease names is not asked about', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), makePresencePlugin(), activeRuns])
+      yield* kernel.invoke(orgsCreate, { id: 'acme', name: 'Acme' }).pipe(withInvocation(root))
+      for (const participant of ['alice', 'bob', 'agent:coder', 'agent:writer'])
+        yield* kernel.invoke(membersAdd, { org: 'acme', participant, role: 'member' }).pipe(withInvocation(root))
+      const open = yield* kernel.invoke(threadsCreate, { title: 'Release notes' }).pipe(withInvocation(alice))
+      yield* kernel.invoke(presenceWatch, { thread: open.id, runId: 'r1' }).pipe(withInvocation(coder))
+      yield* TestClock.adjust(10)
+      yield* kernel.invoke(presenceWatch, { thread: open.id, runId: 'r-ended' }).pipe(withInvocation(as('agent:writer', 'agent')))
+
+      // A heartbeat asks about its own thread's runs; only what the answer asks is counted.
+      runsAsked.length = 0
+      const here = (yield* kernel.invoke(presenceHere, {}).pipe(withInvocation(bob))).here
+      assert.deepStrictEqual(
+        here.map(entry => [entry.participant, entry.place, entry.follow]),
+        [
+          ['agent:writer', 'working', 'run:r-ended'],
+          ['agent:coder', 'waiting for approval', 'run:r1'],
+        ],
+        'the parked run reads "waiting for approval"; a run no longer active reads "working"; the other active run names nobody',
+      )
+      assert.deepStrictEqual(
+        runsAsked.map(input => [input.threadId ?? null, input.states]),
+        [[null, ['running', 'waitingApproval', 'waiting']]],
+        'one runs.list for the whole answer, never one per face',
       )
     }).pipe(Effect.provide(database)),
   )
