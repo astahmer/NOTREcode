@@ -13,6 +13,7 @@ import {
   shownPanelKindsAttribute,
   viewIdAttribute,
   viewProjectsAttribute,
+  ViewProjectsOnPage,
 } from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -457,6 +458,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
   const overlays = { palette: false, sidebar: false, replay: false, following: false }
+  /** The `page.layout.reload` answers this page has shown, so each moves the held view projects once. */
+  let reloadsShown = 0
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
@@ -470,6 +473,12 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     // opens in, which has no thread to read its project from. The project-scope plugin reads both; nothing else does.
     // With no project column drawn (its plugin off, its item hidden) or the layout keeping scope off, no view follows a
     // scoped project: the shell clears what the column last wrote, so each view shows its own picker again (VP4, VP7).
+    // A view switch's projects are held until the layout it reloaded shows (`data-view-projects-next`): they move onto the
+    // page in this same pass, so the projects column never draws the next view's projects in the last view's layout.
+    if (model.layoutReloads !== reloadsShown) {
+      reloadsShown = model.layoutReloads
+      ViewProjectsOnPage.promote(document.documentElement)
+    }
     if (Regions.scopesProject(options.registry, model)) document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
     else {
       document.documentElement.removeAttribute(layoutProjectScopeAttribute)
@@ -480,6 +489,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     if (!Regions.fills(options.registry, model, ShellRegions.viewBar)) {
       document.documentElement.removeAttribute(viewProjectsAttribute)
       document.documentElement.removeAttribute(viewIdAttribute)
+      ViewProjectsOnPage.dropNext(document.documentElement)
     }
     const draft =
       ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined

@@ -18,6 +18,8 @@ import {
 } from '@notrecode/web-plugin/page-focus'
 import { css } from '@notrecode/design/css'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { Menu, MenuEvents } from '@effect/ui-kit'
+import { ProjectPicker, ProjectPickerEvents } from '@notrecode/threads/project-picker'
 import { Effect } from 'effect'
 import { projectScopeBuiltin } from '../src/builtin.ts'
 import { projectScopePlugin } from '../src/index.ts'
@@ -167,10 +169,10 @@ describe('the project bubbles', () => {
     Effect.gen(function* () {
       const s = yield* mounted({ layout: false })
       s.resolve(WriteScope, Component.noop)
-      s.subscription('layout-scope', ProjectBubblesMessage.LayoutScope({ on: true }))
+      s.subscription('shown-layout', ProjectBubblesMessage.ShownLayout({ on: true, view: null, projects: null }))
       s.expectHas(WriteScope.make({ project: '', tab: null })).resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toExist()
-      s.subscription('layout-scope', ProjectBubblesMessage.LayoutScope({ on: false }))
+      s.subscription('shown-layout', ProjectBubblesMessage.ShownLayout({ on: false, view: null, projects: null }))
       s.expectHas(WriteScope.make({ project: null, tab: null })).resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toBeAbsent()
     }),
@@ -273,11 +275,11 @@ describe('the project bubbles', () => {
       s.resolve(WriteScope, Component.noop)
       assert.deepStrictEqual(drawnBubbles(s), ['', web.path, app.path], 'All, then the view’s projects in its order')
 
-      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ view: 'work', projects: [lib.path] }))
+      s.subscription('shown-layout', ProjectBubblesMessage.ShownLayout({ on: true, view: 'work', projects: [lib.path] }))
       assert.deepStrictEqual(drawnBubbles(s), ['', lib.path])
 
       // Views off (or a view with no projects): the attribute goes and every project shows again.
-      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ view: null, projects: null }))
+      s.subscription('shown-layout', ProjectBubblesMessage.ShownLayout({ on: true, view: null, projects: null }))
       assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path, web.path])
     }),
   )
@@ -370,6 +372,86 @@ describe('the project bubbles', () => {
       s.resolve(WriteScope, Component.noop)
       const atoms = (s.current.get(Locator.attr('data-project-scope', 'rail')).attrs?.['class'] ?? '').split(' ')
       assert.include(atoms, css.class({ gap: 1 }))
+    }),
+  )
+
+  /** Mounted while the view `work` names `projects` (the views plugin's bar writes them), with every known project read. */
+  const inView = (projects: ReadonlyArray<string>, options: { readonly compact?: boolean; readonly draft?: string } = {}) =>
+    Effect.gen(function* () {
+      page({ layout: true, ...(options.draft === undefined ? {} : { draft: options.draft }) })
+      root().setAttribute(viewIdAttribute, 'work')
+      root().setAttribute(viewProjectsAttribute, JSON.stringify(projects))
+      const s = yield* HtmlScene.make(ProjectBubblesNoDeps, {})
+      s.subscription('placement', ProjectBubblesMessage.Configured({ compact: options.compact ?? true }))
+      s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib, web] }))
+      s.resolve(WriteScope, Component.noop)
+
+      return s
+    })
+
+  const addButton = Locator.attr('data-project-add')
+
+  // Owner, 2026-12-18: a `+` at the end of the bubbles adds a project to the view, as Discord's Add a Server ends its column.
+  it.effect('a + ends the column while a view names the projects: its pick joins the view, last, through page.views.projects', () =>
+    Effect.gen(function* () {
+      const s = yield* inView([web.path, app.path])
+      s.expect(addButton).toHaveAttribute('data-project-add', 'rail')
+      s.childEmit(ProjectPicker, 'project-add', ProjectPickerEvents.Added({ path: lib.path })).emitted(
+        IslandEvents.RunCommand({ command: 'views.projects', input: { id: 'work', projects: [web.path, app.path, lib.path] } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', web.path, app.path, lib.path], 'drawn last at once')
+      // A folder just added to the known projects has a name only once they are read again.
+      s.expectHas(LoadProjects.make())
+      // One the view already names changes nothing.
+      s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib, web] }))
+      s.childEmit(ProjectPicker, 'project-add', ProjectPickerEvents.Added({ path: app.path })).check(current => assert.lengthOf(current.emitted, 0))
+    }),
+  )
+
+  it.effect('the drawer’s row ends with the same +', () =>
+    Effect.gen(function* () {
+      const s = yield* inView([app.path], { compact: false })
+      s.expect(addButton).toHaveAttribute('data-project-add', 'row')
+    }),
+  )
+
+  it.effect('with no view naming the projects (every project shows) there is no +, and a bubble has no menu', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      s.expect(addButton).toBeAbsent()
+      assert.isUndefined(s.current.get(bubble(app.path)).attrs?.['aria-haspopup'])
+      assert.throws(() => s.fire(bubble(app.path), 'contextmenu'), undefined, undefined, 'no menu to open')
+    }),
+  )
+
+  // A right click (or the context-menu key, or a long press) on a bubble: Remove from view. The project and its threads stay.
+  it.effect('a bubble’s menu removes its project from the view through page.views.projects; All has none', () =>
+    Effect.gen(function* () {
+      const s = yield* inView([web.path, app.path, lib.path])
+      s.fire(bubble(app.path), 'contextmenu')
+      s.expect(bubble(app.path)).toHaveAttribute('aria-expanded', 'true')
+      s.expect(Locator.attr('data-project-action')).toHaveText('Remove from view')
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'project-scope:remove-from-view' })).emitted(
+        IslandEvents.RunCommand({ command: 'views.projects', input: { id: 'work', projects: [web.path, lib.path] } }),
+      )
+      assert.deepStrictEqual(drawnBubbles(s), ['', web.path, lib.path])
+      s.expect(bubble(web.path)).toHaveAttribute('aria-expanded', 'false')
+      // All is no project of the view: it opens no menu.
+      assert.throws(() => s.fire(bubble(''), 'contextmenu'))
+    }),
+  )
+
+  it.effect('removing the project the side views follow brings them back to All', () =>
+    Effect.gen(function* () {
+      const s = yield* inView([app.path, lib.path], { draft: app.path })
+      s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
+      s.fire(bubble(app.path), 'contextmenu')
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'project-scope:remove-from-view' })).emitted(
+        IslandEvents.RunCommand({ command: 'views.projects', input: { id: 'work', projects: [lib.path] } }),
+      )
+      s.expectHas(WriteScope.make({ project: '', tab: app.path })).resolve(WriteScope, Component.noop)
+      s.expect(bubble('')).toHaveAttribute('data-lit', 'true')
     }),
   )
 })

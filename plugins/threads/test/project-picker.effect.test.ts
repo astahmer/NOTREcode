@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { AddProject, BrowseFolders, LoadProjects, PickerMessage, ProjectPickerEvents, ProjectPickerNoDeps } from '../src/ui/project-picker.ts'
 
@@ -45,6 +46,28 @@ describe('the folder picker', () => {
         ProjectPickerEvents.Added({ path: `${home}/dev/acme-app` }),
       )
       assert.isFalse(s.model.open)
+    }),
+  )
+
+  // The project bubbles' `+` (views-and-projects): the picker adds to a view, so the projects that view already names are
+  // left out, and its trigger says what it adds to.
+  it.effect('Add mode leaves out the projects it is told to, and names its trigger as asked', () =>
+    Effect.gen(function* () {
+      const known = (name: string) => ({ path: `${home}/dev/${name}`, name, addedAt: 1, lastUsedAt: 1, threads: 0, position: null })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, {
+        id: 'view-add',
+        mode: 'add',
+        project: '',
+        threadId: '',
+        addLabel: 'Add a project to this view',
+        exclude: [`${home}/dev/app`],
+      })
+      s.expect(Locator.attr('aria-label', 'Add a project to this view')).toExist()
+      s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
+      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known('app'), known('lib')], server: '', home }))
+      s.expect(Locator.attr('data-folder-option', `pick:${home}/dev/lib`)).toExist()
+      s.expect(Locator.attr('data-folder-option', `pick:${home}/dev/app`)).toBeAbsent()
+      s.expect(Locator.attr('data-folder-option', `open:${home}`)).toHaveText('Browse folders…~')
     }),
   )
 

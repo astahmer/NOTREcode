@@ -42,6 +42,63 @@ export const viewProjectsAttribute = 'data-view-projects'
 export const viewIdAttribute = 'data-view-id'
 
 /**
+ * The active view's projects the page names next, held until the layout that view shows replaces the one on screen: a
+ * view switch reloads the layout (`page.layout.reload`), and the bubbles must not redraw with the next view's projects
+ * while the old layout still shows them (owner, 2026-12-18). Present while a switch waits: the JSON array
+ * `data-view-projects` takes then, `''` when the next view names none. The views plugin's bar writes it; the shell moves it
+ * onto `data-view-projects` (`ViewProjectsOnPage.promote`) in the same pass that writes the reloaded layout's
+ * `data-layout-project-scope`, so a reader sees both change together.
+ */
+export const nextViewProjectsAttribute = 'data-view-projects-next'
+
+/** The id of the view `data-view-projects-next` names, written and moved with it. */
+export const nextViewIdAttribute = 'data-view-id-next'
+
+/** Names a view's projects on `root` (`undefined` or none removes them and the view's id), the id first. */
+const writeOn = (root: Element, projects: string | undefined, view: string | null): void => {
+  if (projects === undefined) {
+    root.removeAttribute(viewProjectsAttribute)
+    root.removeAttribute(viewIdAttribute)
+    return
+  }
+  if (view === null) root.removeAttribute(viewIdAttribute)
+  else root.setAttribute(viewIdAttribute, view)
+  root.setAttribute(viewProjectsAttribute, projects)
+}
+
+/**
+ * The active view's projects on the page, as plain DOM writes the views plugin's bar (`pageScope.setViewProjects`) and
+ * the shell both make: neither knows the other.
+ */
+export class ViewProjectsOnPage {
+  /**
+   * Names the active view's projects on `root` (`undefined` or none removes them and the view's id). The id goes first,
+   * so a reader woken by the projects finds the view they belong to.
+   */
+  static write(root: Element, projects: ReadonlyArray<string> | undefined, view: string | undefined): void {
+    writeOn(root, projects === undefined || projects.length === 0 ? undefined : JSON.stringify(projects), view ?? null)
+  }
+
+  /** Drops the projects a view switch held for its layout (`data-view-projects-next`). */
+  static dropNext(root: Element): void {
+    root.removeAttribute(nextViewProjectsAttribute)
+    root.removeAttribute(nextViewIdAttribute)
+  }
+
+  /**
+   * The layout a view switch reloaded is on screen: the projects held for it become the page's (`data-view-projects`).
+   * The shell calls it in the pass that writes that layout's attributes; with none held it changes nothing.
+   */
+  static promote(root: Element): void {
+    const next = root.getAttribute(nextViewProjectsAttribute)
+    if (next === null) return
+    const view = root.getAttribute(nextViewIdAttribute)
+    ViewProjectsOnPage.dropNext(root)
+    writeOn(root, next === '' ? undefined : next, view)
+  }
+}
+
+/**
  * The panel kinds the page shows now, space-separated: the focused tab's and each side dock's shown view (not folded).
  * The shell writes it beside the focused thread; the project-scope plugin's apps read it to mark the app whose view is
  * shown (VP8), as the rail marks its own.

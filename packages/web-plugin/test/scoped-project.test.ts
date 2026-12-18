@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Stream } from 'effect'
-import { scopedProjectAttribute, viewProjectsAttribute } from '../src/page-focus.ts'
+import { nextViewProjectsAttribute, scopedProjectAttribute, ViewProjectsOnPage, viewProjectsAttribute } from '../src/page-focus.ts'
 import { pageScope, ScopedProject, scopedProject } from '../src/scoped-project.ts'
 
 /**
@@ -63,6 +63,39 @@ describe('the active view’s projects on the page', () => {
     // A value nobody can read is none named: every project shows.
     document.documentElement.setAttribute(viewProjectsAttribute, 'not json')
     assert.isUndefined(pageScope.viewProjects())
+    pageScope.setViewProjects(undefined)
+  })
+
+  // Owner, 2026-12-18: a view switch reloads the layout, and the projects column must not redraw with the next view's
+  // projects over the last view's layout. Held with the layout, they reach the page when the shell promotes them.
+  it('held with the layout, the next view’s projects reach the page only when promoted; already named, nothing is held', () => {
+    const root = document.documentElement
+    pageScope.setViewProjects(['/a', '/b'], 'pixl')
+    pageScope.setViewProjects(['/c'], 'perso', true)
+    assert.deepStrictEqual(pageScope.viewProjects(), ['/a', '/b'], 'the page still names the view on screen')
+    assert.strictEqual(pageScope.viewId(), 'pixl')
+    ViewProjectsOnPage.promote(root)
+    assert.deepStrictEqual(pageScope.viewProjects(), ['/c'])
+    assert.strictEqual(pageScope.viewId(), 'perso')
+    assert.isFalse(root.hasAttribute(nextViewProjectsAttribute), 'promoted once')
+
+    // A view naming none, held: promoted, the page names none.
+    pageScope.setViewProjects(undefined, undefined, true)
+    assert.deepStrictEqual(pageScope.viewProjects(), ['/c'])
+    ViewProjectsOnPage.promote(root)
+    assert.isUndefined(pageScope.viewProjects())
+    assert.isUndefined(pageScope.viewId())
+
+    // The page already names them (the switch's watch frame came after the layout): nothing is held.
+    pageScope.setViewProjects(['/c'], 'perso')
+    pageScope.setViewProjects(['/c'], 'perso', true)
+    assert.isFalse(root.hasAttribute(nextViewProjectsAttribute))
+    // A write that is not held drops any held one.
+    pageScope.setViewProjects(['/d'], 'other', true)
+    pageScope.setViewProjects(['/c', '/e'], 'perso')
+    assert.isFalse(root.hasAttribute(nextViewProjectsAttribute))
+    ViewProjectsOnPage.promote(root)
+    assert.deepStrictEqual(pageScope.viewProjects(), ['/c', '/e'], 'nothing held: promoting changes nothing')
     pageScope.setViewProjects(undefined)
   })
 })

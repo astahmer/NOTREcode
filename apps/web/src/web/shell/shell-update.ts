@@ -148,11 +148,11 @@ class ReloadLayout extends Command.Service<ReloadLayout>()('ReloadLayout', {
               ? LayoutMessage.ResetLayout()
               : LayoutMessage.AppliedDocument(document.preset === undefined ? { document } : { document, preset: document.preset })
 
-          return ShellMessage.GotPanelsMessage({ message })
+          return ShellMessage.LayoutReloaded({ message })
         }).pipe(
           Effect.catch(error =>
             Effect.succeed(
-              ShellMessage.GotPanelsMessage({
+              ShellMessage.LayoutReloaded({
                 message: LayoutMessage.SaveFailed({ message: `The layout was not switched: ${describeError(error)}. Nothing moved; try again.` }),
               }),
             ),
@@ -867,6 +867,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           ReloadLayout.make({ leave: unsaved ? layout.helpers.deviceDocument(panels) : null, operation: message.operation, input: message.input }),
         ])
       },
+      LayoutReloaded: (message): ShellStep => {
+        const applied = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
+        return step({ ...applied.model, layoutReloads: model.layoutReloads + 1 }, applied.commands)
+      },
       SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
       OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
       DismissedUpdate: (): ShellStep => step({ ...model, updateReady: false }),
@@ -1474,6 +1478,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       updateReady: false,
       restarted: false,
       railUndo: null,
+      layoutReloads: 0,
       follow: null,
       webmcpRequested: false,
       webmcpAuto: 'unchecked',

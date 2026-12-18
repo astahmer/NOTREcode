@@ -102,6 +102,11 @@ export const ShellModel = Schema.Struct({
    */
   railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String, last: Schema.NullOr(Schema.Literals(['left', 'right'])) })),
   /**
+   * How many `page.layout.reload` answers this page applied (a failed one too): the pass that applies one moves the view
+   * projects a switch held for it onto the page (`ViewProjectsOnPage.promote`), beside that layout's own attributes.
+   */
+  layoutReloads: Schema.Int,
+  /**
    * Who the focused thread panel follows (M2, owner round 40), with the colour of their avatar the frame wears (`null`
    * until a profile names one). Any own input ends it. Transient: never in the URL.
    * `folded`: the tag is tucked into the status bar's chip; the page still follows.
@@ -428,6 +433,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
    * (a view switch), then show the layout it leads to. The shell knows no view: it only reloads around the call.
    */
   ReloadedLayout: { operation: Schema.NullOr(Schema.String), input: Schema.Record(Schema.String, Schema.Json) },
+  /** The layout `page.layout.reload` read (or why it could not), applied as the layout's own message. */
+  LayoutReloaded: { message: LayoutMessage },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */
   RanTabMenu: { panel: Schema.String, command: PaletteCommand },
   ToggledTabSubmenu: { submenu: Schema.String },

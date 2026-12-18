@@ -257,7 +257,7 @@ describe('the view bar', () => {
       s.expect(bar).toBeAbsent()
       s.subscription('placement', ViewBarMessage.Configured({ placement: 'bar' }))
       s.expect(bar).toExist()
-      s.expectHas(WriteViewProjects.make({ shown: null })).resolve(WriteViewProjects, Component.noop)
+      s.expectHas(WriteViewProjects.make({ shown: null, withLayout: false })).resolve(WriteViewProjects, Component.noop)
     }),
   )
 })
@@ -308,18 +308,25 @@ describe('the active view’s projects on the page', () => {
     Effect.gen(function* () {
       const s = yield* mounted()
       s.subscription('views', watched(withClient('client'), 1))
-      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] } }))
+      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] }, withLayout: false }))
+      // A switch made elsewhere reloads the layout: the next view's projects come with it.
       s.subscription('views', watched(withClient('main'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
-      s.expectHas(WriteViewProjects.make({ shown: null }))
+      s.expectHas(WriteViewProjects.make({ shown: null, withLayout: true }))
     }),
   )
 
-  it.effect('a press names the pressed view’s projects at once', () =>
+  // Owner, 2026-12-18: from a view whose layout scopes the project to one that does not, the bubbles redrew with the next
+  // view's projects over the old layout, then vanished with it. A press names them with the layout it reloads, never
+  // over the layout still shown; the shell swaps them in with that layout (`ViewProjectsOnPage.promote`).
+  it.effect('a press names the pressed view’s projects with the layout it reloads, not over the one still shown', () =>
     Effect.gen(function* () {
       const s = yield* mounted()
       s.subscription('views', watched(withClient('main'), 1))
       s.click(tab('client')).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: { operation: 'views.switch', input: { id: 'client' } } }))
-      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] } }))
+      s.expectExact(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] }, withLayout: true }))
+      // The watch frame of that switch, before or after the reload applied: still with the layout.
+      s.subscription('views', watched(withClient('client'), 2)).check(nothingEmitted)
+      s.expectExact(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] }, withLayout: true }))
     }),
   )
 
@@ -327,11 +334,11 @@ describe('the active view’s projects on the page', () => {
     Effect.gen(function* () {
       const s = yield* mounted()
       s.subscription('views', watched({ ...withClient('client'), enabled: false }, 1))
-      s.expectHas(WriteViewProjects.make({ shown: null }))
+      s.expectHas(WriteViewProjects.make({ shown: null, withLayout: false }))
       s.subscription('views', watched(withClient('client'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
-      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] } }))
+      s.expectHas(WriteViewProjects.make({ shown: { id: 'client', projects: ['/home/me/api-backend', '/home/me/mobile-app'] }, withLayout: true }))
       s.subscription('views', ViewBarMessage.Unavailable())
-      s.expectHas(WriteViewProjects.make({ shown: null }))
+      s.expectHas(WriteViewProjects.make({ shown: null, withLayout: false }))
     }),
   )
 

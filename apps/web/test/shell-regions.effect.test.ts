@@ -9,6 +9,8 @@ import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
 import { projectApps, projectBubbles, projectChip } from '@notrecode/project-scope/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { layoutProjectScopeAttribute, nextViewProjectsAttribute, viewIdAttribute, viewProjectsAttribute } from '@notrecode/web-plugin/page-focus'
+import { pageScope } from '@notrecode/web-plugin/scoped-project'
 import { Effect, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
@@ -261,6 +263,50 @@ describe('the shell’s regions as slots', () => {
       for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
       yield* until(root, () => !root.hasAttribute('data-scoped-project'))
       assert.notProperty(on.model().panels.layout, 'projectScope', 'off is absent, as a layout that never had it')
+    }).pipe(Effect.scoped),
+  )
+
+  // Owner, 2026-12-18: switching from a view whose layout scopes the project to one whose layout does not, the bubbles
+  // redrew with the next view's projects over the old layout, then vanished with it. The view bar holds the next view's
+  // projects (`data-view-projects-next`) and the shell names them in the pass that writes the reloaded layout's scope.
+  it.effect('a view switch’s projects reach the page in the same pass as the layout it reloads, never before', () =>
+    Effect.gen(function* () {
+      const root = document.documentElement
+      const registry = shellRegistry()
+      registry.registerSlotItem({ slot: 'shell.view-bar', id: 'views.bar', plugin: 'views', body: () => Promise.resolve(demoBody('Views')) })
+      registry.registerSlotItem({
+        slot: 'shell.rail-projects',
+        id: projectBubbles.id,
+        plugin: projectBubbles.plugin,
+        body: () => Promise.resolve(demoBody('Bubbles')),
+      })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      page.root.send(ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['threads', 'views', 'project-scope'] }))
+      yield* until(page.element, () => page.element.querySelector('[data-rail-foot]') !== null)
+      for (const message of commandMessages('layout.projectscope', page.model(), { on: true })) page.root.send(message)
+      yield* until(root, () => root.hasAttribute(layoutProjectScopeAttribute))
+      // The view on screen (Pixl) names its projects; the bar held the next one's (Perso) for the layout it reloads.
+      pageScope.setViewProjects(['/pixl/a', '/pixl/b'], 'pixl')
+      pageScope.setViewProjects(['/perso/c'], 'perso', true)
+
+      /** The page's scope and view projects as each reader would see them, once per batch of changes. */
+      const seen: Array<{ readonly scope: boolean; readonly projects: string | null }> = []
+      const observer = new MutationObserver(() =>
+        seen.push({ scope: root.hasAttribute(layoutProjectScopeAttribute), projects: root.getAttribute(viewProjectsAttribute) }),
+      )
+      observer.observe(root, { attributes: true, attributeFilter: [layoutProjectScopeAttribute, viewProjectsAttribute] })
+      yield* Effect.addFinalizer(() => Effect.sync(() => observer.disconnect()))
+
+      // The store holds no layout here: the reload shows the default one, which keeps scope off, as Perso's does.
+      for (const message of commandMessages('layout.reload', page.model(), {})) page.root.send(message)
+      yield* until(root, () => !root.hasAttribute(layoutProjectScopeAttribute))
+      assert.strictEqual(root.getAttribute(viewProjectsAttribute), JSON.stringify(['/perso/c']), 'Perso’s projects came with its layout')
+      assert.strictEqual(root.getAttribute(viewIdAttribute), 'perso')
+      assert.isFalse(root.hasAttribute(nextViewProjectsAttribute), 'and nothing stays held')
+      yield* Effect.yieldNow
+      assert.notDeepInclude(seen, { scope: true, projects: JSON.stringify(['/perso/c']) }, 'never Perso’s projects in Pixl’s scoped layout')
+      pageScope.setViewProjects(undefined)
     }).pipe(Effect.scoped),
   )
 

@@ -3,11 +3,14 @@ import {
   focusedDraftProjectAttribute,
   focusedThreadAttribute,
   layoutProjectScopeAttribute,
+  nextViewIdAttribute,
+  nextViewProjectsAttribute,
   scopedProjectAttribute,
   scopedTabProjectAttribute,
   shownPanelKindsAttribute,
   viewIdAttribute,
   viewProjectsAttribute,
+  ViewProjectsOnPage,
 } from './page-focus.ts'
 
 const page = () => (typeof globalThis.document === 'undefined' ? undefined : globalThis.document.documentElement)
@@ -112,28 +115,37 @@ const viewId = (): string | undefined =>
 
 /**
  * Writes the active view's projects and its id (`view`): `undefined` or none removes both. Only the views plugin's bar
- * writes them. The id goes first, so a reader woken by the projects finds the view they belong to.
+ * writes them. `withLayout`: they belong to the layout a view switch is reloading, so they are held
+ * (`data-view-projects-next`) and the shell names them with that layout, in the same pass; already named, nothing is held.
  */
-const setViewProjects = (projects: ReadonlyArray<string> | undefined, view?: string): void => {
+const setViewProjects = (projects: ReadonlyArray<string> | undefined, view?: string, withLayout = false): void => {
   const root = page()
   if (root === undefined) return
-  if (projects === undefined || projects.length === 0) {
-    root.removeAttribute(viewProjectsAttribute)
-    root.removeAttribute(viewIdAttribute)
+  if (!withLayout) {
+    ViewProjectsOnPage.dropNext(root)
+    ViewProjectsOnPage.write(root, projects, view)
     return
   }
-  if (view === undefined) root.removeAttribute(viewIdAttribute)
-  else root.setAttribute(viewIdAttribute, view)
-  root.setAttribute(viewProjectsAttribute, JSON.stringify(projects))
+  const none = projects === undefined || projects.length === 0
+  const named = viewProjects()
+  const same = none ? named === undefined : named !== undefined && viewId() === view && named.join('\n') === projects.join('\n')
+  if (same) return ViewProjectsOnPage.dropNext(root)
+  if (view === undefined || none) root.removeAttribute(nextViewIdAttribute)
+  else root.setAttribute(nextViewIdAttribute, view)
+  root.setAttribute(nextViewProjectsAttribute, none ? '' : JSON.stringify(projects))
 }
 
-/** The view the page names projects for: its id (`undefined`: not named) and its projects. */
-interface ShownView {
+/**
+ * What the layout shown asks of the projects column: whether it turns project scope on, and the view whose projects the
+ * page names (`undefined`: not named) with those projects.
+ */
+interface ShownLayout {
+  readonly on: boolean
   readonly view: string | undefined
   readonly projects: ReadonlyArray<string> | undefined
 }
 
-const shownView = (): ShownView => ({ view: viewId(), projects: viewProjects() })
+const shownLayout = (): ShownLayout => ({ on: layoutOn(), view: viewId(), projects: viewProjects() })
 
 /**
  * What the project-scope plugin reads to drive the scoped project (VP4, VP9): whether the layout shown turns scope on,
@@ -141,7 +153,6 @@ const shownView = (): ShownView => ({ view: viewId(), projects: viewProjects() }
  */
 export const pageScope = {
   layoutOn,
-  layoutChanges: watched([layoutProjectScopeAttribute], layoutOn, String).pipe(Stream.drop(1)),
   focusedTab,
   focusChanges: watched([focusedThreadAttribute, focusedDraftProjectAttribute], focusedTab, tab => `${tab.thread}\n${tab.draft}`).pipe(Stream.drop(1)),
   /** The active tab's project the bubbles last wrote (`undefined`: none): a remounted bubbles island keeps its ring. */
@@ -157,8 +168,12 @@ export const pageScope = {
   viewProjectsChanges: watched([viewProjectsAttribute], viewProjects, projects => (projects === undefined ? '\u0000' : projects.join('\n'))).pipe(
     Stream.drop(1),
   ),
-  /** Each later change of the view's id or projects, which reorders them; a mount reads the value now with `viewId`. */
-  shownViewChanges: watched([viewProjectsAttribute, viewIdAttribute], shownView, shown =>
-    shown.projects === undefined ? '\u0000' : `${shown.view ?? ''}\u0000${shown.projects.join('\n')}`,
+  /**
+   * Each later change of the layout's scope or of the view's id or projects, as one value: a view switch changes them in
+   * one pass of the shell (`ViewProjectsOnPage.promote`), and a reader sees them together, never the next view's projects in the
+   * last view's layout. A mount reads the value now with `layoutOn`, `viewId` and `viewProjects`.
+   */
+  shownLayoutChanges: watched([layoutProjectScopeAttribute, viewProjectsAttribute, viewIdAttribute], shownLayout, shown =>
+    [String(shown.on), shown.projects === undefined ? '\u0000' : `${shown.view ?? ''}\u0000${shown.projects.join('\n')}`].join('\u0001'),
   ).pipe(Stream.drop(1)),
 }

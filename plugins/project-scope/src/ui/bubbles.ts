@@ -4,6 +4,9 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu } from '@notrecode/web-plugin/menu'
+import { ProjectPicker } from '@notrecode/threads/project-picker'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { Effect, Schema, Stream } from 'effect'
@@ -33,6 +36,12 @@ import { KnownProject, ScopeParts } from './parts.ts'
  * Alt with an arrow along the column (across the phone's row) moves the focused bubble one place. Each is a page command:
  * while the page names the view's projects, their order is the view's (`page.views.projects`, the views plugin's command,
  * named by id, never imported); else the rail's own order (`page.projectscope.move`).
+ *
+ * While the page names the view's projects, a `+` ends the column (the drawer's row too): the threads plugin's folder
+ * picker (Add project) lists the known projects the view does not name yet and browses for a folder, and the pick joins
+ * the view, last. A bubble's context menu (a right click, the context-menu key, a long press) offers Remove from view:
+ * the view drops it, and the project and its threads stay. Both are `page.views.projects` with the new list. With no
+ * view naming projects every project shows, and there is neither.
  */
 
 const decodeThread = Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, project: Schema.NullOr(Schema.String) }))
@@ -41,12 +50,13 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   /** Where the island sits: the rail (`compact`) or the phone's drawer. */
   Configured: { compact: Schema.Boolean },
   LoadedProjects: { projects: Schema.Array(KnownProject) },
-  /** The active view (`null`: none named) and its projects as the page names them (`null`: none named, every project shows). */
-  ViewProjects: { view: Schema.NullOr(Schema.String), projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** `projects.list` failed: the column keeps All, and its tip says why. */
   ProjectsFailed: { message: Schema.String },
-  /** The layout shown turned project scope on or off. */
-  LayoutScope: { on: Schema.Boolean },
+  /**
+   * The layout shown turned project scope on or off, or the page named other view projects: one message for both, since a
+   * view switch changes them together (the active view, `null` none named, and its projects, `null` every project shows).
+   */
+  ShownLayout: { on: Schema.Boolean, view: Schema.NullOr(Schema.String), projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** Another tab took the focus: its thread (`''` none) and, for a new-thread tab, its folder. */
   Focused: { thread: Schema.String, draft: Schema.String },
   /** `threads.get` named a thread's project (`null`: the thread has none). */
@@ -65,7 +75,17 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   Dropped: { moved: Schema.String, onto: Schema.String, after: Schema.Boolean },
   /** Alt with an arrow on a focused bubble: it moves `by` places (−1 up or left, 1 down or right). */
   Nudged: { path: Schema.String, by: Schema.Int },
+  /** The `+`'s picker added `path` (a known project or a folder just added to them): it joins the view, last. */
+  AddedToView: { path: Schema.String },
+  /** A bubble's context menu opened (`''`: it closed). */
+  OpenedMenu: { path: Schema.String },
+  ClosedMenu: {},
+  /** Remove from view, on the bubble whose menu is open: the view drops the project; the project and its threads stay. */
+  RemovedFromView: { path: Schema.String },
 })
+
+/** A bubble's menu entry: the view drops the project (never the project or its threads). */
+const removeValue = 'project-scope:remove-from-view'
 
 /** The drag's data type: a bubble carries its project's path, and only the project bubbles take it. */
 export const projectDrag = 'application/x-notrecode-project'
@@ -142,6 +162,8 @@ const ProjectBubblesModel = Schema.Struct({
   known: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   /** Where a dragged bubble would land: the bubble under it and which side the insertion line takes. */
   dropAt: Schema.NullOr(Schema.Struct({ path: Schema.String, after: Schema.Boolean })),
+  /** The bubble whose context menu is open; `''` none. */
+  menuFor: Schema.String,
 })
 type ProjectBubblesModel = typeof ProjectBubblesModel.Type
 
@@ -217,6 +239,9 @@ const styles = {
   railBubble: css.class({ width: '30px', height: '30px' }),
   rowBubble: css.class({ width: '44px', height: '44px' }),
   all: css.class({ backgroundColor: 'bg-hover', color: 'fg-muted', _hover: { color: 'fg' } }),
+  // The `+` that adds a project to the view: a quiet plate the bubbles' size, its glyph in the muted ink (Discord's Add a
+  // Server at the column's end).
+  add: css.class({ backgroundColor: 'transparent', color: 'fg-muted', _hover: { backgroundColor: 'bg-hover', color: 'fg' } }),
   allLit: css.class({ backgroundColor: 'fg', color: 'bg' }),
   // Discord's pill: a 3 px bar on the rail's edge beside the lit bubble.
   railPill: css.class({
@@ -247,6 +272,10 @@ const ProjectBubblesDef = Html.component({ name: 'ProjectBubbles', model: Projec
 
 type Step = Component.Step<ProjectBubblesModel, typeof ProjectBubblesMessage.Type, IslandEvents, any, any>
 
+/** The view `view` names `projects` now: drawn at once and kept through the views plugin's page command, named by id. */
+const withViewProjects = (step: Step, view: string, projects: ReadonlyArray<string>): Step =>
+  step.evolve({ viewProjects: projects }).emit(IslandEvents.RunCommand({ command: 'views.projects', input: { id: view, projects: [...projects] } }))
+
 /**
  * `moved` before or after `onto`, drawn there at once and kept through a page command: the view's order while the page
  * names the view's projects (`page.views.projects`), else the rail's (`page.projectscope.move`, whose `before` is the project
@@ -257,9 +286,7 @@ const reorder = (step: Step, moved: string, onto: string, after: boolean): Step 
   if (model.viewProjects !== null) {
     const next = placed(model.viewProjects, moved, onto, after)
     if (next === undefined || model.view === null) return step.evolve({ dropAt: null })
-    return step
-      .evolve({ dropAt: null, viewProjects: next })
-      .emit(IslandEvents.RunCommand({ command: 'views.projects', input: { id: model.view, projects: next } }))
+    return withViewProjects(step.evolve({ dropAt: null }), model.view, next)
   }
   const next = placed(
     model.projects.map(project => project.path),
@@ -301,6 +328,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       pending: focus.thread,
       known: {},
       dropAt: null,
+      menuFor: '',
     }
     const started = $.set(model).run(LoadProjects.make(), written(model))
     return focus.thread === '' ? started : started.run(ResolveThread.make({ threadId: focus.thread }))
@@ -308,11 +336,10 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     LoadedProjects: ($, { projects }) => $.evolve({ projects, problem: '' }),
-    ViewProjects: ($, { view, projects }) => $.evolve({ view, viewProjects: projects }),
     ProjectsFailed: ($, { message }) => $.evolve({ problem: message }),
-    LayoutScope: ($, { on }) => {
-      const next = $.evolve({ layoutOn: on })
-      return next.run(written(next.model))
+    ShownLayout: ($, { on, view, projects }) => {
+      const next = $.evolve({ view, viewProjects: projects, layoutOn: on })
+      return on === $.model.layoutOn ? next : next.run(written(next.model))
     },
     Focused: ($, { thread, draft }) => {
       if (thread === '') return align($, draft === '' ? null : draft)
@@ -332,7 +359,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       return next.run(written(next.model))
     },
     // Another part wrote the scope (the other placement's bubbles): follow it without writing it again. The shell clearing it (`null`)
-    // is the layout turning scope off, which `LayoutScope` handles.
+    // is the layout turning scope off, which `ShownLayout` handles.
     ScopeChanged: ($, { project }) => (project === null || !$.model.layoutOn || project === $.model.scoped ? $.evolve({}) : $.evolve({ scoped: project })),
     DraggedOver: ($, { path, after }) => $.evolve({ dropAt: { path, after } }),
     DragLeft: ($, { path }) => ($.model.dropAt?.path === path ? $.evolve({ dropAt: null }) : $.evolve({})),
@@ -343,6 +370,27 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       const onto = shown[shown.indexOf(path) + by]
       return onto === undefined || shown.indexOf(path) === -1 ? $.evolve({}) : reorder($, path, onto, by > 0)
     },
+    AddedToView: ($, { path }) => {
+      const { view, viewProjects } = $.model
+      if (view === null || viewProjects === null || viewProjects.includes(path)) return $.evolve({})
+      return withViewProjects($, view, [...viewProjects, path]).run(LoadProjects.make())
+    },
+    OpenedMenu: ($, { path }) => ($.model.viewProjects?.includes(path) === true ? $.evolve({ menuFor: path }) : $.evolve({ menuFor: '' })),
+    ClosedMenu: $ => $.evolve({ menuFor: '' }),
+    RemovedFromView: ($, { path }) => {
+      const { view, viewProjects } = $.model
+      const closed = $.evolve({ menuFor: '' })
+      if (view === null || viewProjects === null || !viewProjects.includes(path)) return closed
+      const next = withViewProjects(
+        closed,
+        view,
+        viewProjects.filter(each => each !== path),
+      )
+      // The side views followed the project the view no longer names: they go back to All.
+      if (next.model.scoped !== path) return next
+      const all = next.evolve({ scoped: '' })
+      return all.run(written(all.model))
+    },
   },
   subscriptions: () => [
     // Where it sits, read per instance from its region's input (a Command's layer is shared by every instance).
@@ -350,10 +398,11 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       'placement',
       Stream.fromEffect(IslandParams.use(params => Effect.succeed(ProjectBubblesMessage.Configured({ compact: ScopeParts.compactOf(params) })))),
     ),
-    Subscription.make('layout-scope', pageScope.layoutChanges.pipe(Stream.map(on => ProjectBubblesMessage.LayoutScope({ on })))),
     Subscription.make(
-      'view-projects',
-      pageScope.shownViewChanges.pipe(Stream.map(shown => ProjectBubblesMessage.ViewProjects({ view: shown.view ?? null, projects: shown.projects ?? null }))),
+      'shown-layout',
+      pageScope.shownLayoutChanges.pipe(
+        Stream.map(shown => ProjectBubblesMessage.ShownLayout({ on: shown.on, view: shown.view ?? null, projects: shown.projects ?? null })),
+      ),
     ),
     Subscription.make('focus', pageScope.focusChanges.pipe(Stream.map(tab => ProjectBubblesMessage.Focused(tab)))),
     Subscription.make(
@@ -389,12 +438,19 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       compact ? box.height > 0 && box.y / box.height >= 0.5 : box.width > 0 && box.x / box.width >= 0.5
     // Alt with the arrows along the bubbles' axis: down the rail's column, across the drawer's row.
     const steps: Readonly<Record<string, number>> = compact ? { ArrowUp: -1, ArrowDown: 1 } : { ArrowLeft: -1, ArrowRight: 1 }
-    const bubbles = shownProjects(model).map(project => {
+    const placement = compact ? 'rail' : 'row'
+    // A view names the projects shown: the `+` adds to it and a bubble's menu removes from it (none without a view).
+    const inView = model.viewProjects !== null && model.view !== null
+    const bubbleId = (index: number) => `project-bubble-${placement}-${index}`
+    const shown = shownProjects(model)
+    const menuAt = shown.findIndex(project => project.path === model.menuFor)
+    const bubbles = shown.map((project, index) => {
       const lit = project.path === model.scoped
       const tone = viewToneOf(project.path)
       const path = project.path
-      return h.button
+      const button = h.button
         .key(project.path)
+        .attr('id', bubbleId(index))
         .attr('data-drop', model.dropAt?.path === path ? (model.dropAt.after ? 'after' : 'before') : undefined)
         .draggable({ [projectDrag]: path }, { effectAllowed: 'move' })
         .on('dragend', ProjectBubblesMessage.DragEnded())
@@ -426,13 +482,82 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
         .class(classes(size, compact ? styles.railDrop : styles.rowDrop, lit ? tone.solid : tone.tint, ring === project.path && tone.ring))
         .on('click', ProjectBubblesMessage.ClickedBubble({ project: project.path }))
         .children(...(lit ? [pill()] : []), ScopeParts.initialsOf(project.name))
+      // A right click, the context-menu key or a long press opens its menu: Remove from view.
+      return inView
+        ? button
+            .attr('aria-haspopup', 'menu')
+            .attr('aria-expanded', String(model.menuFor === path))
+            .on('contextmenu', ProjectBubblesMessage.OpenedMenu({ path }), { preventDefault: true })
+        : button
     })
-    return h.div
-      .class(classes(compact ? styles.column : styles.row, phoneTargets))
-      .attr('data-project-scope', compact ? 'rail' : 'row')
-      .attr('role', 'group')
-      .attr('aria-label', 'Projects')
-      .children(all, ...bubbles)
+    // The threads plugin's Add project picker, told to leave out what the view names and to add to the view instead.
+    const add = inView
+      ? h.span
+          .key('project-add')
+          .attr('data-project-add', placement)
+          .children(
+            ProjectPicker(h, {
+              key: 'project-add',
+              props: {
+                id: `project-add-${placement}`,
+                mode: 'add',
+                project: '',
+                threadId: '',
+                addLabel: 'Add a project to this view',
+                exclude: [...(model.viewProjects ?? [])],
+                railTrigger: classes(size, styles.add),
+                side: compact ? 'right' : 'bottom',
+              },
+              onEmit: event => (event._tag === 'Added' ? ProjectBubblesMessage.AddedToView({ path: event.path }) : undefined),
+            }),
+          )
+      : null
+    const menuOpen = inView && menuAt !== -1
+    return Menu(h, {
+      key: `project-menu-${placement}`,
+      props: {
+        open: menuOpen,
+        id: `project-menu-${placement}`,
+        triggerId: menuOpen ? bubbleId(menuAt) : null,
+        side: compact ? 'right' : 'bottom',
+        align: 'start',
+        sideOffset: 4,
+        collisionPadding: 8,
+        items: [{ value: removeValue, label: 'Remove from view', disabled: false }],
+      },
+      onEmit: {
+        Picked: ({ value }) => (value === removeValue ? ProjectBubblesMessage.RemovedFromView({ path: model.menuFor }) : ProjectBubblesMessage.ClosedMenu()),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => undefined,
+        RequestedClose: () => ProjectBubblesMessage.ClosedMenu(),
+      },
+      view: menu =>
+        h.div
+          .class(classes(compact ? styles.column : styles.row, phoneTargets))
+          .attr('data-project-scope', placement)
+          .attr('role', 'group')
+          .attr('aria-label', 'Projects')
+          .children(
+            all,
+            ...bubbles,
+            add,
+            menu.positioner(h.div.class(headerChip.positioner)).children(
+              menu
+                .popup(h.div.class(headerChip.popup))
+                .attr('aria-label', `Project ${shown[menuAt]?.name ?? ''}`)
+                .children(
+                  menu
+                    .item({ element: h.div, value: removeValue })
+                    .key(removeValue)
+                    .attr('data-project-action', removeValue)
+                    .class(headerChip.entry)
+                    .children('Remove from view'),
+                ),
+            ),
+          ),
+    })
   },
 })
 

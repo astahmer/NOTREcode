@@ -6,10 +6,12 @@
   "type": "module",
   "devDependencies": {
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/project-scope": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
