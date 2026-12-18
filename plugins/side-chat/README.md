@@ -1,6 +1,6 @@
 # @notrecode/side-chat
 
-A side chat about the current thread (VISION 3.24): a child conversation that reads that thread's transcript as
+A side chat about the current thread (VISION 3.24): a child thread that reads that thread's transcript as
 read-only context, answers in its own thread, and never posts into the parent unless the user copies one answer over.
 
 ## Operations

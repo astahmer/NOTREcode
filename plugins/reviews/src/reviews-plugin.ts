@@ -765,7 +765,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               plugin: 'reviews',
               id: 'reviews.diffs',
               slash: 'diffs',
-              title: 'Diffs',
+              title: 'Changes',
               description: "Review this thread's changes",
               icon: 'branch',
               section: 'commands',

@@ -148,7 +148,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   viewport.setAttribute('aria-roledescription', 'branch map')
   viewport.setAttribute(
     'aria-label',
-    'Branch map. Arrow keys move between branches, Alt with an arrow walks the stack, Enter opens one, O opens its conversation, N jumps to the next branch waiting on you, F zooms to it, 0 fits the map.',
+    'Branch map. Arrow keys move between branches, Alt with an arrow walks the stack, Enter opens one, O opens its thread, N jumps to the next branch waiting on you, F zooms to it, 0 fits the map.',
   )
   viewport.dataset['branchMapViewport'] = ''
   Object.assign(viewport.style, {
@@ -1051,7 +1051,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       event.preventDefault()
       emit({ _tag: 'Selected', id: focus })
       const branch = byId.get(focus)
-      if (branch !== undefined) announce(`Details of ${branch.name} open. O opens the conversation.`)
+      if (branch !== undefined) announce(`Details of ${branch.name} open. O opens the thread.`)
       return
     }
     if (event.key === 'f' || event.key === 'F') {
@@ -1061,8 +1061,8 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
     if (event.key === 'o' || event.key === 'O') {
       const branch = byId.get(focus)
-      if (branch?.thread === null || branch === undefined) return announce(`${branch?.name ?? 'This branch'} has no conversation.`)
-      announce(`Opening the conversation: ${branch.thread.title}`)
+      if (branch?.thread === null || branch === undefined) return announce(`${branch?.name ?? 'This branch'} has no thread.`)
+      announce(`Opening the thread: ${branch.thread.title}`)
       return emit({ _tag: 'OpenedConversation', id: focus })
     }
     if (event.key === '[' || event.key === ']') {

@@ -967,7 +967,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
             .attr('data-font-preview', info.key)
             .attr('aria-hidden', 'true')
             .style({ fontSize: `${previewSize(model.pending[info.key] ?? setting.value, model.drafts[draftKey(info.key, [])], shape)}px` })
-            .children('The conversation reads at this size, in the thread and in the composer.'),
+            .children('Messages read at this size, in the thread and in the composer.'),
     )
 })
 

@@ -105,7 +105,7 @@
     "tui": [
       {
         "screen": "review",
-        "title": "Review",
+        "title": "Changes",
         "slash": "review",
         "module": "./tui/review",
         "operations": [

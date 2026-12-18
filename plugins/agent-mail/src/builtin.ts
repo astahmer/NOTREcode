@@ -1,13 +1,13 @@
 import { Schema } from 'effect'
 
 const AgentMailConfig = Schema.Struct({
-  /** Hops a conversation across three or more agents may take before a message is refused as a loop. Default 6. */
+  /** Hops a mail exchange across three or more agents may take before a message is refused as a loop. Default 6. */
   maxDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
-    description: 'Hops a conversation across three or more agents may take before a message is refused as a loop. Default 6.',
+    description: 'Hops a mail exchange across three or more agents may take before a message is refused as a loop. Default 6.',
   }),
-  /** Hops a conversation between two agents may take while each message says something new. Default 24. */
+  /** Hops a mail exchange between two agents may take while each message says something new. Default 24. */
   maxPairDepth: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
-    description: 'Hops a conversation between two agents may take while each message says something new. Default 24.',
+    description: 'Hops a mail exchange between two agents may take while each message says something new. Default 24.',
   }),
   /** Messages one sender may send to one address per window. Default 20 per 3600 seconds. */
   rateLimit: Schema.optionalKey(

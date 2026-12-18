@@ -2663,7 +2663,7 @@ export const Timeline = TimelineDef.make({
           .class(styles.timeline)
           .onMount(mentionCards)
           .attr('role', 'log')
-          .attr('aria-label', 'Conversation')
+          .attr('aria-label', 'Messages')
           .children(
             ...(facts.earlier
               ? [

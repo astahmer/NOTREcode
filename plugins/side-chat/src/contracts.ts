@@ -47,7 +47,7 @@ export const threadsSideOpen = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Open the side chat about a thread: a child conversation that reads that thread’s transcript as context and never posts into it. A parent keeps one side chat, so opening again reuses it. Runs only when the user asked.',
+    'Open the side chat about a thread: a child thread that reads that thread’s transcript as context and never posts into it. A parent keeps one side chat, so opening again reuses it. Runs only when the user asked.',
   input: Schema.Struct({ thread: ParentThread }),
   output: Schema.Struct({ sideChat: SideChat, messages: Schema.Array(Message) }),
   error: Schema.Union([SideChatRefused, SideChatFailure, ThreadNotFound, ThreadsStorageFailure]),

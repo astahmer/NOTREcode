@@ -572,7 +572,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           if (repeated !== undefined)
             return Option.some({
               reason: `loop: repeats mail ${repeated.id} with nothing new`,
-              message: `this message repeats mail ${repeated.id} you already sent in this conversation: a message loop between agents is likely`,
+              message: `this message repeats mail ${repeated.id} you already sent in this mail exchange: a message loop between agents is likely`,
               hint: 'Stop messaging and end your turn with an answer for the person, or send something the other agent does not know yet.',
             })
           const parties = new Set([input.party, ...chain.map(partyOf)]).size
@@ -584,7 +584,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
 
           return Option.some({
             reason: `loop: ${input.depth} hops ${across} exceed ${limit}`,
-            message: `this conversation reached ${input.depth} hops ${across} (limit ${limit}): a message loop between agents is likely`,
+            message: `this mail exchange reached ${input.depth} hops ${across} (limit ${limit}): a message loop between agents is likely`,
             hint: `Stop messaging and end your turn with an answer for the person; raise plugins.builtin.agent-mail.config.${twoParties ? 'maxPairDepth' : 'maxDepth'} if the exchange is meant to go on.`,
           })
         })

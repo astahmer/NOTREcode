@@ -693,13 +693,13 @@ const drawer = BranchMapDef.fragment((h, model: BranchMapModel, branch: Branch) 
       ),
       h.div.class(styles.drawerSection).children(
         branch.thread === null
-          ? h.p.class(styles.sub).children('No conversation holds this branch.')
+          ? h.p.class(styles.sub).children('No thread holds this branch.')
           : [
               h.p.attr('data-branch-map-thread', '').attr('data-tip', branch.thread.title).class(styles.threadTitle).children(branch.thread.title),
               Link.on(h.button.attr('type', 'button').attr('data-branch-map-open', branch.thread.id).class(`${buttonClasses.primarySm} ${styles.open}`), {
                 as: 'button',
                 activate: intent => BranchMapMessage.OpenedConversation({ id: branch.id, intent }),
-              }).children('Open conversation', ' ', h.kbd.class(styles.kbd).children('O')),
+              }).children('Open thread', ' ', h.kbd.class(styles.kbd).children('O')),
             ],
         branch.question === null
           ? []
@@ -883,7 +883,7 @@ const legend = BranchMapDef.fragment(h => {
       ...key('← → ↑ ↓', 'next branch that way'),
       ...key('Alt + arrows', 'parent, child, siblings'),
       ...key('↵', 'open details'),
-      ...key('O', 'open the conversation'),
+      ...key('O', 'open the thread'),
       ...key('N', 'next waiting on you'),
       ...key('F', 'zoom to the focused branch'),
       ...key('0', 'fit the map'),

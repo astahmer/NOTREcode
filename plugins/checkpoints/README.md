@@ -162,7 +162,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
   total byte limits mark the capture truncated.
 - `test/checkpoints.test.ts` — kernel with `runs`, `threads`, `tools-core`, a real `agent.turn` run kind and the plugin
   (blob fallback): a checkpoint per turn start at the newest message seq, manual `checkpoints.create`, `checkpoints.list`
-  ordering and limit, `checkpoints.diff` files and conversation counts (a blob checkpoint has no patch), rewind requires
+  ordering and limit, `checkpoints.diff` files and message counts (a blob checkpoint has no patch), rewind requires
   confirm, nothing-to-rewind, unknown id, restore of the turn-start content, dedupe on a resumed turn,
   `CheckpointForkUnavailable`, and the truncated-checkpoint refusal.
 - `test/checkpoints.system.test.ts` — a **real JJ repository and workspace** (`workspace` auto-provisioned): turn 1

@@ -40,7 +40,7 @@ const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'
 })
 
 const plugins: ReadonlyArray<PluginSummary> = [
-  plugin({ id: 'threads', name: 'Threads', description: 'Conversations with agents, one per task.', core: true, tags: ['collaboration'] }),
+  plugin({ id: 'threads', name: 'Threads', description: 'Threads with agents, one per task.', core: true, tags: ['collaboration'] }),
   plugin({ id: 'inbox', name: 'Inbox', description: 'What needs you, across threads.', status: 'disabled', configurable: true, tags: ['collaboration'] }),
   plugin({ id: 'usage', name: 'Usage', description: 'Tokens and spend per model and thread.', area: 'data', tags: ['observability'] }),
   plugin({
