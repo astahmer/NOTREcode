@@ -590,7 +590,7 @@ const styles = {
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     phone: { minHeight: '44px' },
   }),
-  manyBox: css.class({ flex: 'none', marginBlock: 0.25, marginInline: 0, width: '16px', height: '16px', accentColor: 'fg' }),
+  manyBox: css.class({ flex: 'none', marginBlock: 0.25, marginInline: 0, width: '16px', height: '16px' }),
   manyText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   manyName: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg' }),
   // Two lines of pitch, as a Discover card shows it: the rest is one click away there.

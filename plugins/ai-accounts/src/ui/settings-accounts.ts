@@ -93,7 +93,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { borderColor: 'border-strong' },
   }),
-  check: css.class({ flex: 'none', width: '16px', height: '16px', margin: 0, accentColor: 'accent' }),
+  check: css.class({ flex: 'none', width: '16px', height: '16px', margin: 0 }),
   foundName: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'sm', fontWeight: 'medium' }),
   staying: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, paddingBlock: 0.5 }),
   toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }),

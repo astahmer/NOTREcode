@@ -1,6 +1,8 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { choiceMark } from '@notrecode/web-plugin/choice-mark'
+import { classes } from '@notrecode/web-plugin/design'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { AccountModelRow, AccountModelSettings, RecoveryEntry } from '../panel-contracts.ts'
 import { panelGlyphs, panelStyles } from './panel-styles.ts'
@@ -56,24 +58,7 @@ const styles = {
     '&[aria-pressed="true"]': { color: 'warning' },
     touch: { width: '44px', height: '44px' },
   }),
-  check: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '16px',
-    height: '16px',
-    padding: 0,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'xs',
-    backgroundColor: 'bg',
-    color: 'bg',
-    fontSize: '2xs',
-    cursor: 'pointer',
-    '&[aria-checked="true"]': { backgroundColor: 'fg', borderColor: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
-  }),
+  check: css.class({ padding: 0, cursor: 'pointer' }),
   pill: css.class({
     fontSize: 'xs',
     color: 'fg-muted',
@@ -172,10 +157,10 @@ const modelLine = PanelDef.fragment((h, model: PanelModel, settings: AccountMode
             .attr('role', 'checkbox')
             .attr('data-model-show', row.id)
             .attr('aria-checked', String(row.shown))
+            .attr('data-checked', row.shown ? '' : undefined)
             .attr('aria-label', `Show ${row.id} in the picker`)
-            .class(styles.check)
-            .on('click', PanelMessage.ToggledModel({ model: row.id, shown: !row.shown }))
-            .children(row.shown ? '✓' : ''),
+            .class(classes(choiceMark.box, styles.check))
+            .on('click', PanelMessage.ToggledModel({ model: row.id, shown: !row.shown })),
         ),
       ),
       !settings.inherit &&

@@ -1704,7 +1704,6 @@ const styles = {
     width: '18px',
     height: '18px',
     margin: 0,
-    accentColor: 'accent',
     cursor: 'pointer',
     phone: { width: '22px', height: '22px' },
   }),

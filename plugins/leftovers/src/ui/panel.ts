@@ -370,7 +370,7 @@ const styles = {
     paneTable: { gridArea: 'check', alignSelf: 'stretch' },
     phone: { gridArea: 'check', alignSelf: 'stretch', minWidth: '28px', minHeight: '44px' },
   }),
-  check: css.class({ width: '16px', height: '16px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
+  check: css.class({ width: '16px', height: '16px', margin: 0, cursor: 'pointer' }),
   name: css.class({
     display: 'flex',
     flexDirection: 'column',
