@@ -13,6 +13,7 @@ import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Schema } from 'effect'
 import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -61,15 +62,7 @@ const someTitles = (titles: ReadonlyArray<string>, separator: string): string =>
 
 const emptyWords = (count: number): string => (count === 1 ? '1 empty workspace' : `${String(count)} empty workspaces`)
 
-const minutesAgo = (at: number | null): string => {
-  if (at === null) return 'never'
-  const minutes = Math.max(0, Math.round((WallClock.currentTimeMillis() - at) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${String(minutes)} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 48) return `${String(hours)} h ago`
-  return `${String(Math.round(hours / 24))} days ago`
-}
+const minutesAgo = (at: number | null): string => (at === null ? 'never' : TextKit.age({ now: WallClock.currentTimeMillis(), at, style: 'detail' }))
 
 export const DiskMessage = UiSchema.TaggedEnum({
   Loaded: { usage: diskUsage.output, focus: Schema.String },

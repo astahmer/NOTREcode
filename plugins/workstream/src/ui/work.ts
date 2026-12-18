@@ -2872,11 +2872,7 @@ const descriptionView = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, r
   ]
 }
 
-/** An age read as a time past: `2d ago`, or `now`. */
-const agoOf = (model: Pick<WorkModel, 'now'>, at: number) => {
-  const age = ageOf(model, at)
-  return age === 'now' ? age : `${age} ago`
-}
+const agoOf = (model: Pick<WorkModel, 'now'>, at: number) => TextKit.age({ now: model.now, at, style: 'detail' })
 
 /** A quiet line under the strip: when the item last changed, from its newest commit, else since when it waits. */
 const changedLine = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, row: BoardRow) => {

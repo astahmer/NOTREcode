@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Schema } from 'effect'
 
 /**
@@ -82,20 +83,8 @@ const usedText = (entry: SecretEntry) => {
   return entry.uses.length === 1 ? `Used by ${settingText(first.where)}` : `Used by ${settingText(first.where)} and ${entry.uses.length - 1} more`
 }
 
-/** A past time as GitHub's and Vercel's lists say it: `5m ago`, `2h ago`, `40d ago`, `3mo ago`, `2y ago`. */
-const ago = (at: number, now: number) => {
-  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 60) return `${days}d ago`
-  return days < 730 ? `${Math.floor(days / 30)}mo ago` : `${Math.floor(days / 365)}y ago`
-}
-
-/** The exact time behind an `ago`, for its tooltip: `2026-12-05 11:55 UTC`. */
-const exact = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+const ago = (at: number, now: number) => TextKit.age({ now, at, style: 'detail' })
+const exact = (at: number) => TextKit.timestamp({ at })
 
 /**
  * When the key was stored, replaced and last resolved: `Created 3d ago · Updated 2h ago · Used 5m ago`. Created and

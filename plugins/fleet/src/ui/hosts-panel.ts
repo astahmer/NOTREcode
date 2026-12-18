@@ -7,6 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Duration, Effect, Option, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
 
@@ -269,13 +270,7 @@ const loopbackHost = (command: string) => {
   return host === 'localhost' || host === '[::1]' || host.startsWith('127.') ? host : null
 }
 
-const ago = (millis: number, now: number) => {
-  const seconds = Math.max(0, Math.round((now - millis) / 1000))
-  if (seconds < 60) return 'now'
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ago`
-  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h ago`
-  return `${Math.floor(seconds / 86_400)}d ago`
-}
+const ago = (at: number, now: number) => TextKit.age({ now, at, style: 'detail' })
 const left = (until: number, now: number) => {
   const minutes = Math.max(1, Math.round((until - now) / 60_000))
   if (minutes < 60) return `${minutes}m left`
