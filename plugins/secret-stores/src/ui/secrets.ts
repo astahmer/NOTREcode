@@ -8,6 +8,8 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Redacted, Schema } from 'effect'
@@ -367,7 +369,6 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
   }),
-  upPanel: css.class({ top: 'auto', bottom: 'calc(100% + 4px)', minWidth: 'min(320px, 90vw)' }),
   option: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -830,70 +831,82 @@ const emptyView = SecretsDef.fragment((h, model: SecretsModel, entries: Readonly
     )
 })
 
+/** The Add menu's first row: it swaps the list for the providers instead of closing. */
+const providerStep = 'provider'
+
 /** GitHub's split "Add secret ▾": the button adds a blank secret, the chevron offers Add for a provider… */
-const addMenu = SecretsDef.fragment((h, model: SecretsModel) =>
-  h.div.class(classes(styles.split, phoneTargets)).children(
+const addMenu = SecretsDef.fragment((h, model: SecretsModel) => {
+  const providers = (model.providers ?? []).toSorted((left, right) => left.label.localeCompare(right.label))
+  const items =
+    model.menu === 'provider'
+      ? providers.map(provider => ({ value: provider.keyVariable, label: provider.label }))
+      : [{ value: providerStep, label: 'Add for a provider…' }]
+  return h.div.class(classes(styles.split, phoneTargets)).children(
     h.button
       .attr('type', 'button')
       .attr('data-secrets-add', '')
       .class(classes(buttonClasses.secondarySm, styles.splitMain))
       .on('click', SecretsMessage.Opened({ alias: '', replace: false }))
       .children(secretIcon(h, 'plus'), 'Add secret'),
-    h.button
-      .attr('type', 'button')
-      .attr('data-secrets-add-menu', '')
-      .attr('aria-haspopup', 'menu')
-      .attr('aria-expanded', String(model.menu === 'add' || model.menu === 'provider'))
-      .attr('aria-label', 'More ways to add a secret')
-      .attr('data-tip', 'More ways to add a secret')
-      .class(classes(buttonClasses.secondarySm, styles.splitMore))
-      .on('click', SecretsMessage.MenuToggled({ menu: model.menu === 'provider' ? 'provider' : 'add' }))
-      .children(secretIcon(h, 'chevronDown')),
-    model.menu === 'add'
-      ? h.ul
-          .attr('role', 'menu')
-          .attr('aria-label', 'Add secret')
-          .class(classes(styles.menuPanel, styles.upPanel))
-          .children(
-            h.li.children(
-              h.button
-                .attr('type', 'button')
-                .attr('role', 'menuitem')
-                .attr('data-secrets-add-provider', '')
-                .class(styles.option)
-                .on('click', SecretsMessage.MenuToggled({ menu: 'provider' }))
-                .children(h.span.class(styles.menuLabel).children('Add for a provider…')),
-            ),
-          )
-      : model.menu === 'provider'
-        ? h.ul
-            .attr('role', 'menu')
-            .attr('aria-label', 'Add for a provider')
-            .class(classes(styles.menuPanel, styles.upPanel))
-            .children(
-              ...(model.providers ?? [])
-                .toSorted((left, right) => left.label.localeCompare(right.label))
-                .map(provider =>
-                  h.li.key(provider.id).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('role', 'menuitem')
-                      .attr('data-secrets-provider-option', provider.id)
-                      .attr('data-tip', `New secret ${provider.keyVariable}`)
-                      .class(styles.option)
-                      .on('click', SecretsMessage.AddingFor({ alias: provider.keyVariable }))
-                      .children(h.span.class(styles.menuLabel).children(provider.label), h.span.class(styles.providerVariable).children(provider.keyVariable)),
+    Menu(h, {
+      key: 'secrets-add',
+      props: { open: model.menu === 'add' || model.menu === 'provider', id: 'secrets-add', items, side: 'top', align: 'end' },
+      onEmit: {
+        Picked: ({ value }) => (value === providerStep ? SecretsMessage.MenuToggled({ menu: 'provider' }) : SecretsMessage.AddingFor({ alias: value })),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => SecretsMessage.MenuToggled({ menu: 'add' }),
+        RequestedClose: () => SecretsMessage.MenuToggled({ menu: '' }),
+      },
+      view: (menu: MenuParts) =>
+        h.span.children(
+          menu
+            .trigger({ element: h.button })
+            .attr('type', 'button')
+            .attr('data-secrets-add-menu', '')
+            .attr('aria-label', 'More ways to add a secret')
+            .attr('data-tip', 'More ways to add a secret')
+            .class(classes(buttonClasses.secondarySm, styles.splitMore))
+            .children(secretIcon(h, 'chevronDown')),
+          menu.positioner(h.div.class(headerChip.positioner)).children(
+            model.menu === 'provider'
+              ? menu
+                  .popup(h.div.class(headerChip.popup))
+                  .attr('aria-label', 'Add for a provider')
+                  .children(
+                    ...providers.map(provider =>
+                      menu
+                        .item({ element: h.div.key(provider.id), value: provider.keyVariable })
+                        .attr('data-secrets-provider-option', provider.id)
+                        .attr('data-tip', `New secret ${provider.keyVariable}`)
+                        .class(headerChip.entry)
+                        .children(
+                          h.span.class(styles.menuLabel).children(provider.label),
+                          h.span.class(styles.providerVariable).children(provider.keyVariable),
+                        ),
+                    ),
+                    model.providers === null
+                      ? h.div.attr('role', 'status').class(styles.muted).children('Loading providers…')
+                      : providers.length === 0
+                        ? h.div.class(styles.muted).children('No provider reads a key here.')
+                        : [],
+                  )
+              : menu
+                  .popup(h.div.class(headerChip.popup))
+                  .attr('aria-label', 'Add secret')
+                  .children(
+                    menu
+                      .item({ element: h.div, value: providerStep, closeOnClick: false })
+                      .attr('data-secrets-add-provider', '')
+                      .class(headerChip.entry)
+                      .children(h.span.class(styles.menuLabel).children('Add for a provider…')),
                   ),
-                ),
-              model.providers === null
-                ? h.li.attr('role', 'status').class(styles.muted).children('Loading providers…')
-                : model.providers.length === 0
-                  ? h.li.class(styles.muted).children('No provider reads a key here.')
-                  : [],
-            )
-        : [],
-  ),
-)
+          ),
+        ),
+    }),
+  )
+})
 
 const initial: SecretsModel = {
   entries: null,

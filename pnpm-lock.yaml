@@ -7722,6 +7722,9 @@ importers:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin

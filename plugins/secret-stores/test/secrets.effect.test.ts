@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -216,10 +217,14 @@ describe('Settings › Secrets', () => {
   it.effect('scene: Add for a provider… opens the form named after its variable', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.click(Locator.attr('data-secrets-add-menu'))
+      s.childEmit(Menu, 'secrets-add', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'secrets-add' }))
         .resolve(LoadProviders, SecretsMessage.ProvidersLoaded({ providers: [{ id: 'openai', label: 'OpenAI', keyVariable: 'OPENAI_API_KEY' }] }))
-        .click(Locator.attr('data-secrets-add-provider'))
-        .click(Locator.attr('data-secrets-provider-option', 'openai'))
+        .expect(Locator.attr('data-secrets-add-provider'))
+        .toHaveText('Add for a provider…')
+        .childEmit(Menu, 'secrets-add', MenuEvents.Picked({ value: 'provider' }))
+        .expect(Locator.attr('data-secrets-provider-option', 'openai'))
+        .toHaveText('OpenAIOPENAI_API_KEY')
+        .childEmit(Menu, 'secrets-add', MenuEvents.Picked({ value: 'OPENAI_API_KEY' }))
         .expect(Locator.attr('data-secret-name'))
         .toHaveValue('OPENAI_API_KEY')
     }),
