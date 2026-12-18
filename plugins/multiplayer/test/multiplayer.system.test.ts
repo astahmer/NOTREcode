@@ -8,7 +8,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Settings › Multiplayer on the real app (plans/work/multiplayer.md §9, D75–D79): the owner invites Bea into a thread,
- * Bea opens the link on a 390 px phone and joins as a commenter. The owner at 1280 px reads the thread header's reach
+ * Bea opens the link on a 390 px phone, the owner lets her browser in (D66) and she joins as a commenter. The owner at 1280 px reads the thread header's reach
  * chip (pressing it opens Share), then finds the invitation and Bea as a guest under Active exposure, presses Revoke all
  * and confirms; the list empties and Bea's page gives way to the sign-in screen.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/multiplayer/artifacts/{desktop-00-chip,desktop-01-exposure,phone-01-exposure,desktop-02-revoked,phone-02-signed-out}.png`.
@@ -103,6 +103,7 @@ const callOk = (options: { readonly url: string; readonly token: string; readonl
 
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
+const Pending = Schema.fromJsonString(Schema.Struct({ pending: Schema.Array(Schema.Struct({ matchCode: Schema.String })) }))
 const Exposure = Schema.fromJsonString(Schema.Struct({ rows: Schema.Array(Schema.Struct({ kind: Schema.String, id: Schema.String })) }))
 
 describe('web: Settings › Multiplayer', () => {
@@ -191,6 +192,13 @@ describe('web: Settings › Multiplayer', () => {
           // Bea joins on her phone: the invitation becomes a guest.
           const bea = yield* open(phone, 'bea phone')
           yield* Effect.promise(() => bea.goto(invitation.link))
+          // A named person's link waits for the sharer (D66): the owner lets in the one browser waiting on it.
+          const waiting = yield* Effect.promise(() => bea.locator('text=Waiting for Sam to let you in').waitFor({ timeout: 30_000 })).pipe(
+            Effect.andThen(owner('invites.pending', { thread })),
+            Effect.map(body => Schema.decodeUnknownSync(Pending)(body).pending),
+          )
+          assert.strictEqual(waiting.length, 1, 'one browser waits on Bea’s link')
+          yield* owner('invites.approve', { code: waiting[0]!.matchCode })
           yield* connected(bea)
           yield* Effect.promise(() => bea.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
           // The guest's own header never draws the reach chip: multiplayer is not on her audience.
