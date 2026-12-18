@@ -5917,6 +5917,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/share-links':
+        specifier: workspace:*
+        version: link:../share-links
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage

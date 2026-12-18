@@ -19,6 +19,7 @@
     "@notrecode/members": "workspace:*",
     "@notrecode/participants": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/share-links": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/tunnel": "workspace:*",
     "@notrecode/web-auth": "workspace:*",
