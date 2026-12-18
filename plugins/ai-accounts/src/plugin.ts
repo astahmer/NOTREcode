@@ -78,7 +78,7 @@ import {
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
-import { type CatalogReading, type CliKind, codexCachedReading, codexModelsCacheFile, readCatalog } from './cli-catalog.ts'
+import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog } from './cli-catalog.ts'
 import { maintainedAliases, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
@@ -683,11 +683,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const kind = account.kind
           const key = `${kind}:${account.id}`
           const lastRead = (yield* Ref.get(catalogs))[key]
-          // Codex refreshes its own cache on every run: a newer fetch there beats this plugin's last read, with no process.
+          // Codex and Vibe refresh their own cache when they run: a newer fetch there beats this plugin's last read, with no
+          // process, and a CLI with no catalog read of its own answers from its cache however old.
+          const cache = profileModelCacheOf(kind)
           const cached =
-            kind === 'codex'
-              ? Option.flatMap(yield* Effect.option(fs.readFileString(path.join(account.profileDir, codexModelsCacheFile))), codexCachedReading)
-              : Option.none()
+            cache === undefined
+              ? Option.none()
+              : Option.flatMap(yield* Effect.option(fs.readFileString(path.join(account.profileDir, cache.file))), cache.parse)
+          if (cache?.alone === true && Option.isSome(cached)) return cached.value.reading
           const recorded = Option.isSome(cached) && (lastRead === undefined || cached.value.at > lastRead.at) ? cached.value : lastRead
           const now = yield* Clock.currentTimeMillis
           if (recorded !== undefined && now - recorded.at < catalogTtl) return recorded.reading

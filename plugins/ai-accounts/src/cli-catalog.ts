@@ -9,7 +9,7 @@ import type { CliOutput, ProfileEnvironment } from './drivers.ts'
  * offers for that login, so a picker offers a (agent, model) pair the CLI can really run instead of a name it may refuse.
  *
  * Every read here is a machine read of the CLI's own catalog in its own profile: no prompt is sent, no turn is spent and
- * no token is touched. The one profile file read is Codex's own model cache, which holds no credential. A CLI that documents no such channel gets no invented one: its
+ * no token is touched. The profile files read are the CLIs' own model caches (Codex's, Vibe's), which hold no credential. A CLI that documents no such channel gets no invented one: its
  * catalog is the ids this plugin keeps for that kind (`maintained-models.ts`) or the installation lists instead
  * (`cli.<kind>.models`), labelled `configured` so nothing calls them verified.
  */
@@ -157,11 +157,13 @@ const CodexModelsCache = Schema.Struct({
 })
 const decodeCodexModelsCache = Schema.decodeUnknownOption(Schema.fromJsonString(CodexModelsCache))
 
-/** The cache file's name inside a Codex home (`CODEX_HOME`, the account's profile directory). */
-export const codexModelsCacheFile = 'models_cache.json'
+/** A reading a CLI's own cache file holds, and when the CLI fetched it. */
+interface CachedReading {
+  readonly reading: CatalogReading
+  readonly at: number
+}
 
-/** A reading from Codex's own cache and when Codex fetched it, or None when the text is not that cache. */
-export const codexCachedReading = (text: string): Option.Option<{ readonly reading: CatalogReading; readonly at: number }> =>
+const codexCachedReading = (text: string): Option.Option<CachedReading> =>
   Option.flatMap(decodeCodexModelsCache(text), cache => {
     const at = Date.parse(cache.fetched_at)
     // Codex's own picker lists only `visibility: list`; a hidden slug is a route it keeps for itself.
@@ -169,6 +171,60 @@ export const codexCachedReading = (text: string): Option.Option<{ readonly readi
     if (Number.isNaN(at) || Array.isReadonlyArrayEmpty(ids)) return Option.none()
     return Option.some({ at, reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Codex last fetched for this login` } })
   })
+
+/**
+ * What Vibe itself last fetched from Mistral's model catalog (`enable_model_catalog`, on by default): Vibe 3.2 caches it
+ * per account in `model_catalog_cache.json`, one entry per account it signed in with, each stamped in seconds. The file
+ * holds ids, labels and capabilities, no credential, so a model Mistral adds shows up once the account ran once.
+ */
+const VibeModelCatalogCache = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    stored_at_timestamp: Schema.Number,
+    payload: Schema.Struct({
+      models: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          capabilities: Schema.optionalKey(Schema.Struct({ completion_chat: Schema.optionalKey(Schema.Boolean) })),
+        }),
+      ),
+    }),
+  }),
+)
+const decodeVibeModelCatalogCache = Schema.decodeUnknownOption(Schema.fromJsonString(VibeModelCatalogCache))
+
+const vibeCachedReading = (text: string): Option.Option<CachedReading> =>
+  Option.flatMap(decodeVibeModelCatalogCache(text), cache => {
+    const newest = Object.values(cache).reduce<(typeof cache)[string] | undefined>(
+      (latest, entry) => (latest === undefined || entry.stored_at_timestamp > latest.stored_at_timestamp ? entry : latest),
+      undefined,
+    )
+    if (newest === undefined) return Option.none()
+    // A model Vibe's catalog marks as not chatting (an embedding, a transcriber) is not one a turn can run.
+    const ids = dedupe(newest.payload.models.filter(model => model.capabilities?.completion_chat !== false).map(model => model.id))
+    if (Array.isReadonlyArrayEmpty(ids)) return Option.none()
+    return Option.some({
+      at: newest.stored_at_timestamp * 1000,
+      reading: { ids, state: 'discovered', detail: `${ids.length} model(s) Vibe last fetched for this login` },
+    })
+  })
+
+/**
+ * The model cache a kind's CLI keeps in its own home (the account's profile directory), read with no process. `alone`:
+ * the CLI has no catalog read, so its cache answers however old it is, instead of the kept list.
+ */
+export const profileModelCacheOf = (
+  kind: CliKind,
+): { readonly file: string; readonly parse: (text: string) => Option.Option<CachedReading>; readonly alone: boolean } | undefined => {
+  switch (kind) {
+    case 'codex':
+      return { file: 'models_cache.json', parse: codexCachedReading, alone: false }
+    case 'vibe':
+      return { file: 'model_catalog_cache.json', parse: vibeCachedReading, alone: true }
+    default:
+      return undefined
+  }
+}
 
 /**
  * A documented model identifier, as `opencode models` prints it: `<provider>/<model>` (`opencode-go/kimi-k3`,
@@ -192,15 +248,15 @@ const opencodeCatalog: CatalogSource = {
 }
 
 /**
- * Why a kind has no catalog read. Claude Code, the Copilot CLI and Vibe document no non-interactive model list this
- * plugin can run without a sign-in prompt or a turn, so their catalog is the list this plugin keeps for them.
+ * Why a kind has no catalog read. The Copilot CLI and Vibe document no non-interactive model list this plugin can run
+ * without a sign-in prompt or a turn: Vibe's comes from its own cache once the account ran, Copilot's is the kept list.
  */
 const catalogUnknown = {
   claude: 'Claude Code lists its models when a stream-json session starts; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   codex: 'Codex app-server lists its models; a profile whose app-server did not answer falls back to the ids AI accounts keeps for it.',
   opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   copilot: 'The Copilot CLI documents no non-interactive model list, so its catalog is the ids AI accounts keeps for it (cli.copilot.models replaces them).',
-  vibe: 'Vibe 3 documents no model list outside its session picker, so its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them).',
+  vibe: 'Vibe lists its models once the account ran a turn (its own model cache); until then its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them).',
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */

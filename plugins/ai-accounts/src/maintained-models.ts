@@ -1,7 +1,8 @@
 /**
  * The model ids each subscription CLI offers, kept by hand: what a picker lists while no read of that CLI's own catalog
- * answered, so a person with only a Claude Code, Copilot or Vibe login (no machine-readable list) or a Codex login nobody
- * read yet still picks a real model instead of an empty list. A read the CLI answers replaces it whole (`discovered`);
+ * answered, so a person with only a Copilot login (no machine-readable list), or a Claude Code, Codex, OpenCode or Vibe
+ * login nobody read or ran yet, still picks a real model instead of an empty list. A new model needs no change here: a
+ * read the CLI answers, or the cache Codex and Vibe keep after a run, replaces the list whole (`discovered`);
  * these stay `configured`, never `discovered`, and `cli.<kind>.models` replaces a kind's list.
  *
  * Keeping it current: each list names where its ids were read and when. Refresh a list from the same source, keep the

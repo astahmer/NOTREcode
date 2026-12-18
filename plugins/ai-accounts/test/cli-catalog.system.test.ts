@@ -237,6 +237,39 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
+    'a model Mistral adds reaches the Vibe picker from the catalog Vibe last fetched, with no process and no code change',
+    () =>
+      Effect.gen(function* () {
+        const { spans, tracer } = recordingTracer()
+        const { kernel, profilesRoot } = yield* catalogKernel()
+        const added = yield* kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe' })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const model = (id: string, chat = true) => ({ id, label: id, aliases: [], capabilities: { completion_chat: chat, function_calling: chat } })
+        // As Vibe 3.2 writes it: one entry per login it fetched for, keyed by a hash, stamped in seconds. The newest wins.
+        const cache = {
+          older: { stored_at_timestamp: 1_700_000_000, payload: { models: [model('mistral-old')] } },
+          newer: {
+            stored_at_timestamp: 1_800_000_000,
+            payload: { models: [model('mistral-next-flash'), model('mistral-large-4-0'), model('mistral-embed-next', false)] },
+          },
+        }
+        yield* fs.writeFileString(path.join(added.profileDir ?? '', 'model_catalog_cache.json'), JSON.stringify(cache))
+        for (const read of [false, true]) {
+          const catalog = yield* Effect.provideService(kernel.invoke(agentExternalModels, { agent: 'vibe', read }), Tracer.Tracer, tracer)
+          assert.deepStrictEqual(idsOf(catalog), [
+            ['mistral-next-flash', 'discovered'],
+            ['mistral-large-4-0', 'discovered'],
+          ])
+          assert.strictEqual(catalog.state, 'discovered')
+          assert.notInclude(JSON.stringify(catalog), profilesRoot)
+        }
+        assert.strictEqual(spans.filter(span => span.name === 'account catalog run').length, 0, 'no CLI started')
+      }).pipe(Effect.provide(NodeServices.layer)),
+    20_000,
+  )
+
+  it.live(
     'Claude Code answers the models its picker offers for the login when a stream-json session starts, with no prompt',
     () =>
       Effect.gen(function* () {
