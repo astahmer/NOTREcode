@@ -9,16 +9,16 @@ import { presenceTyping } from '../contracts.ts'
 /**
  * The composer says its person types (plan §8.1): drawn inside the thread composer's form (`thread.composer.binder`),
  * this hidden item listens to the field's own edits and sends `presence.typing`. It reads keystrokes, not the draft, so
- * the others see "is typing" before a draft is shared, and it never reads the text. One call starts it, one renewal
- * every half window keeps it, and a send or an emptied field (a sent message empties it) ends it at once; a quiet field
- * lets it lapse on the server. Nothing runs until a key is pressed; a refused call (a viewer who may not type here)
- * stops it for good.
+ * the others see "is typing" before a draft is shared, and it never reads the text. The first keystroke that leaves
+ * text starts it, one renewal every half window keeps it (2.5 s of the default 5 s), and an emptied field (a sent message
+ * empties it) or a field that loses focus ends it at once (Slack's rules); a quiet field lets it lapse on the server.
+ * Nothing runs until a key is pressed; a refused call (a viewer who may not type here) stops it for good.
  */
 
 export const TypingBeatMessage = UiSchema.TaggedEnum({ Configured: { threadId: Schema.String } })
 
-/** What the field did: an edit with text left, an edit that emptied it, or a send. */
-export type Keystroke = 'edit' | 'empty' | 'send'
+/** What the field did: an edit with text left, an edit or a send that emptied it, or focus leaving it. */
+export type Keystroke = 'edit' | 'empty' | 'blur'
 
 /** What this composer last told the server: whether it types, when it said so, and how often to say it again. */
 export interface Beat {
@@ -40,7 +40,7 @@ export interface BeatStep {
 
 /**
  * The call a keystroke makes, if any: the first edit starts typing, an edit within the half window is quiet, a later
- * one renews, and a send or an emptied field stops it once.
+ * one renews, and an emptied field (a send) or a blur stops it once; the next edit starts it again.
  */
 export const nextBeat = (beat: Beat, keystroke: Keystroke, now: number): BeatStep => {
   if (beat.muted) return { send: null, beat }
@@ -74,23 +74,30 @@ const isEmpty = (field: Element) => {
  * sets the value without one), and its `data-empty` mark turning true is an emptied field. The composer clears the
  * field by setting its value once a message leaves, whichever way it left (Enter, the Send, Queue or Steer button, an
  * answer's submit), so the mark is how a send reaches the beat; a send that fails keeps the text and keeps typing. An
- * Enter is no send on its own: it may pick a reference.
+ * Enter is no send on its own: it may pick a reference. Focus leaving the field (another control, another tab) is a
+ * blur; focus moving inside the editor is not.
  */
 export const keystrokesOf = (field: Element): Stream.Stream<Keystroke> =>
   Stream.callback<Keystroke>(queue =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const onInput = () => void Queue.offerUnsafe(queue, isEmpty(field) ? 'empty' : 'edit')
+        const onFocusOut = (event: Event) => {
+          const next = event instanceof FocusEvent ? event.relatedTarget : null
+          if (!(next instanceof Node && field.contains(next))) Queue.offerUnsafe(queue, 'blur')
+        }
         const emptied = new MutationObserver(() => {
           if (field.getAttribute('data-empty') === 'true') Queue.offerUnsafe(queue, 'empty')
         })
         field.addEventListener('input', onInput)
+        field.addEventListener('focusout', onFocusOut)
         emptied.observe(field, { attributes: true, attributeFilter: ['data-empty'] })
-        return { onInput, emptied }
+        return { onInput, onFocusOut, emptied }
       }),
-      ({ onInput, emptied }) =>
+      ({ onInput, onFocusOut, emptied }) =>
         Effect.sync(() => {
           field.removeEventListener('input', onInput)
+          field.removeEventListener('focusout', onFocusOut)
           emptied.disconnect()
         }),
     ),

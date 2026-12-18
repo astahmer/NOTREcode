@@ -16,7 +16,8 @@ const personColors = ['cobalt', 'green', 'ink'] as const
 type PersonColor = (typeof personColors)[number]
 
 const styles = {
-  // A 2 px page-coloured ring so an overlap reads, the person's colour as the fill; the size is the place's (`size`).
+  // A page-coloured ring so an overlap reads, the person's colour as the fill. The size, the ring's width and the weight
+  // are the place's (`size`): atomic classes that set one property twice have no order to settle it, so only one does.
   avatar: css.class({
     position: 'relative',
     display: 'inline-flex',
@@ -25,13 +26,11 @@ const styles = {
     justifyContent: 'center',
     boxSizing: 'border-box',
     padding: 0,
-    borderWidth: '2px',
     borderStyle: 'solid',
     borderColor: 'bg',
     // People are circles, agents squares (Figma, Docs, Linear; council round 40): the shape tells them apart at 24 px.
     borderRadius: 'full',
     fontSize: '3xs',
-    fontWeight: 'semibold',
     lineHeight: 'none',
   }),
   agentShape: css.class({ borderRadius: 'lg' }),
@@ -44,14 +43,25 @@ const styles = {
     ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
   },
   /**
-   * DSH's 24 px in the thread header; 20 px on a thread row, the quietest place presence draws (D20), and the least that
-   * still holds two initials at the 11 px minimum text. 16 px for a reading mark in the timeline's margin (M17), which
-   * holds one initial and a 1 px ring.
+   * DSH's 24 px in the thread header; 20 px on a thread row, the quietest place presence draws (D20). Two initials at the
+   * 11 px minimum text ("MA" in Geist) are 17.5 px wide: the 2 px ring inside the box left a 16 px disc they spilled out
+   * of. A row face wears its 1 px ring outside the box instead (an outline, which follows the radius), the medium weight
+   * and the display tracking, so the whole 20 px disc holds them. 16 px for a reading mark in the timeline's margin (M17)
+   * and a typist on the composer's typing line, which hold one initial and a 1 px ring.
    */
   size: {
-    header: css.class({ width: '24px', height: '24px' }),
-    row: css.class({ width: '20px', height: '20px' }),
-    mark: css.class({ width: '16px', height: '16px', borderWidth: '1px' }),
+    header: css.class({ width: '24px', height: '24px', borderWidth: '2px', fontWeight: 'semibold' }),
+    row: css.class({
+      width: '20px',
+      height: '20px',
+      borderWidth: 0,
+      outlineWidth: '1px',
+      outlineStyle: 'solid',
+      outlineColor: 'bg',
+      fontWeight: 'medium',
+      letterSpacing: 'display',
+    }),
+    mark: css.class({ width: '16px', height: '16px', borderWidth: '1px', fontWeight: 'semibold' }),
   },
   glyph: {
     header: css.class({ width: '14px', height: '14px', flex: 'none' }),

@@ -6,27 +6,36 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { Effect, Schema, Stream } from 'effect'
-import { RowWatcher } from '../contracts.ts'
+import { RowWatcher, type ThreadPresence } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
 import { overview } from './overview.ts'
 import { typingSentence, typistsOf } from './typing-words.ts'
 
 /**
- * Who is typing in this thread's composer (plan §8.1): "Lee is typing…", "Lee and Bea are typing…", "3 people are
- * typing…", with their faces, just above the composer (`thread.composer.dock`, `{ threadId }`). It reads the thread's
- * row of the page's one `presence.overview` stream, so it costs no stream of its own; the server already left out the
- * reader, hidden people, agents and threads the reader cannot read. It shows whether or not the draft is shared: the
- * composer reports keystrokes (`typing-beat.ts`), not the draft.
+ * Who is typing in this thread's composer (plan §8.1): "Lee is typing…", "Lee and Bea are typing…", "Several people are
+ * typing…", in small muted words after 16 px faces, as Slack says it. It reads the thread's row of the page's one
+ * `presence.overview` stream, so it costs no stream of its own; the server already left out the reader, hidden people,
+ * agents and threads the reader cannot read. It shows whether or not the draft is shared: the composer reports
+ * keystrokes (`typing-beat.ts`), not the draft.
+ *
+ * The line is a fixed 20 px slot, held while another person is on the thread whether or not anyone types, so the
+ * composer never moves as the words come and go; alone on a thread it takes no room. Slack draws it under the message
+ * box; here it is the last row of the stack just above the card (`thread.composer.dock`, `{ threadId }`): the one slot
+ * under the card, `thread.composer.meter`, is the usage line a phone folds behind its ⓘ, where the words would never show.
  */
 
 /** The thread's typists as the line draws them: at most the row's faces, and how many type in all. */
 export const Typing = Schema.Struct({ count: Schema.Number, typists: Schema.Array(RowWatcher) })
 export type Typing = typeof Typing.Type
 
+/** What the line knows of its thread: whether another person is there (the slot is held), and who types (null: nobody). */
+export const TypingSeat = Schema.Struct({ held: Schema.Boolean, typing: Schema.NullOr(Typing) })
+export type TypingSeat = typeof TypingSeat.Type
+
 export const TypingLineMessage = UiSchema.TaggedEnum({
   Configured: { threadId: Schema.String },
-  /** Who types in the thread now: null when nobody does. */
-  Received: { typing: Schema.NullOr(Typing) },
+  /** Whether the slot is held and who types in the thread now. */
+  Received: { seat: TypingSeat },
   /** `participants.resolve` named the faces' colours (cobalt, green, ink). */
   Colored: { colors: Schema.Record(Schema.String, Schema.String) },
 })
@@ -64,33 +73,48 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-ty
   )
 }
 
-const same = (left: Typing | null, right: Typing | null) => JSON.stringify(left) === JSON.stringify(right)
+const same = (left: TypingSeat, right: TypingSeat) => JSON.stringify(left) === JSON.stringify(right)
 
-/** The thread's typists, only when they change; another face coming or going on the row redraws nothing here. */
+/**
+ * The line's seat from the thread's row: held while a person other than the reader is there (an agent never types; a
+ * face past the row's three may be a person), and its typists.
+ */
+export const seatOf = (row: ThreadPresence | undefined): TypingSeat => {
+  const typists = typistsOf(row?.watchers ?? [])
+  const count = row?.typing ?? typists.length
+  const held = row !== undefined && (row.watchers.some(watcher => watcher.kind !== 'agent') || row.watching > row.watchers.length)
+  return { held: held || count > 0, typing: count === 0 ? null : { count, typists } }
+}
+
+/** The thread's seat, only when it changes; another face coming or going on the row redraws nothing here. */
 const watch = (threadId: string) =>
   overview.pipe(
-    Stream.map((answer): Typing | null => {
-      const row = answer.threads.find(each => each.thread === threadId)
-      const typists = typistsOf(row?.watchers ?? [])
-      const count = row?.typing ?? typists.length
-      return count === 0 ? null : { count, typists }
-    }),
+    Stream.map(answer => seatOf(answer.threads.find(each => each.thread === threadId))),
     Stream.changesWith(same),
-    Stream.map(typing => TypingLineMessage.Received({ typing })),
+    Stream.map(seat => TypingLineMessage.Received({ seat })),
     // Presence is a courtesy: a failed stream leaves the composer as it was.
     Stream.catchCause(() => Stream.empty),
   )
 
 const styles = {
+  // A fixed 20 px, filled or not: the composer under it never moves (Slack reserves its line the same way).
   line: css.class({
     display: 'flex',
     alignItems: 'center',
-    gap: '1.5',
+    boxSizing: 'border-box',
+    height: '20px',
     minWidth: 0,
     paddingInline: '1',
+    overflow: 'hidden',
     color: 'fg-muted',
     fontSize: 'xs',
-    lineHeight: 'tight',
+    lineHeight: 'none',
+  }),
+  said: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.75',
+    minWidth: 0,
     animationName: 'fade',
     animationDuration: 'base',
     '@media (prefers-reduced-motion: reduce)': { animationName: 'none' },
@@ -101,7 +125,7 @@ const styles = {
 
 const Model = Schema.Struct({
   threadId: Schema.String,
-  typing: Schema.NullOr(Typing),
+  seat: TypingSeat,
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
 })
@@ -109,48 +133,50 @@ const Model = Schema.Struct({
 const Def = Html.component({ name: 'PresenceTypingLine', model: Model, message: TypingLineMessage, events: IslandEvents })
 
 export const TypingLineNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', typing: null, colors: {}, asked: [] }).run(Configure.make()),
+  init: $ => $.set({ threadId: '', seat: { held: false, typing: null }, colors: {}, asked: [] }).run(Configure.make()),
   subscriptions: $ => ($.model.threadId === '' ? [] : [Subscription.make('presence-typing', $.model.threadId, watch)]),
   update: {
     Configured: ($, { threadId }) => $.evolve({ threadId }),
-    Received: ($, { typing }) => {
-      const colors = Avatar.unasked(typing?.typists ?? [], $.model.asked)
-      return $.evolve({ typing, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
+    Received: ($, { seat }) => {
+      const colors = Avatar.unasked(seat.typing?.typists ?? [], $.model.asked)
+      return $.evolve({ seat, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
     Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
   },
   view: (h, model) => {
-    const typing = model.typing
-    if (typing === null) return h.div.attr('hidden', '')
-    const sentence = typingSentence(typing.typists, typing.count)
-    return h.div
-      .attr('data-presence', 'typing')
+    const { held, typing } = model.seat
+    if (!held) return h.div.attr('hidden', '')
+    // The live region stays while the slot is held, so a screen reader hears the words arrive.
+    const line = h.div.attr('data-presence', 'typing').attr('role', 'status').attr('aria-live', 'polite').class(styles.line)
+    if (typing === null) return line.attr('data-typing', 'off')
+    return line
+      .attr('data-typing', 'on')
       .attr('data-count', String(typing.count))
-      .attr('role', 'status')
-      .attr('aria-live', 'polite')
-      .class(styles.line)
       .children(
-        h.span
-          .attr('aria-hidden', 'true')
-          .class(styles.faces)
-          .children(
-            ...typing.typists.map((typist, index) =>
-              h.span
-                .key(typist.participant)
-                .attr('data-typist', typist.participant)
-                .attr('data-color', model.colors[typist.participant] ?? '')
-                .class(
-                  classes(
-                    Avatar.styles.avatar,
-                    Avatar.styles.size.row,
-                    index > 0 && Avatar.styles.stacked,
-                    Avatar.fillOf(typist, model.colors[typist.participant]),
-                  ),
-                )
-                .children(Avatar.initials(typist)),
+        h.span.class(styles.said).children(
+          h.span
+            .attr('aria-hidden', 'true')
+            .class(styles.faces)
+            .children(
+              ...typing.typists.map((typist, index) =>
+                h.span
+                  .key(typist.participant)
+                  .attr('data-typist', typist.participant)
+                  .attr('data-color', model.colors[typist.participant] ?? '')
+                  .class(
+                    classes(
+                      Avatar.styles.avatar,
+                      Avatar.styles.size.mark,
+                      index > 0 && Avatar.styles.stacked,
+                      Avatar.fillOf(typist, model.colors[typist.participant]),
+                    ),
+                  )
+                  // A 16 px face holds one initial.
+                  .children(Avatar.initials(typist).slice(0, 1)),
+              ),
             ),
-          ),
-        h.span.attr('data-part', 'typing-words').class(styles.words).children(sentence),
+          h.span.attr('data-part', 'typing-words').class(styles.words).children(typingSentence(typing.typists, typing.count)),
+        ),
       )
   },
 })

@@ -6,10 +6,11 @@ import { Effect, Fiber, Path, Schema } from 'effect'
 /**
  * Who is typing on the real app (plan §8.1, §8.2.3): one real `notre serve` with presence on, a two-second typing
  * window and a one-second heartbeat. The teammate types in the composer of a thread the owner shared with her (no draft
- * shared yet); the owner, on that thread, reads "mate is typing…" above her composer, and on her thread list the
- * teammate's row face wears the typing dot. A few seconds of quiet takes both away; typing again and sending ends it at
- * once, Enter or the Send button alike. The teammate never reads herself. The owner reads it at 1280 and 390 px.
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/presence/artifacts/typing-{desktop,phone}-01-mate-typing.png`.
+ * shared yet); the owner, on that thread, reads "mate is typing…" in the 20 px line held just above her composer since
+ * the teammate came, so her composer does not move as the words come; on her thread list the teammate's row face wears
+ * a still typing dot. A few seconds of quiet empties both; typing again and sending ends it at once, Enter or the Send
+ * button alike, and so does focus leaving the teammate's field. The teammate never reads herself. The owner reads it at
+ * 1280 and 390 px. `NOTRECODE_SCREENSHOTS=1` writes `plugins/presence/artifacts/typing-{desktop,phone}-01-mate-typing`.
  */
 
 const CreatedThread = Schema.Struct({ id: Schema.String })
@@ -69,11 +70,14 @@ describe('web: who is typing', () => {
           // Slow typing, about six seconds: each owner page is read and shot while the beat renews, not as it lapses.
           const typing = yield* Effect.forkChild(Effect.promise(() => composer.pressSequentially('Shall we pair on the notes', { delay: 220 })))
 
-          const lineOn = (page: Page) => page.locator(`[data-thread-panel="${shared.id}"] [data-presence="typing"]`)
+          const lineOn = (page: Page) => page.locator(`[data-thread-panel="${shared.id}"] [data-presence="typing"][data-typing="on"]`)
+          const cardTop = (page: Page) =>
+            Effect.promise(async () => (await page.locator(`[data-thread-panel="${shared.id}"] notre-composer-editor:visible`).first().boundingBox())?.y ?? -1)
           for (const { viewport, page } of owners) {
             const line = lineOn(page)
             yield* waitStep({ page, step: `the typing line above the composer (${viewport.name})`, locator: line, state: 'visible', timeout: 15_000 })
             assert.match(yield* Effect.promise(() => line.innerText()), /mate is typing…/u)
+            assert.strictEqual(yield* Effect.promise(() => line.evaluate(element => element.getBoundingClientRect().height)), 20, 'a 20 px line')
             if (viewport.touch === true) {
               const overflow = yield* Effect.promise(() =>
                 page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })),
@@ -84,18 +88,33 @@ describe('web: who is typing', () => {
               const dot = page.locator(`#threads li[data-thread="${shared.id}"] [data-presence="row"] [data-watcher="mate"][data-typing="on"]`)
               yield* waitStep({ page, step: "the typing dot on the teammate's row face", locator: dot, state: 'visible', timeout: 15_000 })
               assert.strictEqual(yield* Effect.promise(() => dot.getAttribute('data-shape')), 'circle', 'a typist is a person: a circle')
+              const motion = yield* Effect.promise(() =>
+                dot.locator('[data-part="presence-typing"]').evaluate(element => getComputedStyle(element).animationName),
+              )
+              assert.strictEqual(motion, 'none', 'the dot in the thread list stays still')
             }
             yield* shoot(page, `typing-${viewport.name}-01-mate-typing.png`)
           }
           assert.strictEqual(yield* Effect.promise(() => lineOn(mate).count()), 0, 'the teammate never reads herself typing')
           yield* Fiber.join(typing)
 
-          // A pause past the two-second window: the line and the dot go on their own.
+          // A pause past the two-second window: the words and the dot go on their own; the line keeps its place.
           const owner = owners[0]?.page ?? mate
           const line = lineOn(owner)
           const dot = owner.locator(`#threads li[data-thread="${shared.id}"] [data-presence="row"] [data-watcher="mate"][data-typing="on"]`)
-          yield* waitStep({ page: owner, step: 'the line gone after a pause', locator: line, state: 'detached', timeout: 15_000 })
+          yield* waitStep({ page: owner, step: 'the words gone after a pause', locator: line, state: 'detached', timeout: 15_000 })
           yield* waitStep({ page: owner, step: 'the dot gone after a pause', locator: dot, state: 'detached', timeout: 15_000 })
+          const held = owner.locator(`[data-thread-panel="${shared.id}"] [data-presence="typing"][data-typing="off"]`)
+          yield* waitStep({ page: owner, step: 'the empty line still held', locator: held, state: 'visible', timeout: 5_000 })
+          const quietTop = yield* cardTop(owner)
+
+          // Typing again, then focus leaving the field: it ends at once, and the composer never moved.
+          yield* Effect.promise(() => composer.pressSequentially(' then', { delay: 40 }))
+          yield* waitStep({ page: owner, step: 'the typing line after the pause', locator: line, state: 'visible', timeout: 15_000 })
+          assert.strictEqual(yield* cardTop(owner), quietTop, "the owner's composer does not move as the words come")
+          yield* Effect.promise(() => mate.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
+          yield* waitStep({ page: owner, step: 'the line gone on blur', locator: line, state: 'detached', timeout: 1_500 })
+          yield* Effect.promise(() => composer.click())
 
           // Typing again, then sending with Enter: it ends at once, well inside the window.
           yield* Effect.promise(() => composer.pressSequentially(' today?', { delay: 40 }))

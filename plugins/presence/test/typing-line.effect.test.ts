@@ -6,13 +6,14 @@ import { Effect } from 'effect'
 import type { RowWatcher } from '../src/contracts.ts'
 import { typingBeat, typingLine } from '../src/ui-metadata.ts'
 import { firstBeat, nextBeat } from '../src/ui/typing-beat.ts'
-import { Configure, ResolveColors, TypingLineMessage, TypingLineNoDeps } from '../src/ui/typing-line.ts'
+import { Configure, ResolveColors, seatOf, TypingLineMessage, TypingLineNoDeps, type TypingSeat } from '../src/ui/typing-line.ts'
 import { typingSentence } from '../src/ui/typing-words.ts'
 
 /**
- * Who is typing, above the thread composer (plan §8.1): "Lee is typing…", "Lee and Bea are typing…", "3 people are
- * typing…", with their faces; and the composer's side, which says it types on a keystroke and stops on send. The
- * server side (the flag, its lapse, the hidden person, the agent, the caller) is proved in `typing.test.ts`.
+ * Who is typing, in a fixed line above the thread composer (plan §8.1): "Lee is typing…", "Lee and Bea are typing…",
+ * "Several people are typing…", with 16 px faces; and the composer's side, which says it types on a keystroke and stops
+ * on send or blur. The server side (the flag, its lapse, the hidden person, the agent, the caller) is proved in
+ * `typing.test.ts`.
  */
 
 const typist = (participant: string, name: string): RowWatcher => ({ participant, kind: 'human', name, agent: null, typing: true })
@@ -21,6 +22,7 @@ const bea = typist('bea', 'Bea')
 const cy = typist('cy', 'Cy Young')
 
 const line = Locator.attr('data-presence', 'typing')
+const held = (typing: TypingSeat['typing']): TypingSeat => ({ held: true, typing })
 const words = Locator.attr('data-part', 'typing-words')
 const face = (participant: string) => Locator.attr('data-typist', participant)
 
@@ -43,32 +45,51 @@ describe('the composer typing line', () => {
     assert.deepStrictEqual(typingBeat.requires, ['presence.typing'])
   })
 
-  it.effect('says who types by first name, with their faces, and goes when they stop', () =>
+  it.effect('says who types by first name, with one-initial faces, and empties its held line when they stop', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TypingLineNoDeps, {})
       s.expectHas(Configure.make()).resolve(Configure, TypingLineMessage.Configured({ threadId: 't1' }))
       s.expect(line).toBeAbsent()
 
-      s.subscription(overview, TypingLineMessage.Received({ typing: { count: 1, typists: [lee] } }))
+      s.subscription(overview, TypingLineMessage.Received({ seat: held({ count: 1, typists: [lee] }) }))
       s.expect(words).toHaveText('Lee is typing…')
-      s.expect(face('lee')).toHaveText('LP')
+      s.expect(line).toHaveAttribute('data-typing', 'on')
+      // A 16 px face holds one initial: "LP" spilled out of it.
+      s.expect(face('lee')).toHaveText('L')
       s.expectHas(ResolveColors.make({ ids: ['lee'] })).resolve(ResolveColors, TypingLineMessage.Colored({ colors: { lee: 'green' } }))
       s.expect(face('lee')).toHaveAttribute('data-color', 'green')
 
-      s.subscription(overview, TypingLineMessage.Received({ typing: { count: 2, typists: [bea, lee] } }))
+      s.subscription(overview, TypingLineMessage.Received({ seat: held({ count: 2, typists: [bea, lee] }) }))
       s.expect(words).toHaveText('Bea and Lee are typing…')
       s.expectHas(ResolveColors.make({ ids: ['bea'] })).resolve(ResolveColors, TypingLineMessage.Colored({ colors: {} }))
 
-      s.subscription(overview, TypingLineMessage.Received({ typing: { count: 4, typists: [bea, lee, cy] } }))
-      s.expect(words).toHaveText('4 people are typing…')
+      s.subscription(overview, TypingLineMessage.Received({ seat: held({ count: 4, typists: [bea, lee, cy] }) }))
+      s.expect(words).toHaveText('Several people are typing…')
       s.expect(line).toHaveAttribute('data-count', '4')
       s.expectHas(ResolveColors.make({ ids: ['cy'] })).resolve(ResolveColors, TypingLineMessage.Colored({ colors: {} }))
 
-      // The last keystroke lapsed, or they sent: the line goes.
-      s.subscription(overview, TypingLineMessage.Received({ typing: null }))
+      // The last keystroke lapsed, or they sent: the words go, the line keeps its place so the composer does not move.
+      s.subscription(overview, TypingLineMessage.Received({ seat: held(null) }))
+      s.expect(line).toHaveAttribute('data-typing', 'off')
+      s.expect(line).toHaveAttribute('role', 'status')
+      s.expect(words).toBeAbsent()
+
+      // Everyone else left: alone, the line takes no room.
+      s.subscription(overview, TypingLineMessage.Received({ seat: { held: false, typing: null } }))
       s.expect(line).toBeAbsent()
     }),
   )
+
+  it('holds the line while another person is on the thread, never for agents alone', () => {
+    const person = { participant: 'bea', kind: 'human', name: 'Bea', agent: null } as const
+    const agent = { participant: 'run:r1', kind: 'agent', name: null, agent: null } as const
+    assert.deepStrictEqual(seatOf(undefined), { held: false, typing: null }, 'alone on the thread')
+    assert.deepStrictEqual(seatOf({ thread: 't1', watching: 1, watchers: [person] }), { held: true, typing: null })
+    assert.deepStrictEqual(seatOf({ thread: 't1', watching: 1, watchers: [agent] }), { held: false, typing: null }, 'an agent never types')
+    // A fourth face past the row's three may be a person.
+    assert.strictEqual(seatOf({ thread: 't1', watching: 4, watchers: [agent, agent, agent] }).held, true)
+    assert.deepStrictEqual(seatOf({ thread: 't1', watching: 1, watchers: [lee], typing: 1 }), { held: true, typing: { count: 1, typists: [lee] } })
+  })
 })
 
 describe('the typing words', () => {
@@ -79,21 +100,26 @@ describe('the typing words', () => {
     // Two people who share a first name are told apart by their whole names.
     assert.strictEqual(typingSentence([lee, typist('lee-2', 'Lee Marvin')], 2), 'Lee Park and Lee Marvin are typing…')
     assert.strictEqual(typingSentence([lee, bea], 2), 'Lee and Bea are typing…')
+    // Past two, names stop helping.
+    assert.strictEqual(typingSentence([lee, bea, cy], 3), 'Several people are typing…')
   })
 })
 
 describe('the composer typing beat', () => {
-  it('starts on the first edit, renews only after half the window, and stops once on send or an emptied field', () => {
+  it('starts on the first edit, renews only after half the window, and stops once on send, an emptied field or a blur', () => {
     const started = nextBeat(firstBeat, 'edit', 1_000)
     assert.deepStrictEqual(started.send, true)
     const quiet = nextBeat({ ...started.beat, renewMillis: 2_000 }, 'edit', 2_500)
     assert.strictEqual(quiet.send, null, 'a keystroke within the half window sends nothing')
     const renewed = nextBeat(quiet.beat, 'edit', 3_000)
     assert.strictEqual(renewed.send, true)
-    const sent = nextBeat(renewed.beat, 'send', 3_100)
-    assert.strictEqual(sent.send, false, 'a send ends it at once')
-    assert.strictEqual(nextBeat(sent.beat, 'send', 3_200).send, null, 'and only once')
-    assert.strictEqual(nextBeat(nextBeat(firstBeat, 'edit', 0).beat, 'empty', 10).send, false, 'an emptied field stops it')
+    const sent = nextBeat(renewed.beat, 'empty', 3_100)
+    assert.strictEqual(sent.send, false, 'a send empties the field and ends it at once')
+    assert.strictEqual(nextBeat(sent.beat, 'empty', 3_200).send, null, 'and only once')
+    const blurred = nextBeat(nextBeat(firstBeat, 'edit', 0).beat, 'blur', 10)
+    assert.strictEqual(blurred.send, false, 'focus leaving the field ends it at once')
+    assert.strictEqual(nextBeat(blurred.beat, 'edit', 20).send, true, 'and the next keystroke starts it again')
     assert.strictEqual(nextBeat({ ...firstBeat, muted: true }, 'edit', 0).send, null, 'a refused composer says nothing more')
+    assert.strictEqual(firstBeat.renewMillis, 2_500, 'a heartbeat at most every 2.5 s before the server names its window')
   })
 })
