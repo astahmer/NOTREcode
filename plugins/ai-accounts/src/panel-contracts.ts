@@ -35,10 +35,15 @@ export const accountsMove = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Moves an account one place earlier or later among the accounts of its kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Reverse with the other direction. Runs only when the user asked.',
+    'Moves an account among the accounts of its kind, one place earlier or later or in front of another account of that kind: the order routing tries them in under the priority strategy and the order the accounts panel lists them in. Answers the kind in its new order. Runs only when the user asked.',
   input: Schema.Struct({
     account: AccountId,
-    direction: Schema.Literals(['earlier', 'later']).annotate({ description: 'Move the account one place earlier or later among its kind.' }),
+    direction: Schema.optionalKey(Schema.Literals(['earlier', 'later'])).annotate({
+      description: 'Move the account one place earlier or later among its kind.',
+    }),
+    before: Schema.optionalKey(Schema.NullOr(AccountId)).annotate({
+      description: 'Instead of `direction`: the account of the same kind to put it in front of; null moves it to the end of its kind.',
+    }),
   }),
   output: Schema.Array(Account),
   error: AccountsError,

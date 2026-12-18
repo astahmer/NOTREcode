@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { deepseekProvider, modelsPlugin } from '@notrecode/models'
 import { modelsProviders } from '@notrecode/models/providers-contracts'
-import { Effect } from 'effect'
-import { accountsAdd, accountsList, accountsMarkRefused, accountsSelect } from '../src/contracts.ts'
+import { Effect, Schema } from 'effect'
+import { accountsAdd, accountsDisable, accountsList, accountsMarkRefused, accountsSelect } from '../src/contracts.ts'
 import {
   accountsClearRefusal,
   accountsModelSettings,
@@ -57,6 +57,64 @@ describe('AI accounts panel operations', () => {
       )
       const missing = yield* Effect.flip(kernel.invoke(accountsUpdate, { account: 'nobody', displayName: 'x' }))
       assert.strictEqual(missing._tag, 'AccountNotFound')
+    }),
+  )
+
+  it.effect('accounts.move puts an account in front of another of its kind, or at the end, and routing picks the new top', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      for (const id of ['claude-a', 'claude-b', 'claude-c']) yield* kernel.invoke(accountsAdd, { id, kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-a', kind: 'codex' })
+      const ids = (accounts: ReadonlyArray<{ readonly id: string }>) => accounts.map(account => account.id)
+
+      const dropped = yield* kernel.invoke(accountsMove, { account: 'claude-c', before: 'claude-a' })
+      assert.deepStrictEqual(ids(dropped), ['claude-c', 'claude-a', 'claude-b'])
+      assert.deepStrictEqual(
+        dropped.map(account => account.priority),
+        [0, 1, 2],
+      )
+      assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude' })).account.id, 'claude-c', 'routing picks the top account')
+
+      assert.deepStrictEqual(
+        ids(yield* kernel.invoke(accountsMove, { account: 'claude-c', before: null })),
+        ['claude-a', 'claude-b', 'claude-c'],
+        'null is the end',
+      )
+      assert.deepStrictEqual(
+        ids(yield* kernel.invoke(accountsMove, { account: 'claude-a', before: 'claude-c' })),
+        ['claude-b', 'claude-a', 'claude-c'],
+        'a drop below',
+      )
+      assert.deepStrictEqual(
+        ids(yield* kernel.invoke(accountsMove, { account: 'claude-a', before: 'claude-a' })),
+        ['claude-b', 'claude-a', 'claude-c'],
+        'onto itself',
+      )
+
+      yield* kernel.invoke(accountsDisable, { account: 'claude-b' })
+      assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude' })).account.id, 'claude-a', 'the top enabled account')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(accountsList, { kind: 'claude' })).map(view => view.account.id),
+        ['claude-b', 'claude-a', 'claude-c'],
+        'the list shows the routing order',
+      )
+
+      const decode = Schema.decodeUnknownExit(accountsMove.input)
+      assert.strictEqual(decode({ account: 'claude-a', direction: 'sideways' })._tag, 'Failure')
+      assert.strictEqual(decode({ account: 'claude-a', before: 'Not An Id' })._tag, 'Failure')
+      const neither = yield* Effect.flip(kernel.invoke(accountsMove, { account: 'claude-a' }))
+      assert.strictEqual(neither._tag, 'InvalidAccount', 'a move names a direction or a place')
+      const both = yield* Effect.flip(kernel.invoke(accountsMove, { account: 'claude-a', direction: 'earlier', before: null }))
+      assert.strictEqual(both._tag, 'InvalidAccount')
+      const otherKind = yield* Effect.flip(kernel.invoke(accountsMove, { account: 'claude-a', before: 'codex-a' }))
+      assert.strictEqual(otherKind._tag, 'InvalidAccount')
+      const unknown = yield* Effect.flip(kernel.invoke(accountsMove, { account: 'claude-a', before: 'nobody' }))
+      assert.strictEqual(unknown._tag, 'AccountNotFound')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(accountsList, { kind: 'claude' })).map(view => view.account.id),
+        ['claude-b', 'claude-a', 'claude-c'],
+        'a refused move writes nothing',
+      )
     }),
   )
 

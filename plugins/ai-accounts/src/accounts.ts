@@ -811,20 +811,51 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return next
   })
 
-  /** One place earlier or later among the accounts of its kind; the kind's priorities are rewritten 0, 1, 2… */
-  const move = Effect.fn('accounts move')(function* (input: { readonly account: string; readonly direction: 'earlier' | 'later' }) {
+  /** One place earlier or later, or in front of `before` (null: the end), among the accounts of its kind; the kind's priorities are rewritten 0, 1, 2… */
+  const move = Effect.fn('accounts move')(function* (input: {
+    readonly account: string
+    readonly direction?: 'earlier' | 'later'
+    readonly before?: string | null
+  }) {
     const stored = yield* require(input.account)
     const peers = (yield* deps.store.list({ kind: stored.account.kind })).map(entry => entry.account)
     const index = peers.findIndex(peer => peer.id === stored.account.id)
-    const target = input.direction === 'earlier' ? index - 1 : index + 1
-    const ordered = [...peers]
-    if (target >= 0 && target < peers.length) {
-      ordered.splice(index, 1)
-      ordered.splice(target, 0, stored.account)
-    }
+    const rest = peers.filter(peer => peer.id !== stored.account.id)
+    const target = yield* placeOf({ input, index, rest, kind: stored.account.kind })
+    const ordered = target === null ? peers : rest.toSpliced(target, 0, stored.account)
     yield* deps.store.reorder(ordered.map(account => account.id))
 
     return ordered.map((account, priority) => ({ ...account, priority }))
+  })
+
+  /** Where the moved account lands in `rest` (its kind without it); null leaves the order as it is. */
+  const placeOf = Effect.fn('accounts move place')(function* (options: {
+    readonly input: { readonly account: string; readonly direction?: 'earlier' | 'later'; readonly before?: string | null }
+    readonly index: number
+    readonly rest: ReadonlyArray<Account>
+    readonly kind: AccountKind
+  }) {
+    const input = options.input
+    if ((input.direction === undefined) === (input.before === undefined))
+      return yield* new InvalidAccount({
+        message: 'accounts.move takes `direction` or `before`, not both and not neither',
+        hint: 'Pass direction earlier or later, or before another account of the kind (null for the end).',
+      })
+    if (input.direction !== undefined) {
+      const target = input.direction === 'earlier' ? options.index - 1 : options.index + 1
+      return target >= 0 && target <= options.rest.length ? target : null
+    }
+    if (input.before === null || input.before === undefined) return options.rest.length
+    if (input.before === input.account) return null
+    const before = yield* require(input.before)
+    const at = options.rest.findIndex(peer => peer.id === before.account.id)
+    if (at === -1)
+      return yield* new InvalidAccount({
+        message: `${input.before} is a ${before.account.kind} account, not a ${options.kind} one`,
+        hint: 'Accounts move only among the accounts of their kind: name one of those as `before`, or null for the end.',
+      })
+
+    return at
   })
 
   /** The enabled accounts routing skips now, each with what frees it. */
