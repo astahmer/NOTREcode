@@ -163,6 +163,10 @@ const foldedSubagents = Effect.acquireRelease(
 const listOption = (s: LoadedScene, value: string) => {
   s.childEmit(Menu, /^(sort|group|display):/u.test(value) ? 'list-display' : 'list-filters', MenuEvents.Picked({ value }))
 }
+/** Rename or Remove from a saved view's own `⋯`. */
+const viewAction = (s: LoadedScene, index: number, action: 'rename' | 'remove') => {
+  s.childEmit(Menu, `view-actions-${index}`, MenuEvents.Picked({ value: `view${action}:${index}` }))
+}
 
 // Multiplayer M8: an invitation's guest acts only on its thread; its list offers no New thread, no project `+`, no Add project.
 describe('a guest’s thread list', () => {
@@ -667,8 +671,10 @@ describe('the thread list saved views', () => {
       s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-filter', 'unread')
       s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'title')
       assert.include(decodeURIComponent(globalThis.location.search), 'filter=unread')
-      s.expect(Locator.attr('data-list-option', 'saved:remove')).toExist()
-      listOption(s, 'saved:remove')
+      // Remove sits in the view's own ⋯, not under the list (visual council 2026-12-18).
+      s.expect(Locator.attr('data-list-option', 'saved:remove')).toBeAbsent()
+      s.expect(Locator.attr('data-list-option', 'viewmore:0')).toHaveAttribute('aria-label', 'Actions for Unread · By title')
+      viewAction(s, 0, 'remove')
       s.expectExact(RememberListViews.make({ views: [] })).resolve(RememberListViews, Component.noop)
       s.expect(Locator.attr('data-list-option', 'saved:0')).toBeAbsent()
     }),
@@ -683,8 +689,10 @@ describe('the thread list saved views', () => {
       const s = yield* loadedScene([thread('a', 2)])
       // The button names the saved view drawn now, not its scope.
       s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Done')
-      s.expect(Locator.attr('data-list-option', 'saved:rename')).toExist()
-      listOption(s, 'saved:rename')
+      // Rename sits in each view's own ⋯, the drawn one's included; nothing under the list names only the drawn view.
+      s.expect(Locator.attr('data-list-option', 'saved:rename')).toBeAbsent()
+      s.expect(Locator.attr('data-list-option', 'viewmore:1')).toExist()
+      viewAction(s, 0, 'rename')
       s.mounted(SelectRenameTitle)
       // In the menu, where the view's row was, not over the search (owner, 2026-12-18: reusing the search bar was clunky).
       s.expect(Locator.attr('id', 'thread-search')).toExist()
@@ -696,6 +704,8 @@ describe('the thread list saved views', () => {
       s.expect(Locator.attr('data-sheet-cancel', 'Rename view')).toExist()
       s.expect(Locator.attr('data-sheet-done', 'Rename view')).toExist()
       s.expect(Locator.attr('id', 'thread-filters-reset')).toHaveAttribute('data-waiting')
+      // A phone's sheet keeps only its head and the field while the name is typed (`data-renaming`).
+      s.expect(Locator.attr('id', 'thread-filters-menu')).toHaveAttribute('data-renaming')
       // Emptying is part of typing: the empty name says so only once Enter (or the sheet's Done) asks to keep it.
       s.type(Locator.attr('data-view-name', ''), '  ')
       s.expect(Locator.attr('id', 'thread-view-name-error')).toBeAbsent()
@@ -721,10 +731,12 @@ describe('the thread list saved views', () => {
       s.expectHas(RememberListViews.make({ views: [{ ...done, name: 'Shipped' }, unread] }))
         .resolve(RememberListViews, Component.noop)
         .resolve(HtmlCommand.Focus, { found: true })
+      // What the command does, which the scene stands in for.
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([{ ...done, name: 'Shipped' }, unread]))
       s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
       s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
       s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Shipped')
-      listOption(s, 'saved:rename')
+      viewAction(s, 0, 'rename')
       s.mounted(SelectRenameTitle)
       s.type(Locator.attr('data-view-name', ''), 'Never kept')
       s.keydown(Locator.attr('data-view-name', ''), 'Escape')
@@ -734,15 +746,33 @@ describe('the thread list saved views', () => {
       s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
       s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
       s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Shipped')
-      s.expect(Locator.attr('data-list-option', 'saved:rename')).toExist()
+      s.expect(Locator.attr('data-renaming', '')).toBeAbsent()
       // The sheet's Cancel leaves it the same way.
-      listOption(s, 'saved:rename')
+      viewAction(s, 0, 'rename')
       s.mounted(SelectRenameTitle)
       s.type(Locator.attr('data-view-name', ''), 'Never kept')
       s.click(Locator.attr('data-sheet-cancel', 'Rename view'))
       s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('data-view-name', '')).toBeAbsent()
       s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Shipped')
+      // A view not drawn renames from its own ⋯ too, without being applied.
+      viewAction(s, 1, 'rename')
+      s.mounted(SelectRenameTitle)
+      s.expect(Locator.attr('data-view-name', '')).toHaveValue('Unread')
+      s.type(Locator.attr('data-view-name', ''), 'Inbox')
+      s.keydown(Locator.attr('data-view-name', ''), 'Enter')
+      s.expectHas(
+        RememberListViews.make({
+          views: [
+            { ...done, name: 'Shipped' },
+            { ...unread, name: 'Inbox' },
+          ],
+        }),
+      )
+        .resolve(RememberListViews, Component.noop)
+        .resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('data-list-option', 'saved:1')).toHaveText('Inbox')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Shipped')
     }),
   )
 

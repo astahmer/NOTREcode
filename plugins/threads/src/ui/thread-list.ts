@@ -369,8 +369,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** `usage.thread` answered for the row's card (`null` unknown). */
   LoadedRowUsage: { thread: Schema.String, usage: Schema.NullOr(RowUsage) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
-  /** The View menu's Project, Sort or Group submenu opened (`''` closes it). */
-  OpenedViewSubmenu: { submenu: Schema.Literals(['', 'states', 'project', 'sort', 'group']) },
+  /** The View menu's Project, Sort or Group submenu, or a saved view's `⋯` (`view-<index>`), opened (`''` closes it). */
+  OpenedViewSubmenu: { submenu: Schema.String },
   /** The Display menu (Sort, Group and the switches, beside the View button) opened or closed. */
   ToggledDisplayMenu: { open: Schema.Boolean },
   ToggledDisplay: { option: DisplayOption },
@@ -400,9 +400,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   PickedView: { index: Schema.Number },
   /** The scope drawn now saved as a view, named for what it shows. */
   SavedCurrentView: {},
-  /** The saved view that matches the scope drawn now, removed. */
-  RemovedCurrentView: {},
-  BeganViewRename: {},
+  /** A saved view removed from its row's `⋯`. */
+  RemovedView: { index: Schema.Number },
+  /** A saved view's row turned into its name field from the row's `⋯`. */
+  BeganViewRename: { index: Schema.Number },
   TypedViewName: { value: Schema.String },
   CommittedViewName: {},
   CancelledViewName: {},
@@ -1840,6 +1841,9 @@ const styles = {
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
       $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
+      // While a view's name is typed the sheet is only its head and the field, short enough to sit above the keyboard
+      // (visual council 2026-12-18: the whole menu, inert, filled the screen behind it).
+      '&[data-renaming] > :not([data-sheet-head], [data-view-name-row])': { display: 'none' },
     },
   }),
   subPopup: css.class({ minWidth: '200px', maxHeight: 'min(420px, var(--available-height))', overflowY: 'auto' }),
@@ -1970,6 +1974,27 @@ const styles = {
   /** A menu action that is not a pick (Save this view): quieter than the options around it. */
   menuMuted: css.class({ color: 'fg-muted', '&[data-disabled]': { opacity: 0.55, cursor: 'default' } }),
   /** A saved view's row while it is renamed: the field where the name was, a hint and any problem under it. */
+  /** A saved view's row: the pick, then its `⋯`. */
+  viewRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    '&:hover [data-view-more], &:focus-within [data-view-more], & [data-view-more][data-highlighted], & [data-view-more][data-popup-open]': {
+      opacity: 1,
+    },
+  }),
+  viewPick: css.class({ flex: 1, minWidth: 0 }),
+  viewMoreWrap: css.class({ display: 'flex', flex: 'none' }),
+  /** Unseen until the row is hovered or reached, so ten views are not ten more marks; a finger has no hover. */
+  viewMore: css.class({
+    justifyContent: 'center',
+    width: '28px',
+    paddingInline: 0,
+    color: 'fg-muted',
+    opacity: 0,
+    touch: { opacity: 1 },
+    phone: { width: '44px', opacity: 1 },
+  }),
+  viewActionsPopup: css.class({ '&[id]': { minWidth: '140px' } }),
   viewNameRow: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 0.5, paddingBlock: 0.5 }),
   viewNameInput: css.class({
     boxSizing: 'border-box',
@@ -2439,8 +2464,8 @@ const ThreadListDef = Html.component({
     /** The saved view being renamed in the field over the search, and the name typed so far. */
     // `tried`: Enter or a press elsewhere came once; an empty name says so only then, as emptying is part of typing.
     viewName: Schema.NullOr(Schema.Struct({ view: SavedView, name: Schema.String, tried: Schema.Boolean })),
-    /** The open submenu: More states or Project in the View menu, Sort or Group in Display; `''` when none. */
-    viewSubmenu: Schema.Literals(['', 'states', 'project', 'sort', 'group']),
+    /** The open submenu: More states, Project or a saved view's `⋯` (`view-<index>`) in the View menu, Sort or Group in Display; `''` when none. */
+    viewSubmenu: Schema.String,
     /** The projects last picked on this device, newest first (`ListViews.recentProjects`). */
     recentProjects: Schema.Array(Schema.String),
     displayOpen: Schema.Boolean,
@@ -2949,13 +2974,16 @@ const makeThreadList = (compact: boolean) =>
           RememberListViews.make({ views }),
         )
       },
-      RemovedCurrentView: $ => {
+      RemovedView: ($, { index }) => {
         const kept = ListViews.read()
-        const views = ListViews.removed(kept, $.model)
-        return views.length === kept.length ? $.evolve({ views }) : $.evolve({ views }).run(RememberListViews.make({ views }))
+        const view = $.model.views[index]
+        // From the views kept now, by scope: another tab may have saved or removed one since, moving the index.
+        const views = view === undefined ? kept : ListViews.removed(kept, view)
+        return views.length === kept.length ? $.evolve({ views, viewSubmenu: '' }) : $.evolve({ views, viewSubmenu: '' }).run(RememberListViews.make({ views }))
       },
-      BeganViewRename: $ => {
-        const view = $.model.views.find(each => ListViews.same(each, $.model))
+      BeganViewRename: ($, { index }) => {
+        // Any view, not only the one drawn: renaming never applies it.
+        const view = $.model.views[index]
         // The menu stays open: the view's row turns into the field, beside the views it must not share a name with.
         return view === undefined ? $.evolve({}) : $.evolve({ viewSubmenu: '', viewName: { view, name: view.name, tried: false } })
       },
@@ -3624,12 +3652,8 @@ const makeThreadList = (compact: boolean) =>
         // While a view's name is typed, its row is the field and the actions wait: nothing to pick until it is kept or left.
         const editingView = model.viewName
         const viewActions = ((): ReadonlyArray<{ readonly value: string; readonly label: string; readonly disabled?: boolean; readonly tip?: string }> => {
-          if (editingView !== null) return []
-          if (currentView !== -1)
-            return [
-              { value: 'saved:rename', label: 'Rename this view' },
-              { value: 'saved:remove', label: 'Remove this view' },
-            ]
+          // Rename and Remove sit in each view's own `⋯` (visual council 2026-12-18): no actions left over for the drawn one.
+          if (editingView !== null || currentView !== -1) return []
           if (ListViews.full(model.views)) return []
           return [
             ListViews.isDefault(model)
@@ -3652,7 +3676,12 @@ const makeThreadList = (compact: boolean) =>
           ...recent.map(path => ({ value: `recent:${path}`, label: names.get(path)?.name ?? ThreadRow.projectLabel(path) })),
           { value: 'view:project', label: 'Project' },
           ...model.views.flatMap((view, index) =>
-            editingView !== null && ListViews.same(view, editingView.view) ? [] : [{ value: `saved:${index}`, label: view.name }],
+            editingView !== null && ListViews.same(view, editingView.view)
+              ? []
+              : [
+                  { value: `saved:${index}`, label: view.name },
+                  { value: `viewmore:${index}`, label: `Actions for ${view.name}` },
+                ],
           ),
           ...viewActions.map(action => ({ value: action.value, label: action.label, disabled: action.disabled })),
         ]
@@ -3669,8 +3698,8 @@ const makeThreadList = (compact: boolean) =>
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
           if (kind === 'saved' && option === 'save') return ThreadListMessage.SavedCurrentView()
-          if (kind === 'saved' && option === 'remove') return ThreadListMessage.RemovedCurrentView()
-          if (kind === 'saved' && option === 'rename') return ThreadListMessage.BeganViewRename()
+          if (kind === 'viewrename') return ThreadListMessage.BeganViewRename({ index: Number(option) })
+          if (kind === 'viewremove') return ThreadListMessage.RemovedView({ index: Number(option) })
           if (kind === 'saved') return ThreadListMessage.PickedView({ index: Number(option) })
           if (kind === 'recent') return ThreadListMessage.ChoseProject({ project: option })
           if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
@@ -3807,66 +3836,124 @@ const makeThreadList = (compact: boolean) =>
           // A taken name says so as it is typed; an empty one waits for Enter or a press elsewhere (visual council round 2).
           const found = viewNameProblem(model.views, editing.view, editing.name)
           const problem = editing.name.trim() === '' && !editing.tried ? '' : found
-          return h.div.class(styles.viewNameRow).children(
-            // The menu's own input part: the menu keeps focus there while the pointer crosses its rows, where any other
-            // field would lose it to the row under the pointer.
-            menu
-              .input(h.input)
-              .attr('data-view-name', '')
-              .class(styles.viewNameInput)
-              .attr('enterkeyhint', 'done')
-              .attr('aria-label', `Name of the view ${editing.view.name}`)
-              .attr('aria-invalid', problem === '' ? undefined : 'true')
-              .attr('aria-describedby', problem === '' ? undefined : 'thread-view-name-error')
-              .attr('placeholder', 'View name')
-              // The toolbar button shows the name, so a long one would only be cut there.
-              .attr('maxlength', String(viewNameMax))
-              .onMount(selectAllMount)
-              .on('input', ({ value }) => ThreadListMessage.TypedViewName({ value }))
-              // A press elsewhere keeps a name that can be kept and leaves one that cannot, as closing the menu does.
-              .on('blur', () => ThreadListMessage.LeftViewName())
-              .on(
-                'keydown',
-                // Enter that picks an input method's candidate is part of the typing, not the end of it.
-                ({ key, composing }) => {
-                  if (composing) return undefined
-                  if (key === 'Enter') return ThreadListMessage.CommittedViewName()
-                  return key === 'Escape' ? ThreadListMessage.CancelledViewName() : undefined
-                },
-                { preventDefault: true },
-              ),
-            // One line under the field: the reason when the name cannot be kept, else the keys, and the count near the cap.
-            problem === ''
-              ? h.span
-                  .class(styles.viewNameHint)
-                  .attr('aria-hidden', 'true')
-                  .children(
-                    h.span.class(styles.viewNameKeys).children('Enter to save · Esc to cancel'),
-                    ...(editing.name.length >= viewNameCountFrom
-                      ? [h.span.attr('data-view-name-count', '').children(`${editing.name.length}/${viewNameMax}`)]
-                      : []),
-                  )
-              : h.span.attr('id', 'thread-view-name-error').class(styles.viewNameError).attr('role', 'alert').children(problem),
-          )
+          return h.div
+            .class(styles.viewNameRow)
+            .attr('data-view-name-row', '')
+            .children(
+              // The menu's own input part: the menu keeps focus there while the pointer crosses its rows, where any other
+              // field would lose it to the row under the pointer.
+              menu
+                .input(h.input)
+                .attr('data-view-name', '')
+                .class(styles.viewNameInput)
+                .attr('enterkeyhint', 'done')
+                .attr('aria-label', `Name of the view ${editing.view.name}`)
+                .attr('aria-invalid', problem === '' ? undefined : 'true')
+                .attr('aria-describedby', problem === '' ? undefined : 'thread-view-name-error')
+                .attr('placeholder', 'View name')
+                // The toolbar button shows the name, so a long one would only be cut there.
+                .attr('maxlength', String(viewNameMax))
+                .onMount(selectAllMount)
+                .on('input', ({ value }) => ThreadListMessage.TypedViewName({ value }))
+                // A press elsewhere keeps a name that can be kept and leaves one that cannot, as closing the menu does.
+                .on('blur', () => ThreadListMessage.LeftViewName())
+                .on(
+                  'keydown',
+                  // Enter that picks an input method's candidate is part of the typing, not the end of it.
+                  ({ key, composing }) => {
+                    if (composing) return undefined
+                    if (key === 'Enter') return ThreadListMessage.CommittedViewName()
+                    return key === 'Escape' ? ThreadListMessage.CancelledViewName() : undefined
+                  },
+                  { preventDefault: true },
+                ),
+              // One line under the field: the reason when the name cannot be kept, else the keys, and the count near the cap.
+              problem === ''
+                ? h.span
+                    .class(styles.viewNameHint)
+                    .attr('aria-hidden', 'true')
+                    .children(
+                      h.span.class(styles.viewNameKeys).children('Enter to save · Esc to cancel'),
+                      ...(editing.name.length >= viewNameCountFrom
+                        ? [h.span.attr('data-view-name-count', '').children(`${editing.name.length}/${viewNameMax}`)]
+                        : []),
+                    )
+                : h.span.attr('id', 'thread-view-name-error').class(styles.viewNameError).attr('role', 'alert').children(problem),
+            )
         }
         const sheetHead = (title: string, done: ThreadListMessage, cancel?: ThreadListMessage) =>
-          h.div.class(styles.sheetHead).children(
-            h.span.class(styles.sheetGrab).attr('aria-hidden', 'true'),
-            // A phone has no Escape: while a view's name is typed, Cancel leaves it, as iOS sheets do (visual council).
-            ...(cancel === undefined
-              ? []
-              : [
-                  Button(h, { props: { type: 'button' }, onPress: cancel })
-                    .class(styles.sheetCancel)
-                    .attr('data-sheet-cancel', title)
-                    .children('Cancel'),
-                ]),
-            h.span.class(styles.sheetTitle).children(title),
-            Button(h, { props: { type: 'button' }, onPress: done })
-              .class(styles.sheetDone)
-              .attr('data-sheet-done', title)
-              .children('Done'),
-          )
+          h.div
+            .class(styles.sheetHead)
+            .attr('data-sheet-head', '')
+            .children(
+              h.span.class(styles.sheetGrab).attr('aria-hidden', 'true'),
+              // A phone has no Escape: while a view's name is typed, Cancel leaves it, as iOS sheets do (visual council).
+              ...(cancel === undefined
+                ? []
+                : [
+                    Button(h, { props: { type: 'button' }, onPress: cancel })
+                      .class(styles.sheetCancel)
+                      .attr('data-sheet-cancel', title)
+                      .children('Cancel'),
+                  ]),
+              h.span.class(styles.sheetTitle).children(title),
+              Button(h, { props: { type: 'button' }, onPress: done })
+                .class(styles.sheetDone)
+                .attr('data-sheet-done', title)
+                .children('Done'),
+            )
+        /**
+         * A saved view's `⋯`: Rename and Remove for that view, any of them, not only the one drawn (visual council
+         * 2026-12-18: actions under the list named only the drawn view and added two rows). It shows on hover or focus
+         * with a fine pointer and always on a touch screen.
+         */
+        const viewMore = (menu: RowMenuParts, view: SavedView, index: number) =>
+          Menu(h, {
+            key: `view-actions-${index}`,
+            props: {
+              open: model.viewSubmenu === `view-${index}`,
+              items: [
+                { value: `viewrename:${index}`, label: 'Rename' },
+                { value: `viewremove:${index}`, label: 'Remove' },
+              ],
+              parentItem: `viewmore:${index}`,
+            },
+            onEmit: {
+              ...events,
+              RequestedOpen: () => ThreadListMessage.OpenedViewSubmenu({ submenu: `view-${index}` }),
+              RequestedClose: () => ThreadListMessage.OpenedViewSubmenu({ submenu: '' }),
+            },
+            view: (sub: RowMenuParts) =>
+              h.div.class(styles.viewMoreWrap).children(
+                menu
+                  .item({ element: sub.submenuTrigger(h.div), value: `viewmore:${index}` })
+                  .class(classes(styles.menuEntry, styles.viewMore))
+                  .attr('data-list-option', `viewmore:${index}`)
+                  .attr('data-view-more', '')
+                  .attr('aria-label', `Actions for ${view.name}`)
+                  .attr('data-tip', 'Rename or remove')
+                  .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+                sub.positioner(h.div.class(styles.menuPositioner)).children(
+                  sub
+                    .popup(h.div.class(classes(styles.menuPopup, styles.subPopup, styles.viewActionsPopup)))
+                    .attr('id', `thread-view-actions-${index}`)
+                    .attr('aria-label', `Actions for ${view.name}`)
+                    .children(
+                      // Each keeps the View menu open: Rename turns the row into its field, Remove leaves the list it changed in sight.
+                      ...[
+                        { value: `viewrename:${index}`, label: 'Rename' },
+                        { value: `viewremove:${index}`, label: 'Remove' },
+                      ].map(action =>
+                        sub
+                          .item({ element: h.div, value: action.value, closeOnClick: false })
+                          .class(styles.menuEntry)
+                          .attr('data-list-option', action.value)
+                          .children(h.span.class(classes(styles.menuLabel, truncate)).children(action.label)),
+                      ),
+                    ),
+                ),
+              ),
+          })
         const filters = Menu(h, {
           key: 'list-filters',
           // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters (owner,
@@ -3910,6 +3997,7 @@ const makeThreadList = (compact: boolean) =>
                 menu
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'View')
+                  .attr('data-renaming', editingView === null ? undefined : '')
                   .children(
                     // While a name is typed the sheet is about it: its Cancel and Done leave or keep the name, not the sheet.
                     editingView === null
@@ -3984,19 +4072,21 @@ const makeThreadList = (compact: boolean) =>
                           ...model.views.map((view, index) =>
                             editingView !== null && ListViews.same(view, editingView.view)
                               ? viewNameField(menu, editingView)
-                              : menu
-                                  .checkboxItem({ element: h.div, value: `saved:${index}`, checked: index === currentView, closeOnClick: true })
-                                  .class(classes(styles.menuEntry, styles.menuPick))
-                                  .attr('data-list-option', `saved:${index}`)
-                                  .attr('data-tip', view.name)
-                                  .attr('data-tip-when', 'cut')
-                                  .ref(viewRowRef(view.name))
-                                  .children(h.span.class(classes(styles.menuLabel, truncate)).children(view.name), check(menu, `saved:${index}`, 'checkbox')),
+                              : h.div.class(styles.viewRow).children(
+                                  menu
+                                    .checkboxItem({ element: h.div, value: `saved:${index}`, checked: index === currentView, closeOnClick: true })
+                                    .class(classes(styles.menuEntry, styles.menuPick, styles.viewPick))
+                                    .attr('data-list-option', `saved:${index}`)
+                                    .attr('data-tip', view.name)
+                                    .attr('data-tip-when', 'cut')
+                                    .ref(viewRowRef(view.name))
+                                    .children(h.span.class(classes(styles.menuLabel, truncate)).children(view.name), check(menu, `saved:${index}`, 'checkbox')),
+                                  viewMore(menu, view, index),
+                                ),
                           ),
                           ...viewActions.map(action =>
                             menu
-                              // Each keeps the menu open: Rename and Save turn the view's row into its name field, Remove
-                              // leaves the list it changed in sight.
+                              // Save keeps the menu open: the new view's row turns into its name field.
                               .item({ element: h.div, value: action.value, closeOnClick: false })
                               .class(action.disabled === true ? classes(styles.menuEntry, styles.menuMuted) : styles.menuEntry)
                               .attr('data-list-option', action.value)

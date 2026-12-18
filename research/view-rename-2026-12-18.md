@@ -45,8 +45,10 @@ ones); tie the error to the field for screen readers.
 
 ## What we built
 
-1. Rename this view turns that view's row into a field, in the menu that stays open; the generated name is selected.
-   Save this view opens the new row the same way, so naming happens where the view lands.
+1. Each saved view's row has its own `⋯` with Rename and Remove, for any view, not only the one drawn; Rename turns
+   that row into a field, in the menu that stays open, with the name selected. The `⋯` shows on hover or keyboard
+   reach with a mouse and always on a touch screen. Save this view opens the new row the same way, so naming happens
+   where the view lands.
 2. The field is the menu's own input part, so hovering other rows no longer takes focus or picks a row by type-ahead;
    the other rows are disabled and dimmed while it is open, Clear filters waits unseen in its place, and the search box
    stays where it is.
@@ -60,10 +62,11 @@ ones); tie the error to the field for screen readers.
    at the same height, tied to the field with `aria-describedby`.
 6. Names stop at 40 characters; from 30 a count shows beside the hint. Enter during an input method composition does
    nothing. The row's tip shows only when its name is cut.
-7. Phone: while a name is typed the sheet is titled "Rename view" and its Cancel and Done leave or keep the name.
+7. Phone: while a name is typed the sheet is titled "Rename view", holds only its head and the field (short enough to
+   sit above the keyboard), and its Cancel and Done leave or keep the name.
 8. Not taken: falling back to the generated name on empty (an error that explains is clearer for a rare action),
-   renaming from the toolbar button, double-click to rename, a per-row `⋯` for Rename and Remove (Flash, Astra), and a
-   compact phone sheet with only the field (Astra, Opus round 3).
+   renaming from the toolbar button, and double-click to rename. The per-row `⋯` (Flash, Astra) and the compact phone
+   sheet (Astra, Opus round 3) were added after round 3 at the owner's word; no council round has scored them yet.
 
 ## Visual council
 
