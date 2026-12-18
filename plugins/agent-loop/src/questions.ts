@@ -8,7 +8,7 @@ import { processState } from '@notrecode/kernel/process-state'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
-import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsTree } from '@notrecode/threads/contracts'
+import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
 import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schema, Scope, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { QuestionNotices } from './notification.ts'
@@ -966,6 +966,16 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const invocation = yield* CurrentInvocation
       const detached = input.wait === false
       const threadId = input.threadId ?? invocation.scope.thread ?? null
+      if (input.threadId !== undefined && (yield* threadPresence(input.threadId)) === 'missing') {
+        const bare = input.threadId.replace(/^thread-/u, '')
+        return yield* new QuestionRefused({
+          message: `no thread ${input.threadId} here, so nobody could read or answer the question`,
+          hint:
+            bare !== input.threadId && (yield* threadPresence(bare)) === 'present'
+              ? `Pass threadId ${bare}: thread-${bare} is its workspace folder, not its id.`
+              : 'Leave threadId out to ask in your own thread, or pick an id from `notre threads list`.',
+        })
+      }
       const key = callKey({ runId: invocation.correlationId, threadId, questions: input.questions })
       const known = yield* questionsForKey({ runId: invocation.correlationId, threadId, questions: input.questions })
       if (known.length > 0) {
@@ -1112,11 +1122,26 @@ export const questionContributions = Effect.fn('question contributions')(functio
    */
   const readable = (question: Question) => (question.threadId === null ? Effect.void : readableThread(question.threadId, `question ${question.id}`))
 
+  /** Whether the threads plugin holds `thread`: `unknown` without it, or when its storage fails. */
+  const threadPresence = (thread: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const loaded = yield* kernel.operations
+      if (!loaded.some(operation => operation.id === threadsGet.id)) return 'unknown' as const
+      return yield* kernel.invoke(threadsGet, { thread }).pipe(
+        Effect.as('present' as const),
+        Effect.catchTag('ThreadNotFound', () => Effect.succeed('missing' as const)),
+        Effect.orElseSucceed(() => 'unknown' as const),
+      )
+    })
+
   const readableThread = (thread: string, what: string) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const loaded = yield* kernel.operations
       if (!loaded.some(operation => operation.id === 'threads.access')) return
+      // A thread this installation does not hold has no membership to decide on, like a question asked in no thread.
+      if ((yield* threadPresence(thread)) === 'missing') return
       const outcome = yield* Effect.result(kernel.invokeEncoded('threads.access', { thread }))
       const denied = Result.isFailure(outcome)
         ? Option.match(WireFailure(outcome.failure), {
