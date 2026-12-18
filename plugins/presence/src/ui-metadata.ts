@@ -28,3 +28,33 @@ export const rowAvatars = {
   title: 'Who is here',
   source: { _tag: 'Island', module: '@notrecode/presence/ui/row-avatars' },
 } satisfies UiContribution
+
+/**
+ * Who is typing in the thread's composer (plan §8.1): "Lee is typing…" with their faces, just above the composer card,
+ * read from the page's one `presence.overview` stream. Under the agent's dock rows (plan 100 to 350), nearest the field.
+ */
+export const typingLine = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'thread.composer.dock',
+  id: 'presence.typing-line',
+  rank: 900,
+  title: 'Who is typing',
+  requires: ['presence.overview'],
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/typing-line' },
+} satisfies UiContribution
+
+/**
+ * The composer says its person types (plan §8.1): a hidden item inside the composer's form that sends `presence.typing`
+ * on the field's edits and stops it on send. It reads keystrokes, never the text, so it works before a draft is shared.
+ */
+export const typingBeat = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'thread.composer.binder',
+  id: 'presence.typing-beat',
+  rank: 60,
+  title: 'Typing signal',
+  requires: ['presence.typing'],
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/typing-beat' },
+} satisfies UiContribution

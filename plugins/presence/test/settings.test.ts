@@ -25,4 +25,9 @@ describe('presence settings', () => {
   it('a derived lease window never passes the schema ceiling', () => {
     assert.deepInclude(settingsOf({ heartbeatMillis: 3_600_000 }), { ttlMillis: 3_600_000, staleAfterMillis: 3_600_000 })
   })
+
+  it('typing lapses five seconds after the last keystroke unless set', () => {
+    assert.strictEqual(settingsOf({}).typingMillis, 5_000)
+    assert.strictEqual(settingsOf({ typingMillis: 3_000 }).typingMillis, 3_000)
+  })
 })

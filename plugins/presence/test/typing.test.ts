@@ -18,7 +18,11 @@ import { TestClock } from 'effect/testing'
  * a thread the caller cannot read is never named, and an agent is never "typing".
  */
 
-const as = (id: string, kind: Invocation['participant']['kind'] = 'human'): Invocation => ({ participant: { id, kind }, scope: {}, correlationId: `corr-${id}` })
+const as = (id: string, kind: Invocation['participant']['kind'] = 'human'): Invocation => ({
+  participant: { id, kind },
+  scope: {},
+  correlationId: `corr-${id}`,
+})
 const root = as('root')
 const alice = as('alice')
 const bob = as('bob')

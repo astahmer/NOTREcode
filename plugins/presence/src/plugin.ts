@@ -33,7 +33,7 @@ import {
 } from './contracts.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
-import { rowAvatars, watchingChip } from './ui-metadata.ts'
+import { rowAvatars, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -858,7 +858,9 @@ const makePresence = (options: {
     Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
-        const untilLapse = (read: Effect.Success<typeof overviewRead>): Stream.Stream<PresenceOverview, Effect.Error<typeof overviewRead>, Effect.Services<typeof overviewRead>> =>
+        const untilLapse = (
+          read: Effect.Success<typeof overviewRead>,
+        ): Stream.Stream<PresenceOverview, Effect.Error<typeof overviewRead>, Effect.Services<typeof overviewRead>> =>
           Stream.concat(
             Stream.succeed(read.overview),
             read.lapse === null ? Stream.empty : Stream.unwrap(Effect.map(Effect.andThen(Effect.sleep(Duration.millis(read.lapse)), overviewRead), untilLapse)),
@@ -888,7 +890,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
-      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars] })] : []
+      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars, typingLine, typingBeat] })] : []
 
       return [
         contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),

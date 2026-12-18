@@ -309,6 +309,7 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
           yield* sql`INSERT INTO presence_typing (thread, participant, kind, since, until)
             VALUES (${options.thread}, ${options.participant}, ${options.kind}, ${options.now}, ${options.until})
             ON CONFLICT (thread, participant) DO UPDATE SET kind = excluded.kind, until = excluded.until`
+
           return before.length === 0
         }),
       ),
