@@ -139,6 +139,8 @@ const TypingRow = Schema.Struct({
 })
 export type TypingRow = typeof TypingRow.Type
 const decodeTyping = Schema.decodeUnknownEffect(Schema.Array(TypingRow))
+/** The live typing flags one overview read takes at most, the latest first (`typists`). */
+const typistsLimit = 500
 const decodeUntil = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ until: Schema.Number })))
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
@@ -350,13 +352,17 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  /** Every live typing flag, leaving out each participant that hides where it is: typing in a thread is being there. */
+  /**
+   * Live typing flags, leaving out each participant that hides where it is: typing in a thread is being there. Bounded
+   * to the latest 500 (`typistsLimit`), as the leases are (`overviewLeases`): every overview follower reads this on each
+   * notice, so a flood of flags (many threads, a buggy client) costs one bounded read, and past it the oldest go unshown.
+   */
   const typists = (now: number) =>
     run(
       Effect.flatMap(
         sql`SELECT thread, participant, kind, since, until FROM presence_typing
           WHERE until > ${now} AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0)
-          ORDER BY since DESC`,
+          ORDER BY since DESC LIMIT ${typistsLimit}`,
         decodeTyping,
       ),
     )
