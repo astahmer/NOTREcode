@@ -2,9 +2,11 @@
 > comments on a message, `plugins/comments`), M8 (commenter role, Comment bar, Share, guest-clean chrome) and M9 (the
 > shared composer's etiquette: one send per revision, Queue for the agent, the inline steer guard) built 2026-12-06, and
 > M10 (the inbox's For you / Needs action / Agents, approvals only to their deciders, a guest's seat naming the thread's
-> agent) the same day; M11 (coloured avatars on thread rows from `presence.overview`) built 2026-12-18. The web design is
+> agent) the same day; M11 (coloured avatars on thread rows from `presence.overview`), M13 (comments anchored on a tool call or a
+> workspace line, Outdated once it changes), M14 (line comments by role: comment drafts, queue sends, `canSend` gates the
+> card's Send, `annotations.*` in `@guest`) and M16 (Annotate on any message) built 2026-12-18. The web design is
 > §8, the slices from M6 on are §9, decisions §6 and §10. Research: [multiplayer-web-2026-12-06](../../research/multiplayer-web-2026-12-06.md).
-> Resume here: §9 M12 (Present / spotlight).
+> Resume here: §9 M12 (Present / spotlight), then M15 (diff-line comments in the Review panel).
 
 # Multiplayer UX: presence, follow, comments, roles, conflicts (plan, 2026-12-05)
 
