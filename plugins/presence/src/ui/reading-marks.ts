@@ -1,44 +1,65 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { participantsResolve } from '@notrecode/participants/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
-import { Effect, Record, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Record, Schema, Stream } from 'effect'
 import { presenceChanged, PresenceView, presenceWhereabouts, Watcher, Whereabouts } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
 import { PageReads } from './page-reads.ts'
 
 /**
- * Reading marks (M17, D54): where each other person reads, as a 16 px avatar at the right of that message's row, and
+ * Reading marks (M19, D54): where each other person reads, as a 16 px avatar at the right of that message's row, and
  * where an agent works, on the tool call it runs. A place, not a cursor: a message or a call, never a caret or a
  * selection (§8.2.2: carets stay on shared surfaces). Slot items of `timeline.message.meta` (`messageId`) and
- * `timeline.tool.meta` (`callId`), one island module for both.
+ * `timeline.tool.meta` (`callId`, `status`), one island module for both.
  *
- * Every row follows the one `presence.changed` stream of its thread the header chip follows (`replay`, so the transport
- * shares it and hands its last views to a row drawn late): a page holds one server stream for its thread, never one per
- * message. A tool row also follows each agent on the thread through `presence.whereabouts`, which names the call it runs;
- * one stream per agent, shared the same way. The server masks the focus of a person who hides where they are, so a row
- * draws only the places it is given, never the reader's own; a stale watcher's mark is dimmed. A hidden tab follows
- * nothing.
+ * Every row follows the one `presence.changed` stream of its thread (`replay: 'latest'`, so the transport shares it and
+ * hands a row drawn late the last view only, however long the page has been open): a page holds one server stream for
+ * its thread, never one per message. A tool row also follows each agent on the thread through `presence.whereabouts`,
+ * which names the call it runs; one stream per agent, shared the same way. The server masks the focus of a person who
+ * hides where they are, so a row draws only the places it is given, never the reader's own nor the one the reader follows
+ * (the follow frame already says where they are).
+ *
+ * A mark is quiet: a person who has not moved for a minute is dimmed, and one still for five minutes is dropped; a mark
+ * that moves onto a row fades in (never while this page scrolls, never on reduced motion). An agent is marked only on the
+ * call it runs now, its latest, and never counts toward "+N". On a phone a message row has no margin to spare: its
+ * readers are a 3 px stripe in their colours on the message's edge, and a tap lists them.
  */
 
 /** Where a mark sits: on a message (a person's `thread` focus) or on a tool call (an agent's `tool` focus). */
 const Place = Schema.Literals(['message', 'tool'])
 
 export const ReadingMarksMessage = UiSchema.TaggedEnum({
-  Configured: { threadId: Schema.String, place: Place, anchor: Schema.String, self: Schema.String },
-  /** The thread's presence, as `presence.changed` sends it. */
-  Changed: { view: PresenceView },
+  Configured: {
+    threadId: Schema.String,
+    place: Place,
+    anchor: Schema.String,
+    self: Schema.String,
+    /** A tool row's status (`running`, `done`…); `''` on a message row. */
+    status: Schema.String,
+    /** Who the page follows, `''` for nobody. */
+    following: Schema.String,
+  },
+  /** The thread's presence, as `presence.changed` sends it, when this page got it, and whether it was scrolling then. */
+  Changed: { view: PresenceView, at: Schema.Number, scrolling: Schema.Boolean },
   /** Where one agent on the thread works now (`presence.whereabouts`). */
   AgentMoved: { where: Whereabouts },
+  /** The clock, while a person is marked here: a still mark dims, then goes. */
+  Ticked: { now: Schema.Number },
   /** `participants.resolve` named the readers' colours (cobalt, green, ink). */
   Colored: { colors: Schema.Record(Schema.String, Schema.String) },
+  /** The page started or stopped following someone (`''`: nobody). */
+  FollowingChanged: { participant: Schema.String },
   Hidden: {},
   Shown: {},
   Pressed: { participant: Schema.String, name: Schema.String },
+  ListOpened: {},
+  ListClosed: {},
 })
 export type ReadingMarksMessage = typeof ReadingMarksMessage.Type
 
@@ -50,12 +71,14 @@ export class Configure extends Command.Service<Configure>()('presence-reading-ma
       const client = yield* KernelClient
 
       return () =>
-        Effect.succeed(
+        Effect.sync(() =>
           ReadingMarksMessage.Configured({
             threadId: params.threadId ?? '',
             place: params.messageId === undefined ? 'tool' : 'message',
             anchor: params.messageId ?? params.callId ?? '',
             self: client.participant.id,
+            status: params.status ?? '',
+            following: PageReads.followingNow(),
           }),
         )
     }),
@@ -83,22 +106,43 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-re
   )
 }
 
-/** The thread's presence, the stream the header chip follows; marks are the lowest presence priority, so a failure is quiet. */
+/** How long a person may stay on one place before the mark dims, and before it goes. */
+const dimAfterMillis = 60_000
+const dropAfterMillis = 5 * 60_000
+
+/** How often a row with a person on it reads the clock: dimming a few seconds late is fine, a timer per second is not. */
+const tickEvery = Duration.seconds(10)
+
+/**
+ * The thread's presence, the stream the header chip follows; marks are the lowest presence priority, so a failure is
+ * quiet. Each view carries the page's time and whether it scrolls, read as it arrives.
+ */
 const changes = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(presenceChanged, { thread: threadId }, { replay: true })))).pipe(
-    Stream.map(view => ReadingMarksMessage.Changed({ view })),
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(presenceChanged, { thread: threadId }, { replay: 'latest' })))).pipe(
+    Stream.mapEffect(view => Clock.currentTimeMillis.pipe(Effect.map(at => ReadingMarksMessage.Changed({ view, at, scrolling: PageReads.scrollingNow() })))),
     Stream.catchCause(() => Stream.empty),
   )
 
 /** Where one agent works (each tool call it makes); a page that may not follow it (a guest) draws no agent mark. */
 const agentPlace = (participant: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(presenceWhereabouts, { participant }, { replay: true })))).pipe(
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(presenceWhereabouts, { participant }, { replay: 'latest' })))).pipe(
     Stream.map(where => ReadingMarksMessage.AgentMoved({ where })),
     Stream.catchCause(() => Stream.empty),
   )
 
+const ticks = Stream.tick(tickEvery).pipe(Stream.mapEffect(() => Clock.currentTimeMillis.pipe(Effect.map(now => ReadingMarksMessage.Ticked({ now })))))
+
 /** Who a press follows: an agent by its run (`run:<id>`), a person by its participant, as the header chip does. */
 const followIdOf = (watcher: Watcher) => (Avatar.isAgent(watcher) && watcher.runId !== null ? `run:${watcher.runId}` : watcher.participant)
+
+/** One tab of one person: two tabs are two places. */
+const sessionOf = (watcher: Watcher) => `${watcher.participant}\n${watcher.session}`
+
+/** Where a watcher is, as a key: its panel and anchor. */
+const whereOf = (watcher: Watcher) => (watcher.focus === null ? '' : `${watcher.focus.panel}\n${watcher.focus.anchor ?? ''}`)
+
+/** A person's place as this page first saw it there: the time since is how long they stayed still. */
+const Seen = Schema.Struct({ where: Schema.String, since: Schema.Number })
 
 const Model = Schema.Struct({
   threadId: Schema.String,
@@ -106,45 +150,73 @@ const Model = Schema.Struct({
   /** The message id or the tool call id this row is. */
   anchor: Schema.String,
   self: Schema.String,
+  status: Schema.String,
+  following: Schema.String,
   /** Everyone else on the thread, the latest view's order; empty until it arrives. */
   watchers: Schema.Array(Watcher),
   /** The call each agent on the thread runs in this thread, by its follow id (a tool row only). */
   calls: Schema.Record(Schema.String, Schema.String),
+  /** Each person's tab, where it is and since when (this page's clock). */
+  seen: Schema.Record(Schema.String, Seen),
+  /** This page's clock, as the last view or tick read it. */
+  now: Schema.Number,
+  /** The first view arrived: a later one is a move, and a mark it brings fades in. */
+  primed: Schema.Boolean,
+  /** The marks the last view brought onto this row (follow ids), drawn fading in. */
+  arrived: Schema.Array(Schema.String),
   hidden: Schema.Boolean,
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
+  /** The list of everyone here ("+N", the phone's stripe) is open. */
+  open: Schema.Boolean,
 })
 type Model = typeof Model.Type
 
+type Mark = { readonly watcher: Watcher; readonly follow: string; readonly dim: boolean }
+
+/** How long a person's tab has been on its place, by this page's clock. */
+const stillFor = (model: Pick<Model, 'seen' | 'now'>, watcher: Watcher) => model.now - (model.seen[sessionOf(watcher)]?.since ?? model.now)
+
+/** An agent's place on a tool row: the call it runs now (its latest), else its own `tool` focus. */
+const callOf = (model: Pick<Model, 'calls'>, watcher: Watcher) =>
+  model.calls[followIdOf(watcher)] ?? (watcher.focus?.panel === 'tool' ? watcher.focus.anchor : null)
+
 /**
- * The watchers whose place is this row, once each: a person whose `thread` focus is this message, or (a tool row) an
- * agent whose latest call is this one, or any watcher whose own focus names this call. A fresh lease outranks a stale one
- * of the same participant (two tabs).
+ * The marks on this row, once each: a person whose `thread` focus is this message, or (a tool row) any person whose own
+ * focus names this call, and an agent that runs this call now. A fresh lease outranks a stale one of the same participant
+ * (two tabs). Never the reader, nor the one the page follows; a person still for five minutes is gone.
  */
-export const marksOf = (model: Pick<Model, 'place' | 'anchor' | 'watchers' | 'calls'>) => {
+const marksOf = (model: Model): ReadonlyArray<Mark> => {
   const here = model.watchers.filter(watcher => {
-    if (model.place === 'message') return watcher.focus?.panel === 'thread' && watcher.focus.anchor === model.anchor
-    if (watcher.focus?.panel === 'tool' && watcher.focus.anchor === model.anchor) return true
-    return Avatar.isAgent(watcher) && model.calls[followIdOf(watcher)] === model.anchor
+    if (followIdOf(watcher) === model.following) return false
+    if (Avatar.isAgent(watcher))
+      return model.place === 'tool' && model.status === 'running' && watcher.activity === 'running' && callOf(model, watcher) === model.anchor
+    if (stillFor(model, watcher) >= dropAfterMillis) return false
+    const panel = model.place === 'message' ? 'thread' : 'tool'
+    return watcher.focus?.panel === panel && watcher.focus.anchor === model.anchor
   })
   const byFollow = new Map<string, Watcher>()
   for (const watcher of here) {
     const known = byFollow.get(followIdOf(watcher))
     if (known === undefined || (known.stale && !watcher.stale)) byFollow.set(followIdOf(watcher), watcher)
   }
-  return [...byFollow.values()]
+  return [...byFollow.values()].map(watcher => ({
+    watcher,
+    follow: followIdOf(watcher),
+    dim: !Avatar.isAgent(watcher) && (watcher.stale || stillFor(model, watcher) >= dimAfterMillis),
+  }))
 }
 
 /** The agents a tool row follows to their calls, by follow id. */
 const agentsOf = (model: Pick<Model, 'place' | 'watchers'>) =>
   model.place === 'tool' ? [...new Set(model.watchers.filter(Avatar.isAgent).map(followIdOf))] : []
 
-/** How many faces a row stacks before "+N". */
+/** How many people a row stacks before "+N"; agents are drawn beside them and never counted. */
 const shown = 3
 
-/** "Bea is reading here", "notrecode is working here", "Bea was reading here" (stale). */
-const tipOf = (watcher: Watcher) =>
-  Avatar.isAgent(watcher) ? `${Avatar.labelOf(watcher)} is working here` : `${Avatar.labelOf(watcher)} ${watcher.stale ? 'was' : 'is'} reading here`
+/** "Bea is reading here", "notrecode is working here", "Bea was reading here" (dimmed). */
+const tipOf = (mark: Mark) =>
+  Avatar.isAgent(mark.watcher) ? `${Avatar.labelOf(mark.watcher)} is working here` : `${Avatar.labelOf(mark.watcher)} ${mark.dim ? 'was' : 'is'} reading here`
 
 /** "Ada", "Ada and Bea", "Ada, Bea and 3 more". */
 const listOf = (names: ReadonlyArray<string>) => {
@@ -152,72 +224,303 @@ const listOf = (names: ReadonlyArray<string>) => {
   return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`
 }
 
+/** Keeps each person tab's place and since when, starting the clock again when it moved. */
+const seenOf = (seen: Model['seen'], watchers: ReadonlyArray<Watcher>, at: number) =>
+  Object.fromEntries(
+    watchers
+      .filter(watcher => !Avatar.isAgent(watcher))
+      .map(watcher => {
+        const known = seen[sessionOf(watcher)]
+        return [sessionOf(watcher), known !== undefined && known.where === whereOf(watcher) ? known : { where: whereOf(watcher), since: at }]
+      }),
+  )
+
 const styles = {
-  wrap: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
-  // A 16 px face whose press area reaches 44 px on a phone or a touch screen (the avatar is `position: relative`).
-  mark: css.class({
-    cursor: 'pointer',
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '1px' },
-    phone: { '&::after': { content: '""', position: 'absolute', inset: '-14px' } },
-    touch: { '&::after': { content: '""', position: 'absolute', inset: '-14px' } },
+  wrap: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    marginLeft: 1,
+    color: 'fg-muted',
+    fontSize: '2xs',
+    whiteSpace: 'nowrap',
   }),
-  stale: css.class({ opacity: 0.5 }),
-  extra: css.class({ marginLeft: 0.25, fontVariantNumeric: 'tabular-nums' }),
+  // The button is the 44 px press area (Apple's and Material's least target) around a 16 px face: its padding reaches out,
+  // its negative margin gives the room back, so the row's line keeps the face's height. A face stacked on the one before
+  // overlaps it by 4 px.
+  mark: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    boxSizing: 'content-box',
+    padding: 1.75,
+    marginBlockStart: '-14px',
+    marginBlockEnd: '-14px',
+    marginInlineStart: '-14px',
+    marginInlineEnd: '-14px',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outlineStyle: 'none',
+    '&[data-stacked]': { marginInlineStart: '-18px' },
+    '&:focus-visible > [data-part="face"]': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '1px' },
+  }),
+  // On a phone a message row draws no faces at its right: the stripe on the message's edge stands for them.
+  faces: css.class({ display: 'contents', phoneLayout: { '&[data-edge]': { display: 'none' } } }),
+  dim: css.class({ opacity: 0.5 }),
+  // A mark that moved onto this row fades in; a row drawn with its marks, or a page scrolling, shows them still.
+  arrived: css.class({
+    animationName: 'enter',
+    animationDuration: 'base',
+    animationTimingFunction: 'out',
+    '@media (prefers-reduced-motion: reduce)': { animationName: 'none' },
+  }),
+  // "+N", the list's trigger: past three people at the right, and on a phone the 3 px stripe on the message's left edge.
+  more: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    boxSizing: 'content-box',
+    minHeight: '16px',
+    padding: 1.75,
+    marginBlockStart: '-14px',
+    marginBlockEnd: '-14px',
+    marginInlineStart: '-10px',
+    marginInlineEnd: '-14px',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: '2xs',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-12px' },
+    '&[data-count="0"]': { display: 'none' },
+    phoneLayout: {
+      '&[data-edge][data-edge]': {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 0.25,
+        position: 'absolute',
+        top: 0,
+        bottom: '28px',
+        left: '-8px',
+        width: '3px',
+        minHeight: 0,
+        padding: 0,
+        marginBlockStart: 0,
+        marginBlockEnd: 0,
+        marginInlineStart: 0,
+        marginInlineEnd: 0,
+        borderRadius: 'full',
+        overflow: 'visible',
+      },
+      // Its press area: 44 px wide around the stripe, and never shorter than 44 px.
+      '&[data-edge]::after': { content: '""', position: 'absolute', top: 0, left: '-20px', width: '44px', height: '100%', minHeight: '44px' },
+      '&[data-edge] > [data-part="presence-extra-count"]': { display: 'none' },
+    },
+  }),
+  // The stripe's colours, one segment per person up to three; hidden off a phone.
+  segment: css.class({ display: 'none', phoneLayout: { display: 'block', flex: '1', width: '100%', minHeight: '6px', borderRadius: 'full' } }),
+  /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
+  floating: css.class({ margin: 0, padding: 0, borderWidth: 0, backgroundColor: 'transparent', overflow: 'visible' }),
+  list: css.class({
+    boxSizing: 'border-box',
+    width: 'min(280px, 92vw)',
+    maxHeight: '60vh',
+    overflow: 'auto',
+    margin: 0,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+  }),
+  rows: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({
+    display: 'flex',
+    gap: 1,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: '44px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineStyle: 'none',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focus: { backgroundColor: 'bg-hover' },
+  }),
+  name: css.class({ flex: '1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  meta: css.class({ color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
 }
 
 const Def = Html.component({ name: 'PresenceReadingMarks', model: Model, message: ReadingMarksMessage, events: IslandEvents })
 
 export const ReadingMarksNoDeps = Def.make({
   init: $ =>
-    $.set({ threadId: '', place: 'message', anchor: '', self: '', watchers: [], calls: {}, hidden: false, colors: {}, asked: [] }).run(Configure.make()),
+    $.set({
+      threadId: '',
+      place: 'message',
+      anchor: '',
+      self: '',
+      status: '',
+      following: '',
+      watchers: [],
+      calls: {},
+      seen: {},
+      now: 0,
+      primed: false,
+      arrived: [],
+      hidden: false,
+      colors: {},
+      asked: [],
+      open: false,
+    }).run(Configure.make()),
   subscriptions: ({ model }) => [
     Subscription.make('visibility', PageReads.tabVisibility.pipe(Stream.map(hidden => (hidden ? ReadingMarksMessage.Hidden() : ReadingMarksMessage.Shown())))),
+    Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => ReadingMarksMessage.FollowingChanged({ participant })))),
     ...(model.threadId === '' || model.hidden
       ? []
       : [
           Subscription.make('presence-marks', model.threadId, changes),
           ...agentsOf(model).map(participant => Subscription.make('presence-mark-agent', participant, agentPlace)),
+          // The clock runs only while a person is marked here: a row nobody reads costs no timer.
+          ...(marksOf(model).some(mark => !Avatar.isAgent(mark.watcher)) ? [Subscription.make('presence-marks-clock', ticks)] : []),
         ]),
   ],
   update: {
-    Configured: ($, { threadId, place, anchor, self }) => $.evolve({ threadId, place, anchor, self }),
-    Changed: ($, { view }) => {
+    Configured: ($, { threadId, place, anchor, self, status, following }) => $.evolve({ threadId, place, anchor, self, status, following }),
+    Changed: ($, { view, at, scrolling }) => {
       const watchers = view.watchers.filter(watcher => watcher.participant !== $.model.self)
       const agents = new Set(agentsOf({ place: $.model.place, watchers }))
       // An agent that left takes its call with it.
       const calls = Record.filter($.model.calls, (_, participant) => agents.has(participant))
-      const people = marksOf({ ...$.model, watchers, calls }).filter(watcher => !Avatar.isAgent(watcher))
-      const colors = Avatar.unasked(people, $.model.asked)
-      return $.evolve({ watchers, calls, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
+      const before = new Set(marksOf($.model).map(mark => mark.follow))
+      const next = { ...$.model, watchers, calls, seen: seenOf($.model.seen, watchers, at), now: Math.max($.model.now, at) }
+      const marks = marksOf(next)
+      // The first view is where everyone already was; a later one moved someone here. A page scrolling moves its rows
+      // under the reader's eyes already: a mark landing then appears still.
+      const arrived = $.model.primed && !scrolling ? marks.map(mark => mark.follow).filter(follow => !before.has(follow)) : []
+      const colors = Avatar.unasked(
+        marks.map(mark => mark.watcher).filter(watcher => !Avatar.isAgent(watcher)),
+        $.model.asked,
+      )
+
+      return $.evolve({
+        watchers,
+        calls,
+        seen: next.seen,
+        now: next.now,
+        primed: true,
+        arrived,
+        asked: colors.asked,
+        open: $.model.open && marks.length > 0,
+      }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
     AgentMoved: ($, { where }) => {
-      // A call in another thread, or a move off the tools, is not on this thread's rows.
+      // A call in another thread (call ids are the run's, two threads may share one), or a move off the tools, is not on
+      // this thread's rows.
       const anchor = where.thread === $.model.threadId && where.focus?.panel === 'tool' ? where.focus.anchor : null
       const others = Record.remove($.model.calls, where.participant)
       return $.evolve({ calls: anchor === null ? others : { ...others, [where.participant]: anchor } })
     },
+    Ticked: ($, { now }) => $.evolve({ now: Math.max($.model.now, now) }),
     Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
-    Hidden: $ => $.evolve({ hidden: true }),
+    FollowingChanged: ($, { participant }) => $.evolve({ following: participant }),
+    Hidden: $ => $.evolve({ hidden: true, open: false }),
     Shown: $ => $.evolve({ hidden: false }),
     // A press follows them, in their colour for the frame (the header chip's follow).
     Pressed: ($, { participant, name }) => {
       const color = $.model.colors[participant]
-      return $.emit(IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? { participant, name } : { participant, name, color } }))
+      return $.evolve({ open: false }).emit(
+        IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? { participant, name } : { participant, name, color } }),
+      )
     },
+    ListOpened: $ => $.evolve({ open: true }),
+    ListClosed: $ => $.evolve({ open: false }),
   },
   view: (h, model) => {
     const marks = marksOf(model)
     if (marks.length === 0) return h.span.attr('hidden', '')
-    const faces = marks.slice(0, shown)
-    const rest = marks.slice(shown)
-    const names = marks.map(Avatar.labelOf)
-    const label = rest.length === 0 ? listOf(names) : listOf([...names.slice(0, shown), `${String(rest.length)} more`])
+    const agents = marks.filter(mark => Avatar.isAgent(mark.watcher))
+    const people = marks.filter(mark => !Avatar.isAgent(mark.watcher))
+    const faces = [...agents, ...people.slice(0, shown)]
+    const rest = people.slice(shown)
+    const names = [...agents, ...people].map(mark => Avatar.labelOf(mark.watcher))
+    const label = rest.length === 0 ? listOf(names) : listOf([...names.slice(0, faces.length), `${String(rest.length)} more`])
+    const edge = model.place === 'message'
+    const triggerId = `presence-marks-${model.place}-${model.anchor}`
     // An agent wears its directory tile: its glyph, else its name's first letter; a person, the first initial.
-    const face = (watcher: Watcher) => {
+    const initial = (watcher: Watcher) => {
       const glyph = watcher.agent?.glyph ?? ''
       if (isMask(glyph)) return h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.mark)).attr('data-glyph', glyph).attr('aria-hidden', 'true')
       return watcher.agent === null ? Avatar.initials(watcher).slice(0, 1) : watcher.agent.name.slice(0, 1).toUpperCase()
     }
+    const face = (mark: Mark) =>
+      h.span
+        .attr('data-part', 'face')
+        .attr('aria-hidden', 'true')
+        .class(
+          classes(
+            Avatar.styles.avatar,
+            Avatar.styles.size.mark,
+            Avatar.isAgent(mark.watcher) && Avatar.styles.agentShape,
+            mark.dim && styles.dim,
+            model.arrived.includes(mark.follow) && styles.arrived,
+            Avatar.fillOf(mark.watcher, model.colors[mark.watcher.participant]),
+          ),
+        )
+        .children(initial(mark.watcher))
+    const pressOf = (mark: Mark) => ReadingMarksMessage.Pressed({ participant: mark.follow, name: Avatar.labelOf(mark.watcher) })
+    const button = (mark: Mark, index: number) =>
+      h.button
+        .key(mark.follow)
+        .attr('type', 'button')
+        .attr('data-mark', mark.follow)
+        // A follow control: pressing it is not an own input that ends a follow (`web/follow.ts`).
+        .attr('data-follow-control', '')
+        .attr('data-color', model.colors[mark.watcher.participant] ?? '')
+        .attr('data-shape', Avatar.isAgent(mark.watcher) ? 'square' : 'circle')
+        .attr('data-stale', mark.dim ? 'true' : 'false')
+        .attr('data-arrived', model.arrived.includes(mark.follow) ? '' : undefined)
+        .attr('data-stacked', index > 0 ? '' : undefined)
+        .attr('data-tip', tipOf(mark))
+        .attr('aria-label', `Follow ${Avatar.labelOf(mark.watcher)}: ${tipOf(mark)}`)
+        .class(styles.mark)
+        .on('click', pressOf(mark))
+        .children(face(mark))
+    // Everyone here, each a follow: what "+N" and the phone's stripe open.
+    const list = h.ul
+      .attr('aria-label', model.place === 'tool' ? 'Working here' : 'Reading here')
+      .class(styles.rows)
+      .children(
+        ...marks.map(mark =>
+          h.li.key(mark.follow).children(
+            h.button
+              .attr('type', 'button')
+              .attr('data-follow', mark.follow)
+              .attr('data-follow-control', '')
+              .attr('aria-label', `Follow ${Avatar.labelOf(mark.watcher)}`)
+              .class(classes(styles.row, mark.dim && styles.dim))
+              .on('click', pressOf(mark))
+              .children(
+                face(mark),
+                h.span.class(styles.name).children(Avatar.labelOf(mark.watcher)),
+                h.span.class(styles.meta).children(Avatar.isAgent(mark.watcher) ? 'working' : mark.dim ? 'was reading' : 'reading'),
+              ),
+          ),
+        ),
+      )
+    const others = listOf(rest.map(mark => Avatar.labelOf(mark.watcher)))
     return (
       h.span
         .attr('data-presence', 'marks')
@@ -230,45 +533,55 @@ export const ReadingMarksNoDeps = Def.make({
         .attr('aria-label', `${model.place === 'tool' ? 'Working here' : 'Reading here'}: ${label}`)
         .class(styles.wrap)
         .children(
-          ...faces.map((watcher, index) => {
-            const follow = followIdOf(watcher)
-            const name = Avatar.labelOf(watcher)
-            return (
-              h.button
-                .key(follow)
-                .attr('type', 'button')
-                .attr('data-mark', follow)
-                // A follow control: pressing it is not an own input that ends a follow (`web/follow.ts`).
-                .attr('data-follow-control', '')
-                .attr('data-color', model.colors[watcher.participant] ?? '')
-                .attr('data-shape', Avatar.isAgent(watcher) ? 'square' : 'circle')
-                .attr('data-stale', watcher.stale ? 'true' : 'false')
-                .attr('data-tip', tipOf(watcher))
-                .attr('aria-label', `Follow ${name}: ${tipOf(watcher)}`)
-                .class(
-                  classes(
-                    Avatar.styles.avatar,
-                    Avatar.styles.size.mark,
-                    styles.mark,
-                    Avatar.isAgent(watcher) && Avatar.styles.agentShape,
-                    index > 0 && Avatar.styles.stacked,
-                    watcher.stale && styles.stale,
-                    Avatar.fillOf(watcher, model.colors[watcher.participant]),
-                  ),
-                )
-                .on('click', ReadingMarksMessage.Pressed({ participant: follow, name }))
-                .children(face(watcher))
-            )
+          h.span
+            .attr('data-edge', edge ? '' : undefined)
+            .class(styles.faces)
+            .children(...faces.map(button)),
+          // The kit's Popover, the page's one popover contract (golden rule 15): a press outside or Escape closes it.
+          Popover(h, {
+            key: 'presence-marks-list',
+            props: { open: model.open, id: `${triggerId}-list`, triggerId, side: 'bottom', align: 'end', sideOffset: 4, collisionPadding: 8 },
+            onEmit: {
+              RequestedOpen: () => ReadingMarksMessage.ListOpened(),
+              RequestedClose: () => ReadingMarksMessage.ListClosed(),
+              Settled: () => undefined,
+            },
+            view: popover => {
+              const portal = popover.portal(h.dialog.class(styles.floating))
+              return h.span.class(styles.wrap).children(
+                popover.trigger({
+                  element: h.button
+                    .attr('id', triggerId)
+                    .attr('type', 'button')
+                    .attr('data-part', 'presence-extra')
+                    .attr('data-count', String(rest.length))
+                    .attr('data-edge', edge ? '' : undefined)
+                    // The timeline places an edge item against its message's turn (`timeline-component.ts`).
+                    .attr('data-meta-edge', edge ? '' : undefined)
+                    .attr('data-follow-control', '')
+                    .attr('data-tip', rest.length === 0 ? names.join(', ') : `Also ${model.place === 'tool' ? 'here' : 'reading here'}: ${others}`)
+                    .attr('aria-label', `Everyone ${model.place === 'tool' ? 'here' : 'reading here'}: ${listOf(names)}`)
+                    .attr('aria-expanded', model.open ? 'true' : 'false')
+                    .class(styles.more)
+                    .children(
+                      h.span.attr('data-part', 'presence-extra-count').children(rest.length === 0 ? '' : `+${String(rest.length)}`),
+                      ...(edge
+                        ? people.slice(0, shown).map(mark =>
+                            h.span
+                              .key(mark.follow)
+                              .attr('data-part', 'presence-edge')
+                              .attr('aria-hidden', 'true')
+                              .class(classes(styles.segment, mark.dim && styles.dim, Avatar.fillOf(mark.watcher, model.colors[mark.watcher.participant]))),
+                          )
+                        : []),
+                    ),
+                }),
+                ...(portal === undefined
+                  ? []
+                  : [portal.children(popover.positioner(h.div.class(styles.floating)).children(popover.popup(h.div).class(styles.list).children(list)))]),
+              )
+            },
           }),
-          ...(rest.length > 0
-            ? [
-                h.span
-                  .attr('data-part', 'presence-extra')
-                  .attr('data-tip', `${listOf(rest.map(Avatar.labelOf))} ${rest.length === 1 ? 'is' : 'are'} reading here`)
-                  .class(styles.extra)
-                  .children(`+${String(rest.length)}`),
-              ]
-            : []),
         )
     )
   },

@@ -4,11 +4,13 @@ import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
 /**
- * Multiplayer M17 on the real app: reading marks in the timeline (D54). One real `notre serve` (a scratch home, the run's
+ * Multiplayer M19 on the real app: reading marks in the timeline (D54). One real `notre serve` (a scratch home, the run's
  * shared bundle) with presence on, a one-second heartbeat and a scripted agent. The teammate reads a thread the owner
- * shared with her; the owner's timeline, at 1280 and 390 px, draws her 16 px circle at the right of the message she reads,
- * named on hover ("mate is reading here"); a press follows her; once she hides where she is, the mark goes (the header
- * still lists her). `NOTRECODE_SCREENSHOTS=1` writes `plugins/presence/artifacts/marks-{desktop,phone}-01-mate-reads.png`.
+ * shared with her; at 1280 px the owner's timeline draws her 16 px circle at the right of the message she reads, in a
+ * 44 px press area, named on hover ("mate is reading here"), and a press follows her (her mark goes while followed). At
+ * 390 px there is no margin for it: a 3 px stripe on the message's left edge, still pressed in 44 px, opens the list of
+ * readers, and a row of it follows. Once she hides where she is, the mark goes (the header still lists her).
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/presence/artifacts/marks-{desktop,phone}-01-mate-reads.webp`.
  */
 
 const CreatedThread = Schema.Struct({ id: Schema.String })
@@ -76,6 +78,7 @@ describe('web: reading marks in the timeline', () => {
           yield* Effect.promise(() => mate.locator('#messages [data-message-id]').first().waitFor({ state: 'attached', timeout: 30_000 }))
 
           const markOf = (page: Page) => page.locator('#messages [data-message-id] [data-presence="marks"] [data-mark="mate"]')
+          const stripeOf = (page: Page) => page.locator('#messages [data-message-id] [data-presence="marks"] [data-part="presence-extra"][data-edge]')
           for (const viewport of bothViewports) {
             const owner = viewport.name === 'desktop' ? first : yield* open(viewport, `owner ${viewport.name}`)
             if (viewport.name !== 'desktop') {
@@ -83,41 +86,77 @@ describe('web: reading marks in the timeline', () => {
               yield* connected(owner)
               yield* openThread(owner, viewport, thread.id)
             }
-            const mark = markOf(owner).first()
-            yield* waitStep({ page: owner, step: `the teammate's mark in the timeline (${viewport.name})`, locator: mark, state: 'visible' })
             // One mark on the page: she reads one message, and the owner never sees his own.
+            yield* waitStep({ page: owner, step: `the teammate's mark in the timeline (${viewport.name})`, locator: markOf(owner).first(), state: 'attached' })
             assert.strictEqual(yield* Effect.promise(() => markOf(owner).count()), 1, 'a reader is in one place')
             assert.strictEqual(yield* Effect.promise(() => owner.locator('[data-presence="marks"] [data-mark="owner"]').count()), 0, 'no mark for yourself')
+            const mark = markOf(owner).first()
             assert.strictEqual(yield* Effect.promise(() => mark.getAttribute('data-shape')), 'circle', 'a person is a circle')
             assert.include(yield* Effect.promise(() => mark.getAttribute('data-tip')) ?? '', 'is reading here', 'the mark is named on hover')
             // A place, not a cursor: no caret, no selection.
             assert.strictEqual(yield* Effect.promise(() => owner.locator('#messages [data-part="caret"], #messages [data-part="selection"]').count()), 0)
-            const box = yield* Effect.promise(() => mark.boundingBox())
-            assert.isAtMost(box?.height ?? 99, 16, 'a mark is 16 px: quieter than a row avatar')
-            if (viewport.touch === true) {
-              // The face stays 16 px; its press area reaches the 44 px a thumb needs (AGENTS.md, writing plugins, rule 5).
-              const press = yield* Effect.promise(() =>
-                mark.evaluate(element => {
-                  const after = getComputedStyle(element, '::after')
-                  return { width: Number.parseFloat(after.width), height: Number.parseFloat(after.height) }
+            // What a press opens or follows: the face on a wide screen, the stripe on the message's edge on a phone.
+            const target = viewport.name === 'desktop' ? mark : stripeOf(owner).first()
+            yield* waitStep({
+              page: owner,
+              step: `the teammate's ${viewport.name === 'desktop' ? 'face' : 'stripe'} (${viewport.name})`,
+              locator: target,
+              state: 'visible',
+            })
+            if (viewport.name === 'desktop') {
+              // A 16 to 20 px face, quieter than a row avatar, in a 44 px press area its padding makes (golden rule 5).
+              const face = yield* Effect.promise(() => mark.locator('[data-part="face"]').boundingBox())
+              assert.isAtLeast(face?.height ?? 0, 16, 'a mark is a 16 to 20 px face')
+              assert.isAtMost(face?.height ?? 99, 20, 'a mark is a 16 to 20 px face')
+              const press = yield* Effect.promise(() => mark.boundingBox())
+              assert.isAtLeast(press?.width ?? 0, 44, 'a mark is pressed in 44 px')
+              assert.isAtLeast(press?.height ?? 0, 44, 'a mark is pressed in 44 px')
+              // It sits at the right end of the message's row.
+              const right = yield* Effect.promise(() =>
+                mark.locator('[data-part="face"]').evaluate(element => {
+                  const row = element.closest('[data-message-id]')?.getBoundingClientRect()
+                  return row === undefined ? -1 : row.right - element.getBoundingClientRect().right
                 }),
               )
-              assert.isAtLeast(press.width, 44, 'a mark is pressed with a thumb on a phone')
-              assert.isAtLeast(press.height, 44, 'a mark is pressed with a thumb on a phone')
+              assert.isAtLeast(right, 0)
+              assert.isBelow(right, 64, 'the mark is at the right of the row')
+            } else {
+              // No face in the row's margin on a phone: a 3 px stripe in her colour on the message's left edge.
+              assert.isFalse(yield* Effect.promise(() => mark.isVisible()), 'a phone draws no face at the right of the message')
+              const stripe = yield* Effect.promise(() =>
+                stripeOf(owner)
+                  .first()
+                  .evaluate(element => {
+                    const box = element.getBoundingClientRect()
+                    const row = element.closest('[data-message-id]')?.getBoundingClientRect()
+                    const after = getComputedStyle(element, '::after')
+                    return {
+                      width: box.width,
+                      height: box.height,
+                      fromLeft: row === undefined ? -99 : box.left - row.left,
+                      pressWidth: Number.parseFloat(after.width),
+                      pressHeight: Number.parseFloat(after.height),
+                    }
+                  }),
+              )
+              assert.strictEqual(stripe.width, 3, 'the stripe is 3 px wide')
+              assert.isAtLeast(stripe.height, 6, 'the stripe runs along the message')
+              assert.isAtMost(Math.abs(stripe.fromLeft), 12, "the stripe is on the message's left edge")
+              // Its press area still reaches the 44 px a thumb needs (AGENTS.md, writing plugins, rule 5).
+              assert.isAtLeast(stripe.pressWidth, 44, 'the stripe is pressed with a thumb')
+              assert.isAtLeast(stripe.pressHeight, 44, 'the stripe is pressed with a thumb')
             }
-            // It sits at the right end of the message's row.
-            const right = yield* Effect.promise(() =>
-              mark.evaluate(element => {
-                const row = element.closest('[data-message-id]')?.getBoundingClientRect()
-                return row === undefined ? -1 : row.right - element.getBoundingClientRect().right
-              }),
-            )
-            assert.isAtLeast(right, 0)
-            assert.isBelow(right, 64, 'the mark is at the right of the row')
             yield* shoot(owner, `marks-${viewport.name}-01-mate-reads.png`)
+            if (viewport.name !== 'desktop') {
+              // A tap on the stripe lists who reads here; a row of that list follows.
+              yield* Effect.promise(() => stripeOf(owner).first().click())
+              const row = owner.locator('[data-follow="mate"]').last()
+              yield* waitStep({ page: owner, step: 'the list of readers the stripe opens', locator: row, state: 'visible' })
+              yield* Effect.promise(() => row.click())
+            }
 
-            // A press follows her: the page wears her frame.
-            yield* Effect.promise(() => mark.click())
+            // A press follows her: the page wears her frame, and her mark goes, the frame already says where she is.
+            if (viewport.name === 'desktop') yield* Effect.promise(() => mark.click())
             yield* Effect.promise(() =>
               owner
                 .locator('#follow-frame')
@@ -129,6 +168,7 @@ describe('web: reading marks in the timeline', () => {
                 }),
             )
             assert.include(yield* Effect.promise(() => owner.locator('#follow-frame-name').innerText()), 'Following')
+            yield* waitStep({ page: owner, step: 'no mark for the one followed', locator: markOf(owner).first(), state: 'detached' })
             yield* Effect.promise(() => owner.keyboard.press('Shift'))
             yield* waitStep({ page: owner, step: 'the follow ends on the owner key', locator: owner.locator('#follow-frame'), state: 'hidden' })
           }
