@@ -1,6 +1,6 @@
 import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { type Effect as EffectType, Effect, Layer, type Option, Stream } from 'effect'
+import { type Effect as EffectType, Effect, Layer, type Option, Predicate, Stream } from 'effect'
 
 export { KernelClient } from '@notrecode/web-plugin/client'
 
@@ -8,6 +8,12 @@ const contractDrift = (error: unknown): error is ProtocolError => error instance
 
 /** Imported when a drift happens: `build-skew.ts` reads the page's document, and the modules naming `KernelClient` also run in Node tests. */
 const offerReload = Effect.promise(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.contractDrift))
+
+/**
+ * Marked before the call, since the takeover can drop the socket before the answer arrives (a `Disconnected` then means
+ * nothing); unmarked only when the server says the restart failed, and the old server keeps serving.
+ */
+const restartAsked = (ok: boolean) => Effect.promise(() => import('./build-skew.ts')).pipe(Effect.flatMap(module => module.BuildSkew.restartAsked(ok)))
 
 /**
  * A newer server took over and refuses a contract this page's build calls with (owner 2026-12-11: `notre-update` then
@@ -19,7 +25,15 @@ const offerReload = Effect.promise(() => import('./build-skew.ts')).pipe(Effect.
 const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
   ...client,
   invoke: (operation, input, options) =>
-    client.invoke(operation, input, options).pipe(
+    (operation.id === 'serve.restart'
+      ? Effect.andThen(
+          restartAsked(true),
+          client
+            .invoke(operation, input, options)
+            .pipe(Effect.tapError(error => (Predicate.isTagged(error, 'ServeRestartFailed') ? restartAsked(false) : Effect.void))),
+        )
+      : client.invoke(operation, input, options)
+    ).pipe(
       Effect.catchIf(contractDrift, () =>
         Effect.andThen(
           offerReload,
