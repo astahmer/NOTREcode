@@ -21,7 +21,9 @@ describe('the Secrets table in a narrow pane', () => {
         const declaration = (name: string) => {
           const start = source.indexOf(`  ${name}: css.class(`)
           assert.isAtLeast(start, 0, `secrets.ts styles ${name}`)
-          return source.slice(start, source.indexOf('\n', start))
+          const line = source.slice(start, source.indexOf('\n', start))
+          // A declaration the formatter spread over several lines ends at its own closing `}),`.
+          return line.endsWith('({') ? source.slice(start, source.indexOf('\n  }),', start)) : line
         }
         assert.include(declaration('headerExtra'), "paneTable: { display: 'none' }")
         assert.include(source, `gridTemplateAreas: '"name actions" "used value"'`)
