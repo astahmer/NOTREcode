@@ -203,9 +203,10 @@ describe('web: panel header actions', () => {
               assert.deepStrictEqual(yield* attrsOf(page, `:is(${bar}) [data-wb-panel-action]`, 'data-wb-panel-action'), [...ids], kind)
               yield* shoot(kind)
             }
-            // The palette lists the view's action under its name; picking it runs what the button runs.
+            // The palette lists the view's action under its name; picking it runs what the button runs: the board opens
+            // with its composer (`page.backlog.compose`).
             yield* openFromPalette(page, 'Ready work: New item')
-            yield* see(page, '[data-operation="backlog.create"]')
+            yield* see(page, '#backlog #backlog-dump')
             yield* shoot('ready-new-item')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())
