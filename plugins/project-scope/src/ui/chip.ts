@@ -14,7 +14,8 @@ import { KnownProject, ScopeParts } from './parts.ts'
  * The phone's project chip (views-and-projects VP11, VP12; the M1 mockup): beside the drawer button of the phone's bar
  * (`shell.phone-lead`), the scoped project's mini bubble and its name, or All's bubble and All, one 44 px target; a press opens the app menu
  * (`page.menu.toggle`), where the bubbles' row changes it. A wide page draws none (its rail has the bubbles), and it draws
- * nothing while the page scopes no project.
+ * nothing while the page scopes no project. A project with a picture draws it in the mini bubble (VP17), its initials once
+ * the picture fails to load.
  */
 
 export const ChipMessage = UiSchema.TaggedEnum({
@@ -23,6 +24,8 @@ export const ChipMessage = UiSchema.TaggedEnum({
   ProjectsFailed: {},
   ScopeChanged: { project: Schema.NullOr(Schema.String) },
   Pressed: {},
+  /** The project's picture failed to load: the mini bubble draws its initials. */
+  BrokeImage: { path: Schema.String },
 })
 
 export class LoadChipProjects extends Command.Service<LoadChipProjects>()('project-scope/LoadChipProjects', {
@@ -44,7 +47,12 @@ export class LoadChipProjects extends Command.Service<LoadChipProjects>()('proje
   )
 }
 
-const ChipModel = Schema.Struct({ projects: Schema.Array(KnownProject), scoped: Schema.NullOr(Schema.String) })
+const ChipModel = Schema.Struct({
+  projects: Schema.Array(KnownProject),
+  scoped: Schema.NullOr(Schema.String),
+  /** The projects whose picture failed to load. */
+  broken: Schema.Array(Schema.String),
+})
 
 const styles = {
   // M1's chip: a 32 px plate with a 24 px bubble, in a 44 px target; only a phone shows it.
@@ -85,15 +93,18 @@ const styles = {
   // All's mini bubble: the rail's dark All plate, a stack glyph in it, since the name beside it says All.
   all: css.class({ backgroundColor: 'fg', color: 'bg' }),
   allGlyph: css.class({ width: '14px', height: '14px' }),
+  // The project's picture fills the mini bubble with its corners, as the rail's bubble does.
+  image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'md' }),
   name: css.class({ maxWidth: '120px' }),
 }
 
 const ChipDef = Html.component({ name: 'ProjectChip', model: ChipModel, message: ChipMessage, events: IslandEvents })
 
 export const ChipNoDeps = ChipDef.make({
-  init: $ => $.set({ projects: [], scoped: scopedProject.current() ?? null }).run(LoadChipProjects.make()),
+  init: $ => $.set({ projects: [], scoped: scopedProject.current() ?? null, broken: [] }).run(LoadChipProjects.make()),
   update: {
-    LoadedProjects: ($, { projects }) => $.evolve({ projects }),
+    LoadedProjects: ($, { projects }) => $.evolve({ projects, broken: [] }),
+    BrokeImage: ($, { path }) => ($.model.broken.includes(path) ? $.evolve({}) : $.evolve({ broken: [...$.model.broken, path] })),
     ProjectsFailed: $ => $.evolve({}),
     ScopeChanged: ($, { project }) => $.evolve({ scoped: project }),
     Pressed: $ => $.emit(IslandEvents.RunCommand({ command: 'menu.toggle', input: {} })),
@@ -104,6 +115,16 @@ export const ChipNoDeps = ChipDef.make({
     if (scoped === null) return h.span([])
     const all = scoped === ''
     const name = all ? 'All' : ScopeParts.nameOf(model.projects, scoped)
+    const image = all || model.broken.includes(scoped) ? null : (model.projects.find(project => project.path === scoped)?.image ?? null)
+    const face =
+      image === null
+        ? ScopeParts.initialsOf(name)
+        : h.img
+            .attr('src', image)
+            .attr('alt', '')
+            .attr('data-part', 'chip-image')
+            .class(styles.image)
+            .on('error', ChipMessage.BrokeImage({ path: scoped }))
     return h.button
       .attr('type', 'button')
       .attr('data-scope-chip', scoped)
@@ -116,7 +137,7 @@ export const ChipNoDeps = ChipDef.make({
           .class(classes(styles.bubble, all ? styles.all : viewToneOf(scoped).solid))
           .attr('data-part', 'chip-bubble')
           .attr('aria-hidden', 'true')
-          .children(all ? h.span.class(classes(styles.allGlyph, iconMasks.layers)) : ScopeParts.initialsOf(name)),
+          .children(all ? h.span.class(classes(styles.allGlyph, iconMasks.layers)) : face),
         // M1: the mini bubble, then the project's name, or All (VP12).
         h.span.class(classes(truncate, styles.name)).attr('data-part', 'chip-name').children(name),
       )

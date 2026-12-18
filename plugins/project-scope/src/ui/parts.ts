@@ -9,7 +9,15 @@ import { Effect, Queue, Schema, Stream } from 'effect'
  * Each is its own island in its own region, so each reads what it draws itself; only the bubbles write.
  */
 
-export const KnownProject = Schema.Struct({ path: Schema.String, name: Schema.String, position: Schema.NullOr(Schema.Int) })
+export const KnownProject = Schema.Struct({
+  path: Schema.String,
+  name: Schema.String,
+  position: Schema.NullOr(Schema.Int),
+  /** Its picture as a `data:` URL, drawn instead of the initials (`projects.setImage`, or found in the folder). */
+  image: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** `set` by a person (the menu offers Remove image), `detected` in the folder (only a setting turns it off). */
+  imageSource: Schema.optionalKey(Schema.NullOr(Schema.Literals(['set', 'detected']))),
+})
 export type KnownProject = typeof KnownProject.Type
 
 const decodeProjects = Schema.decodeUnknownEffect(Schema.Struct({ projects: Schema.Array(KnownProject) }))

@@ -53,7 +53,16 @@ describe('the folder picker', () => {
   // left out, and its trigger says what it adds to.
   it.effect('Add mode leaves out the projects it is told to, and names its trigger as asked', () =>
     Effect.gen(function* () {
-      const known = (name: string) => ({ path: `${home}/dev/${name}`, name, addedAt: 1, lastUsedAt: 1, threads: 0, position: null })
+      const known = (name: string) => ({
+        path: `${home}/dev/${name}`,
+        name,
+        addedAt: 1,
+        lastUsedAt: 1,
+        threads: 0,
+        position: null,
+        image: null,
+        imageSource: null,
+      })
       const s = yield* HtmlScene.make(ProjectPickerNoDeps, {
         id: 'view-add',
         mode: 'add',
@@ -82,7 +91,7 @@ describe('the folder picker', () => {
   it.effect('the folder chip: a known project or no folder (a plain chat) is chosen at once; a refused add says why and stays open', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
-      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null }
+      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
@@ -105,7 +114,7 @@ describe('the folder picker', () => {
   it.effect('Clone a repository…: the new-thread chip offers it beside Browse, and a pasted URL offers to clone it, beside the latest project', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
-      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null }
+      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))

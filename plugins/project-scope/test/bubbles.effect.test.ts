@@ -23,7 +23,17 @@ import { ProjectPicker, ProjectPickerEvents } from '@notrecode/threads/project-p
 import { Effect } from 'effect'
 import { projectScopeBuiltin } from '../src/builtin.ts'
 import { projectScopePlugin } from '../src/index.ts'
-import { LoadProjects, ProjectBubblesMessage, ProjectBubblesNoDeps, projectDrag, ResolveThread, WriteScope } from '../src/ui/bubbles.ts'
+import {
+  LoadProjects,
+  OpenImagePicker,
+  ProjectBubblesMessage,
+  ProjectBubblesNoDeps,
+  projectDrag,
+  ReadImage,
+  ResolveThread,
+  WriteScope,
+} from '../src/ui/bubbles.ts'
+import { ChipMessage, ChipNoDeps, LoadChipProjects } from '../src/ui/chip.ts'
 
 /**
  * The project bubbles (views-and-projects V2, V3): All and one bubble per project in the rail (a row in the phone's
@@ -99,9 +109,14 @@ describe('the project-scope plugin', () => {
       // The reorder a drag and Alt with an arrow run, as a page command the palette and WebMCP reach too.
       const commands = (yield* kernel.invoke(uiContributions, {})).flatMap(entry => (entry._tag === 'PageCommand' ? [entry.id] : []))
       assert.include(commands, 'page.projectscope.move')
+      // A bubble's Change image… and Remove image run it, and the palette and WebMCP reach it too.
+      assert.include(commands, 'page.projectscope.image')
     }).pipe(Effect.scoped),
   )
 })
+
+/** The entries of the open bubble menu, in order. */
+const menuEntries = (s: HtmlScene.Steps<typeof ProjectBubblesNoDeps>) => s.current.all(Locator.attr('data-project-action')).map(node => Locator.textOf(node))
 
 describe('the project bubbles', () => {
   it.effect('draw nothing and write no scoped project while the layout keeps scope off (VP4)', () =>
@@ -415,13 +430,13 @@ describe('the project bubbles', () => {
     }),
   )
 
-  it.effect('with no view naming the projects (every project shows) there is no +, and a bubble has no menu', () =>
+  it.effect('with no view naming the projects (every project shows) there is no +, and a bubble’s menu has no Remove from view', () =>
     Effect.gen(function* () {
       const s = yield* mounted({ layout: true })
       s.resolve(WriteScope, Component.noop)
       s.expect(addButton).toBeAbsent()
-      assert.isUndefined(s.current.get(bubble(app.path)).attrs?.['aria-haspopup'])
-      assert.throws(() => s.fire(bubble(app.path), 'contextmenu'), undefined, undefined, 'no menu to open')
+      s.fire(bubble(app.path), 'contextmenu')
+      assert.deepStrictEqual(menuEntries(s), ['Change image…'])
     }),
   )
 
@@ -431,12 +446,13 @@ describe('the project bubbles', () => {
       const s = yield* inView([web.path, app.path, lib.path])
       s.fire(bubble(app.path), 'contextmenu')
       s.expect(bubble(app.path)).toHaveAttribute('aria-expanded', 'true')
-      s.expect(Locator.attr('data-project-action')).toHaveText('Remove from view')
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove from view'])
       s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'project-scope:remove-from-view' })).emitted(
         IslandEvents.RunCommand({ command: 'views.projects', input: { id: 'work', projects: [web.path, lib.path] } }),
       )
       assert.deepStrictEqual(drawnBubbles(s), ['', web.path, lib.path])
       s.expect(bubble(web.path)).toHaveAttribute('aria-expanded', 'false')
+      assert.deepStrictEqual(menuEntries(s), [])
       // All is no project of the view: it opens no menu.
       assert.throws(() => s.fire(bubble(''), 'contextmenu'))
     }),
@@ -466,6 +482,122 @@ describe('the project bubbles', () => {
       )
       s.expectHas(WriteScope.make({ project: '', tab: app.path })).resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toHaveAttribute('data-lit', 'true')
+    }),
+  )
+})
+
+/**
+ * A project's picture (owner, 2026-12-18; VP17): Discord's server icons. The bubble draws it in place of the initials, the
+ * same size and shape, the pill and the ring unchanged, and falls back to the initials when it fails to load. A bubble's
+ * menu changes it (a file read here into a `data:` URL, `page.projectscope.image`) and removes a set one.
+ */
+describe('a project bubble’s picture', () => {
+  const logo = 'data:image/png;base64,iVBORw0KGgo='
+  const pictured = { ...app, image: logo, imageSource: 'set' as const }
+  const detected = { ...lib, image: logo, imageSource: 'detected' as const }
+
+  const withPictures = Effect.gen(function* () {
+    page({ layout: true, draft: app.path })
+    const s = yield* HtmlScene.make(ProjectBubblesNoDeps, {})
+    s.subscription('placement', ProjectBubblesMessage.Configured({ compact: true }))
+    s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [pictured, detected, web] }))
+    s.resolve(WriteScope, Component.noop)
+
+    return s
+  })
+
+  /** The picture drawn in the bubble of `path`, if any. */
+  const imageOf = (s: HtmlScene.Steps<typeof ProjectBubblesNoDeps>, path: string) =>
+    s.current.all(Locator.inside(bubble(path), Locator.attr('data-project-image', path)))
+
+  it.effect('draws the picture instead of the initials, with the lit bubble’s pill kept, and the initials without one', () =>
+    Effect.gen(function* () {
+      const s = yield* withPictures
+      const drawn = imageOf(s, app.path)
+      assert.lengthOf(drawn, 1)
+      assert.strictEqual(drawn[0]?.attrs?.['src'], logo)
+      s.expect(bubble(app.path)).toHaveAttribute('data-lit', 'true')
+      s.expect(Locator.attr('data-part', 'pill')).toHaveCount(1)
+      assert.lengthOf(imageOf(s, lib.path), 1, 'a picture found in the folder is drawn too')
+      assert.lengthOf(imageOf(s, web.path), 0)
+      s.expect(bubble(web.path)).toHaveText('WE')
+    }),
+  )
+
+  it.effect('falls back to the initials when the picture fails to load', () =>
+    Effect.gen(function* () {
+      const s = yield* withPictures
+      s.fire(Locator.attr('data-project-image', app.path), 'error')
+      assert.lengthOf(imageOf(s, app.path), 0)
+      s.expect(bubble(app.path)).toHaveText('AP')
+    }),
+  )
+
+  it.effect('its menu offers Change image… on every project, and Remove image only where a person set one', () =>
+    Effect.gen(function* () {
+      const s = yield* withPictures
+      s.fire(bubble(app.path), 'contextmenu')
+      assert.deepStrictEqual(menuEntries(s), ['Change image…', 'Remove image'])
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.RequestedClose({ reason: 'escape-key' }))
+      s.fire(bubble(lib.path), 'contextmenu')
+      assert.deepStrictEqual(menuEntries(s), ['Change image…'], 'a found picture is not removed: detection is a setting')
+    }),
+  )
+
+  it.effect('Remove image clears it through page.projectscope.image and draws the initials at once', () =>
+    Effect.gen(function* () {
+      const s = yield* withPictures
+      s.fire(bubble(app.path), 'contextmenu')
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'project-scope:remove-image' })).emitted(
+        IslandEvents.RunCommand({ command: 'projectscope.image', input: { path: app.path, image: null } }),
+      )
+      assert.lengthOf(imageOf(s, app.path), 0)
+      s.expect(bubble(app.path)).toHaveText('AP')
+    }),
+  )
+
+  it.effect('Change image… opens the file picker, reads the picked image and sets it through page.projectscope.image', () =>
+    Effect.gen(function* () {
+      const s = yield* withPictures
+      s.fire(bubble(web.path), 'contextmenu')
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'project-scope:change-image' }))
+      s.expectHas(OpenImagePicker.make({ id: 'project-image-input-rail' })).resolve(OpenImagePicker, Component.noop)
+      s.expect(Locator.attr('id', 'project-image-input-rail')).toHaveAttribute('accept', 'image/png,image/jpeg,image/webp,image/svg+xml')
+      const file = new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47)], 'logo.png', { type: 'image/png' })
+      s.fire(Locator.attr('id', 'project-image-input-rail'), 'change', { files: [file] })
+      s.expectHas(ReadImage.make({ path: web.path, file }))
+      s.resolve(ReadImage, ProjectBubblesMessage.ImageRead({ path: web.path, image: logo })).emitted(
+        IslandEvents.RunCommand({ command: 'projectscope.image', input: { path: web.path, image: logo } }),
+      )
+      assert.lengthOf(imageOf(s, web.path), 1, 'drawn at once')
+    }),
+  )
+
+  it.effect('a picture that cannot be used says why on the bubble and changes nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* withPictures
+      s.fire(bubble(web.path), 'contextmenu')
+      s.childEmit(Menu, 'project-menu-rail', MenuEvents.Picked({ value: 'project-scope:change-image' }))
+      s.resolve(OpenImagePicker, Component.noop)
+      const file = new File(['x'], 'notes.txt', { type: 'text/plain' })
+      s.fire(Locator.attr('id', 'project-image-input-rail'), 'change', { files: [file] })
+      s.resolve(ReadImage, ProjectBubblesMessage.ImageRefused({ path: web.path, message: 'Pick a PNG, JPEG, WebP or SVG image of at most 256 KB.' }))
+      assert.lengthOf(imageOf(s, web.path), 0)
+      s.expect(Locator.attr('data-project-image-problem')).toHaveText('Pick a PNG, JPEG, WebP or SVG image of at most 256 KB.')
+    }),
+  )
+})
+
+describe('the phone’s project chip', () => {
+  it.effect('draws the scoped project’s picture in its mini bubble, and its initials without one', () =>
+    Effect.gen(function* () {
+      root().setAttribute(scopedProjectAttribute, app.path)
+      const s = yield* HtmlScene.make(ChipNoDeps, {})
+      s.resolve(LoadChipProjects, ChipMessage.LoadedProjects({ projects: [{ ...app, image: 'data:image/png;base64,iVBORw0KGgo=', imageSource: 'set' }] }))
+      s.expect(Locator.attr('data-part', 'chip-image')).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=')
+      s.fire(Locator.attr('data-part', 'chip-image'), 'error')
+      s.expect(Locator.attr('data-part', 'chip-image')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'chip-bubble')).toHaveText('AP')
     }),
   )
 })

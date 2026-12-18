@@ -331,6 +331,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "projects.list",
   "projects.move",
   "projects.remove",
+  "projects.setImage",
   "questions.answer",
   "questions.answerSubagent",
   "questions.ask",
@@ -743,7 +744,7 @@ export type ReadItem = { readonly plugin: string; readonly through: string | nul
 export type PluginsWhatsNewOutput = { readonly notes: ReadonlyArray<NotesItem>; readonly read: ReadonlyArray<ReadItem> }
 export type Restart = { readonly policy: "never" | "on-failure" | "always"; readonly maxRestarts: number }
 export type Process = { readonly name: string; readonly command: string; readonly cwd: string; readonly thread: string | null; readonly env: { readonly [key: string]: string }; readonly ports: { readonly [key: string]: Json }; readonly restart: Restart; readonly status: "running" | "exited" | "failed" | "stopped" | "orphaned" | "lost"; readonly pid: number | null; readonly exitCode: number | null; readonly restarts: number; readonly startedAt: number; readonly updatedAt: number; readonly log: string; readonly note: string | null; readonly terminal: boolean }
-export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number; readonly position: number | null }
+export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number; readonly position: number | null; readonly image: string | null; readonly imageSource: "set" | "detected" | null }
 export type HeldBy = { readonly threadId: string; readonly until: number }
 export type Escalation = { readonly by: string; readonly at: number; readonly reason: string | null }
 export type OptionsItem = { readonly label: string; readonly description?: string; readonly preview?: string; readonly recommended?: boolean }
@@ -1205,6 +1206,7 @@ export interface ExposedOperations {
   readonly "projects.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly projects: ReadonlyArray<ProjectsAddOutput> } }
   readonly "projects.move": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly before?: string }; readonly output: { readonly path: string; readonly order: ReadonlyArray<string> } }
   readonly "projects.remove": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: { readonly path: string; readonly removed: boolean } }
+  readonly "projects.setImage": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly image: string | null }; readonly output: ProjectsAddOutput }
   readonly "questions.answer": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly selected?: ReadonlyArray<string>; readonly custom?: string; readonly fromMessageId?: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.answerSubagent": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly selected?: ReadonlyArray<string>; readonly custom?: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.ask": { readonly kind: "mutation"; readonly input: { readonly questions: ReadonlyArray<{ readonly question: string; readonly header?: string; readonly options?: ReadonlyArray<OptionsItem>; readonly multiSelect?: boolean; readonly allowCustom?: boolean; readonly preview?: string }>; readonly threadId?: string; readonly timeoutSeconds?: number }; readonly output: { readonly questionId: string; readonly status: "open" | "answered" | "skipped" | "withdrawn" | "expired"; readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly answers: ReadonlyArray<{ readonly questionId: string; readonly question: string; readonly header?: string; readonly status: "open" | "answered" | "skipped" | "withdrawn" | "expired"; readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly via?: "parent" | "recommended" }>; readonly note: string } }

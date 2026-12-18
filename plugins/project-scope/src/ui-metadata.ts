@@ -61,3 +61,19 @@ export const moveProject = {
   authority: 'human',
   run: { _tag: 'Operation', operation: 'projects.move', input: { path: '{input.path}', before: '{input.before}' } },
 } satisfies UiContribution
+
+/**
+ * Sets a project's picture, the one its bubble draws instead of the initials (`projects.setImage`), or clears it with
+ * `image: null`: a bubble's Change image… (a file the page reads into a `data:` URL) and Remove image run it.
+ */
+export const setProjectImage = {
+  _tag: 'PageCommand',
+  plugin: 'project-scope',
+  id: 'page.projectscope.image',
+  title: "Set a project's image",
+  description:
+    'Set the picture the bubble of the project `path` draws instead of its initials (`image`, a base64 data URL of a PNG, JPEG, WebP or SVG of at most 256 KB), or clear it with `image: null`. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString, image: Schema.NullOr(Schema.NonEmptyString) })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'projects.setImage', input: { path: '{input.path}', image: '{input.image}' } },
+} satisfies UiContribution
