@@ -478,7 +478,7 @@ export const NotificationInboxNoDeps = Definition.make({
                     h.span.class(styles.titleLine).children(
                       item.thread === null
                         ? h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title)
-                        : Link.on(Button(h, { props: { type: 'button' }, onPress: InboxMessage.OpenedThread({ item: item.id, intent: 'current' }) }), {
+                        : Link.on(h.button.attr('type', 'button'), {
                             as: 'button',
                             activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
                           })
