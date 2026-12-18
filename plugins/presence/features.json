@@ -603,6 +603,76 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "back-and-left",
+      "title": "Go back to where you were after a follow, and see who just left",
+      "summary": "When a follow starts the page remembers the follower's place (the thread, the message at the top, the scroll); when it stops, whatever stopped it, the thread view it stopped on offers \"← Back to where I was\" for 10 s, a 44 px target under the header (thread.rail) that a press takes back and that a press elsewhere or the 10 s take down. On a touchscreen the follower's own scroll ends a follow only past 80 px, or a tap; desktop is unchanged. A person who disconnects stays listed for 10 minutes, at 40 % opacity with \"left 4m ago\", in the header's people list and Here now, never on a row and never in a count. Persons only, no toast; the page's memory only, never sent; a 30 s tick runs only while such a row is drawn.",
+      "surfaces": ["web"],
+      "operations": ["presence.overview", "presence.list", "presence.whereabouts"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "a follow started from an avatar remembers the place read at the press, and its stop offers it where the page is"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "the offer stays up 10 s on the clock, and not a moment less"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "a press returns to the thread and message the follower was at, and takes the offer down everywhere"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/back-chip.effect.test.ts",
+          "test": "a press anywhere else takes it down, and so does a new offer of none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/follow.test.ts",
+          "test": "a scroll past 80 px ends it, a shorter one does not; a tap ends it, a drift that lifts does not"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/recently-left.effect.test.ts",
+          "test": "gone and not listed on their thread: left now; listed and quiet: left when they went quiet; listed and fresh: still here"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/recently-left.effect.test.ts",
+          "test": "is listed for 10 minutes, the latest first, and says how long ago in minutes"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/recently-left.effect.test.ts",
+          "test": "lists who left dimmed with the time, after the people here, and never counts them"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/back.system.test.ts",
+          "test": "a stopped follow offers the way back for 10 s at 1280 and 390 px, and one who just left stays listed, dimmed"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/presence/artifacts/back-desktop-01-chip.webp",
+          "phone": "plugins/presence/artifacts/back-phone-01-chip.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["presence-populated", "presence-phone"],
+          "screenshots": [
+            "plugins/presence/artifacts/back-desktop-01-chip.webp",
+            "plugins/presence/artifacts/back-phone-01-chip.webp",
+            "plugins/presence/artifacts/left-desktop-01-recent.webp"
+          ],
+          "recordings": []
+        }
+      }
     }
   ]
 }
