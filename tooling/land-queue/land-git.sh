@@ -784,16 +784,12 @@ g_now() { # g_now <name> <cmd...>: one step in the foreground, its log/rc/second
 }
 host_retry() { # host_retry <step> → 0 when the retried step passes; writes <step>.host when the host killed it again
   local n=$1 why prev
-  host_death "$n" || return 1
   why=$(host_state)
   printf 'gate: %s was killed by the host (%s), not by the line: retrying %s once\n' "$n" "$why" "$n" >&2
   prev=$(cat "$G/$n.secs" 2>/dev/null || echo 0)
   STEP_NICE=$(cat "$G/$n.nice" 2>/dev/null || echo 0) g_now "$n" $(cat "$G/$n.cmd")
   echo $(( $(cat "$G/$n.secs" 2>/dev/null || echo 0) + prev )) >"$G/$n.secs"
-  [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && return 0
-  host_death "$n" || return 1
-  printf 'the host ran out of memory: %s was killed twice (%s), so the line was never gated; the queue requeues it\n' "$n" "$why" >"$G/$n.host"
-  return 1
+  lander host-verdict "$n" "$why" "$G"
 }
 # M3's shadow (refusal-drop, `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
 # comparison would decide beside the gate's own verdict. It never changes a refusal — rc 3 (unknown) keeps today's
@@ -1053,11 +1049,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   done
   # A step the host killed is retried once here, before a red test run is triaged (a killed shard's "failures" are the
   # host's, not the line's), and a second death names the host: the queue requeues instead of refusing (2026-12-10).
-  for n in typecheck lint fmt regen map features tests system; do
-    [ -f "$G/$n.killed" ] && continue
-    [ "$(cat "$G/$n.rc" 2>/dev/null)" = 0 ] && continue
-    host_retry "$n" || true
-  done
+  for n in $(lander host-retry-steps "$G"); do host_retry "$n" || true; done
   # Before the verdict: whatever a step left running under this tree is ended here, never carried into the next landing.
   sweep_gate_children >/dev/null 2>&1
   [ -s "$G/sweep.log" ] && STOPNOTE="$STOPNOTE; $(cat "$G/sweep.log")"

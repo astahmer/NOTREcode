@@ -55,4 +55,8 @@ export const LanderTriage = {
   skipStep: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean }>) =>
     steps.find(step => !step.killed && step.rc !== '0')?.step,
   hostDeath: (log: string) => killedByHost.test(log),
+  hostRetrySteps: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean; readonly log: string }>) =>
+    steps.filter(step => !step.killed && step.rc !== '0' && killedByHost.test(step.log)).map(step => step.step),
+  hostNote: (input: { readonly step: string; readonly why: string }) =>
+    `the host ran out of memory: ${input.step} was killed twice (${input.why}), so the line was never gated; the queue requeues it\n`,
 }

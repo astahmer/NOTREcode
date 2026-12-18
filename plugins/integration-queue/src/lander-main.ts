@@ -183,20 +183,35 @@ const derivedOwned = Effect.fn('lander derived owned')(function* (gates: string)
 })
 
 const triageSkip = Effect.fn('lander triage skip')(function* (gates: string) {
-  const fs = yield* FileSystem.FileSystem
-  const steps = yield* Effect.forEach(['typecheck', 'lint'], step =>
-    Effect.gen(function* () {
-      const rc = yield* gateFile({ gates, name: `${step}.rc` }).pipe(
-        Effect.flatMap(file => fs.readFileString(file)),
-        Effect.map(text => text.trim()),
-        Effect.orElseSucceed(() => undefined),
-      )
+  return LanderTriage.skipStep(yield* Effect.forEach(['typecheck', 'lint'], step => stepState({ gates, step })))
+})
 
-      return { step, rc, killed: yield* fs.exists(yield* gateFile({ gates, name: `${step}.killed` })) }
-    }),
+const hostSteps = ['typecheck', 'lint', 'fmt', 'regen', 'map', 'features', 'tests', 'system']
+
+const stepState = Effect.fn('lander step state read')(function* (input: { readonly gates: string; readonly step: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const rc = yield* gateFile({ gates: input.gates, name: `${input.step}.rc` }).pipe(
+    Effect.flatMap(file => fs.readFileString(file)),
+    Effect.map(text => text.trim()),
+    Effect.orElseSucceed(() => undefined),
   )
 
-  return LanderTriage.skipStep(steps)
+  return {
+    step: input.step,
+    rc,
+    killed: yield* fs.exists(yield* gateFile({ gates: input.gates, name: `${input.step}.killed` })),
+    log: (yield* readStepLog(input)) ?? '',
+  }
+})
+
+const hostVerdict = Effect.fn('lander host verdict')(function* (input: { readonly step: string; readonly why: string; readonly gates: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const state = yield* stepState({ gates: input.gates, step: input.step })
+  if (state.rc === '0') return
+  if (LanderTriage.hostDeath(state.log))
+    yield* fs.writeFileString(yield* gateFile({ gates: input.gates, name: `${input.step}.host` }), LanderTriage.hostNote({ step: input.step, why: input.why }))
+
+  return yield* new LanderRefused({ gate: input.step, hint: 'The retried step is still red: the gate names it.' })
 })
 
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
@@ -389,6 +404,9 @@ const program = Effect.gen(function* () {
 
     return yield* new LanderRefused({ gate: first, hint: 'The step failed on its own: the host did not kill it.' })
   }
+  if (command === 'host-retry-steps')
+    return yield* printLines(LanderTriage.hostRetrySteps(yield* Effect.forEach(hostSteps, step => stepState({ gates: first, step }))))
+  if (command === 'host-verdict') return yield* hostVerdict({ step: first, why: second, gates: third })
   if (command === 'red-line') return yield* Console.log(yield* redLine({ gate: first, gates: second }))
   if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
   if (command === 'budget-full') {
@@ -420,7 +438,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, host-retry-steps, host-verdict, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

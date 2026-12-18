@@ -14,6 +14,17 @@ const known = 'apps/a.test.ts > a > red on main'
 const flake = 'apps/b.test.ts > b > flakes'
 const real = 'apps/c.test.ts > c > broken'
 
+const lander = (args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
+    const child = yield* spawner.spawn(ChildProcess.make('node', [main, ...args], { stdin: 'ignore' }))
+    const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
+
+    return { stdout, code }
+  })
+
 describe('LanderTriage', () => {
   it('keeps the failing ids main does not already fail, in their order', () => {
     assert.deepStrictEqual(LanderTriage.newReds({ failing: [real, known, flake], mainReds: [known] }), [real, flake])
@@ -96,20 +107,29 @@ describe('LanderTriage', () => {
     assert.isFalse(LanderTriage.hostDeath('src/a.ts(1,1): error TS2322\nKilled by a test\n'))
   })
 
+  it('retries a red step once only when the host killed it, and names the host after a second death', () => {
+    const killed = "PlatformError: Unknown (signal: 'SIGKILL')\n"
+    assert.deepStrictEqual(
+      LanderTriage.hostRetrySteps([
+        { step: 'typecheck', rc: '1', killed: false, log: killed },
+        { step: 'lint', rc: '1', killed: false, log: 'a.ts: no-unused-vars\n' },
+        { step: 'fmt', rc: '0', killed: false, log: killed },
+        { step: 'tests', rc: '137', killed: true, log: killed },
+        { step: 'system', rc: undefined, killed: false, log: killed },
+      ]),
+      ['typecheck', 'system'],
+    )
+    assert.strictEqual(
+      LanderTriage.hostNote({ step: 'typecheck', why: 'cachyos: 3 GiB available' }),
+      'the host ran out of memory: typecheck was killed twice (cachyos: 3 GiB available), so the line was never gated; the queue requeues it\n',
+    )
+  })
+
   it.effect('answers land-git.sh from the command line: triage-new, triage-rerun, triage-verdict, triage-skip and host-death', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-triage-' })
-      const main = path.join(import.meta.dirname, '..', 'src', 'lander-main.ts')
-      const lander = (args: ReadonlyArray<string>) =>
-        Effect.gen(function* () {
-          const child = yield* spawner.spawn(ChildProcess.make('node', [main, ...args], { stdin: 'ignore' }))
-          const [stdout, code] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode], { concurrency: 'unbounded' })
-
-          return { stdout, code }
-        })
       const file = (name: string) => path.join(root, name)
       yield* fs.writeFileString(file('tests.failing'), `${real}\n${known}\n${flake}\n`)
       yield* fs.writeFileString(file('reds.main'), `${known}\n`)
@@ -141,6 +161,34 @@ describe('LanderTriage', () => {
       yield* fs.writeFileString(file('typecheck.log'), "PlatformError: Unknown (signal: 'SIGKILL')\n")
       assert.deepStrictEqual(yield* lander(['host-death', 'typecheck', root]), { stdout: '', code: 0 })
       assert.deepStrictEqual(yield* lander(['host-death', 'lint', root]), { stdout: '', code: 1 })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('answers land-git.sh from the command line: host-retry-steps and host-verdict', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-host-' })
+      const file = (name: string) => path.join(root, name)
+      const killed = "PlatformError: Unknown (signal: 'SIGKILL')\n"
+      yield* fs.writeFileString(file('typecheck.rc'), '1\n')
+      yield* fs.writeFileString(file('typecheck.log'), killed)
+      yield* fs.writeFileString(file('lint.rc'), '1\n')
+      yield* fs.writeFileString(file('lint.log'), 'a.ts: no-unused-vars\n')
+      yield* fs.writeFileString(file('tests.rc'), '137\n')
+      yield* fs.writeFileString(file('tests.log'), killed)
+      yield* fs.writeFileString(file('tests.killed'), '')
+      assert.deepStrictEqual(yield* lander(['host-retry-steps', root]), { stdout: 'typecheck\n', code: 0 })
+
+      assert.deepStrictEqual(yield* lander(['host-verdict', 'typecheck', 'cachyos', root]), { stdout: '', code: 1 })
+      assert.strictEqual(
+        yield* fs.readFileString(file('typecheck.host')),
+        'the host ran out of memory: typecheck was killed twice (cachyos), so the line was never gated; the queue requeues it\n',
+      )
+      assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cachyos', root]), { stdout: '', code: 1 })
+      assert.isFalse(yield* fs.exists(file('lint.host')))
+      yield* fs.writeFileString(file('lint.rc'), '0\n')
+      assert.deepStrictEqual(yield* lander(['host-verdict', 'lint', 'cachyos', root]), { stdout: '', code: 0 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

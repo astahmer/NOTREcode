@@ -329,6 +329,10 @@ triage-skip <gates dir>
                        the first red static step (typecheck, lint) the host did not kill, or nothing: no test red reruns
 host-death <step> <gates dir>
                        exit 0 when that step's log shows the host killed its child (a signal, memory exhausted), else 1
+host-retry-steps <gates dir>
+                       the red steps the host killed and no deadline stopped: each one is retried once
+host-verdict <step> <why> <gates dir>
+                       after that retry: exit 0 when the step passed, else 1; a second host kill writes `<step>.host`
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
 red-line <gate> <gates dir>
