@@ -125,4 +125,10 @@ describe('@guest exposure', () => {
     for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.audit']) assert.notInclude(guest, operation)
     assert.includeMembers([...expand(['@default'])], ['drafts.open', 'drafts.cursor'])
   })
+
+  it('keeps project rules and Keep private away from a guest: only members decide who a project shares with', () => {
+    const rules = ['orgs.rules.list', 'orgs.rules.set', 'orgs.rules.remove', 'threads.keepPrivate']
+    assert.includeMembers([...expand(['@default'])], rules)
+    for (const operation of rules) assert.notInclude(guest, operation)
+  })
 })
