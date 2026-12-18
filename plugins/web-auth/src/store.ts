@@ -2,6 +2,8 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type AccessRequest, WebFailure, WebGuestSession, WebParticipant, WebSession } from './contracts.ts'
+import { deviceOf } from './device.ts'
+import { guestJoinsMigration } from './guest-joins.ts'
 
 /**
  * The ledger key these tables were created under while sign-in lived in web-app: an installation that already has them
@@ -94,6 +96,7 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  guestJoinsMigration,
 ]
 
 const SessionRow = Schema.Struct({
@@ -118,11 +121,15 @@ const LoginRow = Schema.Struct({
   participant_prefix: Schema.NullOr(Schema.String),
   ceiling: Schema.NullOr(Schema.String),
   uses: Schema.Int,
+  approval: Schema.Int,
+  sharer: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String),
 })
 type LoginRow = typeof LoginRow.Type
 
 const GuestSessionRow = Schema.Struct({
   participant: Schema.String,
+  user_agent: Schema.NullOr(Schema.String),
   created_at: Schema.Int,
   last_seen_at: Schema.NullOr(Schema.Int),
   revoked_at: Schema.NullOr(Schema.Int),
@@ -192,6 +199,17 @@ const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession =>
   ceiling: row.ceiling,
 })
 
+/** What one redeemed link or code hands the redeem: the participant, and whether its browser waits for the sharer. */
+export interface Consumed {
+  readonly participant: WebParticipant
+  readonly sessionDays: number
+  readonly ceiling: string | null
+  readonly prefix: string | null
+  readonly approval: boolean
+  readonly sharer: string | null
+  readonly thread: string | null
+}
+
 export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
   const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address')
 
@@ -219,11 +237,15 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     /** The ceiling the sessions minted by this code carry, like `@guest`. */
     readonly ceiling: string | null
     readonly maxUses: number
+    /** A named person's link: the first browser waits for the sharer instead of signing in. */
+    readonly approval?: boolean | undefined
+    readonly sharer?: string | null | undefined
+    readonly thread?: string | null | undefined
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses)
-        VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses})`
+      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, approval, sharer, thread)
+        VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses}, ${input.approval === true ? 1 : 0}, ${input.sharer ?? null}, ${input.thread ?? null})`
     }).pipe(Effect.mapError(storageFailure))
 
   /**
@@ -236,22 +258,73 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         yield* sql`UPDATE web_logins
         SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END
         WHERE code_hash = ${input.codeHash} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
-        RETURNING participant, session_days, participant_prefix, ceiling, uses`,
+        RETURNING participant, session_days, participant_prefix, ceiling, uses, approval, sharer, thread`,
       )
-      const row = rows[0]
-      if (row === undefined) return Option.none<{ readonly participant: WebParticipant; readonly sessionDays: number; readonly ceiling: string | null }>()
+      return yield* consumedOf(rows[0])
+    }).pipe(Effect.mapError(storageFailure))
+
+  const consumedOf = (row: LoginRow | undefined) =>
+    Effect.gen(function* () {
+      if (row === undefined) return Option.none<Consumed>()
       const participant =
         row.participant_prefix === null
           ? yield* decodeParticipant(row.participant).pipe(Effect.mapError(corrupt))
           : { id: `${row.participant_prefix}:${String(row.uses)}`, kind: 'human' as const }
 
-      return Option.some({ participant, sessionDays: row.session_days, ceiling: row.ceiling })
+      return Option.some<Consumed>({
+        participant,
+        sessionDays: row.session_days,
+        ceiling: row.ceiling,
+        prefix: row.participant_prefix,
+        approval: row.approval === 1,
+        sharer: row.sharer,
+        thread: row.thread,
+      })
+    })
+
+  /**
+   * A named link already claimed by its first browser: who shared it, for "This link was already used — ask Sam for a
+   * new one". A revoked or expired link answers none, so it reads like any unknown code.
+   */
+  const usedApprovalLogin = (input: { readonly codeHash: string; readonly at: number }) =>
+    sql<{ readonly sharer: string | null }>`SELECT sharer FROM web_logins
+      WHERE code_hash = ${input.codeHash} AND approval = 1 AND used_at IS NOT NULL AND revoked_at IS NULL AND expires_at > ${input.at}`.pipe(
+      Effect.map(rows => (rows[0] === undefined ? Option.none<string | null>() : Option.some(rows[0].sharer))),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
+   * The in-person code of one invitation's live link: replaces any earlier code, and only on a link that can still sign
+   * someone in. Answers whether a link took it.
+   */
+  const setShortCode = (input: { readonly prefix: string; readonly shortHash: string; readonly shortExpiresAt: number; readonly at: number }) =>
+    sql`UPDATE web_logins SET short_hash = ${input.shortHash}, short_expires_at = ${input.shortExpiresAt}
+      WHERE participant_prefix = ${input.prefix} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
+      RETURNING code_hash`.pipe(
+      Effect.map(rows => rows.length > 0),
+      Effect.mapError(storageFailure),
+    )
+
+  /**
+   * Redeem an in-person code: one conditional UPDATE takes the link's next use and clears the code, so the code works
+   * once and a second typist (or the link itself, when that was its last use) finds nothing.
+   */
+  const consumeShort = (input: { readonly shortHash: string; readonly at: number }) =>
+    Effect.gen(function* () {
+      const rows = yield* getLogins(
+        yield* sql`UPDATE web_logins
+        SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END, short_hash = NULL, short_expires_at = NULL
+        WHERE short_hash = ${input.shortHash} AND short_expires_at > ${input.at}
+          AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
+        RETURNING participant, session_days, participant_prefix, ceiling, uses, approval, sharer, thread`,
+      )
+      return yield* consumedOf(rows[0])
     }).pipe(Effect.mapError(storageFailure))
 
   /** Used and expired links are dead weight; one mint drops the oldest few so the table cannot grow unbounded. */
   const pruneLogins = (at: number) =>
     sql`DELETE FROM web_logins WHERE rowid IN (
-      SELECT rowid FROM web_logins WHERE used_at IS NOT NULL OR expires_at <= ${at} LIMIT ${pruneLimit}
+      SELECT rowid FROM web_logins WHERE (used_at IS NOT NULL AND approval = 0) OR expires_at <= ${at} LIMIT ${pruneLimit}
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   const insertSession = (input: {
@@ -339,7 +412,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
    * `_` is a wildcard there, and `guest:inv_a` must not answer for `guest:inv_ab`.
    */
   const guestSessions = (prefix: string) =>
-    sql`SELECT participant, created_at, last_seen_at, revoked_at FROM web_sessions
+    sql`SELECT participant, user_agent, created_at, last_seen_at, revoked_at FROM web_sessions
       WHERE substr(json_extract(participant, '$.id'), 1, length(${prefix}) + 1) = ${`${prefix}:`}
       ORDER BY created_at, rowid LIMIT 500`.pipe(
       Effect.flatMap(getGuestSessions),
@@ -350,6 +423,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
             createdAt: row.created_at,
             lastSeenAt: row.last_seen_at,
             revokedAt: row.revoked_at,
+            device: deviceOf(row.user_agent),
           })),
         ),
       ),
@@ -566,6 +640,9 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
   return {
     insertLogin,
     consumeLogin,
+    usedApprovalLogin,
+    setShortCode,
+    consumeShort,
     pruneLogins,
     insertSession,
     byTokenHash,

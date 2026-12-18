@@ -135,7 +135,7 @@ describe('web guest logins', () => {
 
       const third = yield* Effect.flip(redeem(kernel, codeOf(minted.link)))
       assert.strictEqual(third.message, 'this login link is not valid', 'a spent link answers like an unknown one')
-      assert.include(third.hint, 'notre web login')
+      assert.include(third._tag === 'WebFailure' ? third.hint : '', 'notre web login')
 
       const listed = yield* guestSessions(kernel, inviteA)
       assert.deepStrictEqual(
@@ -217,7 +217,8 @@ describe('web guest logins', () => {
       assert.notInclude(text, codeOf(minted.link))
       assert.notInclude(text, address)
       assert.notInclude(text, 'test-browser')
-      assert.deepStrictEqual(Object.keys(listed.sessions[0] ?? {}).sort(), ['createdAt', 'lastSeenAt', 'participant', 'revokedAt'])
+      assert.deepStrictEqual(Object.keys(listed.sessions[0] ?? {}).sort(), ['createdAt', 'device', 'lastSeenAt', 'participant', 'revokedAt'])
+      assert.strictEqual(listed.sessions[0]?.device, 'a browser', 'only a summary of the user agent, never the raw string')
     }),
   )
 
