@@ -1,4 +1,6 @@
-import { Mount } from '@effect/ui'
+import { Component, Mount } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { css } from '@notrecode/design/css'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { Effect, Schema, Stream } from 'effect'
 
@@ -29,7 +31,7 @@ const apply = (height: number | null) => {
 }
 
 /**
- * The handle on the field's top edge: it applies the kept ceiling as it mounts, then follows a drag on the window until
+ * The handle on the composer card's top edge, where its focus ring is: it applies the kept ceiling as it mounts, then follows a drag on the window until
  * the pointer is released, the arrow keys and Home. Dragging up raises the ceiling, down lowers it.
  */
 const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle: HTMLElement) =>
@@ -91,7 +93,48 @@ const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle:
   ),
 )
 
+// The card's top border, a few px each side of it (VS Code's panel sash); the card is its positioned parent.
+const handleClass = css.class({
+  position: 'absolute',
+  top: '-4px',
+  left: 0,
+  right: 0,
+  zIndex: 1,
+  height: '8px',
+  cursor: 'ns-resize',
+  touchAction: 'none',
+  _focusVisible: { outline: 'none' },
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    left: '50%',
+    top: '2px',
+    width: '24px',
+    height: '3px',
+    transform: 'translateX(-50%)',
+    borderRadius: 'full',
+    backgroundColor: 'border',
+  },
+  '&:focus-visible::after': { width: '40px', backgroundColor: 'accent' },
+  hoverable: { '&:hover::after': { width: '40px', backgroundColor: 'border-strong' } },
+  phone: { display: 'none' },
+})
+
+/** The handle itself, drawn as the composer card's child: the field it resizes is a descendant of that card. */
+const drawHandle = <M>(h: Html.H<M>) =>
+  h.div
+    .key('composer-resize')
+    .class(handleClass)
+    .attr('data-part', 'composer-resize')
+    .attr('role', 'separator')
+    .attr('aria-orientation', 'horizontal')
+    .attr('aria-label', 'Composer height')
+    .attr('data-tip', 'Drag to change the composer height; double-click to reset it')
+    .attr('tabindex', '0')
+    .onMount(ResizeComposer({}).pipe(Mount.map(() => Component.noop)))
+
 export class ComposerHeight {
   static readonly clamp = clamp
   static readonly resize = ResizeComposer
+  static readonly handle = drawHandle
 }

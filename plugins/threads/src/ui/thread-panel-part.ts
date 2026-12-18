@@ -21,6 +21,7 @@ import { pageAddFlow } from '@notrecode/web-plugin/add-flow'
 import { pageThreadViews } from '@notrecode/web-plugin/thread-views'
 import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
 import { ComposerBar } from '@notrecode/threads/web/composer-bar'
+import { ComposerHeight } from '@notrecode/threads/web/composer-height'
 import { RunControlMessage, RunControlModel, RunControlPart } from '@notrecode/runs/web/run-control-part'
 import { ThreadRegions, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 import { type FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
@@ -1686,6 +1687,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                     .attr('data-part', 'composer-card')
                                     .attr('data-quiet', model.threadView.answerWait ? 'true' : undefined)
                                     .children(
+                                      ComposerHeight.handle(h),
                                       inputs.popover(),
                                       h.div
                                         .class(styles.attachments)
