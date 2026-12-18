@@ -17,6 +17,8 @@ import {
   ArchiveSelected,
   ArchiveThread,
   ExpireToast,
+  undoToastMs,
+  isUndoKey,
   OpenAddProject,
   LoadChildren,
   LoadThreadsPage,
@@ -475,7 +477,7 @@ describe('the thread list tells the shell what was picked', () => {
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)])
       s.send(ThreadListMessage.Archived({ threadId: 'a' }))
-        .expectExact(ExpireToast.make({ id: 1 }))
+        .expectExact(ExpireToast.make({ id: 1, ms: undoToastMs }))
         .check(current => {
           assert.deepStrictEqual(
             current.model.threads.map(entry => entry.id),
@@ -696,7 +698,7 @@ describe('the thread list saved views', () => {
       // One press removes it, and the toast's Undo puts it back where it was.
       s.expect(Locator.attr('id', 'toast')).toHaveText(/Removed “Unread · By title”/u)
       // An older toast's timer ending leaves this one; its own five seconds have not run yet.
-      s.expectHas(ExpireToast.make({ id: 1 })).resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 0 }))
+      s.expectHas(ExpireToast.make({ id: 1, ms: undoToastMs })).resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 0 }))
       globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([]))
       s.click(Locator.attr('id', 'toast-undo'))
       s.expectExact(RememberListViews.make({ views: saved })).resolve(RememberListViews, Component.noop)
@@ -1915,16 +1917,16 @@ describe('the thread list archived view', () => {
   it.effect('a restore leaves a toast that is about another thread up, and takes its own with it', () =>
     Effect.gen(function* () {
       // The archive toast for "b" is still counting down when the person restores "gone". That toast is not what this
-      // restore settled, so it keeps its place and its five seconds: `UndoArchive` dismisses it, and only for "b".
+      // restore settled, so it keeps its place and its eight seconds: `UndoArchive` dismisses it, and only for "b".
       const s = yield* loaded([thread('gone', 1, 900), thread('b', 0)])
       s.send(ThreadListMessage.Archived({ threadId: 'b' }))
-        .expectExact(ExpireToast.make({ id: 1 }))
+        .expectExact(ExpireToast.make({ id: 1, ms: undoToastMs }))
         .keepPending(ExpireToast)
         .check(current => assert.deepStrictEqual(current.model.toast, { id: 1, message: 'Archived “b”', unarchive: 'b' }))
       // Restore, from the row menu, a thread the toast says nothing about.
       s.send(ThreadListMessage.RestoreThread({ threadId: 'gone' }))
         // The toast's own timer is still counting down beside the command the restore runs.
-        .expectExact(ExpireToast.make({ id: 1 }), UnarchiveThread.make({ threadId: 'gone' }))
+        .expectExact(ExpireToast.make({ id: 1, ms: undoToastMs }), UnarchiveThread.make({ threadId: 'gone' }))
         .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
         .expectHas(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 0)], next: null, append: false, empty: [] }))
@@ -1934,7 +1936,7 @@ describe('the thread list archived view', () => {
       // Restoring the thread the toast is about does take that toast with it: its Undo has nothing left to undo.
       s.send(ThreadListMessage.RestoreThread({ threadId: 'b' }))
         // The archive toast's timer is still counting down beside it.
-        .expectExact(ExpireToast.make({ id: 1 }), UnarchiveThread.make({ threadId: 'b' }))
+        .expectExact(ExpireToast.make({ id: 1, ms: undoToastMs }), UnarchiveThread.make({ threadId: 'b' }))
         .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'b' }))
         .expectHas(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
@@ -1945,6 +1947,57 @@ describe('the thread list archived view', () => {
       s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
     }),
   )
+
+  it.effect('a held undo toast outlives its timer, gets its whole time again when let go, and Ctrl+Z runs its Undo', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2), thread('b', 1)])
+      s.send(ThreadListMessage.Archived({ threadId: 'a' }))
+        .expectExact(ExpireToast.make({ id: 1, ms: undoToastMs }))
+        .keepPending(ExpireToast)
+      // The pointer rests on it (toolbar council 2026-12-18; WCAG 2.2.1): its timer ending leaves it up.
+      s.send(ThreadListMessage.HeldToast()).check(current => assert.strictEqual(current.model.toast?.held, true))
+      s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
+      s.send(ThreadListMessage.ReleasedToast())
+        // A new id, so no timer that ran while it was held can end it, and its whole eight seconds again.
+        .expectExact(ExpireToast.make({ id: 2, ms: undoToastMs }))
+        .keepPending(ExpireToast)
+        .check(current => assert.deepStrictEqual(current.model.toast, { id: 2, message: 'Archived “a”', unarchive: 'a' }))
+      // Ctrl or Cmd+Z from outside a field is the toast's Undo.
+      s.send(ThreadListMessage.PressedUndoKey())
+        .expectExact(ExpireToast.make({ id: 2, ms: undoToastMs }), UnarchiveThread.make({ threadId: 'a' }))
+        .check(current => assert.strictEqual(current.model.toast, null))
+      s.resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'a' }))
+        .expectHas(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 0)], next: null, append: false, empty: [] }))
+        .expectHas(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The new timer settles last and finds nothing left to dismiss.
+      s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 2 }))
+    }),
+  )
+
+  it("the undo key is Ctrl or Cmd+Z, unshifted, and never from a text field, where it is the field's own undo", () => {
+    const key = (init: KeyboardEventInit, target?: HTMLElement): boolean => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, ...init })
+      if (target === undefined) return isUndoKey(event)
+      let seen = false
+      const read = (e: Event) => {
+        seen = e instanceof KeyboardEvent && isUndoKey(e)
+      }
+      document.addEventListener('keydown', read)
+      document.body.append(target)
+      target.dispatchEvent(event)
+      target.remove()
+      document.removeEventListener('keydown', read)
+      return seen
+    }
+    assert.isTrue(key({ key: 'z', ctrlKey: true }, document.createElement('button')))
+    assert.isTrue(key({ key: 'z', metaKey: true }))
+    assert.isFalse(key({ key: 'z', ctrlKey: true, shiftKey: true }), 'Shift is redo')
+    assert.isFalse(key({ key: 'z' }), 'a plain z types')
+    assert.isFalse(key({ key: 'z', ctrlKey: true }, document.createElement('input')))
+    assert.isFalse(key({ key: 'z', ctrlKey: true }, document.createElement('textarea')))
+  })
 })
 
 /** A plugin's `thread.row` MenuItem is an entry of a row's menu, after the list's own, run with that row's thread. */

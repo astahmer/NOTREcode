@@ -460,6 +460,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   Toasted: { message: Schema.String },
   ToastExpired: { id: Schema.Int },
   DismissedToast: {},
+  /** The pointer or focus rests on the toast: it stays until they leave (WCAG 2.2.1, timing adjustable). */
+  HeldToast: {},
+  /** They left: the toast gets its full time again. */
+  ReleasedToast: {},
+  /** Ctrl or Cmd+Z outside a text field: the toast's Undo, when it has one. */
+  PressedUndoKey: {},
   ToggledProject: { project: Schema.String },
   /** A phone's summary card pressed: its section unfolds and scrolls to the top of the list. */
   JumpedToSection: { section: Schema.Literals(['needs-you', 'running', 'earlier']) },
@@ -1180,11 +1186,30 @@ export const OpenAddProject = Command.make('thread-list-island/OpenAddProject', 
   Effect.sync(() => folderPicker.open('add-project')).pipe(Effect.as(Component.noop)),
 )
 
-/** The one toast leaves after five seconds; its id keeps an older timer from dismissing a newer toast. */
-export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-island/ExpireToast', { args: { id: Schema.Int }, success: ThreadListMessage }) {
+/**
+ * The one toast leaves after five seconds, eight when it offers Undo (there is something to read and then decide); its
+ * id keeps an older timer from dismissing a newer toast.
+ */
+export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-island/ExpireToast', {
+  args: { id: Schema.Int, ms: Schema.optionalKey(Schema.Int) },
+  success: ThreadListMessage,
+}) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ id }: { readonly id: number }) => Effect.sleep(Duration.millis(5000)).pipe(Effect.as(ThreadListMessage.ToastExpired({ id })))),
+    Effect.succeed(({ id, ms }: { readonly id: number; readonly ms?: number }) =>
+      Effect.sleep(Duration.millis(ms ?? 5000)).pipe(Effect.as(ThreadListMessage.ToastExpired({ id }))),
+    ),
   )
+}
+
+/** How long a toast with Undo stays: long enough to read it and reach the button. */
+export const undoToastMs = 8000
+
+/** Ctrl or Cmd+Z, unshifted, from outside any text field (where it is the field's own undo). */
+export const isUndoKey = (event: KeyboardEvent): boolean => {
+  if (event.key.toLowerCase() !== 'z' || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return false
+  const target = event.target
+  if (!(target instanceof HTMLElement)) return true
+  return !(target.isContentEditable || target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') !== null)
 }
 
 /** Reports a next page still loading after `slowLoadMillis`, named by its cursor so a page that answered is never marked slow. */
@@ -1541,8 +1566,9 @@ const styles = {
     fontWeight: 'medium',
     textAlign: 'left',
     cursor: 'pointer',
-    // A phone's section heads read as headings over 16 px titles (visual council round 2).
-    phone: { minHeight: '44px', color: 'fg', fontSize: 'lg', fontWeight: 'semibold' },
+    // A phone's section heads are muted labels no larger than the rows, under the list's 18 px title (toolbar council
+    // round 6, 2026-12-18; the settings nav's headings follow the same rule).
+    phone: { minHeight: '44px', fontSize: 'sm', fontWeight: 'semibold' },
   }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
   /** A phone's summary cards: none on a wide page, whose sections sit in a sidebar already in view. */
@@ -2612,6 +2638,8 @@ const ThreadListDef = Html.component({
         unarchive: Schema.optionalKey(Schema.String),
         /** A removed saved view and its place, which the toast's Undo puts back. */
         restoreView: Schema.optionalKey(Schema.Struct({ view: SavedView, index: Schema.Int })),
+        /** The pointer or focus is on it: its timer ending does not take it away. */
+        held: Schema.optionalKey(Schema.Boolean),
       }),
     ),
     toastSeq: Schema.Int,
@@ -2799,6 +2827,22 @@ const makeThreadList = (compact: boolean) =>
       // The shell's facts: a redraw publishes them, so the row of the thread the shell shows is marked current and an open
       // thread never wears an unread badge, without a remount (`@notrecode/web-plugin/shell-channel`).
       Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => ThreadListMessage.ReceivedShell({ snapshot })))),
+      // Ctrl or Cmd+Z undoes what the toast offers to (Gmail, Linear); the update ignores it when there is nothing to undo.
+      Subscription.make(
+        'undo-key',
+        Stream.callback<ThreadListMessage>(queue =>
+          Effect.gen(function* () {
+            const onKey = (event: KeyboardEvent) => {
+              if (isUndoKey(event)) Queue.offerUnsafe(queue, ThreadListMessage.PressedUndoKey())
+            }
+            yield* Effect.acquireRelease(
+              Effect.sync(() => document.addEventListener('keydown', onKey)),
+              () => Effect.sync(() => document.removeEventListener('keydown', onKey)),
+            )
+            return yield* Effect.never
+          }),
+        ),
+      ),
       // `api.toast` for plugin UI (`@notrecode/web-plugin/toast`): the list owns the one visible toast and its timer.
       Subscription.make(
         'toasts',
@@ -2859,7 +2903,7 @@ const makeThreadList = (compact: boolean) =>
           hits: $.model.hits.filter(hit => hit.thread.id !== threadId),
           // The row left the list, and with it the chip and the place its run gave it.
           activity: withRunState($.model.activity, threadId, null),
-        }).run(ExpireToast.make({ id: toasted.toast.id }))
+        }).run(ExpireToast.make({ id: toasted.toast.id, ms: undoToastMs }))
       },
       UndoArchive: ($, { threadId }) => $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId })),
       RestoreThread: ($, { threadId }) => $.evolve({ menu: '' }).run(UnarchiveThread.make({ threadId })),
@@ -3057,7 +3101,10 @@ const makeThreadList = (compact: boolean) =>
         // One press takes it, with no question: the toast's Undo puts it back where it was (owner, 2026-12-18).
         const at = kept.findIndex(each => ListViews.same(each, view))
         const toasted = startToast($.model.toastSeq, { message: `Removed “${view.name}”`, restoreView: { view: kept[at] ?? view, index: at } })
-        return $.evolve({ views, viewSubmenu: '', ...toasted }).run(RememberListViews.make({ views }), ExpireToast.make({ id: toasted.toast.id }))
+        return $.evolve({ views, viewSubmenu: '', ...toasted }).run(
+          RememberListViews.make({ views }),
+          ExpireToast.make({ id: toasted.toast.id, ms: undoToastMs }),
+        )
       },
       UndoRemovedView: $ => {
         const restore = $.model.toast?.restoreView
@@ -3402,8 +3449,27 @@ const makeThreadList = (compact: boolean) =>
         const toasted = startToast($.model.toastSeq, { message })
         return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
       },
-      ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
+      ToastExpired: ($, { id }) => ($.model.toast?.id === id && $.model.toast.held !== true ? $.evolve({ toast: null }) : $.evolve({})),
       DismissedToast: $ => $.evolve({ toast: null }),
+      HeldToast: $ => ($.model.toast === null || $.model.toast.held === true ? $.evolve({}) : $.evolve({ toast: { ...$.model.toast, held: true } })),
+      ReleasedToast: $ => {
+        const toast = $.model.toast
+        if (toast === null || toast.held !== true) return $.evolve({})
+        // A new id: the timer that ran while it was held is stale, and this one starts the toast's whole time again.
+        const { id: _id, held: _held, ...rest } = toast
+        const toasted = startToast($.model.toastSeq, rest)
+        const undoable = rest.unarchive !== undefined || rest.restoreView !== undefined
+        return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id, ...(undoable ? { ms: undoToastMs } : {}) }))
+      },
+      PressedUndoKey: $ => {
+        const toast = $.model.toast
+        if (toast?.unarchive !== undefined) return $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId: toast.unarchive }))
+        const restore = toast?.restoreView
+        if (restore === undefined) return $.evolve({})
+        const kept = ListViews.read()
+        const views = ListViews.restored(kept, restore.view, restore.index)
+        return views.length === kept.length ? $.evolve({ views, toast: null }) : $.evolve({ views, toast: null }).run(RememberListViews.make({ views }))
+      },
       SectionAsked: ($, { event }) => $.emit(event),
       JumpedToSection: ($, { section }) => {
         const key = `section:${section}`
@@ -5441,6 +5507,10 @@ const makeThreadList = (compact: boolean) =>
             .attr('role', 'status')
             .attr('aria-live', 'polite')
             .attr('aria-atomic', 'true')
+            .on('mouseenter', ThreadListMessage.HeldToast())
+            .on('mouseleave', ThreadListMessage.ReleasedToast())
+            .on('focusin', ThreadListMessage.HeldToast())
+            .on('focusout', ThreadListMessage.ReleasedToast())
             .children(
               h.span.class(styles.toastMessage).children(toast.message),
               (() => {

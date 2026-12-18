@@ -59,13 +59,19 @@ Each round also scored the saved views' `⋯` (Rename / Remove), the compact pho
    field lines up with the row text. The focus rings the seats saw came from the capture's Escape presses (keyboard
    modality), not pointer use.
 3. Round 6: Opus 7, Astra 9, Flash 8 (median 8, the bar). Taken: the toast reads `Removed “name”`.
+4. Built after round 6: a phone's section heads ("EARLIER") are 13 px semibold muted labels, no larger than the rows,
+   under the 18 px title (Opus, Astra); a toast that offers Undo stays 8 s, holds while the pointer or focus is on it
+   and gets its whole time again when they leave, and Ctrl/Cmd+Z outside a text field runs its Undo (Opus, Flash).
+5. Round 7: Opus 8, Astra 9, Flash 7 (median 8).
 
-## Left open (round 6 suggestions, not built)
+## Left open
 
-1. A phone's section heads ("EARLIER", 18 px bold caps) still compete with the title (Opus, Astra).
-2. The toast: pause on hover and focus, about 8 s, Ctrl/Cmd+Z while shown (Opus, Flash).
-3. Hide the greyed "Save current view" until there is something to save (Opus, Flash).
-4. Fold the panel's "Threads" header into the toolbar row (Opus); not ours alone: the header belongs to the docking
-   system.
-5. A folder icon instead of a second magnifier in the picker's field (Astra); no divider in the two-item popover
+1. Hide the greyed "Save current view" until there is something to save (Opus, Flash, round 6): not taken; the owner
+   decided earlier that Save stays greyed with its reason.
+2. Fold the panel's "Threads" header into the toolbar row (Opus, round 6): the header belongs to the docking system,
+   shared by every panel.
+3. A folder icon instead of a second magnifier in the picker's field (Astra); no divider in the two-item popover
    (Opus, Astra).
+4. Round 7: three ways to start a thread on desktop (title bar compose, tab `+`, New) (Opus); the toast's left edge
+   matches nothing and could show its shortcut (Opus); folder paths truncate their tail (Opus); a phone's icons end
+   short of the search field's edge (Opus); Display and Select need tooltips and 40 px targets (Flash).
