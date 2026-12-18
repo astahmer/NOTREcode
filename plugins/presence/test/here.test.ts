@@ -60,7 +60,7 @@ const runsList = defineOperation({
     }),
   ),
 })
-const runsAsked: Array<typeof runsList.Input.Type> = []
+const runsAsked: Array<typeof runsList.input.Type> = []
 const activeRuns = definePlugin({
   id: 'runs-fixture',
   version: '1.0.0',
