@@ -853,22 +853,29 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return working.flat()
         }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
 
-      /** The turn's messages, newest first in pages, until the pages reach back before the turn started. */
+      /**
+       * The turn's messages, newest first in pages, until the pages reach back before the turn started. A turn's start
+       * is usually a few dozen messages back on a long thread, so the pages start small and grow: the facts poll reads
+       * this for every parent of a mirrored row, and a full first page cost each one ~0.8 MB on a coordinator thread.
+       */
       const turnMessages = (threadId: string, startedAt: number, pages = activityPages) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const messages: Array<Message> = []
+          const reach = pages * 500
           let cursor: number | null = null
+          let limit = startedAt > 0 ? 25 : 500
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page starts at the previous page's cursor
-          for (let page = 0; page < pages; page++) {
+          while (messages.length < reach) {
             const answer: typeof messagesList.output.Type = yield* kernel.invoke(
               messagesList,
-              cursor === null ? { thread: threadId, order: 'desc', limit: 500 } : { thread: threadId, order: 'desc', limit: 500, cursor },
+              cursor === null ? { thread: threadId, order: 'desc', limit } : { thread: threadId, order: 'desc', limit, cursor },
             )
             messages.push(...answer.messages)
             const oldest = answer.messages.at(-1)
             if (answer.next === null || oldest === undefined || oldest.at < startedAt) break
             cursor = answer.next
+            limit = Math.min(500, limit * 4, reach - messages.length)
           }
 
           return messages

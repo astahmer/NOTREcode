@@ -762,7 +762,7 @@ describe('the subagents of each running turn', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
-        const reads = yield* Ref.make({ messages: 0, runs: 0 })
+        const reads = yield* Ref.make({ messages: 0, runs: 0, largest: 0 })
         const counter = definePlugin({
           id: 'fixture.fact-reads',
           version: '1.0.0',
@@ -771,7 +771,7 @@ describe('the subagents of each running turn', () => {
               name: 'count-messages-list',
               wrap: next => input =>
                 Effect.andThen(
-                  Ref.update(reads, count => ({ ...count, messages: count.messages + 1 })),
+                  Ref.update(reads, count => ({ ...count, messages: count.messages + 1, largest: Math.max(count.largest, input.limit ?? 0) })),
                   next(input),
                 ),
             }),
@@ -923,15 +923,15 @@ describe('the subagents of each running turn', () => {
                 { _tag: 'Extension', kind: 'agent.subagent-thread', data: { parent: 'cli-2', threadId: mirror.id } },
               ],
             })
-            yield* Ref.set(reads, { messages: 0, runs: 0 })
+            yield* Ref.set(reads, { messages: 0, runs: 0, largest: 0 })
             const [working] = (yield* kernel.invoke(threadsFacts, { threads: [mirror.id] })).facts
             // Owner 2026-12-18: the page's facts poll read the parent's messages and runs once per recent turn (≈90
             // messages.list of 500 rows every 15 s) and grew serve past 1.5 GB. Two recent turns here: one read serves both.
-            assert.deepStrictEqual(
-              yield* Ref.get(reads),
-              { messages: 1, runs: 0 },
-              'a mirrored row reads its parent transcript once, whatever its recent turns',
-            )
+            const factReads = yield* Ref.get(reads)
+            assert.deepInclude(factReads, { messages: 1, runs: 0 }, 'a mirrored row reads its parent transcript once, whatever its recent turns')
+            // Owner 2026-12-18: that one read was still a full page of 500 per parent, ~0.8 MB each on a coordinator thread
+            // whose recent turns span 30 messages, re-read on every poll of the browser's thread list.
+            assert.isBelow(factReads.largest, 500, 'recent turns a few messages back are read in a small page, not a full one')
             assert.deepInclude(working, { parent: thread.id, state: 'working', endedAt: null })
             assert.isNumber(working?.startedAt, 'a running subagent says since when')
             yield* kernel.invoke(messagesSend, {
