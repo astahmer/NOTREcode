@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, type Viewport } from '@notrecode/web-plugin/testing'
+import { letGuestIn, openThreads, platform, servedBundle, type Viewport } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -264,6 +264,8 @@ describe('web: the commenter role and Share', () => {
           // Lee's invitation opens on its thread, in the tab a New thread page would take.
           const lee = yield* open(phone, 'lee phone')
           yield* Effect.promise(() => lee.goto(invitation.link))
+          // The named link binds to Lee's browser, which waits for Sam to compare the two words and let it in.
+          yield* letGuestIn(lee, code => owner('invites.approve', { code }))
           yield* connected(lee)
           yield* Effect.promise(() => lee.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
 

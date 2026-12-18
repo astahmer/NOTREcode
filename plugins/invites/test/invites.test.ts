@@ -100,7 +100,7 @@ describe('invites: one person', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.effect('a viewer reads but cannot send; a member sends, and only an approving member invite may approve', () =>
+  it.effect('a viewer reads but cannot send; an approved named member sends; no guest ever approves (D69)', () =>
     Effect.gen(function* () {
       const kernel = yield* invitesKernel()
       const thread = yield* createThread(kernel, root, 'Review')
@@ -115,11 +115,13 @@ describe('invites: one person', () => {
       yield* send(kernel, thread.id, memberGuest, 'a member may speak')
       assert.include(member.invite.rights, 'steer', 'a member may start and steer a turn')
 
-      const approver = yield* createInvite(kernel, root, { thread: thread.id, role: 'member', approve: true })
-      assert.deepStrictEqual(approver.invite.rights, ['read', 'queue', 'steer', 'approve'])
+      assert.notInclude(member.invite.rights, 'approve', 'approve never')
+
+      const memberApprove = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'member', approve: true }))
+      assert.strictEqual(reasonOf(failureText(memberApprove)), 'invalid', 'even a member invitation never approves')
       const viewerApprove = yield* Effect.exit(createInvite(kernel, root, { thread: thread.id, role: 'viewer', approve: true }))
       assert.strictEqual(reasonOf(failureText(viewerApprove)), 'invalid')
-      assert.lengthOf((yield* listInvites(kernel, root, thread.id)).invites, 3, 'the invalid attempts minted nothing')
+      assert.lengthOf((yield* listInvites(kernel, root, thread.id)).invites, 2, 'the invalid attempts minted nothing')
     }).pipe(Effect.provide(database)),
   )
 

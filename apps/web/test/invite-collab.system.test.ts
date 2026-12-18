@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
+import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -365,6 +365,8 @@ describe('web: two browsers, one invitation', () => {
           )
           watching(guest, 'guest')
           yield* Effect.promise(() => guest.goto(inviteLink))
+          // The named link binds to this browser, which waits for the owner to compare the two words and let it in.
+          yield* letGuestIn(guest, code => callOk({ url: serve.url, token: ownerToken, operation: 'invites.approve', body: { code } }))
           yield* connected(guest)
           // The fragment is a one-use credential: it never stays in the address bar.
           assert.notInclude(yield* Effect.sync(() => guest.url()), '#login=', 'the guest link’s code leaves the address bar')

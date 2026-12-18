@@ -121,6 +121,20 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.guestLogin`     | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
 | `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
 | `web.guestRevoke`    | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
+| `web.guestRequests`  | query    | none (Internal) | Browsers waiting on named links, by guest prefix: two words, browser, expiry (D66). |
+| `web.guestDecide`    | mutation | none (Internal) | Approve or deny one waiting browser by its two words; the invites plugin calls it.  |
+| `web.guestCode`      | mutation | none (Internal) | A six-character, 15-minute, single-use code for one link, stored hashed (D68).      |
+
+## A guest's first browser and the in-person code
+
+A login row made for one named person (`approval`) binds to the first browser that redeems it: `/web/login` answers
+HTTP 202 with `GuestWaiting` (a request id the browser keeps, two words, the sharer's name, the thread) and parks the
+browser in `web_guest_joins`, storing only the SHA-256 of the request id. The page polls `/web/request/status` until the
+sharer approves (a `@guest` session on that thread, minted at the poll), denies, or ten minutes pass; a second browser on
+the link gets `This link was already used — ask <sharer> for a new one`. `<origin>/join` takes a six-character code
+(`web.guestCode`, stored as a hash next to the link, 15 minutes, one use) and signs in at once; five wrong codes from one
+address, or a burst from everywhere, answer 429. The sharer's rows read the browser only as `Safari on iPhone` (`src/device.ts`);
+the raw user agent and the address stay in the store, as an access request's do. Nothing runs while nobody waits: no timer, expiry is read at the next poll.
 
 ## Where it plugs in
 

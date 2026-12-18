@@ -66,6 +66,20 @@ const login = Effect.fn('web-auth login')(function* (options: { readonly kernel:
   return yield* options.kernel.invoke(webRedeem, input).pipe(
     Effect.provideService(CurrentInvocation, serviceInvocation),
     Effect.map(redeemed => json(200, redeemed)),
+    // A named link's first browser: no session yet, it waits for the sharer and polls /web/request/status.
+    Effect.catchTag('GuestWaiting', waiting =>
+      Effect.succeed(
+        json(202, {
+          _tag: 'GuestWaiting',
+          requestId: waiting.requestId,
+          matchCode: waiting.matchCode,
+          sharer: waiting.sharer,
+          expiresAt: waiting.expiresAt,
+          thread: waiting.thread,
+        }),
+      ),
+    ),
+    Effect.catchTag('WebRateLimited', limited => Effect.succeed(json(429, { error: limited.message, hint: limited.hint }))),
     Effect.catchTag('WebFailure', failure => Effect.succeed(json(401, { error: failure.message, hint: failure.hint }))),
     Effect.withSpan('web login exchange'),
   )

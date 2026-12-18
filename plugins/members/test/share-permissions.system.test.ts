@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-plugin/testing'
+import { letGuestIn, openThreads, platform, servedBundle, setupLeft, type Viewport } from '@notrecode/web-plugin/testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -246,6 +246,8 @@ describe('web: who must approve in a shared thread', () => {
           // Lee's turn under the default: she is not the owner, so the write asks, and Sam decides.
           const lee = yield* open(phone, 'lee phone')
           yield* Effect.promise(() => lee.goto(link))
+          // The named link binds to Lee's browser, which waits for Sam to compare the two words and let it in.
+          yield* letGuestIn(lee, code => owner('invites.approve', { code }))
           yield* connected(lee)
           yield* Effect.promise(() => lee.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
           yield* send(lee, 'Write lee-1.txt')

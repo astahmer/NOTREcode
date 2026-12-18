@@ -142,4 +142,15 @@ describe('@guest exposure', () => {
     for (const operation of [...publish, 'shareLinks.open']) assert.notInclude(guest, operation)
     assert.notInclude([...expand(['@ui', '@default'])], 'shareLinks.open', 'the token is the credential: the /share/ route is its only caller')
   })
+
+  it("serves the sharer's side of a guest join to a UI client only, and its internal calls to no client", () => {
+    // Multiplayer D66–D68: the sharer lists waiting browsers, approves or denies one, and shows an in-person code. A
+    // guest never decides its own join, and the calls between web-auth and invites stay in-process.
+    const sharer = ['invites.pending', 'invites.approve', 'invites.deny', 'invites.code']
+    assert.includeMembers([...expand(['@ui'])], sharer)
+    const everyClient = new Set(expand(['@default', '@ui', '@admin', '@guest']))
+    for (const operation of sharer) assert.notInclude(guest, operation)
+    for (const operation of ['invites.joinRequested', 'web.guestRequests', 'web.guestDecide', 'web.guestCode'])
+      assert.isFalse(everyClient.has(operation), `${operation} is an in-process call, never a client's`)
+  })
 })

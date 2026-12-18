@@ -128,6 +128,12 @@ describe('web app route', () => {
       const threadPath = yield* answer(client, HttpClientRequest.get(`${url}/threads/abc`))
       assert.strictEqual(threadPath.status, 404, 'a path no file backs is not the app')
 
+      // `/join` is the one other page: an outsider types the in-person code there, and the page shows the join screen.
+      const join = yield* answer(client, HttpClientRequest.get(`${url}/join`))
+      assert.strictEqual(join.status, 200)
+      assert.include(join.body, '<meta name="notrecode-served" content="1">')
+      assert.strictEqual(join.headers['cache-control'], 'no-store')
+
       const head = yield* answer(client, HttpClientRequest.head(`${url}/`))
       assert.strictEqual(head.status, 200)
       assert.strictEqual(head.body, '', 'HEAD answers the headers with no body')

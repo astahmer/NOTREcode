@@ -1,0 +1,192 @@
+import type { Migration } from '@notrecode/storage'
+import { Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { type GuestJoin, WebFailure, WebParticipant } from './contracts.ts'
+import { deviceOf } from './device.ts'
+
+/**
+ * A named person's link binds to the first browser that opens it: the redeem claims the link's one use and parks the
+ * browser in `web_guest_joins` until the sharer approves or denies, or ten minutes pass. The browser holds the request id;
+ * the store keeps its SHA-256 hex only. The in-person code lives next to the link it opens (`short_hash`), also hashed.
+ */
+export const guestJoinsMigration: Migration = {
+  id: '005-web-guest-joins',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(
+      Effect.all([
+        sql`ALTER TABLE web_logins ADD COLUMN approval INTEGER NOT NULL DEFAULT 0`,
+        sql`ALTER TABLE web_logins ADD COLUMN sharer TEXT`,
+        sql`ALTER TABLE web_logins ADD COLUMN thread TEXT`,
+        sql`ALTER TABLE web_logins ADD COLUMN short_hash TEXT`,
+        sql`ALTER TABLE web_logins ADD COLUMN short_expires_at INTEGER`,
+        sql`CREATE INDEX web_logins_short ON web_logins (short_hash)`,
+        sql`CREATE TABLE web_guest_joins (
+          id TEXT PRIMARY KEY,
+          request_hash TEXT NOT NULL UNIQUE,
+          prefix TEXT NOT NULL,
+          participant TEXT NOT NULL,
+          ceiling TEXT,
+          session_days INTEGER NOT NULL,
+          match_code TEXT NOT NULL,
+          sharer TEXT,
+          thread TEXT,
+          user_agent TEXT,
+          address TEXT,
+          status TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          expires_at INTEGER NOT NULL,
+          decided_at INTEGER,
+          claimed_at INTEGER
+        )`,
+        sql`CREATE INDEX web_guest_joins_prefix ON web_guest_joins (prefix, status, expires_at)`,
+      ]),
+    ),
+  ),
+}
+
+const JoinRow = Schema.Struct({
+  id: Schema.String,
+  request_hash: Schema.String,
+  prefix: Schema.String,
+  participant: Schema.String,
+  ceiling: Schema.NullOr(Schema.String),
+  session_days: Schema.Int,
+  match_code: Schema.String,
+  sharer: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String),
+  user_agent: Schema.NullOr(Schema.String),
+  address: Schema.NullOr(Schema.String),
+  status: Schema.String,
+  created_at: Schema.Int,
+  expires_at: Schema.Int,
+  decided_at: Schema.NullOr(Schema.Int),
+  claimed_at: Schema.NullOr(Schema.Int),
+})
+type JoinRow = typeof JoinRow.Type
+
+const getJoins = Schema.decodeUnknownEffect(Schema.Array(JoinRow))
+const decodeParticipant = Schema.decodeUnknownEffect(Schema.fromJsonString(WebParticipant))
+const encodeParticipant = Schema.encodeEffect(Schema.fromJsonString(WebParticipant))
+const joinColumns =
+  'id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at, decided_at, claimed_at'
+
+const storageFailure = (cause: { readonly message?: string; readonly _tag?: string }) =>
+  new WebFailure({
+    message: `the guest sign-in requests could not be read or written: ${cause.message ?? cause._tag ?? 'unknown error'}`,
+    hint: 'Check that the SQLite database file is writable and not locked by another process, then retry.',
+  })
+
+/** The sharer-facing view of one row: never the request hash, the raw user agent or the address. */
+const joinOf = (row: JoinRow): GuestJoin => ({
+  id: row.id,
+  prefix: row.prefix,
+  matchCode: row.match_code,
+  device: deviceOf(row.user_agent),
+  createdAt: row.created_at,
+  expiresAt: row.expires_at,
+})
+
+/** Where one join stands at `at`: a pending or approved join past its expiry reads expired. */
+const joinStatusOf = (row: JoinRow, at: number): 'pending' | 'approved' | 'denied' | 'expired' | 'used' => {
+  if (row.status === 'claimed') return 'used'
+  if (row.status === 'denied') return 'denied'
+  if (row.expires_at <= at) return 'expired'
+  return row.status === 'approved' ? 'approved' : 'pending'
+}
+
+export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
+  const columns = sql.literal(joinColumns)
+
+  const insert = (input: {
+    readonly id: string
+    readonly requestHash: string
+    readonly prefix: string
+    readonly participant: WebParticipant
+    readonly ceiling: string | null
+    readonly sessionDays: number
+    readonly matchCode: string
+    readonly sharer: string | null
+    readonly thread: string | null
+    readonly userAgent: string | null
+    readonly address: string | null
+    readonly createdAt: number
+    readonly expiresAt: number
+  }) =>
+    Effect.gen(function* () {
+      const participant = yield* encodeParticipant(input.participant)
+      yield* sql`INSERT INTO web_guest_joins (id, request_hash, prefix, participant, ceiling, session_days, match_code, sharer, thread, user_agent, address, status, created_at, expires_at)
+        VALUES (${input.id}, ${input.requestHash}, ${input.prefix}, ${participant}, ${input.ceiling}, ${input.sessionDays}, ${input.matchCode}, ${input.sharer}, ${input.thread}, ${input.userAgent}, ${input.address}, 'pending', ${input.createdAt}, ${input.expiresAt})`
+    }).pipe(Effect.mapError(storageFailure))
+
+  const byHash = (input: { readonly requestHash: string; readonly at: number }) =>
+    sql`SELECT ${columns} FROM web_guest_joins WHERE request_hash = ${input.requestHash}`.pipe(
+      Effect.flatMap(getJoins),
+      Effect.map(rows => {
+        const row = rows[0]
+        return row === undefined ? null : { row, status: joinStatusOf(row, input.at) }
+      }),
+      Effect.mapError(storageFailure),
+    )
+
+  /** The pending, unexpired joins of some invitations: the rows a sharer can still let in. Bounded. */
+  const pending = (input: { readonly prefixes: ReadonlyArray<string>; readonly at: number }) =>
+    input.prefixes.length === 0
+      ? Effect.succeed<ReadonlyArray<GuestJoin>>([])
+      : sql`SELECT ${columns} FROM web_guest_joins
+          WHERE ${sql.in('prefix', input.prefixes)} AND status = 'pending' AND expires_at > ${input.at}
+          ORDER BY created_at, rowid LIMIT 200`.pipe(
+          Effect.flatMap(getJoins),
+          Effect.map(rows => rows.map(joinOf)),
+          Effect.mapError(storageFailure),
+        )
+
+  /**
+   * One decision, as one conditional UPDATE on a pending, unexpired join of that prefix, matched by id or match code: a
+   * decided or expired join changes no row however many sharers click.
+   */
+  const decide = (input: { readonly prefix: string; readonly idOrCode: string; readonly decision: 'approve' | 'deny'; readonly at: number }) =>
+    Effect.gen(function* () {
+      const trimmed = input.idOrCode.trim()
+      const status = input.decision === 'approve' ? 'approved' : 'denied'
+      const rows = yield* sql`UPDATE web_guest_joins SET status = ${status}, decided_at = ${input.at}
+        WHERE rowid = (
+          SELECT rowid FROM web_guest_joins
+          WHERE prefix = ${input.prefix} AND status = 'pending' AND expires_at > ${input.at}
+            AND (id = ${trimmed.toUpperCase()} OR match_code = ${trimmed.toLowerCase()})
+          ORDER BY created_at DESC LIMIT 1
+        )
+        RETURNING ${columns}`
+      const decoded = yield* getJoins(rows)
+      const row = decoded[0]
+
+      return row === undefined ? null : joinOf(row)
+    }).pipe(Effect.mapError(storageFailure))
+
+  /** Claim an approved join for its one session: two polls racing, one wins and the other reads `used`. */
+  const claim = (input: { readonly requestHash: string; readonly at: number }) =>
+    Effect.gen(function* () {
+      const rows = yield* sql`UPDATE web_guest_joins SET status = 'claimed', claimed_at = ${input.at}
+        WHERE request_hash = ${input.requestHash} AND status = 'approved' AND expires_at > ${input.at}
+        RETURNING ${columns}`
+      const decoded = yield* getJoins(rows)
+      const row = decoded[0]
+      if (row === undefined) return null
+
+      return { row, participant: yield* decodeParticipant(row.participant) }
+    }).pipe(Effect.mapError(storageFailure))
+
+  /** Ends the waiting browsers of a revoked invitation: their next poll reads denied. */
+  const revoke = (input: { readonly prefix: string; readonly at: number }) =>
+    sql`UPDATE web_guest_joins SET status = 'denied', decided_at = ${input.at}
+      WHERE prefix = ${input.prefix} AND status IN ('pending', 'approved')`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  /** Joins are dead weight a day after they expired; one new join drops the oldest few. */
+  const prune = (at: number) =>
+    sql`DELETE FROM web_guest_joins WHERE rowid IN (
+      SELECT rowid FROM web_guest_joins WHERE expires_at <= ${at - 24 * 60 * 60 * 1000} LIMIT 500
+    )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  return { insert, byHash, pending, decide, claim, revoke, prune }
+}
+
+export type GuestJoinStore = ReturnType<typeof makeGuestJoinStore>

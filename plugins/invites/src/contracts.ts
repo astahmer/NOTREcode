@@ -8,8 +8,8 @@ import { Schema } from 'effect'
  * the invitation's guest pattern, the credential is `web.guestLogin` (each use becomes `guest:<inviteId>:<n>` with the
  * `@guest` ceiling), and the members rule refuses a guest every call outside the threads its pattern was granted.
  *
- * Roles are `viewer` (read), `commenter` (read, comment) and `member` (read, queue, steer; `approve` only when the
- * invitation says so): a link never grants owner or admin. Without a role, a named person is a commenter and a link for
+ * Roles are `viewer` (read), `commenter` (read, comment) and `member` (read, queue, steer; a named, approved person
+ * only, D69): a guest never approves runs and a link never grants owner or admin. Without a role, a named person is a commenter and a link for
  * anyone a viewer (D17, least privilege for links). An invitation is bounded: 24 hours by default and 7 days at most, one use for one person, at
  * most 10 live sign-ins for anyone with the link.
  */
@@ -40,6 +40,8 @@ const JoinedGuest = Schema.Struct({
   participant: Schema.String,
   name: Schema.NullOr(Schema.String),
   at: Schema.Int,
+  /** The browser on its device (`Safari on iPhone`), summarized from its user agent; never the raw string or an address. */
+  device: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 type JoinedGuest = typeof JoinedGuest.Type
 
@@ -109,7 +111,7 @@ export const invitesCreate = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer, a commenter (the default for one person) or a member who may also send and steer; a link for anyone is a viewer unless a role is given. Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs manage on the thread, or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the user asked.',
+    'Invite someone into one thread: a person (one browser, single use) or anyone with the link (at most 10 sign-ins), as a viewer, a commenter (the default for one person) or a member who may also send and steer (one named person only: a link for anyone is View or Comment); a link for anyone is a viewer unless a role is given. A named person’s link binds to the first browser that opens it, which waits for you to approve it (`notre invites pending`). Returns the browser link built on this server’s publicUrl or tailnet URL, plus warnings. Needs manage on the thread, or the installation owner while no organization exists; refused before any grant when members is off. Runs only when the user asked.',
   input: Schema.Struct({
     thread: ThreadRef,
     role: Schema.optionalKey(
@@ -133,7 +135,7 @@ export const invitesCreate = defineOperation({
       }),
     ),
     approve: Schema.optionalKey(
-      Schema.Boolean.annotate({ description: 'A member invitation may also approve or reject the thread’s runs; a viewer invitation never can.' }),
+      Schema.Boolean.annotate({ description: 'Refused: a guest never approves or rejects a thread’s runs (D69). Kept so an old caller gets a clear refusal.' }),
     ),
     origin: Schema.optionalKey(
       WebUrl.annotate({
@@ -214,4 +216,108 @@ export const invitesReset = defineOperation({
   error: InviteFailure,
 })
 
-export const operations = [invitesCreate, invitesList, invitesRevoke, invitesAudit, invitesLink, invitesReset] as const
+/**
+ * A browser that opened a named person's link and waits for the sharer (D65): the two words it shows, the browser on its
+ * device, and when it stops waiting. Never its secret request id, a token or an address.
+ */
+export const JoinRequest = Schema.Struct({
+  /** The waiting browser's short id, what a notification's Approve and Deny carry. */
+  id: Schema.String,
+  invite: Schema.String,
+  /** The name the invitation was made for. */
+  name: Schema.NullOr(Schema.String),
+  /** Two words the browser shows; the sharer compares them before approving. */
+  matchCode: Schema.String,
+  device: Schema.NullOr(Schema.String),
+  createdAt: Schema.Int,
+  expiresAt: Schema.Int,
+})
+export type JoinRequest = typeof JoinRequest.Type
+
+const MatchCodeRef = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(100)).annotate({
+  description: 'The two words the waiting browser shows (`amber-otter`), from `notre invites pending <thread>`.',
+})
+
+export const invitesPending = defineOperation({
+  id: 'invites.pending',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'The browsers waiting to join one thread through a named person’s link: who the link was for, the two words the browser shows, the browser on its device, and when it stops waiting (10 minutes). Never a code, a token or an address. Needs manage on the thread or the installation owner; read-only.',
+  input: Schema.Struct({ thread: ThreadRef }),
+  output: Schema.Struct({ thread: Schema.String, pending: Schema.Array(JoinRequest) }),
+  error: InviteFailure,
+})
+
+const Decided = Schema.Struct({ invite: Schema.String, thread: Schema.String, matchCode: Schema.String, decision: Schema.Literals(['approve', 'deny']) })
+
+export const invitesApprove = defineOperation({
+  id: 'invites.approve',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Let in the browser waiting on a named person’s link, after comparing the two words it shows: it signs in with the invitation’s role, on that thread only. Needs manage on the thread or the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({ code: MatchCodeRef }),
+  output: Decided,
+  error: InviteFailure,
+})
+
+export const invitesDeny = defineOperation({
+  id: 'invites.deny',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'Turn away the browser waiting on a named person’s link: its page says so, and the link stays used. Needs manage on the thread or the installation owner. Runs only when the user asked.',
+  input: Schema.Struct({ code: MatchCodeRef }),
+  output: Decided,
+  error: InviteFailure,
+})
+
+export const invitesCode = defineOperation({
+  id: 'invites.code',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    'A six-character code for one unused invitation, to show in person: the guest opens <origin>/join, types it, and is in with the invitation’s role and no separate approval. Single use, 15 minutes, stored hashed; a new code replaces the previous one. Send the code by a different channel than the link. Needs manage on the thread or the installation owner.',
+  input: Schema.Struct({ id: InviteId.annotate({ description: 'The invitation id (`inv_…`, from invites.list).' }) }),
+  output: Schema.Struct({
+    id: Schema.String,
+    /** Six characters from a 32-symbol alphabet with no O, I or L. */
+    code: Schema.String,
+    /** `<origin>/join`: what the QR opens; carries no secret. */
+    joinUrl: Schema.String,
+    expiresAt: Schema.Int,
+  }),
+  error: InviteFailure,
+})
+
+/** Internal: web-auth tells the sharer a browser waits on one of their links. In-process only, never a tool. */
+export const invitesJoinRequested = defineOperation({
+  id: 'invites.joinRequested',
+  kind: 'mutation',
+  description: 'In-process: a browser waits on a named person’s link; notify the person who shared it.',
+  input: Schema.Struct({
+    prefix: Schema.String.check(Schema.isMaxLength(120)),
+    id: Schema.String.check(Schema.isMaxLength(100)),
+    matchCode: Schema.String.check(Schema.isMaxLength(100)),
+    expiresAt: Schema.Int,
+    /** The browser on its device, already summarized by web-auth. */
+    device: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(100)))),
+  }),
+  output: Schema.Struct({ notified: Schema.Boolean }),
+  error: InviteFailure,
+})
+
+export const operations = [
+  invitesCreate,
+  invitesList,
+  invitesRevoke,
+  invitesAudit,
+  invitesLink,
+  invitesReset,
+  invitesPending,
+  invitesApprove,
+  invitesDeny,
+  invitesCode,
+  invitesJoinRequested,
+] as const

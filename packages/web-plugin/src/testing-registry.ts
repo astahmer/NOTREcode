@@ -157,6 +157,8 @@ interface WebBoot {
   readonly seeAttached: (page: Page, selector: string) => WebEffect<void>
   readonly seeGone: (page: Page, selector: string) => WebEffect<void>
   readonly seeVisible: (page: Page, selector: string, timeout?: number) => WebEffect<void>
+  /** Lets in the browser a named person's link bound (multiplayer D66): reads its two words and hands them to `approve`. */
+  readonly letGuestIn: <E, R>(page: Page, approve: (code: string) => Effect.Effect<unknown, E, R>) => Effect.Effect<void, E, R>
   /** Folds the context column on this device and reloads, so a header's bar draws as on a device that folded it. */
   readonly foldContextColumn: (page: Page) => WebEffect<void>
   readonly waitStep: (options: {

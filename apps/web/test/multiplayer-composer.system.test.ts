@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -290,6 +290,8 @@ describe('web: the shared composer’s etiquette', () => {
           yield* openThread(sam, desktop, title, thread)
           const lee = yield* open(phone, 'Lee')
           yield* Effect.promise(() => lee.goto(invitation.link))
+          // The named link binds to Lee's browser, which waits for Sam to compare the two words and let it in.
+          yield* letGuestIn(lee, code => owner('invites.approve', { code }))
           yield* connected(lee)
           yield* openThread(lee, phone, title, thread)
           // Two people watch the thread: both composers bind to its shared draft.

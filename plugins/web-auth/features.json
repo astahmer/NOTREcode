@@ -307,7 +307,10 @@
           "desktop": "plugins/web-auth/artifacts/desktop-02-settings.png",
           "phone": "plugins/web-auth/artifacts/phone-02-settings.png"
         },
-        { "kind": "cli", "recording": "plugins/web-auth/artifacts/serve-sign-in-off.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/web-auth/artifacts/serve-sign-in-off.txt"
+        }
       ]
     },
     {
@@ -337,6 +340,50 @@
           "kind": "screenshot",
           "desktop": "plugins/web-auth/artifacts/desktop-03-local-page.png",
           "phone": "plugins/web-auth/artifacts/phone-03-local-page.png"
+        }
+      ]
+    },
+    {
+      "id": "guest-wait",
+      "title": "A named link's browser waits for the sharer; an in-person code signs in on /join",
+      "summary": "The server half of the invites guest-join feature (multiplayer D66–D68): the first browser on a named person's link gets a waiting request with two words, stored hashed, that the sharer approves or denies within ten minutes; a second browser is told the link was already used. A six-character code (32 symbols, 15 minutes, single use, stored hashed) signs in on /join with no separate approval; five wrong codes from one address, or a burst from many, is rate limited.",
+      "surfaces": ["server"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join.test.ts",
+          "test": "binds to the first browser, shows two words, and tells a second browser it was already used"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join.test.ts",
+          "test": "a denial and a ten-minute silence both reach the page, naming the sharer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join.test.ts",
+          "test": "six characters, typed loosely, sign in once with no separate approval; stored only as a hash"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join.test.ts",
+          "test": "five wrong codes lock that address out, even for the right code"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join.test.ts",
+          "test": "a burst of wrong codes from many addresses closes the door for everyone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join-ui.effect.test.ts",
+          "test": "shows \"Waiting for Sam to let you in\" with the two words, and opens the thread when Sam approves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-auth/test/guest-join-ui.effect.test.ts",
+          "test": "says Sam did not let this browser in on Deny, and that Sam never answered after ten minutes"
         }
       ]
     }

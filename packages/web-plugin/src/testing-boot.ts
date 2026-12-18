@@ -35,6 +35,7 @@ export const text = boot.text
 export const seeText = boot.seeText
 export const seeAttached = boot.seeAttached
 export const seeVisible = boot.seeVisible
+export const letGuestIn = boot.letGuestIn
 export const foldContextColumn = boot.foldContextColumn
 export const pairedTools = boot.pairedTools
 export const notreCli = boot.notreCli

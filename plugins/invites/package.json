@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/share": "./src/ui/share.ts"
   },

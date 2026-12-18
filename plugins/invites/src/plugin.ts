@@ -1,11 +1,13 @@
-import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CallerGrant, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { publishFromCommand, publishFromMessage, shareButton } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { threadsShare } from '@notrecode/members/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -17,14 +19,22 @@ import {
   type InviteRight,
   type InviteRole,
   type InviteStatus,
+  type InviteTarget,
+  invitesApprove,
   invitesAudit,
+  invitesCode,
   invitesCreate,
+  invitesDeny,
+  invitesJoinRequested,
   invitesLink,
   invitesList,
+  invitesPending,
   invitesReset,
   invitesRevoke,
+  type JoinRequest,
   operations,
 } from './contracts.ts'
+import { inviteJoinActions, inviteJoinDedupeKey, inviteJoinRequestKind, invitesProducer } from './notification.ts'
 import { InvitesOptions, type ResolvedInvitesOptions, resolveInvitesOptions } from './settings.ts'
 import { makeInviteStore, type StoredInvite } from './store.ts'
 
@@ -96,6 +106,16 @@ const storage = (message: string) => failure('storage', message, 'Retry; if it k
 
 const invalid = (message: string, hint: string) => failure('invalid', message, hint)
 
+/** The same answer for a code nobody waits with, an expired or decided one, and one on a thread the caller cannot manage. */
+const notWaiting = (code: string) =>
+  failure('not-found', `no browser is waiting with ${code}`, 'List who waits with `notre invites pending <thread>`; a browser waits ten minutes.')
+
+const noCode = (id: string) =>
+  invalid(
+    `invitation ${id} has no unused link left, so it takes no in-person code`,
+    `Reset it with \`notre invites reset ${id} --yes\`, then show the new code.`,
+  )
+
 // Wire shapes: the internal operations this plugin calls, decoded once.
 const ThreadAccess = Schema.Struct({ enforced: Schema.Boolean, rights: Schema.Array(Schema.String) })
 const decodeAccess = Schema.decodeUnknownOption(ThreadAccess)
@@ -108,12 +128,34 @@ const decodeOrigin = Schema.decodeUnknownOption(PublicOrigin)
 const GuestLink = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int, warnings: Schema.Array(Schema.String) })
 const decodeGuestLink = Schema.decodeUnknownOption(GuestLink)
 const GuestSessions = Schema.Struct({
-  sessions: Schema.Array(Schema.Struct({ participant: Schema.Struct({ id: Schema.String }), createdAt: Schema.Int })),
+  sessions: Schema.Array(
+    Schema.Struct({
+      participant: Schema.Struct({ id: Schema.String }),
+      createdAt: Schema.Int,
+      device: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
 })
 const decodeGuestSessions = Schema.decodeUnknownOption(GuestSessions)
 type GuestSession = (typeof GuestSessions.Type.sessions)[number]
 const Profiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ participant: Schema.String, name: Schema.String })) })
 const decodeProfiles = Schema.decodeUnknownOption(Profiles)
+const GuestRequests = Schema.Struct({
+  requests: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      prefix: Schema.String,
+      matchCode: Schema.String,
+      device: Schema.NullOr(Schema.String),
+      createdAt: Schema.Int,
+      expiresAt: Schema.Int,
+    }),
+  ),
+})
+const decodeGuestRequests = Schema.decodeUnknownOption(GuestRequests)
+type GuestRequest = (typeof GuestRequests.Type.requests)[number]
+const GuestCode = Schema.Struct({ code: Schema.String, expiresAt: Schema.Int })
+const decodeGuestCode = Schema.decodeUnknownOption(GuestCode)
 const ResolutionError = Schema.Struct({ _tag: Schema.Literal('ResolutionError'), kind: Schema.String })
 const decodeResolution = Schema.decodeUnknownOption(ResolutionError)
 const MembersFailure = Schema.Struct({ _tag: Schema.Literal('MembersFailure'), reason: Schema.String, message: Schema.String })
@@ -182,11 +224,21 @@ const patternOf = (id: string) => `guest:${id}:*`
 /** A one-person invitation is a single use, so its guest is the first numbered session. */
 const guestOf = (id: string) => `guest:${id}:1`
 
-const rightsOf = (role: InviteRole, approve: boolean | undefined): ReadonlyArray<InviteRight> => {
+/** D69: a guest never approves, so no role carries `approve`; prompting agents is for one named, approved person. */
+const rightsOf = (role: InviteRole): ReadonlyArray<InviteRight> => {
   if (role === 'viewer') return ['read']
   if (role === 'commenter') return ['read', 'comment']
-  return approve === true ? ['read', 'queue', 'steer', 'approve'] : ['read', 'queue', 'steer']
+  return ['read', 'queue', 'steer']
 }
+
+/** The invitation id inside a guest participant or pattern (`guest:<id>:*`), or undefined for anything else. */
+const inviteOfPattern = (pattern: string | undefined): string | undefined => {
+  if (pattern === undefined || !pattern.startsWith('guest:')) return undefined
+  return pattern.slice('guest:'.length).split(':')[0]
+}
+
+/** What `threads.share` grants when no rights are named (members' default). */
+const defaultShareRights: ReadonlyArray<string> = ['read', 'queue']
 
 /** Where an invitation stands, computed at read time: revoked outranks expiry, and a joined invitation outranks pending. */
 const statusOf = (options: { readonly revokedAt: number | null; readonly expiresAt: number; readonly joined: number; readonly at: number }): InviteStatus => {
@@ -258,6 +310,51 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: invitesPending.id,
+      title: 'Who waits to join a thread',
+      render: {
+        _tag: 'Table',
+        rows: 'pending',
+        columns: [
+          { label: 'name', value: '{name|default:guest}' },
+          { label: 'words', value: '{matchCode}' },
+          { label: 'browser', value: '{device|default:—}' },
+          { label: 'until', value: '{expiresAt|time}' },
+        ],
+        empty: 'nobody waits to join thread {thread}',
+        after: ['[[{@count|unless:0} waiting · compare the words, then `notre invites approve <words>` or `notre invites deny <words>`]]'],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesApprove.id,
+      title: 'Let a waiting guest in',
+      cli: { path: ['invites', 'approve'], positional: ['code'] },
+      render: { _tag: 'Text', lines: ['let in {matchCode} on thread {thread} ({invite})'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesDeny.id,
+      title: 'Turn a waiting guest away',
+      cli: { path: ['invites', 'deny'], positional: ['code'] },
+      render: { _tag: 'Text', lines: ['turned away {matchCode} on thread {thread} ({invite})'] },
+    },
+    {
+      _tag: 'Tool',
+      operation: invitesCode.id,
+      title: 'Show an in-person code',
+      render: {
+        _tag: 'Text',
+        lines: ['code {code} · open {joinUrl} and type it · until {expiresAt|time}', 'Send the code by a different channel than the link.'],
+      },
+    },
+    {
+      _tag: 'Internal',
+      operation: invitesJoinRequested.id,
+      reason: 'invite plumbing: web-auth tells the sharer a browser waits on a named link; in-process only, never a tool',
+    },
+    {
+      _tag: 'Tool',
       operation: invitesAudit.id,
       title: 'What happened to a thread’s invitations',
       render: {
@@ -287,6 +384,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const store = yield* makeInviteStore(sql)
       const random = Context.get(yield* Layer.build(SecureRandom.layerWebCrypto), SecureRandom.SecureRandom)
       const now = options.now ?? Clock.currentTimeMillis
+      /** Invitations between their grant and their row: what the share guard reads for their target. */
+      const minting = new Map<string, InviteTarget>()
 
       const inviteId = Effect.map(
         Effect.map(random.randomBytes(10), bytes => encodeBase32(bytes, 16)),
@@ -421,6 +520,9 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         readonly maxUses: number
         readonly ttlSeconds: number
         readonly origin: string
+        /** A named person's link (D65): its first browser waits for the sharer, named here for its page. */
+        readonly approval: boolean
+        readonly sharer: string | undefined
       }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -432,6 +534,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               ttlSeconds: input.ttlSeconds,
               thread: input.thread,
               origin: input.origin,
+              ...(input.approval ? { approval: true } : {}),
+              ...(input.sharer === undefined ? {} : { sharer: input.sharer }),
             })
             .pipe(Effect.catch(error => Effect.fail(mintFailure(error))))
           const decoded = decodeGuestLink(output)
@@ -503,7 +607,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const at = yield* now
 
           const joined = sessions
-            .map(session => ({ participant: session.participant.id, name: names.get(session.participant.id) ?? null, at: session.createdAt }))
+            .map(session => ({
+              participant: session.participant.id,
+              name: names.get(session.participant.id) ?? null,
+              at: session.createdAt,
+              device: session.device ?? null,
+            }))
             .sort((left, right) => right.at - left.at)
           return {
             id: row.id,
@@ -557,19 +666,30 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
               'Create it without --name, or invite one person with --target person --name Bea.',
             )
           const role = input.role ?? defaultInviteRole(input.target)
-          if (role !== 'member' && input.approve === true)
-            return yield* invalid(`a ${role} invitation cannot approve runs`, 'Use --role member with --approve, or drop --approve.')
+          // D69: approval stays with the thread's members; a guest never approves, whatever its role.
+          if (input.approve === true)
+            return yield* invalid('a guest never approves or rejects runs', 'Drop --approve: approving stays with the members of the thread.')
+          // D65: a link for anyone is View or Comment; prompting agents is for one named person the sharer let in.
+          if (input.target === 'anyone' && role === 'member')
+            return yield* invalid(
+              'a link for anyone can only view or comment',
+              'Use --role viewer or --role commenter, or invite one person with --target person --name Bea to let them prompt agents.',
+            )
           const refuseWith = (cause: InviteFailure) => refuse({ thread: input.thread, participant: invocation.participant.id, at, cause })
           yield* requireManage(input.thread).pipe(Effect.catch(error => refuseWith(error)))
           const origin = yield* originOf(input.origin).pipe(Effect.catch(error => refuseWith(error)))
           const id = yield* inviteId
           const prefix = prefixOf(id)
-          const rights = rightsOf(role, input.approve)
+          const rights = rightsOf(role)
           const ttlSeconds = input.ttlSeconds ?? settings.ttlSeconds
           const maxUses = input.target === 'person' ? 1 : Math.min(input.maxUses ?? settings.maxUses, settings.maxUses)
           const thread = input.thread
-          yield* grant({ thread, pattern: patternOf(id), rights })
-          const minted = yield* mintGuest({ prefix, thread, maxUses, ttlSeconds, origin }).pipe(
+          const person = input.target === 'person'
+          const sharer = person ? yield* sharerName(invocation.participant.id) : undefined
+          // The share guard reads the target before the row exists: the grant comes first, so a failed grant mints nothing.
+          minting.set(id, input.target)
+          yield* grant({ thread, pattern: patternOf(id), rights }).pipe(Effect.ensuring(Effect.sync(() => minting.delete(id))))
+          const minted = yield* mintGuest({ prefix, thread, maxUses, ttlSeconds, origin, approval: person, sharer }).pipe(
             Effect.catch(error => cleanupThenFail({ prefix, thread, cause: error })),
           )
           const warnings: Array<string> = [...minted.warnings]
@@ -726,8 +846,184 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           const base: typeof invitesCreate.input.Type = { thread: row.thread, role: row.role, target: row.target }
           const named = row.name === null ? base : { ...base, name: row.name }
           const capped = row.target === 'anyone' ? { ...named, maxUses: row.max_uses } : named
-          const approving = row.rights.includes('approve') ? { ...capped, approve: true } : capped
-          return yield* create(keptOrigin === undefined ? approving : { ...approving, origin: keptOrigin })
+          // A role the caps refuse now (a member link for anyone, made before D65) resets to the least one.
+          const allowed = row.target === 'anyone' && capped.role === 'member' ? { ...capped, role: 'commenter' as const } : capped
+          return yield* create(keptOrigin === undefined ? allowed : { ...allowed, origin: keptOrigin })
+        })
+
+      /** The name a waiting browser shows for the person who shared the link; none when no profile names them. */
+      const sharerName = (participant: string) =>
+        Effect.map(namesOf([participant]).pipe(Effect.orElseSucceed(() => new Map<string, string>())), names => names.get(participant))
+
+      /** The browsers waiting on these invitations' named links (web-auth's rows); none while web-auth is not loaded. */
+      const guestRequests = (prefixes: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          if (prefixes.length === 0) return []
+          const kernel = yield* Kernel
+          const output = yield* kernel.invokeEncoded('web.guestRequests', { prefixes }).pipe(
+            Effect.map(Option.some),
+            Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
+          )
+          if (Option.isNone(output)) return []
+          const decoded = decodeGuestRequests(output.value)
+          if (Option.isNone(decoded)) return yield* storage('web.guestRequests returned an unexpected answer')
+
+          return decoded.value.requests
+        })
+
+      const joinRequestOf = (request: GuestRequest, row: StoredInvite): JoinRequest => ({
+        id: request.id,
+        invite: row.id,
+        name: row.name,
+        matchCode: request.matchCode,
+        device: request.device,
+        createdAt: request.createdAt,
+        expiresAt: request.expiresAt,
+      })
+
+      const live = (row: StoredInvite, at: number) => row.revoked_at === null && row.expires_at > at
+
+      const pending = (input: typeof invitesPending.input.Type) =>
+        Effect.gen(function* () {
+          yield* requireManage(input.thread)
+          const at = yield* now
+          const rows = (yield* store.listByThread(input.thread)).filter(row => row.target === 'person' && live(row, at))
+          const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
+          const requests = yield* guestRequests([...byPrefix.keys()])
+          const waiting = requests.flatMap(request => {
+            const row = byPrefix.get(request.prefix)
+            return row === undefined ? [] : [joinRequestOf(request, row)]
+          })
+
+          return { thread: input.thread, pending: waiting }
+        })
+
+      /** In-process, as the kind's registered producer: the center accepts `invites.join-request` from nobody else. */
+      const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>, id: string) =>
+        effect.pipe(
+          withInvocation({ participant: invitesProducer, scope: {}, correlationId: inviteJoinDedupeKey(id) }),
+          Effect.provideService(CallerGrant, undefined),
+        )
+
+      /** Closes the sharer's notification once the browser is decided, wherever it was decided. */
+      const closeJoin = (id: string, at: number) =>
+        asProducer(
+          NotificationKinds.resolve({ kind: inviteJoinRequestKind, dedupeKey: inviteJoinDedupeKey(id), resolution: 'resolved', resolvedAt: at }),
+          id,
+        ).pipe(
+          Effect.flatMap(receipt =>
+            receipt._tag === 'Failed'
+              ? Effect.logDebug('invites: the decided join stays in the inbox until it expires', { message: receipt.message })
+              : Effect.void,
+          ),
+          Effect.catchCause(cause => Effect.logDebug('invites: the decided join notification was not closed', { cause: String(cause) })),
+        )
+
+      /**
+       * Approve or deny the browser waiting with these two words (or the notification's id). The same not-found answer for
+       * an unknown, expired or decided code and for a thread the caller cannot manage, so a code is never probed.
+       */
+      const decide = (decision: 'approve' | 'deny') => (input: { readonly code: string }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const code = input.code.trim()
+          const rows = yield* store.livePeople(at)
+          const byPrefix = new Map(rows.map(row => [prefixOf(row.id), row] as const))
+          const requests = yield* guestRequests([...byPrefix.keys()])
+          const match = requests.find(request => request.id === code.toUpperCase() || request.matchCode === code.toLowerCase())
+          const row = match === undefined ? undefined : byPrefix.get(match.prefix)
+          if (match === undefined || row === undefined) return yield* notWaiting(code)
+          yield* requireManage(row.thread).pipe(Effect.catch(() => notWaiting(code)))
+          const kernel = yield* Kernel
+          yield* kernel
+            .invokeEncoded('web.guestDecide', { prefix: match.prefix, id: match.id, decision })
+            .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(notWaiting(code)))))
+          yield* closeJoin(match.id, at)
+
+          return { invite: row.id, thread: row.thread, matchCode: match.matchCode, decision }
+        })
+
+      /**
+       * D68: the in-person code for one unused invitation, with the join URL its QR carries. web-auth keeps only its hash
+       * and replaces any earlier code; the guest types it on `/join` and is in with no separate approval.
+       */
+      const code = (input: typeof invitesCode.input.Type) =>
+        Effect.gen(function* () {
+          const row = yield* store.byId(input.id)
+          if (row === null) return yield* notFoundInvite(input.id)
+          yield* requireManage(row.thread)
+          const at = yield* now
+          if (!live(row, at)) return yield* noCode(row.id)
+          const kept = yield* store.linkOf(row.id)
+          const keptOrigin = kept === null ? undefined : urlOf(kept)?.origin
+          const origin = reachableOrigin(yield* publicOrigin.pipe(Effect.orElseSucceed(() => undefined))) ?? keptOrigin ?? (yield* originOf(undefined))
+          const kernel = yield* Kernel
+          const output = yield* kernel
+            .invokeEncoded('web.guestCode', { prefix: prefixOf(row.id) })
+            .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(mintFailure(error)) : Effect.fail(noCode(row.id)))))
+          const decoded = decodeGuestCode(output)
+          if (Option.isNone(decoded)) return yield* storage('web.guestCode returned an unexpected answer')
+
+          return { id: row.id, code: decoded.value.code, joinUrl: `${origin.replace(/\/+$/u, '')}/join`, expiresAt: decoded.value.expiresAt }
+        })
+
+      /**
+       * D66: a browser waits on a named link, so its sharer hears of it where a web-auth sign-in request reaches its owner:
+       * a blocking notification with Approve and Deny, the two words in the title. Best effort: the row also shows in Share.
+       */
+      const joinRequested = (input: typeof invitesJoinRequested.input.Type) =>
+        Effect.gen(function* () {
+          const id = inviteOfPattern(input.prefix)
+          const row = id === undefined ? null : yield* store.byId(id)
+          const at = yield* now
+          if (row === null || !live(row, at)) return { notified: false }
+          const who = row.name ?? 'A guest'
+          const receipt = yield* asProducer(
+            NotificationKinds.publish({
+              kind: inviteJoinRequestKind,
+              payload: { name: row.name, matchCode: input.matchCode, device: input.device ?? null, thread: row.thread },
+              audience: { _tag: 'Participant', participant: row.created_by },
+              eventId: inviteJoinDedupeKey(input.id),
+              dedupeKey: inviteJoinDedupeKey(input.id),
+              subject: { kind: inviteJoinRequestKind.id, id: input.id, label: input.matchCode },
+              title: `${who} is waiting · ${input.matchCode}`,
+              body: `${who} opened your link${input.device === undefined || input.device === null ? '' : ` on ${input.device}`} and waits to join thread ${row.thread}. Check they see ${input.matchCode}. Approve: \`notre invites approve ${input.matchCode}\` · deny: \`notre invites deny ${input.matchCode}\`. The request expires in ten minutes.`,
+              actions: inviteJoinActions,
+              occurredAt: at,
+              expiresAt: input.expiresAt,
+            }),
+            input.id,
+          )
+          if (receipt._tag === 'Failed') {
+            yield* Effect.logDebug('invites: the waiting guest was not notified; it still shows in Share and `notre invites pending`', {
+              message: receipt.message,
+            })
+            return { notified: false }
+          }
+
+          return { notified: true }
+        })
+
+      /**
+       * The caps hold on the grant itself, not only in Share's select (D65, D69): a guest pattern never gets `approve` or
+       * `manage`, and `queue`/`steer` only for one named person's invitation. Any other share is not this plugin's to decide.
+       */
+      const guardShare = (input: typeof threadsShare.input.Type) =>
+        Effect.gen(function* () {
+          const id = inviteOfPattern(input.with)
+          if (id === undefined) return Verdict.defer
+          const rights: ReadonlyArray<string> = input.rights ?? defaultShareRights
+          if (rights.includes('approve') || rights.includes('manage')) return Verdict.deny('a guest never approves runs or manages a thread')
+          if (!rights.includes('queue') && !rights.includes('steer')) return Verdict.defer
+          // A pattern no invitation of this plugin minted is not its to judge; one it cannot read is refused, never let through.
+          const target =
+            minting.get(id) ??
+            (yield* store.byId(id).pipe(
+              Effect.map(row => row?.target ?? 'unknown'),
+              Effect.orElseSucceed(() => 'unreadable' as const),
+            ))
+
+          return target === 'person' || target === 'unknown' ? Verdict.defer : Verdict.deny('prompting agents is only for one named person the sharer let in')
         })
 
       const audit = (input: typeof invitesAudit.input.Type) =>
@@ -763,6 +1059,12 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         contribute(invitesAudit).impl({ name: 'invites', strength: 'default', run: audit }),
         contribute(invitesLink).impl({ name: 'invites', strength: 'default', run: link }),
         contribute(invitesReset).impl({ name: 'invites', strength: 'default', run: reset }),
+        contribute(invitesPending).impl({ name: 'invites', strength: 'default', run: pending }),
+        contribute(invitesApprove).impl({ name: 'invites', strength: 'default', run: decide('approve') }),
+        contribute(invitesDeny).impl({ name: 'invites', strength: 'default', run: decide('deny') }),
+        contribute(invitesCode).impl({ name: 'invites', strength: 'default', run: code }),
+        contribute(invitesJoinRequested).impl({ name: 'invites', strength: 'default', run: joinRequested }),
+        whenLoaded(contribute(threadsShare).admit({ name: 'guest-role-caps', guard: guardShare })),
         whenLoaded(exposures),
       ]
     }),

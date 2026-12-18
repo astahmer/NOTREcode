@@ -4,7 +4,7 @@ import { participantsResolve } from '@notrecode/participants/contracts'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { invitesList } from '../src/contracts.ts'
+import { invitesList, invitesPending } from '../src/contracts.ts'
 import scenes from '../ui/scenes.ts'
 
 /** Share's scenes (`plugins/invites/ui/scenes.ts`) answer its three reads through their Schemas. */
@@ -22,6 +22,8 @@ describe('the Share scenes', () => {
       'invites-loading',
       'invites-phone',
       'invites-populated',
+      'invites-waiting',
+      'invites-waiting-phone',
     ])
   })
 
@@ -43,6 +45,20 @@ describe('the Share scenes', () => {
         names.profiles.map(profile => profile.name),
         ['Sam', 'Bea'],
       )
+      assert.deepStrictEqual(kernel.refusedCalls(), [])
+    }),
+  )
+
+  it.effect('the waiting scene decodes as invites.pending and a joined guest with its device', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('invites-waiting')
+      const pending = yield* kernel.client.invoke(invitesPending, { thread: 't1' })
+      assert.deepStrictEqual(
+        pending.pending.map(each => [each.name, each.matchCode]),
+        [['Ana', 'amber-otter']],
+      )
+      const page = yield* kernel.client.invoke(invitesList, { thread: 't1' })
+      assert.strictEqual(page.invites[0]?.joined[0]?.device, 'Safari on iPhone')
       assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),
   )

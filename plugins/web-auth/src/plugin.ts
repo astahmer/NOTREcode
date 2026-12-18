@@ -12,6 +12,7 @@ import { Base64Url } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { renderUnicodeCompact } from 'uqr'
 import {
+  GuestWaiting,
   WebFailure,
   WebRateLimited,
   type WebParticipant,
@@ -20,7 +21,10 @@ import {
   webDenyAccess,
   webExtend,
   webPublicOrigin,
+  webGuestCode,
+  webGuestDecide,
   webGuestLogin,
+  webGuestRequests,
   webGuestRevoke,
   webGuestSessions,
   webLogin,
@@ -34,7 +38,9 @@ import { resolveWebAuthOptions, WebAuthOptions, type WebAuthOptions as WebAuthSe
 import { WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
-import { makeWebStore, migrationLedger, migrations } from './store.ts'
+import { deviceOf } from './device.ts'
+import { makeGuestJoinStore } from './guest-joins.ts'
+import { type Consumed, makeWebStore, migrationLedger, migrations } from './store.ts'
 import { accessRequestsPanel, browsersSettingsSection, pairPhoneLauncher, pairPhonePanel, signOutTimerSettingsSection } from './ui-metadata.ts'
 
 /** `plugins.builtin.web-auth.config` plus the seams the host and a test inject. */
@@ -173,6 +179,35 @@ const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
 
 const participantOf = (participant: Participant): WebParticipant => ({ id: participant.id, kind: participant.kind })
 
+/** A browser on a named link waits this long for its sharer; then the page says the request expired. */
+const joinTtlMillis = 10 * 60 * 1000
+/** An in-person code lives fifteen minutes and works once. */
+const codeTtlMillis = 15 * 60 * 1000
+/** Five wrong in-person codes from one address lock it out for the window; a burst from everywhere locks the door. */
+const codeFailuresPerAddress = 5
+const codeWindowMillis = 15 * 60 * 1000
+const codeFailuresPerMinute = 30
+const codeLength = 6
+
+/** A typed in-person code, normalised: case and separators do not count, and the ambiguous O, I and L read as 0 and 1. */
+const shortCodeOf = (typed: string): string | null => {
+  const cleaned = typed.toUpperCase().replace(/[\s-]/gu, '').replace(/O/gu, '0').replace(/[IL]/gu, '1')
+  if (cleaned.length !== codeLength) return null
+  return [...cleaned].every(char => accessAlphabet.includes(char)) ? cleaned : null
+}
+
+const tooManyCodes = (scope: string) =>
+  new WebRateLimited({
+    message: `too many wrong codes ${scope}`,
+    hint: 'Wait fifteen minutes, or ask the person who shared the thread to open their link for you or show a fresh code.',
+  })
+
+const alreadyUsed = (sharer: string | null) =>
+  failure(
+    `This link was already used — ask ${sharer ?? 'the person who shared it'} for a new one`,
+    'A link for one person opens in the first browser only. They can send you a new link, or show you a code to type on /join.',
+  )
+
 const invalidCode = () =>
   failure('this login link is not valid', 'It may have already been used, or expired after ten minutes. Run `notre web login` for a fresh one-use link.')
 
@@ -275,6 +310,17 @@ const exposures = exposeTools({
       operation: webGuestRevoke.id,
       reason: 'invite plumbing: invites.revoke ends the guests after unsharing the thread; in-process only',
     },
+    { _tag: 'Internal', operation: webGuestRequests.id, reason: 'invite plumbing: invites.pending reads the browsers waiting on named links; in-process only' },
+    {
+      _tag: 'Internal',
+      operation: webGuestDecide.id,
+      reason: 'invite plumbing: invites.approve and invites.deny decide after checking the manage right; in-process only',
+    },
+    {
+      _tag: 'Internal',
+      operation: webGuestCode.id,
+      reason: 'invite plumbing: invites.code mints the in-person code after checking the manage right; in-process only',
+    },
   ],
 })
 
@@ -296,6 +342,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webGuestLogin,
       webGuestSessions,
       webGuestRevoke,
+      webGuestRequests,
+      webGuestDecide,
+      webGuestCode,
       webRequestAccess,
       webRequestStatus,
       webAccessRequests,
@@ -309,6 +358,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       yield* migrate({ plugin: migrationLedger, migrations })
       // The idle window lives in the store, so the list and the resolver agree on when one session goes idle.
       const store = makeWebStore(sql, settings.sessionIdleHours)
+      const joins = makeGuestJoinStore(sql)
       const { digest, random } = yield* WebSessions.crypto
       const now = options.now ?? Clock.currentTimeMillis
       const notreCommand = options.notreCommand ?? 'notre'
@@ -321,6 +371,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
 
       /** Failed redeems per address, in process memory: a restart resets the window, like every other in-memory limit. */
       const misses = new Map<string, ReadonlyArray<number>>()
+      // Wrong in-person codes, per address and installation-wide: in memory and bounded like `misses`, no timer.
+      const codeMisses = new Map<string, ReadonlyArray<number>>()
+      let codeBurst: ReadonlyArray<number> = []
 
       /** These warnings name what a minting session will lack: an owner session already has `@ui` through its credential. */
       const exposureWarnings = (participant: Participant): Effect.Effect<ReadonlyArray<string>> =>
@@ -399,30 +452,118 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
               `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`notre web login\`.`,
             )
           }
-          const consumed = yield* store.consumeLogin({ codeHash: yield* hash(input.code), at })
+          const short = shortCodeOf(input.code)
+          if (short !== null) return yield* redeemShort({ ...input, code: short, address, at })
+          const codeHash = yield* hash(input.code)
+          const consumed = yield* store.consumeLogin({ codeHash, at })
           if (Option.isNone(consumed)) {
             remember(misses, address, [...recent, at])
+            const used = yield* store.usedApprovalLogin({ codeHash, at })
+            if (Option.isSome(used)) return yield* alreadyUsed(used.value)
             return yield* invalidCode()
           }
           misses.delete(address)
+          if (consumed.value.approval && consumed.value.prefix !== null) return yield* openJoin({ consumed: consumed.value, input, at })
+          return yield* startSession({ consumed: consumed.value, input, at })
+        }).pipe(Effect.withSpan('web redeem'))
+
+      /** One redeemed link or code becomes one session, carrying the link's ceiling and naming its thread for a guest. */
+      const startSession = (options: {
+        readonly consumed: Consumed
+        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined }
+        readonly at: number
+      }) =>
+        Effect.gen(function* () {
+          const { consumed, input, at } = options
           const token = `${tokenPrefix}${yield* randomToken(32)}`
           const sessionId = yield* randomToken(16)
-          const expiresAt = at + consumed.value.sessionDays * dayMillis
+          const expiresAt = at + consumed.sessionDays * dayMillis
           yield* store.insertSession({
             id: sessionId,
             tokenHash: yield* hash(token),
-            participant: consumed.value.participant,
+            participant: consumed.participant,
             createdAt: at,
             expiresAt,
             userAgent: input.userAgent ?? null,
             address: input.address ?? null,
-            ceiling: consumed.value.ceiling,
+            ceiling: consumed.ceiling,
           })
 
           // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
           // an extension from Settings › Session passes to `web.extend`.
-          return { token, sessionId, participant: consumed.value.participant, expiresAt }
-        }).pipe(Effect.withSpan('web redeem'))
+          return { token, sessionId, participant: consumed.participant, expiresAt, ...(consumed.thread === null ? {} : { thread: consumed.thread }) }
+        })
+
+      /**
+       * An in-person code typed on `/join`: the sharer showing it is the approval, so it signs in at once. Five wrong codes
+       * from one address, or a burst from everywhere, are refused before the store is read (HTTP 429).
+       */
+      const redeemShort = (input: { readonly code: string; readonly userAgent?: string | undefined; readonly address: string; readonly at: number }) =>
+        Effect.gen(function* () {
+          const { at, address } = input
+          const recent = withinWindow(codeMisses.get(address) ?? [], at, codeWindowMillis)
+          codeBurst = withinWindow(codeBurst, at, rateWindowMillis)
+          if (recent.length >= codeFailuresPerAddress) return yield* tooManyCodes(`from ${address}`)
+          if (codeBurst.length >= codeFailuresPerMinute) return yield* tooManyCodes('on this server right now')
+          const consumed = yield* store.consumeShort({ shortHash: yield* hash(input.code), at })
+          if (Option.isNone(consumed)) {
+            remember(codeMisses, address, [...recent, at])
+            codeBurst = [...codeBurst, at]
+            return yield* failure(
+              'this code is not valid',
+              'Check the six characters with the person showing it; a code works once and only for fifteen minutes.',
+            )
+          }
+          codeMisses.delete(address)
+          return yield* startSession({ consumed: consumed.value, input, at })
+        })
+
+      /**
+       * The first browser on a named link: the link's one use is taken (so a second browser reads "already used"), and
+       * this browser waits for the sharer with a two-word match code. The sharer hears of it through `invites.joinRequested`.
+       */
+      const openJoin = (options: {
+        readonly consumed: Consumed
+        readonly input: { readonly userAgent?: string | undefined; readonly address?: string | undefined }
+        readonly at: number
+      }) =>
+        Effect.gen(function* () {
+          const { consumed, input, at } = options
+          const prefix = consumed.prefix ?? ''
+          const requestId = yield* randomToken(32)
+          const id = accessCode(yield* random.randomBytes(10))
+          const matchCode = wordCode(yield* random.randomBytes(3))
+          const expiresAt = at + joinTtlMillis
+          yield* joins.prune(at)
+          yield* joins.insert({
+            id,
+            requestHash: yield* hash(requestId),
+            prefix,
+            participant: consumed.participant,
+            ceiling: consumed.ceiling,
+            sessionDays: consumed.sessionDays,
+            matchCode,
+            sharer: consumed.sharer,
+            thread: consumed.thread,
+            userAgent: input.userAgent ?? null,
+            address: input.address ?? null,
+            createdAt: at,
+            expiresAt,
+          })
+          const kernel = yield* Kernel
+          // Best effort: the sharer also finds the row in Share and `notre invites pending`, so a missing notice never fails the guest.
+          yield* kernel
+            .invokeEncoded('invites.joinRequested', { prefix, id, matchCode, expiresAt, device: deviceOf(input.userAgent ?? null) })
+            .pipe(Effect.catchCause(cause => Effect.logDebug('web-auth: the sharer was not notified of a waiting guest', { cause: String(cause) })))
+
+          return yield* new GuestWaiting({
+            requestId,
+            matchCode,
+            sharer: consumed.sharer ?? 'the person who shared it',
+            expiresAt,
+            thread: consumed.thread ?? '',
+          })
+        })
 
       const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
         Effect.gen(function* () {
@@ -478,6 +619,8 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         readonly ttlSeconds: number
         readonly thread: string
         readonly origin?: string | undefined
+        readonly approval?: boolean | undefined
+        readonly sharer?: string | undefined
       }) =>
         Effect.gen(function* () {
           const at = yield* now
@@ -495,6 +638,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
             participantPrefix: input.prefix,
             ceiling: input.ceiling,
             maxUses: input.maxUses,
+            approval: input.approval === true,
+            sharer: input.sharer ?? null,
+            thread: input.thread,
           })
 
           const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
@@ -506,7 +652,42 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         Effect.map(store.guestSessions(input.prefix), sessions => ({ sessions })).pipe(Effect.withSpan('web guest sessions'))
 
       const revokeGuests = (input: { readonly prefix: string }) =>
-        Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
+        Effect.flatMap(now, at => Effect.tap(store.revokeGuests({ prefix: input.prefix, at }), () => joins.revoke({ prefix: input.prefix, at }))).pipe(
+          Effect.withSpan('web guest revoke'),
+        )
+
+      const listGuestRequests = (input: { readonly prefixes: ReadonlyArray<string> }) =>
+        Effect.flatMap(now, at => Effect.map(joins.pending({ prefixes: input.prefixes, at }), requests => ({ requests }))).pipe(
+          Effect.withSpan('web guest requests'),
+        )
+
+      const decideGuest = (input: { readonly prefix: string; readonly id: string; readonly decision: 'approve' | 'deny' }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const decided = yield* joins.decide({ prefix: input.prefix, idOrCode: input.id, decision: input.decision, at })
+          if (decided === null)
+            return yield* failure(
+              `no browser is waiting with ${input.id}`,
+              'It may have been decided already, or expired after ten minutes: ask the guest to open their link again, or show them a code.',
+            )
+
+          return { request: decided, decision: input.decision }
+        }).pipe(Effect.withSpan('web guest decide'))
+
+      const mintGuestCode = (input: { readonly prefix: string }) =>
+        Effect.gen(function* () {
+          const at = yield* now
+          const code = [...(yield* random.randomBytes(codeLength))].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0').join('')
+          const expiresAt = at + codeTtlMillis
+          const taken = yield* store.setShortCode({ prefix: input.prefix, shortHash: yield* hash(code), shortExpiresAt: expiresAt, at })
+          if (!taken)
+            return yield* failure(
+              'this invitation has no unused link left to open with a code',
+              'Create a new invitation (`notre invites create`), then show its code.',
+            )
+
+          return { code, expiresAt }
+        }).pipe(Effect.withSpan('web guest code'))
 
       /** In-process, as the kind's registered producer: the center accepts `web.access-request` from nobody else. */
       const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -618,6 +799,10 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           const at = yield* now
           const requestHash = yield* hash(input.requestId)
           const found = yield* store.accessRequestByHash({ requestHash, at })
+          if (found === null) {
+            const join = yield* joins.byHash({ requestHash, at })
+            if (join !== null) return yield* joinStatus({ requestHash, at, join })
+          }
           if (found === null)
             return yield* failure(
               'this sign-in request is not known',
@@ -671,6 +856,60 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           if (claimed === null) return { _tag: 'Used' as const }
           return { _tag: 'Approved' as const, token, sessionId: claimed.sessionId, participant: claimed.participant, expiresAt: claimed.expiresAt }
         }).pipe(Effect.withSpan('web access status'))
+
+      /** A guest join's poll: the sharer's name on every answer, and on approval the one `@guest` session for its thread. */
+      const joinStatus = (input: {
+        readonly requestHash: string
+        readonly at: number
+        readonly join: { readonly row: { readonly sharer: string | null; readonly match_code: string; readonly expires_at: number }; readonly status: string }
+      }) =>
+        Effect.gen(function* () {
+          const sharer = input.join.row.sharer ?? 'the person who shared it'
+          const { status, row } = input.join
+          if (status === 'pending')
+            return {
+              _tag: 'Pending' as const,
+              matchCode: row.match_code,
+              host: sharer,
+              expiresAt: row.expires_at,
+              approveCommand: `notre invites approve ${row.match_code}`,
+              otherHome: false,
+              sharer,
+            }
+          if (status === 'denied') return { _tag: 'Denied' as const, sharer }
+          if (status === 'expired') return { _tag: 'Expired' as const, sharer }
+          if (status === 'used') return { _tag: 'Used' as const }
+          const claimed = yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                const claim = yield* joins.claim({ requestHash: input.requestHash, at: input.at })
+                if (claim === null) return null
+                const signedIn = yield* startSession({
+                  consumed: {
+                    participant: claim.participant,
+                    sessionDays: claim.row.session_days,
+                    ceiling: claim.row.ceiling,
+                    prefix: claim.row.prefix,
+                    approval: true,
+                    sharer: claim.row.sharer,
+                    thread: claim.row.thread,
+                  },
+                  input: { userAgent: claim.row.user_agent ?? undefined, address: claim.row.address ?? undefined },
+                  at: input.at,
+                })
+
+                return signedIn
+              }),
+            )
+            .pipe(
+              Effect.catchTag('SqlError', cause =>
+                Effect.fail(failure(`the guest sign-in could not be completed: ${cause.message}`, 'Reload the page; the approval is kept.')),
+              ),
+            )
+          if (claimed === null) return { _tag: 'Used' as const }
+
+          return { _tag: 'Approved' as const, ...claimed }
+        })
 
       const decisionHints = {
         missing: (id: string) =>
@@ -773,6 +1012,9 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
         contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
         contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
         contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
+        contribute(webGuestRequests).impl({ name: 'sqlite', strength: 'default', run: listGuestRequests }),
+        contribute(webGuestDecide).impl({ name: 'sqlite', strength: 'default', run: decideGuest }),
+        contribute(webGuestCode).impl({ name: 'web', strength: 'default', run: mintGuestCode }),
         contribute(webRequestAccess).impl({ name: 'web', strength: 'default', run: askForAccess }),
         contribute(webRequestStatus).impl({ name: 'web', strength: 'default', run: accessStatus }),
         contribute(webAccessRequests).impl({ name: 'sqlite', strength: 'default', run: listAccessRequests }),

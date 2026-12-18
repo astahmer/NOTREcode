@@ -19,8 +19,12 @@ import { type AccessStatus, AccessStatus as AccessStatusSchema, LoginSession } f
  * `server.expose` lacks the `@ui` group the page needs (`exposure`) — the last one names the exact command that fixes it.
  * When the UI operations are unserved because the plugin serving them is turned off (`plugin-off`), it names
  * `notre plugins enable <plugin>` instead.
+ *
+ * Two outsider ways in share it: `<origin>/join` (`join`) takes the six-character code a sharer shows in person, and a
+ * named person's link that bound this browser waits here for the sharer ("Waiting for Sam to let you in") with the two
+ * words the sharer compares, then opens the one thread the guest session reaches.
  */
-const LoginMode = Schema.Literals(['signin', 'expired', 'exposure', 'plugin-off'])
+const LoginMode = Schema.Literals(['signin', 'expired', 'exposure', 'plugin-off', 'join'])
 
 const LoginProps = Schema.Struct({
   mode: LoginMode,
@@ -51,10 +55,14 @@ const Model = Schema.Struct({
   otherHome: Schema.Boolean,
   copied: Schema.Boolean,
   outcome: RequestOutcome,
+  /** A guest join: who shared the link and lets this browser in; empty for the owner's own access request. */
+  sharer: Schema.String,
+  /** A guest join: the one thread the session opens on. */
+  thread: Schema.String,
 })
 type Model = typeof Model.Type
 
-const Message = UiSchema.TaggedEnum({
+export const LoginMessage = UiSchema.TaggedEnum({
   TypedCode: { value: Schema.String },
   TypedName: { value: Schema.String },
   Submitted: {},
@@ -69,6 +77,8 @@ const Message = UiSchema.TaggedEnum({
     approveCommand: Schema.String,
     otherHome: Schema.Boolean,
   },
+  /** A named link pasted in the box bound this browser: it waits for the sharer like an opened link. */
+  JoinWaiting: { requestId: Schema.String, matchCode: Schema.String, sharer: Schema.String, expiresAt: Schema.Int, thread: Schema.String },
   PressedCopy: {},
   CopyDone: { copied: Schema.Boolean },
   RequestFailed: { message: Schema.String, hint: Schema.String },
@@ -78,9 +88,12 @@ const Message = UiSchema.TaggedEnum({
   SignedIn: {},
   Failed: { message: Schema.String, hint: Schema.String },
 })
-type Message = typeof Message.Type
+type Message = typeof LoginMessage.Type
 
 const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once, for ten minutes.'
+
+/** The in-person code as typed: spaces and dashes dropped, upper case, the server's alphabet. */
+const joinCodeOf = (text: string): string => text.replace(/[\s-]/g, '').toUpperCase()
 
 /**
  * A pasted code, or a whole link pasted as text: the fragment carries the code, and a link with a query before it still
@@ -89,20 +102,43 @@ const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once
 const codeOf = (text: string): string => {
   const marker = '#login='
   const at = text.indexOf(marker)
-  return (at === -1 ? text : text.slice(at + marker.length)).trim()
+  const code = (at === -1 ? text : text.slice(at + marker.length)).trim()
+  return joinCodeOf(code).length === 6 ? joinCodeOf(code) : code
+}
+
+/** A guest session opens on its one thread; any other session reloads the address it signed in at. */
+const enter = (thread: string | undefined): void => {
+  if (thread === undefined || thread === '') return globalThis.location.reload()
+  globalThis.location.assign(`/?thread=${encodeURIComponent(thread)}`)
 }
 
 const submit = (code: string) =>
   code === ''
-    ? Effect.succeed(Message.Failed({ message: 'enter the code from the link', hint: freshLinkHint }))
+    ? Effect.succeed(LoginMessage.Failed({ message: 'enter the code from the link', hint: freshLinkHint }))
     : LoginSession.signIn(code).pipe(
-        Effect.tap(() => Effect.sync(() => globalThis.location.reload())),
-        Effect.match({ onSuccess: () => Message.SignedIn(), onFailure: failure => Message.Failed({ message: failure.message, hint: failure.hint }) }),
+        Effect.tap(signed => Effect.sync(() => enter(signed.thread))),
+        Effect.match({
+          onSuccess: () => LoginMessage.SignedIn(),
+          onFailure: (failure): Message =>
+            failure._tag === 'LoginWaiting'
+              ? Option.match(LoginSession.keptRequest(), {
+                  onNone: () => LoginMessage.Failed({ message: 'this browser waits for the sharer', hint: 'Reload the page to see the wait.' }),
+                  onSome: kept =>
+                    LoginMessage.JoinWaiting({
+                      requestId: kept.requestId,
+                      matchCode: kept.matchCode,
+                      sharer: kept.sharer ?? failure.sharer,
+                      expiresAt: kept.expiresAt,
+                      thread: kept.thread ?? '',
+                    }),
+                })
+              : LoginMessage.Failed({ message: failure.message, hint: failure.hint }),
+        }),
       )
 
-class SubmitCode extends Command.Service<SubmitCode>()('login/SubmitCode', {
+export class SubmitCode extends Command.Service<SubmitCode>()('login/SubmitCode', {
   args: { code: Schema.String },
-  success: Message,
+  success: LoginMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(Effect.succeed(({ code }: { readonly code: string }) => submit(code)))
@@ -113,29 +149,31 @@ const requestAccess = (name: string) =>
   LoginSession.request(name).pipe(
     Effect.tap(created => Effect.sync(() => LoginSession.rememberRequest(created))),
     Effect.match({
-      onSuccess: (created): Message => Message.Requested(created),
-      onFailure: failure => Message.RequestFailed({ message: failure.message, hint: failure.hint }),
+      onSuccess: (created): Message => LoginMessage.Requested(created),
+      onFailure: failure => LoginMessage.RequestFailed({ message: failure.message, hint: failure.hint }),
     }),
   )
 
 class RequestAccessCommand extends Command.Service<RequestAccessCommand>()('login/RequestAccess', {
   args: { name: Schema.String },
-  success: Message,
+  success: LoginMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(Effect.succeed(({ name }: { readonly name: string }) => requestAccess(name)))
 }
 
-/** The approved session is saved, then the page reloads and probes it exactly like a redeemed link. */
-class AdoptSession extends Command.Service<AdoptSession>()('login/AdoptSession', {
+/** The approved session is saved, then the page reloads (a guest's opens its thread) and probes it like a redeemed link. */
+export class AdoptSession extends Command.Service<AdoptSession>()('login/AdoptSession', {
   args: {
     token: Schema.String,
     /** Optional: an approved request from a server that answers no session id still signs the page in. */
     sessionId: Schema.optionalKey(Schema.String),
     participant: Schema.Struct({ id: Schema.String, kind: Schema.String }),
     expiresAt: Schema.Int,
+    /** A guest session: the one thread the page opens. */
+    thread: Schema.optionalKey(Schema.String),
   },
-  success: Message,
+  success: LoginMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.succeed(
@@ -144,12 +182,13 @@ class AdoptSession extends Command.Service<AdoptSession>()('login/AdoptSession',
         readonly sessionId?: string | undefined
         readonly participant: { readonly id: string; readonly kind: string }
         readonly expiresAt: number
+        readonly thread?: string | undefined
       }) =>
         Effect.sync(() => {
           LoginSession.forgetRequest()
           LoginSession.adopt(session)
-          globalThis.location.reload()
-          return Message.SignedIn()
+          enter(session.thread)
+          return LoginMessage.SignedIn()
         }),
     ),
   )
@@ -157,15 +196,15 @@ class AdoptSession extends Command.Service<AdoptSession>()('login/AdoptSession',
 
 class CopyCommand extends Command.Service<CopyCommand>()('login/CopyCommand', {
   args: { text: Schema.String },
-  success: Message,
+  success: LoginMessage,
 }) {
   static readonly layer = this.toLayer(
-    Effect.succeed(({ text }: { readonly text: string }) => copyText(text).pipe(Effect.map(copied => Message.CopyDone({ copied })))),
+    Effect.succeed(({ text }: { readonly text: string }) => copyText(text).pipe(Effect.map(copied => LoginMessage.CopyDone({ copied })))),
   )
 }
 
 /** A polled answer, decoded once at this boundary; an unreadable one asks the browser to reload. */
-const polled = (status: AccessStatus): Message => Message.Polled({ status })
+const polled = (status: AccessStatus): Message => LoginMessage.Polled({ status })
 
 const styles = {
   page: css.class({
@@ -273,10 +312,10 @@ const pluginOffHint = (h: Html.H<Message>, plugin: string) =>
       h.p.class(styles.lead).children('Then reload this page.'),
     )
 
-const LoginDef = Html.component({ name: 'Login', props: LoginProps, model: Model, message: Message })
+const LoginDef = Html.component({ name: 'Login', props: LoginProps, model: Model, message: LoginMessage })
 
 /** The sign-in island. It is mounted in place of the app, so it owns `#app` until a session exists. */
-const Login = LoginDef.make({
+export const LoginNoDeps = LoginDef.make({
   init: () =>
     Option.match(LoginSession.keptRequest(), {
       onNone: () => ({
@@ -292,6 +331,8 @@ const Login = LoginDef.make({
         otherHome: false,
         copied: false,
         outcome: 'idle' as const,
+        sharer: '',
+        thread: '',
       }),
       onSome: kept => ({
         code: '',
@@ -306,10 +347,12 @@ const Login = LoginDef.make({
         otherHome: kept.otherHome ?? false,
         copied: false,
         outcome: 'waiting' as const,
+        sharer: kept.sharer ?? '',
+        thread: kept.thread ?? '',
       }),
     }),
   update: ($, message) =>
-    Message.match(message, {
+    LoginMessage.match(message, {
       TypedCode: ({ value }) => $.evolve({ code: value, error: '', hint: '' }),
       TypedName: ({ value }) => $.evolve({ name: value }),
       Submitted: () => $.run(SubmitCode.make({ code: codeOf($.model.code) })),
@@ -328,6 +371,8 @@ const Login = LoginDef.make({
           error: '',
           hint: '',
         }),
+      JoinWaiting: ({ requestId, matchCode, sharer, expiresAt, thread }) =>
+        $.evolve({ requestId, matchCode, sharer, expiresAt, thread, host: '', approveCommand: '', outcome: 'waiting' as const, error: '', hint: '' }),
       PressedCopy: () => $.run(CopyCommand.make({ text: $.model.approveCommand })),
       CopyDone: ({ copied }) =>
         copied ? $.evolve({ copied: true }) : $.evolve({ error: 'The clipboard is unavailable here.', hint: 'Select the command and copy it by hand.' }),
@@ -345,6 +390,8 @@ const Login = LoginDef.make({
           outcome: 'idle' as const,
           error: '',
           hint: '',
+          sharer: '',
+          thread: '',
         })
       },
       Polled: ({ status }) => {
@@ -356,15 +403,35 @@ const Login = LoginDef.make({
             approveCommand: status.approveCommand,
             otherHome: status.otherHome,
           })
-        if (status._tag === 'Approved')
+        if (status._tag === 'Approved') {
+          const thread = status.thread ?? ($.model.thread === '' ? undefined : $.model.thread)
+          const session = { token: status.token, participant: status.participant, expiresAt: status.expiresAt }
           return $.evolve({ outcome: 'waiting' as const }).run(
-            AdoptSession.make(
-              status.sessionId === undefined
-                ? { token: status.token, participant: status.participant, expiresAt: status.expiresAt }
-                : { token: status.token, sessionId: status.sessionId, participant: status.participant, expiresAt: status.expiresAt },
-            ),
+            AdoptSession.make({
+              ...session,
+              ...(status.sessionId === undefined ? {} : { sessionId: status.sessionId }),
+              ...(thread === undefined ? {} : { thread }),
+            }),
           )
+        }
         LoginSession.forgetRequest()
+        const sharer = 'sharer' in status && status.sharer !== undefined ? status.sharer : $.model.sharer
+        if (sharer !== '' && status._tag === 'Denied')
+          return $.evolve({
+            outcome: 'denied' as const,
+            requestId: '',
+            sharer,
+            error: `${sharer} did not let this browser in.`,
+            hint: `Ask ${sharer} for a new link if this was a mistake.`,
+          })
+        if (sharer !== '' && status._tag === 'Expired')
+          return $.evolve({
+            outcome: 'expired' as const,
+            requestId: '',
+            sharer,
+            error: `${sharer} did not answer within ten minutes.`,
+            hint: `Ask ${sharer} for a new link.`,
+          })
         if (status._tag === 'Denied')
           return $.evolve({
             outcome: 'denied' as const,
@@ -392,7 +459,7 @@ const Login = LoginDef.make({
     }),
   subscriptions: ({ model }) => [
     Subscription.make('login-link', 'hashchange', () =>
-      LoginLink.opened({ target: globalThis, page: LoginLink.current() }).pipe(Stream.map(code => Message.LinkOpened({ code }))),
+      LoginLink.opened({ target: globalThis, page: LoginLink.current() }).pipe(Stream.map(code => LoginMessage.LinkOpened({ code }))),
     ),
     model.outcome === 'waiting' && model.requestId !== ''
       ? Subscription.make('access-request', model.requestId, requestId =>
@@ -401,7 +468,7 @@ const Login = LoginDef.make({
               LoginSession.poll(requestId).pipe(
                 Effect.match({
                   onSuccess: status => polled(status),
-                  onFailure: failure => Message.PollFailed({ message: failure.message, hint: failure.hint }),
+                  onFailure: failure => LoginMessage.PollFailed({ message: failure.message, hint: failure.hint }),
                 }),
               ),
             ),
@@ -416,17 +483,35 @@ const Login = LoginDef.make({
     const requestLabel = model.outcome === 'idle' ? 'Request access' : 'Request access again'
     // Neither a code nor an access request helps while the server serves no UI: those two screens say what does.
     const signingIn = h.props.mode !== 'exposure' && h.props.mode !== 'plugin-off'
+    // An outsider: the in-person code page, or a named link waiting on its sharer. Neither asks the owner for access.
+    const joining = h.props.mode === 'join'
+    const guest = model.sharer !== ''
+    const owner = !joining && !guest
     return h.div
       .attr('id', 'login')
       .class(`${phoneTargets} ${styles.page}`)
       .children(
-        h.h1.class(styles.title).children('Sign in to NOTREcode'),
+        h.h1.class(styles.title).children(joining ? 'Join with a code' : guest ? 'Join a shared thread' : 'Sign in to NOTREcode'),
         h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),
         h.props.mode === 'plugin-off' && pluginOffHint(h, h.props.plugin ?? 'ui-host'),
         signingIn &&
           waiting &&
+          guest &&
+          h.div
+            .attr('id', 'guest-waiting')
+            .attr('data-access-request', model.requestId)
+            .attr('aria-live', 'polite')
+            .class(styles.waiting)
+            .children(
+              h.p.attr('id', 'guest-waiting-title').class(styles.lead).children(`Waiting for ${model.sharer} to let you in`),
+              h.p.class(styles.match).attr('data-access-match', model.matchCode).children(model.matchCode),
+              h.p.class(styles.lead).children(`${model.sharer} sees the same two words. Check they match before ${model.sharer} lets you in.`),
+            ),
+        signingIn &&
+          waiting &&
+          !guest &&
           h.div
             .attr('id', 'login-waiting')
             .attr('data-access-request', model.requestId)
@@ -438,7 +523,7 @@ const Login = LoginDef.make({
               model.approveCommand !== '' &&
                 h.div.class(styles.commandRow).children(
                   h.pre.attr('id', 'login-approve-command').class(`${styles.command} ${styles.commandText}`).children(h.el('code', model.approveCommand)),
-                  Button(h, { props: { type: 'button' }, onPress: Message.PressedCopy() })
+                  Button(h, { props: { type: 'button' }, onPress: LoginMessage.PressedCopy() })
                     .attr('id', 'login-copy-command')
                     .attr('aria-label', 'Copy the approve command')
                     .class(buttonClasses.secondarySm)
@@ -462,13 +547,14 @@ const Login = LoginDef.make({
                   .attr('id', 'login-other-home')
                   .class(styles.lead)
                   .children('This server uses its own NOTREcode home: run the command as the user and home that run this server.'),
-              Button(h, { props: { type: 'button' }, onPress: Message.Cancelled() })
+              Button(h, { props: { type: 'button' }, onPress: LoginMessage.Cancelled() })
                 .attr('id', 'login-cancel')
                 .class(buttonClasses.secondarySm)
                 .children('Ask for a link instead'),
             ),
         signingIn &&
           !waiting &&
+          owner &&
           h.div.class(styles.request).children(
             h.div.class(styles.field).children(
               h.label.attr('for', 'login-name').class(styles.label).children('Your name (optional)'),
@@ -479,38 +565,47 @@ const Login = LoginDef.make({
                 .attr('autocomplete', 'name')
                 .class(styles.input)
                 .value(model.name)
-                .on('input', ({ value }) => Message.TypedName({ value })),
+                .on('input', ({ value }) => LoginMessage.TypedName({ value })),
             ),
-            Button(h, { props: { type: 'button' }, onPress: Message.PressedRequest() })
+            Button(h, { props: { type: 'button' }, onPress: LoginMessage.PressedRequest() })
               .attr('id', 'login-request')
               .class(buttonClasses.primary)
               .children(requestLabel),
           ),
         signingIn &&
           !waiting &&
+          owner &&
           h.div.class(styles.or).children(h.span.class(styles.rule), h.span.children('or sign in with a link'), h.span.class(styles.rule)),
+        signingIn && !waiting && joining && h.p.class(styles.lead).children('Type the six-character code the person sharing with you shows on their screen.'),
         signingIn &&
           !waiting &&
           h.div.class(styles.field).children(
-            h.label.attr('for', 'login-code').class(styles.label).children('Login link or code'),
+            h.label
+              .attr('for', joining ? 'join-code' : 'login-code')
+              .class(styles.label)
+              .children(joining ? 'Code' : 'Login link or code'),
             h.input
-              .attr('id', 'login-code')
+              .attr('id', joining ? 'join-code' : 'login-code')
               .attr('type', 'text')
               .attr('autocomplete', 'one-time-code')
+              .attr('autocapitalize', joining ? 'characters' : 'off')
+              .attr('maxlength', joining ? '9' : '400')
               .class(styles.input)
               .value(model.code)
-              .on('input', ({ value }) => Message.TypedCode({ value })),
+              .on('input', ({ value }) => LoginMessage.TypedCode({ value })),
           ),
         signingIn &&
           !waiting &&
-          Button(h, { props: { type: 'button' }, onPress: Message.Submitted() })
-            .attr('id', 'login-submit')
-            .class(buttonClasses.secondary)
-            .children('Sign in'),
+          Button(h, { props: { type: 'button' }, onPress: LoginMessage.Submitted() })
+            .attr('id', joining ? 'join-submit' : 'login-submit')
+            .class(joining ? buttonClasses.primary : buttonClasses.secondary)
+            .children(joining ? 'Join' : 'Sign in'),
         error === '' ? h.p.attr('id', 'login-error') : h.p.attrs({ id: 'login-error', role: 'alert' }).class(inlineError).children(`${error} — ${hint}`),
       )
   },
-}).pipe(
+})
+
+const Login = LoginNoDeps.pipe(
   Component.provide(SubmitCode.layer),
   Component.provide(RequestAccessCommand.layer),
   Component.provide(AdoptSession.layer),

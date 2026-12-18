@@ -10,12 +10,14 @@ import {
   AskShareChange,
   CopyShareLink,
   CreateShareInvite,
+  DecideJoin,
   LoadShare,
   MakeShareQr,
   RunShareChange,
   SetReach,
   ShareMessage,
   shareComponent,
+  ShowJoinCode,
 } from '../src/ui/share.ts'
 import { shareButton } from '../src/ui-metadata.ts'
 
@@ -215,11 +217,11 @@ describe('Share', () => {
       s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('aria-label', 'QR code of the link')
 
       // The link's role changes through its grant; Restricted revokes every live link, after asking.
-      s.childEmit(SelectField, 'general-role', SelectFieldEvents.Changed({ value: 'member' }))
+      s.childEmit(SelectField, 'general-role', SelectFieldEvents.Changed({ value: 'commenter' }))
       s.expectHas(
-        RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'guest:inv_link:*', label: 'Anyone with the link', role: 'member' } }),
+        RunShareChange.make({ change: { _tag: 'Role', thread: 't1', participant: 'guest:inv_link:*', label: 'Anyone with the link', role: 'commenter' } }),
       )
-      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Anyone with the link: Prompt agents.' }))
+      s.resolve(RunShareChange, ShareMessage.Changed({ notice: 'Anyone with the link: Comment.' }))
       s.resolve(LoadShare, shared)
       s.childEmit(SelectField, 'general', SelectFieldEvents.Changed({ value: 'restricted' }))
       s.expectHas(AskShareChange.make({ change: { _tag: 'Revoke', thread: 't1', ids: ['inv_link'], label: 'Anyone with the link' } }))
@@ -420,6 +422,71 @@ describe('Share', () => {
       s.resolve(SetReach, ShareMessage.Reached({ reach: online }))
       s.expectHas(CreateShareInvite.make({ thread: 't1', from: 'link', target: 'anyone', name: '', role: 'viewer', intent: '' }))
       s.resolve(CreateShareInvite, ShareMessage.ChangeFailed({ message: 'settled' }))
+    }),
+  )
+
+  // D66–D68 (an outsider signs in with a code): who waits at the door, the in-person code, and what a link can grant.
+  it.effect('a browser waiting on a named link shows as "Ana is waiting · amber-otter" with Approve and Deny', () =>
+    Effect.gen(function* () {
+      const waiting = ShareMessage.Loaded({
+        ...shared,
+        waiting: [
+          {
+            id: 'req_1',
+            invite: 'inv_ana',
+            name: 'Ana',
+            matchCode: 'amber-otter',
+            device: 'Safari on iPhone',
+            createdAt: now - 60_000,
+            expiresAt: now + 540_000,
+          },
+        ],
+      })
+      const s = yield* openSheetWith(waiting)
+      const row = Locator.attr('data-share-waiting', 'amber-otter')
+      s.expect(row).toHaveText(/Ana is waiting\s*amber-otter · Safari on iPhone\s*Approve\s*Deny/)
+      s.click(Locator.inside(row, Locator.attr('data-share', 'approve')))
+      s.expectHas(DecideJoin.make({ code: 'req_1', label: 'Ana', decision: 'approve' }))
+      s.resolve(DecideJoin, ShareMessage.Changed({ notice: 'Ana is in.' }))
+      s.resolve(LoadShare, shared)
+      s.expect(row).toBeAbsent()
+      s.expect(Locator.attr('data-share', 'notice')).toHaveText('Ana is in.')
+
+      const again = yield* openSheetWith(waiting)
+      again.click(Locator.inside(row, Locator.attr('data-share', 'deny')))
+      again.expectHas(DecideJoin.make({ code: 'req_1', label: 'Ana', decision: 'deny' }))
+      again.resolve(DecideJoin, ShareMessage.Changed({ notice: 'Ana was not let in.' }))
+      again.resolve(LoadShare, shared)
+    }),
+  )
+
+  it.effect('a pending person shows a six-character code with the QR of /join and the warning; a joined guest names the browser', () =>
+    Effect.gen(function* () {
+      const pendingMia = invite('inv_mia', { name: 'Mia', status: 'pending', uses: 0, joined: [] })
+      const withDevice = invite('inv_lee', { joined: [{ participant: 'guest:inv_lee:1', name: 'Lee', at: now - 7_200_000, device: 'Safari on iPhone' }] })
+      const s = yield* openSheetWith(ShareMessage.Loaded({ ...shared, invites: [withDevice, pendingMia, ...shared.invites.slice(1)] }))
+      s.expect(Locator.attr('data-share-invite', 'inv_lee')).toHaveText(/Lee\s*Guest · Safari on iPhone · joined 2h ago/)
+      s.expect(Locator.inside(Locator.attr('data-share-invite', 'inv_lee'), Locator.attr('data-share', 'show-code'))).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-share-invite', 'inv_mia'), Locator.attr('data-share', 'show-code')))
+      s.expectHas(ShowJoinCode.make({ id: 'inv_mia' }))
+      s.resolve(ShowJoinCode, ShareMessage.CodeShown({ id: 'inv_mia', code: 'K7Q2MX', joinUrl: 'https://studio.example.com/join', expiresAt: now + 900_000 }))
+      s.expectHas(MakeShareQr.make({ link: 'https://studio.example.com/join' }))
+      s.resolve(MakeShareQr, ShareMessage.QrReady({ qr: { mask: 'url("data:image/svg+xml,%3Csvg%3E")', modules: 25 } }))
+      s.expect(Locator.attr('data-share', 'code-text')).toHaveText('K7Q2MX')
+      s.expect(Locator.attr('data-share', 'join-code')).toHaveText(/Type it on studio\.example\.com\/join/)
+      s.expect(Locator.attr('data-share', 'qr-code')).toHaveAttribute('aria-label', 'QR code of the join page')
+      s.expect(Locator.attr('data-share', 'code-warning')).toHaveText('Send the code by a different channel than the link.')
+      s.click(Locator.attr('data-share', 'hide-code'))
+      s.expect(Locator.attr('data-share', 'join-code')).toBeAbsent()
+    }),
+  )
+
+  it.effect('the link for anyone offers View or Comment only; Prompt agents is refused (D65)', () =>
+    Effect.gen(function* () {
+      const s = yield* openSheet
+      s.childEmit(SelectField, 'general-role', SelectFieldEvents.Changed({ value: 'member' }))
+      s.expectNone()
+      s.expect(Locator.attr('data-share', 'notice')).toBeAbsent()
     }),
   )
 })

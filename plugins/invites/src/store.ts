@@ -201,6 +201,20 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       }),
     )
 
+  /**
+   * The live one-person invitations, newest first and bounded: where a match code typed in `notre invites approve` can
+   * belong. A browser only ever waits on one of these, so nothing older is read.
+   */
+  const livePeople = (at: number) =>
+    run(
+      Effect.gen(function* () {
+        const rows =
+          yield* sql`SELECT ${sql.literal(columns)} FROM invites WHERE target = 'person' AND revoked_at IS NULL AND expires_at > ${at} ORDER BY created_at DESC, id DESC LIMIT 500`
+        const decoded = yield* decodeRawInvites(rows)
+        return yield* Effect.forEach(decoded, toStored)
+      }),
+    )
+
   /** The link an invitation keeps (D43); null for a row made before links were kept. */
   const linkOf = (id: string) =>
     run(Effect.flatMap(sql`SELECT link FROM invites WHERE id = ${id}`, rows => Effect.map(decodeLinks(rows), decoded => decoded[0]?.link ?? null)))
@@ -227,5 +241,5 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       ),
     )
 
-  return { create, byId, linkOf, listByThread, revoke, event, events }
+  return { create, byId, linkOf, listByThread, livePeople, revoke, event, events }
 })
