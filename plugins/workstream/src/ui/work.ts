@@ -1889,16 +1889,6 @@ const ownerOf = (row: BoardRow): { readonly name: string; readonly you: boolean 
   return thread === undefined ? null : { name: thread.title, you: false }
 }
 
-/** A tile's two letters: the first letters of the name's first two words (`Wrap lines` reads `WL`), else its first two. */
-const initialsOf = (name: string) => {
-  const words = name
-    .trim()
-    .split(/\s+/u)
-    .filter(word => /^[\p{L}\p{N}]/u.test(word))
-  const letters = words.length >= 2 ? `${words[0]?.[0] ?? ''}${words[1]?.[0] ?? ''}` : (words[0] ?? name.trim()).slice(0, 2)
-  return letters.toUpperCase()
-}
-
 /**
  * The owner's identity tile: the thread's initial on its identity colour, the same tones the agents directory and the
  * mention chips paint (`AgentTones`), hashed from the thread's title so one thread keeps one colour everywhere.
@@ -1908,7 +1898,7 @@ const avatarOf = (h: Html.H<typeof WorkMessage.Type>, name: string) =>
     .attr('aria-hidden', 'true')
     .attr('data-work-avatar', '')
     .class(`${styles.avatar} ${AgentTones.tiles[AgentTones.of({ handle: name, tone: null })] ?? ''}`)
-    .children(initialsOf(name))
+    .children(TextKit.initials(name))
 
 /** The row's owner: `You` as a chip when the row waits on the person, else the thread's identity tile with its name in a tip. */
 const ownerCellOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, marked = true) => {

@@ -55,18 +55,6 @@ export class ProfileDefaults {
   /** An invitation's browser guest (`guest:<inviteId>:<n>`, minted by `web.redeem`). */
   static readonly isGuest = (id: string): boolean => id.startsWith('guest:')
 
-  /** The two letters an avatar fallback shows: the first letter of the first two words, else the first two characters. */
-  static readonly initialsOf = (name: string): string => {
-    const words = name
-      .trim()
-      .split(/\s+/)
-      .filter(word => word.length > 0)
-    const first = words[0]
-    if (first === undefined) return ''
-    const second = words[1]
-    return second === undefined ? first.slice(0, 2).toUpperCase() : `${first.charAt(0)}${second.charAt(0)}`.toUpperCase()
-  }
-
   private static readonly palette: ReadonlyArray<AvatarColor> = ['cobalt', 'green', 'ink']
 
   /** The shared 32-bit content address: the same id always gets the same color, with no stored row and no random seed. */

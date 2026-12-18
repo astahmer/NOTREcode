@@ -119,6 +119,15 @@ describe('TextKit', () => {
     assert.strictEqual(TextKit.clip({ text: 'hello', max: 0 }), '')
   })
 
+  it('reads initials from the first two words, else the first two characters', () => {
+    assert.strictEqual(TextKit.initials('Ada Lovelace'), 'AL')
+    assert.strictEqual(TextKit.initials('petit-port'), 'PP')
+    assert.strictEqual(TextKit.initials('wrap lines (draft)'), 'WL')
+    assert.strictEqual(TextKit.initials('librarian'), 'LI')
+    assert.strictEqual(TextKit.initials('A'), 'A')
+    assert.strictEqual(TextKit.initials(' -- '), '')
+  })
+
   it("reads a row's clock and its full date in the reader's locale, without building a locale formatter per row", () => {
     const at = new Date(2026, 1, 4, 21, 40).getTime()
     const time = new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })

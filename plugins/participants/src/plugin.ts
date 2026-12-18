@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Clock, Config, Context, Effect, Layer, Option, Result, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
@@ -111,7 +112,7 @@ const profileOf = (options: {
     nickname,
     color: row?.color ?? ProfileDefaults.colorOf(target.id),
     avatar: row !== undefined && row.avatar_hash !== null && row.media_type !== null ? { hash: row.avatar_hash, mediaType: row.media_type } : null,
-    initials: ProfileDefaults.initialsOf(name),
+    initials: TextKit.initials(name),
     updatedAt: row?.updated_at ?? null,
     handle: options.owner && name !== target.id ? target.id : null,
   }

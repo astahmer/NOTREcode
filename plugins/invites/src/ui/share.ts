@@ -612,13 +612,7 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 
-const initials = (name: string) =>
-  name
-    .split(/[\s:_-]+/u)
-    .filter(word => word !== '')
-    .slice(0, 2)
-    .map(word => word.charAt(0).toUpperCase())
-    .join('') || '?'
+const initials = (name: string) => TextKit.initials(name) || '?'
 
 /**
  * A link made now would open only on this computer: the page is at a loopback address, the server names no public origin,

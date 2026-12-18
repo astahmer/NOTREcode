@@ -3,6 +3,7 @@ import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { participantsResolve } from '@notrecode/participants/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
@@ -238,13 +239,7 @@ const withOrigin = (text: string, watcher: Watcher) => {
   const words = [origin.machine !== null && origin.machine !== '' ? `on ${origin.machine}` : '', origin.owner ?? ''].filter(Boolean)
   return words.length === 0 ? text : [text, ...words].join(' · ')
 }
-const initials = (watcher: Watcher) => {
-  const words = labelOf(watcher)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-  const [first = '?', second] = words
-  return (second === undefined ? first.slice(0, 2) : `${first.slice(0, 1)}${second.slice(0, 1)}`).toUpperCase()
-}
+const initials = (watcher: Watcher) => TextKit.initials(labelOf(watcher)) || '?'
 const age = (ms: number) => {
   const seconds = Math.max(0, Math.round(ms / 1000))
   return seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m`

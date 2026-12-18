@@ -24,12 +24,6 @@ describe('participant defaults', () => {
     assert.strictEqual(ProfileDefaults.defaultNameOf({ participant: { id: 'did:key:z6Mkabcdef', kind: 'human' }, deviceName: 'Pixel 9' }), 'Pixel 9')
   })
 
-  it('takes initials from the first two words, else the first two characters', () => {
-    assert.strictEqual(ProfileDefaults.initialsOf('Ada Lovelace'), 'AL')
-    assert.strictEqual(ProfileDefaults.initialsOf('librarian'), 'LI')
-    assert.strictEqual(ProfileDefaults.initialsOf('A'), 'A')
-  })
-
   it('picks one stable color per id and sniffs magic bytes instead of trusting a declared type', () => {
     assert.strictEqual(ProfileDefaults.colorOf('alice'), ProfileDefaults.colorOf('alice'))
     assert.include(['cobalt', 'green', 'ink'], ProfileDefaults.colorOf('alice'))
