@@ -116,8 +116,9 @@ Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms
 
 1. **No tunnel.** The link points at this installation's own address (`/share/<token>`); exposing it to the internet needs
    a reverse proxy, cloudflared or Tailscale Funnel, as dshfiles' upstream does. Follow-up.
-2. **No members admit guard** yet: whoever may read the thread may create a link; only thread owners being able to publish
-   is a follow-up.
+2. **Publishing is sharing.** With the members plugin and an organization, `create`, `summarize` and `download` need
+   `manage` on the thread (its creator, an owner or an admin); without an organization whoever may read the thread may.
+   `preview`'s `policy.publish` does not know the role yet, so a viewer's Publish fails with the members refusal.
 3. **Web UI**: the Publish tab of Share (`plugins/invites/src/ui/publish.ts`) publishes, downloads and revokes this thread's
    pages; settled/share chips elsewhere in the app are not built.
 4. **No forwarded-client handling**: the per-minute limit keys on the socket address (`request.remoteAddress`), never
