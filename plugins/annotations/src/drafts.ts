@@ -6,6 +6,7 @@ import { Clock, Effect, Schema, Stream } from 'effect'
 import {
   type Annotation,
   type AnnotationDrafts,
+  type AnnotationListing,
   type AnnotationEvent,
   AnnotationLimit,
   AnnotationNotFound,
@@ -67,6 +68,18 @@ const titleFor = (drafts: ReadonlyArray<Annotation>) => {
 /** The caller's drafts of `thread`: drafts are one person's, never shared with another participant of the thread. */
 const ownerOf = (thread: string) => Effect.map(Effect.service(CurrentInvocation), invocation => ({ thread, participant: invocation.participant.id }))
 
+const Access = Schema.Struct({ rights: Schema.Array(Schema.String) })
+
+/** Whether the caller holds `queue` on the thread, so may send its drafts: unknown rights (no members plugin) refuse nothing. */
+const mayQueue = (thread: string) =>
+  Effect.flatMap(Kernel, kernel =>
+    kernel.invokeEncoded('threads.access', { thread }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Access)),
+      Effect.map(access => access.rights.includes('queue')),
+      Effect.orElseSucceed(() => true),
+    ),
+  )
+
 const notFound = (id: string) =>
   new AnnotationNotFound({
     message: `no draft annotation ${id} on this thread`,
@@ -97,7 +110,9 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
   const list = Effect.fn('annotations list')(function* (request: { readonly threadId: string }) {
     const owner = yield* ownerOf(request.threadId)
 
-    return { threadId: owner.thread, annotations: yield* store.list(owner) } satisfies AnnotationDrafts
+    const canSend = yield* mayQueue(request.threadId)
+
+    return { threadId: owner.thread, annotations: yield* store.list(owner), canSend } satisfies AnnotationListing
   })
 
   const add = Effect.fn('annotations add')(function* (request: typeof annotationsAdd.input.Type) {

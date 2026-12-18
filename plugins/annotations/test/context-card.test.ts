@@ -8,10 +8,11 @@ import { annotationsCard } from '../src/ui-metadata.ts'
  * The context column's Annotations card (owner 2026-12-17, item 2), drawn from an `annotations.list` answer encoded with
  * the operation's own output Schema, so a field the card names that the answer lost fails here.
  */
-const answer = (annotations: ReadonlyArray<{ readonly id: string; readonly text: string; readonly comment: string }>) =>
+const answer = (annotations: ReadonlyArray<{ readonly id: string; readonly text: string; readonly comment: string }>, canSend = true) =>
   Schema.decodeUnknownSync(Schema.Json)(
     Schema.encodeSync(annotationsList.output)({
       threadId: 't1',
+      canSend,
       annotations: annotations.map((each, index) => ({
         ...each,
         index: index + 1,
@@ -48,6 +49,19 @@ describe('the Annotations card', () => {
     assert.deepStrictEqual(
       card?.actions.map(action => action.command),
       ['page.annotations.send', 'page.annotations.list'],
+    )
+  })
+
+  it('offers no Send to a commenter, whose drafts wait', () => {
+    const card = ContextCards.view({
+      now: 0,
+      card: annotationsCard,
+      answer: answer([{ id: 'a1', text: 'the retry loop', comment: 'cap it at three' }], false),
+      threadId: 't1',
+    })
+    assert.deepStrictEqual(
+      card?.actions.map(action => action.command),
+      ['page.annotations.list'],
     )
   })
 

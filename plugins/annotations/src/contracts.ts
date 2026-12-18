@@ -57,6 +57,13 @@ export type Annotation = typeof Annotation.Type
 export const AnnotationDrafts = Schema.Struct({ threadId: Schema.String, annotations: Schema.Array(Annotation) })
 export type AnnotationDrafts = typeof AnnotationDrafts.Type
 
+/**
+ * `annotations.list`'s answer: the drafts, and whether the caller may send them (the thread's `queue` right). A commenter
+ * keeps drafts it cannot send, so the Annotations card offers Send only when `canSend`; with no members plugin it is true.
+ */
+export const AnnotationListing = Schema.Struct({ ...AnnotationDrafts.fields, canSend: Schema.Boolean })
+export type AnnotationListing = typeof AnnotationListing.Type
+
 export class AnnotationNotFound extends Schema.TaggedError<AnnotationNotFound>()('AnnotationNotFound', {
   message: Schema.String,
   hint: Schema.String,
@@ -87,18 +94,18 @@ export class AnnotationStorageFailure extends Schema.TaggedError<AnnotationStora
 export const annotationsList = defineOperation({
   id: 'annotations.list',
   kind: 'query',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description:
-    'The draft annotations the caller wrote on a thread, oldest first: each quoted passage, the comment and the message it was selected in. They ride with the caller’s next message to the thread. Read-only.',
+    'The draft annotations the caller wrote on a thread, oldest first: each quoted passage, the comment and the message it was selected in. They ride with the caller’s next message to the thread; `canSend` is false for a caller who may comment but not send to the agent. Read-only.',
   input: Schema.Struct({ threadId: ThreadId }),
-  output: AnnotationDrafts,
+  output: AnnotationListing,
   error: AnnotationStorageFailure,
 })
 
 export const annotationsAdd = defineOperation({
   id: 'annotations.add',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description:
     'Annotate a passage of a thread: the quoted text and a comment become a draft attachment of the caller’s next message there, which carries it to the agent as a quote. Runs only when the user asked. Returns the thread’s drafts.',
   input: Schema.Struct({
@@ -126,7 +133,7 @@ export const annotationsAdd = defineOperation({
 export const annotationsUpdate = defineOperation({
   id: 'annotations.update',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description: 'Change the comment of one draft annotation. Runs only when the user asked. Returns the thread’s drafts.',
   input: Schema.Struct({ threadId: ThreadId, id: AnnotationId, comment: Comment }),
   output: AnnotationDrafts,
@@ -136,7 +143,7 @@ export const annotationsUpdate = defineOperation({
 export const annotationsRemove = defineOperation({
   id: 'annotations.remove',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description:
     'Delete draft annotations of a thread: the one `id` names, or every draft without one. Runs only when the user asked. Irreversible: `confirm: true` is required. Returns the thread’s drafts.',
   input: Schema.Struct({
@@ -151,7 +158,7 @@ export const annotationsRemove = defineOperation({
 export const annotationsReveal = defineOperation({
   id: 'annotations.reveal',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description:
     'Show the passage a draft annotation quotes: every view of the thread the caller has open scrolls to it and highlights it for a moment. Changes nothing stored. Runs only when the user asked.',
   input: Schema.Struct({ threadId: ThreadId, id: AnnotationId }),
@@ -162,7 +169,7 @@ export const annotationsReveal = defineOperation({
 export const annotationsSend = defineOperation({
   id: 'annotations.send',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description:
     'Send the caller’s draft annotations of a thread as one message, with `text` before them: to that thread, to another thread (`to`: its id) or to a new thread in the same folder (`to: "new"`), and start the agent’s turn there. Each draft reaches the agent as its quote (a file’s `path:line` and code, or a passage of the thread) and its comment. Runs only when the user asked. Returns the thread and message it went to.',
   input: Schema.Struct({
@@ -186,7 +193,7 @@ export type AnnotationEvent = typeof AnnotationEvent.Type
 export const annotationsWatch = defineOperation({
   id: 'annotations.watch',
   kind: 'subscription',
-  exposure: ['default'],
+  exposure: ['default', 'guest'],
   description:
     'The caller’s draft annotations of a thread, then the drafts again after each change, and each passage `annotations.reveal` asks to show. Read-only.',
   input: Schema.Struct({ threadId: ThreadId }),

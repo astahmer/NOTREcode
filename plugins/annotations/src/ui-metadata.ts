@@ -55,7 +55,8 @@ export const annotationsPanel = {
 
 /**
  * The context column's Annotations card (owner 2026-12-17, item 2; Figma's and GitHub's pending review comments): the
- * passages the person quoted and is about to send, each one press from its place in the thread, with Send. Only while
+ * passages the person quoted and is about to send, each one press from its place in the thread, with Send for a person
+ * who may send to the agent (`canSend`; a commenter's drafts wait). Only while
  * there are drafts: an empty card says nothing a composer chip does not.
  */
 export const annotationsCard = {
@@ -75,7 +76,7 @@ export const annotationsCard = {
     open: { command: 'page.annotations.reveal', input: { id: '{id}' } },
   },
   actions: [
-    { id: 'send', title: 'Send', icon: 'arrowUp', command: 'page.annotations.send', input: {}, primary: true },
+    { id: 'send', title: 'Send', icon: 'arrowUp', command: 'page.annotations.send', input: {}, when: { field: 'canSend' }, primary: true },
     { id: 'list', title: 'Show all', command: 'page.annotations.list', input: {}, quiet: true },
   ],
 } satisfies UiContribution

@@ -138,8 +138,9 @@ describe('line comments by role (multiplayer M14, D53)', () => {
         const allowed = senders.includes(person)
         assert.strictEqual(sent._tag === 'Success', allowed, `${person}: annotations.send ${allowed ? 'allowed' : 'refused'}`)
         if (sent._tag === 'Failure') assert.include(JSON.stringify(sent.cause), 'OperationDenied', `${person} is refused by the guard`)
-        const left = (yield* kernel.invoke(annotationsList, { threadId: thread }).pipe(who)).annotations
-        assert.lengthOf(left, allowed ? 0 : 1, allowed ? `${person}'s drafts left with the message` : `${person} keeps its draft`)
+        const listing = yield* kernel.invoke(annotationsList, { threadId: thread }).pipe(who)
+        assert.strictEqual(listing.canSend, allowed, `${person}: the card offers Send only when it is allowed`)
+        assert.lengthOf(listing.annotations, allowed ? 0 : 1, allowed ? `${person}'s drafts left with the message` : `${person} keeps its draft`)
       }
 
       for (const person of viewers) {

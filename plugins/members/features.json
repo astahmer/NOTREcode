@@ -308,7 +308,7 @@
     {
       "id": "line-comments-by-role",
       "title": "Line comments by role",
-      "summary": "With members on, drafting, listing, editing and removing line comments (annotations) needs comment, so a viewer is refused; sending them to the agent needs queue, on the thread they move to as well, so a commenter keeps its drafts and never reaches the agent.",
+      "summary": "With members on, drafting, listing, editing and removing line comments (annotations) needs comment, so a viewer is refused; sending them to the agent needs queue, on the thread they move to as well, so a commenter keeps its drafts and never reaches the agent. annotations.list answers canSend (the queue right), so the Annotations card offers Send only to whoever may send, and the annotations operations are in the @guest ceiling so an invited commenter drafts over the guest link.",
       "surfaces": ["agent", "mcp"],
       "operations": ["annotations.add", "annotations.list", "annotations.remove", "annotations.send"],
       "proof": [
