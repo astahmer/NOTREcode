@@ -60,20 +60,27 @@ export const pressKey = (page: Page, key: string) => Effect.promise(() => page.k
 export const centerGroup = '[data-wb-center] [data-wb-group]'
 
 /**
- * Picks an entry of the thread list's View menu, as a person does: `filter:archived`, `sort:title`, `group:project`,
+ * Picks an entry of the thread list's View or Display menu, as a person does: `filter:archived`, `sort:title`, `group:project`,
  * `project:<path>`, `display:dense` or `select`. Sort, Group and Project are submenus, opened first from their row. An
  * order, a grouping or a display switch keeps the menu open, so it is closed after (Escape closes one level at a time).
  */
 export const listOption = (page: Page, value: string) =>
   Effect.promise(async () => {
-    await page.locator('#thread-filters').click()
+    // Select threads is a head button of its own, not a menu row.
+    if (value === 'select') return page.locator('#thread-select-start').click()
     const kind = value.slice(0, value.indexOf(':'))
+    // The order, the grouping and the switches are Display's; what is shown is the View menu's.
+    const display = kind === 'sort' || kind === 'group' || kind === 'display'
+    const menu = display ? '#thread-display-menu' : '#thread-filters-menu'
+    await page.locator(display ? '#thread-display' : '#thread-filters').click()
     if (kind === 'sort' || kind === 'group' || kind === 'project') await page.locator(`[data-list-option="view:${kind}"]`).click()
+    if (kind === 'filter' && ['idle', 'done', 'settled', 'archived'].includes(value.slice('filter:'.length)))
+      await page.locator('[data-list-option="view:states"]').click()
     await page.locator(`[data-list-option="${value}"]`).click()
     // The pointer leaves first: resting on a submenu's row would open that submenu again once Escape closed it.
     await page.mouse.move(0, 0)
-    for (let presses = 0; presses < 3 && (await page.locator('#thread-filters-menu').isVisible()); presses++) await page.keyboard.press('Escape')
-    await page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 })
+    for (let presses = 0; presses < 3 && (await page.locator(menu).isVisible()); presses++) await page.keyboard.press('Escape')
+    await page.locator(menu).waitFor({ state: 'hidden', timeout: 5_000 })
   })
 
 /** Picks `value` in the SelectField whose trigger is `#id`, as a person does: open it, click the option, see it close. */

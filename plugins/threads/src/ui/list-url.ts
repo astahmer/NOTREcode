@@ -145,6 +145,10 @@ const isSavedView = Schema.is(SavedView)
 /** The most views kept: the menu stays one screen tall. */
 const mostViews = 12
 
+/** The daily switch is "this project" (round 1 and 2 councils, 2026-12-18): the last three picked sit in the menu itself. */
+const recentKept = deviceStore('notrecode.thread-list.recent-projects', Schema.Array(Schema.String), [])
+const mostRecentProjects = 3
+
 export class ListViews {
   /** The scope fields of a list state. */
   static scopeOf(state: ListScopeFields): ListScopeFields {
@@ -202,12 +206,24 @@ export class ListViews {
     return views.length >= mostViews
   }
 
-  /** `views` without the one that lists `scope`. */
   /** `views` with the one that lists `scope` named `name`, in its place. */
   static renamed(views: ReadonlyArray<SavedView>, scope: ListScopeFields, name: string): ReadonlyArray<SavedView> {
     return views.map(view => (ListViews.same(view, scope) ? { ...view, name } : view))
   }
 
+  /** The projects last picked on this device, newest first: the View menu offers them one click away. */
+  static recentProjects(): ReadonlyArray<string> {
+    return recentKept.read()
+  }
+
+  /** Keeps `path` first among the recent projects and returns them. */
+  static usedProject(path: string): ReadonlyArray<string> {
+    const recent = [path, ...recentKept.read().filter(each => each !== path)].slice(0, mostRecentProjects)
+    recentKept.write(recent)
+    return recent
+  }
+
+  /** `views` without the one that lists `scope`. */
   static removed(views: ReadonlyArray<SavedView>, scope: ListScopeFields): ReadonlyArray<SavedView> {
     return views.filter(view => !ListViews.same(view, scope))
   }

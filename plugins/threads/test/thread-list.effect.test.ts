@@ -159,8 +159,9 @@ const foldedSubagents = Effect.acquireRelease(
   () => Effect.sync(() => globalThis.localStorage.removeItem('notrecode.thread-list.display')),
 )
 
+/** Picks `value` in the menu that offers it: the order, grouping and switches are Display's, the rest the View menu's. */
 const listOption = (s: LoadedScene, value: string) => {
-  s.childEmit(Menu, 'list-filters', MenuEvents.Picked({ value }))
+  s.childEmit(Menu, /^(sort|group|display):/u.test(value) ? 'list-display' : 'list-filters', MenuEvents.Picked({ value }))
 }
 
 // Multiplayer M8: an invitation's guest acts only on its thread; its list offers no New thread, no project `+`, no Add project.
@@ -554,8 +555,82 @@ describe('the thread list granular scope', () => {
   )
 })
 
+describe('the View and Display menus', () => {
+  // Owner 2026-12-18, "overwhelming and clunky": what is shown, how it looks and bulk select were one 22-row menu.
+  // Councils (2026-12-18): Linear's Filter and Display split, the daily states first, the rest one level down.
+  it.effect('scene: the View menu holds what is shown, Display the order, grouping and switches, and Select is its own button', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const inView = (value: string) => Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', value))
+      const inDisplay = (value: string) => Locator.inside(Locator.attr('id', 'thread-display-menu'), Locator.attr('data-list-option', value))
+      s.expect(inView('filter:needs-you')).toExist()
+      s.expect(inView('view:states')).toExist()
+      s.expect(inView('view:sort')).toBeAbsent()
+      s.expect(inView('display:dense')).toBeAbsent()
+      s.expect(inDisplay('view:sort')).toExist()
+      s.expect(inDisplay('view:group')).toExist()
+      s.expect(inDisplay('display:dense')).toExist()
+      s.expect(Locator.attr('data-list-option', 'select')).toBeAbsent()
+      s.expect(Locator.attr('id', 'thread-select-start')).toExist()
+      // Nothing to clear on every thread of every project.
+      s.expect(Locator.attr('id', 'thread-filters-reset')).toBeAbsent()
+      listOption(s, 'filter:unread')
+      s.expect(Locator.attr('id', 'thread-filters-reset')).toHaveText('Clear filters')
+    }),
+  )
+
+  // Visual council 1 (2026-12-18): the button names the scope, never the grouping (Display's); an on/off setting is a
+  // switch, and Only running is drawn only while Expand subagents is on, the one time it changes anything.
+  it.effect('scene: the View button names the scope alone, and Only running shows only under Expand subagents', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('All threads')
+      const inDisplay = (value: string) => Locator.inside(Locator.attr('id', 'thread-display-menu'), Locator.attr('data-list-option', value))
+      s.expect(inDisplay('display:expandSubagents')).toExist()
+      s.expect(inDisplay('display:runningSubagentsOnly')).toExist()
+      listOption(s, 'display:expandSubagents')
+      s.resolve(RememberListDisplay, Component.noop).resolve(RememberListFolds, Component.noop)
+      s.expect(inDisplay('display:runningSubagentsOnly')).toBeAbsent()
+      listOption(s, 'display:expandSubagents')
+      s.resolve(RememberListDisplay, Component.noop).resolve(RememberListFolds, Component.noop)
+      s.expect(inDisplay('display:runningSubagentsOnly')).toExist()
+    }),
+  )
+
+  it.effect('scene: a project picked once sits in the View menu, one click to that project alone', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.removeItem('notrecode.thread-list.recent-projects')
+      const inProject = (id: string, project: string): Thread => ({ ...thread(id, 1), project })
+      const threads = [inProject('a', '/srv/a'), inProject('b', '/srv/b')]
+      const s = yield* loadedScene(threads)
+      s.expect(Locator.attr('data-list-option', 'recent:/srv/a')).toBeAbsent()
+      listOption(s, 'project:/srv/a')
+      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      assert.deepStrictEqual(JSON.parse(globalThis.localStorage.getItem('notrecode.thread-list.recent-projects') ?? '[]'), ['/srv/a'])
+      s.expect(Locator.attr('data-list-option', 'recent:/srv/a')).toExist()
+      // Clear filters shows every project again and keeps the recent one in the menu.
+      s.click(Locator.attr('id', 'thread-filters-reset'))
+      s.expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+      listOption(s, 'recent:/srv/a')
+      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
+      assert.include(decodeURIComponent(globalThis.location.search), 'project=/srv/a')
+    }),
+  )
+})
+
 describe('the thread list saved views', () => {
-  it.effect('scene: Save this view keeps the scope under its name, Reset leaves it, and picking it brings the scope back', () =>
+  it.effect('scene: Save this view keeps the scope under its name, Clear filters leaves it, and picking it brings the scope back', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
       s.expect(Locator.attr('data-list-option', 'saved:save')).toBeAbsent()
@@ -1464,7 +1539,7 @@ describe('the thread list archives a selection', () => {
   it.effect('scene: offers a selection mode with one accessible checkbox per drawn row, and only the rows agree', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
-      listOption(s, 'select')
+      s.click(Locator.attr('id', 'thread-select-start'))
       s.expect(Locator.attr('id', 'thread-select')).toHaveAttribute('aria-pressed', 'true')
       for (const title of ['a', 'b', 'c']) s.expect(pick(title)).toExist()
       s.click(pick('a')).expect(pick('a')).toBeChecked().expect(pick('b')).toBeChecked(false).expect(count).toHaveText('1 selected')
@@ -1480,7 +1555,7 @@ describe('the thread list archives a selection', () => {
   it.effect('scene: archives selected threads, keeps the refused row and undoes only the one that succeeded', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
-      listOption(s, 'select')
+      s.click(Locator.attr('id', 'thread-select-start'))
       s.click(pick('a'))
         .click(pick('c'))
         .expect(count)
@@ -1525,7 +1600,7 @@ describe('the thread list archives a selection', () => {
   it.effect('scene: a failed undo keeps the ids it could not restore, and Dismiss closes the notice', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
-      listOption(s, 'select')
+      s.click(Locator.attr('id', 'thread-select-start'))
       s.click(pick('a'))
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
@@ -1561,7 +1636,7 @@ describe('the thread list archives a selection', () => {
         .expect(Locator.attr('id', 'batch-notice'))
         .toBeAbsent()
       // Dismissing a notice leaves the rows alone.
-      listOption(s, 'select')
+      s.click(Locator.attr('id', 'thread-select-start'))
       s.click(pick('b'))
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['b'] }))

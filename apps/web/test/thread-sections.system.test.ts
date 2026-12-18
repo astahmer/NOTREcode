@@ -125,7 +125,7 @@ describe('web: the thread list sections', () => {
           yield* paths.shoot(page, 'thread-list/marks-desktop.png')
 
           // The View menu: every preset with every thread's count, and Working narrows to the turn under way.
-          yield* seeText(page, '#thread-filters', 'All · State')
+          yield* seeText(page, '#thread-filters', 'All threads')
           // Held like a hand's click: the menu opens on the press, and the release over the button must not close it.
           yield* Effect.promise(() => page.locator('#thread-filters').click({ delay: 120 }))
           // The kit keeps the outside-press layer off its active trigger: without that mark the release lands on the layer.

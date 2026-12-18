@@ -339,7 +339,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ClearedQuery: {},
   UrlState: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String },
   ChoseGroup: { group: ThreadGroup },
-  /** The filters popover opened or closed; Reset puts the presets, the order and the grouping back to the defaults. */
+  /** The View menu opened or closed; Clear filters (`ResetList`) shows every thread of every project again. */
   ToggledFilters: { open: Schema.Boolean },
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
   ToggledChildren: { threadId: Schema.String },
@@ -370,7 +370,9 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   LoadedRowUsage: { thread: Schema.String, usage: Schema.NullOr(RowUsage) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
   /** The View menu's Project, Sort or Group submenu opened (`''` closes it). */
-  OpenedViewSubmenu: { submenu: Schema.Literals(['', 'project', 'sort', 'group']) },
+  OpenedViewSubmenu: { submenu: Schema.Literals(['', 'states', 'project', 'sort', 'group']) },
+  /** The Display menu (Sort, Group and the switches, beside the View button) opened or closed. */
+  ToggledDisplayMenu: { open: Schema.Boolean },
   ToggledDisplay: { option: DisplayOption },
   LoadedIcons: { icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) },
   ChoseProject: { project: Schema.String },
@@ -1804,6 +1806,10 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
     phone: { height: '44px' },
   }),
+  /** An icon-only head button (Display, Select threads): square, its name in the tip and for a screen reader. */
+  headIcon: css.class({ justifyContent: 'center', width: '28px', paddingInline: 0, flex: 'none', phone: { width: '44px' } }),
+  /** A switch that only matters with the one above it on (Only running under Expand subagents). */
+  menuIndent: css.class({ paddingInlineStart: '26px' }),
   filtersPopup: css.class({
     minWidth: '240px',
     // A phone has no room beside the list: its filters are a bottom sheet the whole width, as the folder picker's are, so
@@ -1872,6 +1878,31 @@ const styles = {
   menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
+  /** Display's on/off settings: a track and a knob, the accent when on. */
+  menuSwitch: css.class({
+    position: 'relative',
+    flex: 'none',
+    width: '26px',
+    height: '16px',
+    borderRadius: 'full',
+    backgroundColor: 'border-strong',
+    transition: 'background-color 120ms ease',
+    '&::after': {
+      content: '""',
+      position: 'absolute',
+      top: '2px',
+      left: '2px',
+      width: '12px',
+      height: '12px',
+      borderRadius: 'full',
+      backgroundColor: 'bg-raised',
+      transition: 'transform 120ms ease',
+    },
+    '&[data-on="true"]': { backgroundColor: 'accent' },
+    '&[data-on="true"]::after': { transform: 'translateX(10px)' },
+  }),
+  /** A zero count steps back: the states with threads in them are the ones to read. */
+  menuCountZero: css.class({ opacity: 0.5 }),
   // The row menu floats in the top layer: the positioner is a bare popover, the popup is the card. Until the kit has
   // placed it (`--anchor-width` written) it sits at the viewport's corner, over the picker's own button: a click's
   // release would land on an item there and pick it, so it stays see-through and lets presses pass until then.
@@ -2267,8 +2298,11 @@ const ThreadListDef = Html.component({
     views: Schema.Array(SavedView),
     /** The saved view being renamed in the field over the search, and the name typed so far. */
     viewName: Schema.NullOr(Schema.Struct({ view: SavedView, name: Schema.String })),
-    /** The View menu's open submenu: Project, Sort or Group; `''` when none. */
-    viewSubmenu: Schema.Literals(['', 'project', 'sort', 'group']),
+    /** The open submenu: More states or Project in the View menu, Sort or Group in Display; `''` when none. */
+    viewSubmenu: Schema.Literals(['', 'states', 'project', 'sort', 'group']),
+    /** The projects last picked on this device, newest first (`ListViews.recentProjects`). */
+    recentProjects: Schema.Array(Schema.String),
+    displayOpen: Schema.Boolean,
     /** One line per row (the default) or a second line with what the run does or asks (`list-display.ts`). */
     dense: Schema.Boolean,
     /** The maker's logo of the model a row last ran. */
@@ -2400,6 +2434,8 @@ const makeThreadList = (compact: boolean) =>
         views: ListViews.read(),
         viewName: null,
         viewSubmenu: '',
+        recentProjects: ListViews.recentProjects(),
+        displayOpen: false,
         dense: readListDisplay().dense,
         modelLogos: readListDisplay().modelLogos,
         modelNames: readListDisplay().modelNames,
@@ -2731,14 +2767,16 @@ const makeThreadList = (compact: boolean) =>
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
         ListViews.remember()
-        const next = $.evolve({ project, filtersOpen: false, viewSubmenu: '', selected: [] })
+        const recentProjects = project === '' || project === noProject ? $.model.recentProjects : ListViews.usedProject(project)
+        const next = $.evolve({ project, recentProjects, filtersOpen: false, viewSubmenu: '', selected: [] })
         return crossesPage($.model, { filter: $.model.filter, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project))) : next
       },
       PickedProject: ($, { project: path }) => {
         const project = ListScope.toggleProject($.model.project, path)
         ListUrl.pick({ project })
         ListViews.remember()
-        const next = $.evolve({ project, selected: [] })
+        const picked = path !== noProject && ListScope.projects(project).includes(path)
+        const next = $.evolve({ project, recentProjects: picked ? ListViews.usedProject(path) : $.model.recentProjects, selected: [] })
         return crossesPage($.model, { filter: $.model.filter, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project))) : next
       },
       PickedView: ($, { index }) => {
@@ -2820,7 +2858,12 @@ const makeThreadList = (compact: boolean) =>
       },
       ToggledFilters: ($, { open }) =>
         // Opening reads the saved views again: another tab or list may have saved or removed one.
-        $.evolve({ filtersOpen: open, viewSubmenu: open ? $.model.viewSubmenu : '', ...(open ? { views: ListViews.read() } : {}) }),
+        $.evolve({
+          filtersOpen: open,
+          viewSubmenu: open ? $.model.viewSubmenu : '',
+          ...(open ? { views: ListViews.read(), recentProjects: ListViews.recentProjects(), displayOpen: false } : {}),
+        }),
+      ToggledDisplayMenu: ($, { open }) => $.evolve({ displayOpen: open, viewSubmenu: '', ...(open ? { filtersOpen: false } : {}) }),
       ToggledChildren: ($, { threadId }) => {
         // A fold keeps a running row folded and an opening shows every subagent, also the settled ones.
         const open = opensChildren($.model, threadId)
@@ -2889,9 +2932,10 @@ const makeThreadList = (compact: boolean) =>
       ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
-        ListUrl.write({ filter: '', sort: 'recent', group: 'state', project: '' }, 'push')
+        // Clear filters puts back what is shown, every thread of every project; the order and grouping are Display's.
+        ListUrl.write({ filter: '', project: '' }, 'push')
         ListViews.remember()
-        const next = $.evolve({ filter: '', sort: 'recent', group: 'state', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
+        const next = $.evolve({ filter: '', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
         return crossesPage($.model, { filter: '', project: '' }) ? next.run(LoadThreadsPage.make(pageRequest('', ''))) : next
       },
       ChoseGroup: ($, { group }) => {
@@ -3325,8 +3369,9 @@ const makeThreadList = (compact: boolean) =>
       )
       const projectsLabel = fewWords(pickedProjects.map(projectWords), 'All')
       const scopeLabel = pickedProjects.length === 0 ? statesLabel : shownStates.length === 0 ? projectsLabel : `${statesLabel}, ${projectsLabel}`
-      // A saved view drawn now names the button, as Linear's and GitHub's saved views do; otherwise the scope does.
-      const viewLabel = model.views.find(view => ListViews.same(view, model))?.name ?? `${scopeLabel} · ${groupWords[model.group]}`
+      // A saved view drawn now names the button, as Linear's and GitHub's saved views do; otherwise the scope does, never
+      // the grouping: that is Display's (visual council 1, 2026-12-18).
+      const viewLabel = model.views.find(view => ListViews.same(view, model))?.name ?? (scopeLabel === 'All' ? 'All threads' : scopeLabel)
 
       /**
        * The View menu (Linear's display options, DSH's filters popover): Show with each preset's count and Reset, then
@@ -3365,17 +3410,33 @@ const makeThreadList = (compact: boolean) =>
           })),
           { value: noProject, label: 'No project', path: '', suffix: '' },
         ]
+        // The switches under a heading each, as Linear's Display does (visual council 1): what a row shows, which model, and
+        // subagents. Only running is drawn while Expand is on, the only time it changes anything.
         const displays = [
-          { value: 'dense', label: 'Compact rows', on: model.dense },
-          { value: 'modelLogos', label: 'Model logos', on: model.modelLogos },
-          { value: 'modelNames', label: 'Model names', on: model.modelNames },
-          { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
-          { value: 'runningSubagentsOnly', label: 'Only running subagents', on: model.runningSubagentsOnly },
-          { value: 'creators', label: 'Who started it', on: model.creators },
+          {
+            heading: 'Rows',
+            switches: [
+              { value: 'dense', label: 'Compact rows', on: model.dense },
+              { value: 'creators', label: 'Who started it', on: model.creators },
+            ],
+          },
+          {
+            heading: 'Models',
+            switches: [
+              { value: 'modelLogos', label: 'Model logos', on: model.modelLogos },
+              { value: 'modelNames', label: 'Model names', on: model.modelNames },
+            ],
+          },
+          {
+            heading: 'Subagents',
+            switches: [
+              { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
+              ...(model.expandSubagents ? [{ value: 'runningSubagentsOnly', label: 'Only running ones', on: model.runningSubagentsOnly }] : []),
+            ],
+          },
         ] as const
-        const selectable = !ListScope.onlyArchived(model.filter) && model.threads.length > 0
-        // Saved views lead the menu; the scope drawn now is saved, or removed when it is one of them. Nothing to offer
-        // while the list is on its default scope and no view is saved.
+        // Saved views follow the presets and projects, which never move (round 2 council): the scope drawn now is saved,
+        // or renamed and removed when it is one of them. Nothing to offer on the default scope with no view saved.
         const currentView = model.views.findIndex(view => ListViews.same(view, model))
         const viewActions =
           currentView !== -1
@@ -3386,16 +3447,27 @@ const makeThreadList = (compact: boolean) =>
             : ListViews.isDefault(model) || ListViews.full(model.views)
               ? []
               : [{ value: 'saved:save', label: 'Save this view' }]
+        // The states asked for daily stay in the menu; the finished and quiet ones sit one level down, named on the row
+        // when one is ticked so the menu never hides what is shown.
+        const daily = presets.filter(preset => preset.value === 'needs-you' || preset.value === 'working' || preset.value === 'unread')
+        const more = presets.filter(preset => !daily.includes(preset))
+        const moreTicked = more.filter(preset => shownStates.includes(preset.value))
+        // The projects last picked here, one click to see only that one; Project › keeps every project and the ticks.
+        const recent = model.recentProjects.filter(path => model.projects.includes(path))
+        const filtered = shownStates.length > 0 || pickedProjects.length > 0
         const items = [
+          { value: 'filter:all', label: 'All threads' },
+          ...daily.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
+          { value: 'view:states', label: 'More states' },
+          ...recent.map(path => ({ value: `recent:${path}`, label: names.get(path)?.name ?? ThreadRow.projectLabel(path) })),
+          { value: 'view:project', label: 'Project' },
           ...model.views.map((view, index) => ({ value: `saved:${index}`, label: view.name })),
           ...viewActions,
-          { value: 'filter:all', label: 'All threads' },
-          ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
-          { value: 'view:project', label: 'Project' },
+        ]
+        const displayItems = [
           { value: 'view:sort', label: 'Sort' },
           { value: 'view:group', label: 'Group' },
-          ...displays.map(display => ({ value: `display:${display.value}`, label: display.label })),
-          ...(selectable ? [{ value: 'select', label: model.selecting ? 'Done selecting' : 'Select threads' }] : []),
+          ...displays.flatMap(section => section.switches).map(display => ({ value: `display:${display.value}`, label: display.label })),
         ]
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
@@ -3404,6 +3476,7 @@ const makeThreadList = (compact: boolean) =>
           if (kind === 'saved' && option === 'remove') return ThreadListMessage.RemovedCurrentView()
           if (kind === 'saved' && option === 'rename') return ThreadListMessage.BeganViewRename()
           if (kind === 'saved') return ThreadListMessage.PickedView({ index: Number(option) })
+          if (kind === 'recent') return ThreadListMessage.ChoseProject({ project: option })
           if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ToggledShow({ state: option })
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
@@ -3411,7 +3484,7 @@ const makeThreadList = (compact: boolean) =>
           if (kind === 'project')
             return option === allProjects ? ThreadListMessage.ChoseProject({ project: '' }) : ThreadListMessage.PickedProject({ project: option })
           if (kind === 'display' && Schema.is(DisplayOption)(option)) return ThreadListMessage.ToggledDisplay({ option })
-          return value === 'select' ? ThreadListMessage.ToggledSelecting() : undefined
+          return undefined
         }
         const events = {
           Picked: ({ value }: { readonly value: string }) => picked(value),
@@ -3454,15 +3527,21 @@ const makeThreadList = (compact: boolean) =>
               h.span
                 .class(classes(styles.menuLabel, truncate))
                 .children(label, ...(suffix === '' ? [] : [h.span.class(styles.menuSuffix).children(` · ${suffix}`)])),
-              ...(count === null ? [] : [h.span.class(styles.menuCount).children(String(count))]),
+              ...(count === null ? [] : [h.span.class(classes(styles.menuCount, count === 0 && styles.menuCountZero)).children(String(count))]),
               check(menu, value, checked === undefined ? 'radio' : 'checkbox'),
             )
         const submenu = (
           menu: RowMenuParts,
-          name: 'project' | 'sort' | 'group',
+          name: 'states' | 'project' | 'sort' | 'group',
           label: string,
           current: string,
-          entries: ReadonlyArray<{ readonly value: string; readonly label: string; readonly path?: string; readonly suffix?: string }>,
+          entries: ReadonlyArray<{
+            readonly value: string
+            readonly label: string
+            readonly path?: string
+            readonly suffix?: string
+            readonly count?: number | null
+          }>,
           selected: string,
           closeOnClick: boolean,
           /** The values ticked when the rows are ticks of their own (several projects), not one radio pick. */
@@ -3491,22 +3570,33 @@ const makeThreadList = (compact: boolean) =>
                 sub.positioner(h.div.class(styles.menuPositioner)).children(
                   sub
                     .popup(h.div.class(classes(styles.menuPopup, styles.subPopup)))
-                    .attr('id', name === 'project' ? 'thread-project-menu' : `thread-${name}-menu`)
+                    .attr('id', `thread-${name}-menu`)
                     .children(
                       ticked === undefined
                         ? sub
                             .radioGroup({ element: h.div, value: selected })
-                            .children(...entries.map(each => radio(sub, each.value, each.label, null, closeOnClick, each.path ?? '', each.suffix ?? '')))
+                            .children(
+                              ...entries.map(each => radio(sub, each.value, each.label, each.count ?? null, closeOnClick, each.path ?? '', each.suffix ?? '')),
+                            )
                         : h.div.children(
                             ...entries.map(each =>
-                              radio(sub, each.value, each.label, null, closeOnClick, each.path ?? '', each.suffix ?? '', ticked.includes(each.value)),
+                              radio(
+                                sub,
+                                each.value,
+                                each.label,
+                                each.count ?? null,
+                                closeOnClick,
+                                each.path ?? '',
+                                each.suffix ?? '',
+                                ticked.includes(each.value),
+                              ),
                             ),
                           ),
                     ),
                 ),
               ),
           })
-        return Menu(h, {
+        const filters = Menu(h, {
           key: 'list-filters',
           // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters (owner,
           // 2026-12-18). It hangs off the toolbar, not the button: New and Add project sit right of View, and a menu beside
@@ -3545,9 +3635,69 @@ const makeThreadList = (compact: boolean) =>
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'View')
                   .children(
+                    h.div.class(styles.menuHead).children(
+                      h.span.children('Show'),
+                      // Only when there is something to clear: an always-there Reset was one more thing to read.
+                      ...(filtered
+                        ? [
+                            Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ResetList() })
+                              .attr('id', 'thread-filters-reset')
+                              .class(styles.menuReset)
+                              .children('Clear filters'),
+                          ]
+                        : []),
+                    ),
+                    // All threads clears the ticks; each state is a tick of its own, and the menu stays open so several combine.
+                    radio(menu, 'filter:all', 'All threads', counts?.all ?? null, false, '', '', shownStates.length === 0),
+                    ...daily.map(preset =>
+                      radio(menu, `filter:${preset.value}`, preset.label, preset.count, false, '', '', shownStates.includes(preset.value)),
+                    ),
+                    submenu(
+                      menu,
+                      'states',
+                      'More states',
+                      fewWords(
+                        moreTicked.map(preset => preset.label),
+                        '',
+                      ),
+                      // No counts here: the server keeps none for Idle, Done or Settled, and one count alone reads as broken (visual
+                      // council 1); Archived's sits in the list's foot.
+                      more.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
+                      '',
+                      false,
+                      moreTicked.map(preset => `filter:${preset.value}`),
+                    ),
+                    menu.separator(h.div.class(styles.menuSeparator)),
+                    ...(recent.length === 0 ? [] : [h.div.class(styles.menuHeading).children('Projects')]),
+                    ...recent.map(path =>
+                      radio(
+                        menu,
+                        `recent:${path}`,
+                        names.get(path)?.name ?? ThreadRow.projectLabel(path),
+                        null,
+                        true,
+                        path,
+                        names.get(path)?.suffix ?? '',
+                        pickedProjects.length === 1 && pickedProjects[0] === path,
+                      ),
+                    ),
+                    submenu(
+                      menu,
+                      'project',
+                      recent.length === 0 ? 'Project' : 'More projects',
+                      // Beside the recent rows the tick already says which one is picked; the value names only what they do not.
+                      recent.length > 0 && (pickedProjects.length === 0 || (pickedProjects.length === 1 && recent.includes(pickedProjects[0] ?? '')))
+                        ? ''
+                        : projectsLabel,
+                      projects.map(each => ({ value: `project:${each.value}`, label: each.label, path: each.path, suffix: each.suffix })),
+                      '',
+                      false,
+                      pickedProjects.length === 0 ? [`project:${allProjects}`] : pickedProjects.map(project => `project:${project}`),
+                    ),
                     ...(model.views.length === 0 && viewActions.length === 0
                       ? []
                       : [
+                          menu.separator(h.div.class(styles.menuSeparator)),
                           ...(model.views.length === 0 ? [] : [h.div.class(styles.menuHeading).children('Views')]),
                           ...model.views.map((view, index) =>
                             menu
@@ -3565,31 +3715,47 @@ const makeThreadList = (compact: boolean) =>
                               .attr('data-list-option', action.value)
                               .children(h.span.class(classes(styles.menuLabel, truncate)).children(action.label)),
                           ),
-                          menu.separator(h.div.class(styles.menuSeparator)),
                         ]),
-                    h.div.class(styles.menuHead).children(
-                      h.span.children('Show'),
-                      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ResetList() })
-                        .attr('id', 'thread-filters-reset')
-                        .class(styles.menuReset)
-                        .children('Reset'),
-                    ),
-                    // All threads clears the ticks; each state is a tick of its own, and the menu stays open so several combine.
-                    radio(menu, 'filter:all', 'All threads', counts?.all ?? null, false, '', '', shownStates.length === 0),
-                    ...presets.map(preset =>
-                      radio(menu, `filter:${preset.value}`, preset.label, preset.count, false, '', '', shownStates.includes(preset.value)),
-                    ),
-                    menu.separator(h.div.class(styles.menuSeparator)),
-                    submenu(
-                      menu,
-                      'project',
-                      'Project',
-                      projectsLabel,
-                      projects.map(each => ({ value: `project:${each.value}`, label: each.label, path: each.path, suffix: each.suffix })),
-                      '',
-                      false,
-                      pickedProjects.length === 0 ? [`project:${allProjects}`] : pickedProjects.map(project => `project:${project}`),
-                    ),
+                  ),
+              ),
+            ),
+        })
+        /**
+         * How the list looks, apart from what it shows (Linear's Display beside its Filter): the order, the grouping and
+         * the switches, set once and rarely touched. It stays open while they change, so the rows behind it change too.
+         */
+        const display = Menu(h, {
+          key: 'list-display',
+          props: {
+            open: model.displayOpen,
+            id: 'thread-display-menu',
+            items: displayItems,
+            anchor: 'thread-list-toolbar',
+            triggerId: 'thread-display',
+            side: 'inline-end',
+            align: 'start',
+            sideOffset: 16,
+            collisionAvoidance: { fallbackAxisSide: 'end' },
+          },
+          onEmit: {
+            ...events,
+            RequestedOpen: () => ThreadListMessage.ToggledDisplayMenu({ open: true }),
+            RequestedClose: () => ThreadListMessage.ToggledDisplayMenu({ open: false }),
+          },
+          view: (menu: RowMenuParts) =>
+            h.div.class(styles.headControl).children(
+              menu
+                .trigger({ element: h.button.attr('id', 'thread-display') })
+                .attr('type', 'button')
+                .attr('aria-label', 'Display')
+                .attr('data-tip', 'Display')
+                .class(classes(styles.headButton, styles.headIcon))
+                .children(h.span.class(iconMasks.sliders).attr('aria-hidden', 'true')),
+              menu.positioner(h.div.class(styles.menuPositioner)).children(
+                menu
+                  .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
+                  .attr('aria-label', 'Display')
+                  .children(
                     submenu(
                       menu,
                       'sort',
@@ -3608,32 +3774,40 @@ const makeThreadList = (compact: boolean) =>
                       `group:${model.group}`,
                       false,
                     ),
-                    menu.separator(h.div.class(styles.menuSeparator)),
-                    h.div.class(styles.menuHeading).children('Display'),
-                    ...displays.map(display =>
-                      menu
-                        .checkboxItem({ element: h.div, value: `display:${display.value}`, checked: display.on, closeOnClick: false })
-                        .class(styles.menuEntry)
-                        .attr('data-list-option', `display:${display.value}`)
-                        .children(
-                          h.span.class(classes(styles.menuLabel, truncate)).children(display.label),
-                          check(menu, `display:${display.value}`, 'checkbox'),
-                        ),
-                    ),
-                    ...(selectable
-                      ? [
-                          menu.separator(h.div.class(styles.menuSeparator)),
-                          menu
-                            .item({ element: h.div, value: 'select' })
-                            .class(styles.menuEntry)
-                            .attr('data-list-option', 'select')
-                            .children(h.span.class(styles.menuLabel).children(model.selecting ? 'Done selecting' : 'Select threads')),
-                        ]
-                      : []),
+                    ...displays.flatMap(section => [
+                      menu.separator(h.div.class(styles.menuSeparator)),
+                      h.div.class(styles.menuHeading).children(section.heading),
+                      ...section.switches.map(display =>
+                        menu
+                          .checkboxItem({ element: h.div, value: `display:${display.value}`, checked: display.on, closeOnClick: false })
+                          .class(classes(styles.menuEntry, display.value === 'runningSubagentsOnly' && styles.menuIndent))
+                          .attr('data-list-option', `display:${display.value}`)
+                          .children(
+                            h.span.class(classes(styles.menuLabel, truncate)).children(display.label),
+                            // A switch, not a tick: an on/off setting reads as one (visual council 1).
+                            h.span
+                              .class(styles.menuSwitch)
+                              .attr('data-on', display.on ? 'true' : 'false')
+                              .attr('aria-hidden', 'true'),
+                          ),
+                      ),
+                    ]),
                   ),
               ),
             ),
         })
+        const selectable = !ListScope.onlyArchived(model.filter) && model.threads.length > 0
+        // Bulk select is a mode, not a way of showing the list: its own button, left from the selection bar's Done.
+        const select =
+          selectable && !model.selecting
+            ? Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
+                .attr('id', 'thread-select-start')
+                .attr('aria-label', 'Select threads')
+                .attr('data-tip', 'Select threads')
+                .class(classes(styles.headButton, styles.headIcon))
+                .children(h.span.class(iconMasks.listChecks).attr('aria-hidden', 'true'))
+            : null
+        return [filters, display, select]
       }
 
       /** t3code's Add project, one press from the head: the path field over the recent projects and Browse folders…. */
@@ -4709,7 +4883,7 @@ const makeThreadList = (compact: boolean) =>
                     .attr('id', 'archive-selected')
                     .class(buttonClasses.primarySm)
                     .children('Archive selected'),
-                  // The mode is entered from the filters popover (Select threads) and left here.
+                  // The mode is entered from the head's Select threads button and left here.
                   Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
                     .attr('id', 'thread-select')
                     .attr('aria-pressed', 'true')
@@ -4840,7 +5014,7 @@ const makeThreadList = (compact: boolean) =>
               .attr('id', 'thread-list-toolbar')
               .class(styles.toolbar)
               .children(
-                viewMenu(),
+                ...viewMenu(),
                 ...(headNamesProject ? [] : [addProject()]),
                 !!model.startsThreads &&
                   Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
