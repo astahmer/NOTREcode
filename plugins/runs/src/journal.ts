@@ -194,6 +194,36 @@ const RunRow = Schema.Struct({
 })
 export type RunRow = typeof RunRow.Type
 
+/** The columns a run's list summary reads: a list never decodes the pinned plugins or the output, most of a row's bytes. */
+const RunSummaryRow = Schema.Struct({
+  run_id: RunRow.fields.run_id,
+  kind: RunRow.fields.kind,
+  thread_id: RunRow.fields.thread_id,
+  input: RunRow.fields.input,
+  snapshot: RunRow.fields.snapshot,
+  created_at: RunRow.fields.created_at,
+  updated_at: RunRow.fields.updated_at,
+  parent_run_id: RunRow.fields.parent_run_id,
+  compensation: RunRow.fields.compensation,
+  compensation_error: RunRow.fields.compensation_error,
+  timeout_millis: RunRow.fields.timeout_millis,
+})
+export type RunSummaryRow = typeof RunSummaryRow.Type
+
+interface RunFilter {
+  readonly states?: ReadonlyArray<string> | undefined
+  readonly compensations?: ReadonlyArray<string> | undefined
+  readonly kind?: string | undefined
+  readonly threadId?: string | undefined
+  /** Only runs that recorded this project. */
+  readonly project?: string | undefined
+  /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
+  readonly scope?: ProjectScope | undefined
+  /** Only each thread's most recently updated run of the ones kept; runs with no thread are left out. */
+  readonly latestPerThread?: boolean | undefined
+  readonly limit: number
+}
+
 /**
  * Which runs one recovery pass may touch when the runtime belongs to `project`: its own runs, plus the runs from
  * before `runs.project` was recorded whose thread this project adopted (`inherited`). Unscoped (`undefined`), a pass
@@ -230,6 +260,7 @@ const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: 
 export type EventRow = typeof EventRow.Type
 
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow))
+const decodeRunSummaries = Schema.decodeUnknownEffect(Schema.Array(RunSummaryRow))
 const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ name: Schema.String, result: Schema.String, committed_at: Schema.Number })))
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
 const decodeEvents = Schema.decodeUnknownEffect(Schema.Array(EventRow))
@@ -296,6 +327,22 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
   const sql = yield* SqlClient.SqlClient
   const now = Clock.currentTimeMillis
 
+  const summaryColumns = sql.literal(Object.keys(RunSummaryRow.fields).join(', '))
+  const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
+    const where = sql.and([
+      ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
+      ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
+      ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
+      ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
+      ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
+      ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
+      ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
+    ])
+    return filter.latestPerThread === true
+      ? sql`SELECT ${columns} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
+          WHERE thread_rank = 1 ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+      : sql`SELECT ${columns} FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+  }
   const query =
     (operation: string) =>
     <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, JournalError, R> =>
@@ -401,38 +448,10 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         ),
       ),
 
-    listRuns: (filter: {
-      readonly states?: ReadonlyArray<string> | undefined
-      readonly compensations?: ReadonlyArray<string> | undefined
-      readonly kind?: string | undefined
-      readonly threadId?: string | undefined
-      /** Only runs that recorded this project. */
-      readonly project?: string | undefined
-      /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
-      readonly scope?: ProjectScope | undefined
-      /** Only each thread's most recently updated run of the ones kept; runs with no thread are left out. */
-      readonly latestPerThread?: boolean | undefined
-      readonly limit: number
-    }) => {
-      const where = sql.and([
-        ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
-        ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
-        ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
-        ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
-        ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
-        ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
-        ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
-      ])
-      return query('listRuns')(
-        Effect.flatMap(
-          filter.latestPerThread === true
-            ? sql`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
-                WHERE thread_rank = 1 ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
-            : sql`SELECT * FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`,
-          decodeRuns,
-        ),
-      )
-    },
+    listRuns: (filter: RunFilter) => query('listRuns')(Effect.flatMap(selectRuns(sql.literal('*'), filter), decodeRuns)),
+
+    /** `listRuns` for a list's summaries: only the columns a summary reads (`RunSummaryRow`). */
+    listRunSummaries: (filter: RunFilter) => query('listRunSummaries')(Effect.flatMap(selectRuns(summaryColumns, filter), decodeRunSummaries)),
 
     /**
      * Takes ownership of a run for one drive, leased to `owner` for `leaseMillis`. Every later drive write is fenced on

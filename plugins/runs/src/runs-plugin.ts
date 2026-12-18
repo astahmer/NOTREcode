@@ -78,7 +78,7 @@ import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './hou
 import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
-import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type SignalRow } from './journal.ts'
+import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type RunSummaryRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
@@ -144,7 +144,7 @@ const decodeTurnAgent = Schema.decodeUnknownOption(
 /** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
 const decodeRunHost = Schema.decodeUnknownOption(Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) }))
 
-const summary = (row: RunRow): RunSummary => {
+const summary = (row: RunSummaryRow): RunSummary => {
   const view = RunLifecycle.read(row.snapshot)
   const base: SummaryFields = {
     runId: row.run_id,
@@ -2678,7 +2678,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           run: input =>
             Effect.gen(function* () {
               const threadId = input.threadId === undefined ? undefined : yield* resolveThreadId(input.threadId)
-              const rows = yield* journal.listRuns({
+              const rows = yield* journal.listRunSummaries({
                 limit: input.limit ?? 100,
                 states: input.states?.flatMap(state => (state === 'parked' ? parkedStates : [state])),
                 kind: input.kind,

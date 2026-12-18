@@ -625,6 +625,12 @@ describe.concurrent('runs operations', () => {
               "a project filter leaves another project's run out",
             )
             assert.deepStrictEqual((yield* session.kernel.invoke(runsList, {})).map(run => run.runId).sort(), ['bad', 'run-1', 'run-2', 'turn'])
+            // Owner 2026-12-18: the browser's facts poll listed runs dozens of times a request, each row decoding its pinned
+            // plugins (three quarters of a row's bytes) for a summary that never shows them. A list reads only what it shows.
+            yield* Effect.flatMap(SqlClient.SqlClient, sql => sql`UPDATE runs SET pin_plugins = 'unread', output = 'unread' WHERE run_id = 'run-2'`).pipe(
+              Effect.provide(SqlitePlatform.node({ filename: db })),
+            )
+            assert.deepInclude((yield* session.kernel.invoke(runsList, { project: '/pb' }))[0], { runId: 'run-2', state: 'completed' })
             const failed = yield* session.kernel.invoke(runsList, { states: ['failed'] })
             assert.deepStrictEqual(failed.map(run => run.runId).sort(), ['bad', 'turn'])
             // Each thread's newest run only, among the runs the other filters keep; a run with no thread is in none.
