@@ -122,9 +122,7 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
       const applicable = (snapshot: Snapshot) =>
         snapshot.threads.get(thread.id)?.rules !== undefined
           ? []
-          : (snapshot.rules ?? []).filter(
-              rule => rule.project === project && rule.setAt <= thread.createdAt && snapshot.orgs.some(org => org.id === rule.org),
-            )
+          : (snapshot.rules ?? []).filter(rule => rule.project === project && rule.setAt <= thread.createdAt && snapshot.orgs.some(org => org.id === rule.org))
       // The cached read keeps a project without rules free; the decision itself is taken again inside the write, on a
       // fresh read, so a rule removed (or a Keep private pressed) a moment ago is never applied from a stale cache.
       if (applicable(yield* options.access.current).length === 0) return
