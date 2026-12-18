@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View as UiView } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, MenuTrigger } from '@effect/ui-kit'
+import { Button, Drawer, MenuTrigger } from '@effect/ui-kit'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { css } from '@notrecode/design/css'
@@ -103,6 +103,8 @@ export const WorkMessage = UiSchema.TaggedEnum({
   Collapsed: { stage: BoardStage },
   /** Open or close the phone's Filters sheet. */
   ToggledFilters: {},
+  /** The Filters sheet asked to close: a swipe, Escape or a press on the backdrop. */
+  ClosedFilters: {},
   /** Fold or unfold one of the item sheet's sections (Related, Activity). */
   ToggledSection: { section: SheetSection },
   /** Open or close one board lane's menu, or one list group's `…` menu. */
@@ -704,6 +706,10 @@ const styles = {
   filtersClosed: css.class({ display: 'contents', phone: { display: 'none' } }),
   needsToggle: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, '&[aria-pressed="true"]': { borderColor: 'accent', color: 'accent-ink' } }),
   filtersSheet: css.class({ gap: 1.5, phone: { paddingTop: 1 } }),
+  /** Only a phone opens the sheet, and a phone's top layer already dims and blurs the page behind it (the preset's rule). */
+  filtersBackdrop: css.class({ position: 'fixed', inset: 0 }),
+  /** The sheet's contents keep the sheet's own column and gap; the box carries the id the Filters buttons control. */
+  filtersContents: css.class({ display: 'contents' }),
   /** The bottom sheet's drag handle (the drawer kit's): it reads as a sheet that goes back down. */
   sheetHandle: css.class({ width: '36px', height: '4px', marginInline: 'auto', borderRadius: 'full', backgroundColor: 'border-strong', flex: 'none' }),
   filtersHead: css.class({
@@ -3568,40 +3574,58 @@ const toolbarView = WorkDef.fragment((h, model: WorkModel) => {
       // round 16); the changelog, which has no Filter field, keeps a Filters button. The filters open in a bottom sheet.
       model.view === 'changelog' ? filtersToggle(`${buttonClasses.secondarySm} ${styles.filtersButton}`, true) : [],
       model.filtersOpen
-        ? h.div
-            .attr('data-work-filters-layer', '')
-            .class(dialogClasses.layer)
-            .children(
-              h.div.attr('aria-hidden', 'true').class(dialogClasses.backdrop).on('click', WorkMessage.ToggledFilters()),
-              h.div
-                .attr('id', domId(model, 'work-filters'))
-                .attr('role', 'dialog')
-                .attr('aria-modal', 'true')
-                .attr('aria-labelledby', domId(model, 'work-filters-title'))
-                .attr('data-work-filters-sheet', 'true')
-                .class(`${dialogClasses.sheet} ${phoneTargets} ${styles.filtersSheet}`)
-                .children(
-                  h.div.attr('aria-hidden', 'true').attr('data-work-sheet-handle', '').class(styles.sheetHandle),
-                  // iOS's sheet head: Reset on the left, the title, Done on the right.
-                  h.div.class(styles.filtersHead).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-work-filters-reset', '')
-                      .attr('disabled', set === 0 && model.q === '' ? '' : undefined)
-                      .class(buttonClasses.ghostSm)
-                      .on('click', WorkMessage.Picked({ patch: clearedFilters }))
-                      .children('Reset'),
-                    h.h2.attr('id', domId(model, 'work-filters-title')).class(`${dialogClasses.title} ${styles.filtersTitle}`).children('Filters'),
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-work-filters-done', '')
-                      .class(buttonClasses.ghostSm)
-                      .on('click', WorkMessage.ToggledFilters())
-                      .children('Done'),
+        ? Drawer(h, {
+            key: 'work-filters',
+            props: { open: true, swipeDirection: 'down' },
+            onEmit: { RequestedOpen: () => undefined, RequestedClose: () => WorkMessage.ClosedFilters(), Settled: () => undefined, Snapped: () => undefined },
+            view: drawer =>
+              h.div.attr('data-work-filters-layer', '').children(
+                drawer.portal(h.dialog.attr('role', 'presentation'))?.children(
+                  drawer.backdrop(h.div.class(styles.filtersBackdrop)),
+                  drawer.viewport(h.div.class(dialogClasses.layer)).children(
+                    drawer
+                      .popup(
+                        h.div
+                          .attr('role', 'dialog')
+                          .attr('aria-modal', 'true')
+                          .attr('aria-labelledby', domId(model, 'work-filters-title'))
+                          .attr('data-work-filters-sheet', 'true')
+                          .class(`${dialogClasses.sheet} ${phoneTargets} ${styles.filtersSheet}`),
+                      )
+                      .children(
+                        h.div
+                          .attr('id', domId(model, 'work-filters'))
+                          .class(styles.filtersContents)
+                          .children(
+                            h.div.attr('aria-hidden', 'true').attr('data-work-sheet-handle', '').class(styles.sheetHandle),
+                            // iOS's sheet head: Reset on the left, the title, Done on the right.
+                            h.div.class(styles.filtersHead).children(
+                              h.button
+                                .attr('type', 'button')
+                                .attr('data-work-filters-reset', '')
+                                .attr('disabled', set === 0 && model.q === '' ? '' : undefined)
+                                .class(buttonClasses.ghostSm)
+                                .on('click', WorkMessage.Picked({ patch: clearedFilters }))
+                                .children('Reset'),
+                              h.h2.attr('id', domId(model, 'work-filters-title')).class(`${dialogClasses.title} ${styles.filtersTitle}`).children('Filters'),
+                              h.button
+                                .attr('type', 'button')
+                                .attr('data-work-filters-done', '')
+                                .class(buttonClasses.ghostSm)
+                                .on('click', WorkMessage.ToggledFilters())
+                                .children('Done'),
+                            ),
+                            // A swipe starts from the handle and the head: one from the controls would swallow a press on a select's option.
+                            h.div
+                              .attr('data-swipe-ignore', '')
+                              .class(styles.filtersBody)
+                              .children(...filters(true), ...extras),
+                          ),
+                      ),
                   ),
-                  h.div.class(styles.filtersBody).children(...filters(true), ...extras),
                 ),
-            )
+              ),
+          })
         : h.div
             .attr('id', domId(model, 'work-filters'))
             .attr('data-work-filters-sheet', 'false')
@@ -3869,6 +3893,7 @@ export const WorkNoDeps = WorkDef.make({
         collapsed: $.model.collapsed.includes(stage) ? $.model.collapsed.filter(each => each !== stage) : [...$.model.collapsed, stage],
       }),
     ToggledFilters: $ => $.evolve({ filtersOpen: !$.model.filtersOpen }),
+    ClosedFilters: $ => $.evolve({ filtersOpen: false }),
     ToggledSection: ($, { section }) =>
       $.evolve({
         foldedSections: $.model.foldedSections.includes(section)

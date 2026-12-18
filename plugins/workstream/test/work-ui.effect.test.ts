@@ -1233,6 +1233,9 @@ describe('Workstreams panel', () => {
         .toExist()
         .expect(Locator.inside(Locator.attr('data-work-filters-sheet', 'true'), Locator.attr('data-work-sheet-handle')))
         .toExist()
+        // A swipe starts from the handle, never from the controls, where it would swallow a press on a select's option.
+        .expect(Locator.inside(Locator.attr('data-swipe-ignore'), Locator.attr('data-work-needs-filter')))
+        .toExist()
         // The sheet holds filters only (council round 12): the view switch stays in the toolbar, no refresh in it.
         .expect(Locator.inside(Locator.attr('data-work-filters-sheet', 'true'), Locator.attr('data-work-view')))
         .toBeAbsent()
