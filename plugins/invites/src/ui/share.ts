@@ -11,7 +11,7 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { QrCode, qrView as kitQr } from '@notrecode/web-plugin/qr'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -570,7 +570,6 @@ const styles = {
   // Make reachable sits under General access, the same row shape as a person: what it is, then its one action.
   reach: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: '44px', paddingBlock: 0.5 }),
   reachHelp: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }),
-  error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
 }
 
@@ -729,7 +728,7 @@ const reachRow = (h: Html.H<ShareMessage>, model: Model, sharing: boolean) => {
           .attr('role', 'alert')
           .attr('data-share', 'reach-error')
           .children(
-            h.span.class(styles.error).children(model.reachError),
+            h.span.class(inlineError).children(model.reachError),
             model.reachLink !== null &&
               h.a
                 .class(buttonClasses.secondarySm)
@@ -1004,7 +1003,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
           }),
         ),
       ),
-      model.error !== '' && h.p.class(styles.error).attr('role', 'alert').children(model.error),
+      model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       model.notice !== '' && h.p.class(styles.note).attr('data-share', 'notice').attr('role', 'status').children(model.notice),
       qrView(h, model, 'link'),
     ),

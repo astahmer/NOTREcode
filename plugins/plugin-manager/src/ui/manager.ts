@@ -717,7 +717,6 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
   }),
-  warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   backIcon: css.class({ transform: 'rotate(180deg)' }),
 }
 
@@ -1160,8 +1159,8 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
             h.dd.class(term === 'Exposes' || term === 'Calls' || term === 'Integrity' ? styles.mono : '').children(value),
           ]),
         ),
-      detail.missing.map(requirement => h.p.class(styles.warning).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
-      detail.diagnostics.map(line => h.p.class(styles.warning).children(line)),
+      detail.missing.map(requirement => h.p.class(inlineError).attr('role', 'alert').children(`Needs ${requirement.id}: ${requirement.fix}`)),
+      detail.diagnostics.map(line => h.p.class(inlineError).children(line)),
       versionsView(h, model, detail),
       detail.steps.length === 0
         ? []

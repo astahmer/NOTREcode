@@ -2,7 +2,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Schema } from 'effect'
@@ -153,7 +153,6 @@ export const entryStyles = {
   }),
   name: css.class({ flex: '0 1 200px' }),
   value: css.class({ flex: '1 1 200px' }),
-  alert: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   wide: css.class({ flex: '1 1 100%' }),
   icon: css.class({ width: '16px', height: '16px', flexShrink: 0 }),
 }
@@ -230,6 +229,6 @@ export const secretFormView = <M>(
         .class(buttonClasses.primarySm)
         .children(options.saving ? 'Saving…' : 'Save'),
       h.button.attr('type', 'button').attr('data-secret-cancel', form.alias).class(buttonClasses.ghostSm).on('click', options.onCancel).children('Cancel'),
-      form.error === null ? [] : h.p.attr('role', 'alert').class(classes(entryStyles.alert, entryStyles.wide)).children(form.error),
+      form.error === null ? [] : h.p.attr('role', 'alert').class(classes(inlineError, entryStyles.wide)).children(form.error),
     )
 }

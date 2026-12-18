@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -1026,13 +1026,13 @@ export const SecretsSettingsNoDeps = SecretsDef.make({
             .value(model.query)
             .on('input', ({ value }) => SecretsMessage.Filtered({ query: value })),
         ),
-        model.error === null ? [] : h.p.attr('role', 'alert').class(entryStyles.alert).children(model.error),
+        model.error === null ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
         ...model.problems.map(problem =>
           h.p
             .key(problem.source)
             .attr('role', 'alert')
             .attr('data-secret-problem', problem.source)
-            .class(entryStyles.alert)
+            .class(inlineError)
             .children(`${problem.source} could not be read: ${problem.problem}. ${problem.hint}`),
         ),
         entries === null

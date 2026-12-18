@@ -5,7 +5,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { srOnly } from '@notrecode/web-plugin/design'
+import { inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
@@ -578,7 +578,6 @@ const styles = {
   }),
   facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   detail: css.class({
     display: 'flex',
@@ -702,7 +701,7 @@ const riskyWarning = DropsDef.fragment((h, what: string) =>
   h.p
     .attr('data-drop-warning', 'risky')
     .attr('role', 'note')
-    .class(styles.warning)
+    .class(inlineError)
     .children(`${what} this type never opens by itself: download it, check where it came from, then open it there.`),
 )
 

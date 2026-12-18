@@ -1,7 +1,7 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { classes, truncate } from '@notrecode/web-plugin/design'
+import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -108,7 +108,6 @@ const styles = {
   label: css.class({ flex: 1, minWidth: 0 }),
   detail: css.class({ flex: 'none', maxWidth: '45%', color: 'fg-subtle', fontSize: 'xs' }),
   note: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'sm' }),
-  error: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
 }
 
 const PickerDef = Html.component({ name: 'QueueThreadPicker', props: PickerProps, model: PickerModel, message: PickerMessage, events: QueueThreadPickerEvents })
@@ -201,7 +200,7 @@ export const QueueThreadPicker = PickerDef.make({
                 ),
                 ranked.length === 0 &&
                   h.p
-                    .class(model.error === '' ? styles.note : styles.error)
+                    .class(model.error === '' ? styles.note : inlineError)
                     .attr('role', model.error === '' ? undefined : 'alert')
                     .children(model.error !== '' ? model.error : !model.loaded ? 'Reading threads…' : 'No other thread to move it to.'),
               ),

@@ -4,7 +4,7 @@ import { css } from '@notrecode/design/css'
 import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import {
@@ -299,7 +299,7 @@ const pickerList = SecretPickerDef.fragment((h, model: SecretPickerModel, params
               onCancel: SecretPickerMessage.FormClosed(),
             }),
           ),
-      form === null && model.error !== null ? h.p.attr('role', 'alert').class(classes(entryStyles.alert, styles.panelAlert)).children(model.error) : [],
+      form === null && model.error !== null ? h.p.attr('role', 'alert').class(classes(inlineError, styles.panelAlert)).children(model.error) : [],
     )
 })
 
@@ -385,7 +385,7 @@ export const SecretPickerNoDeps = SecretPickerDef.make({
             secretIcon(h, 'chevronDown'),
           ),
         model.open ? pickerList(h, model, params) : [],
-        !model.open && model.error !== null ? h.p.attr('role', 'alert').class(entryStyles.alert).children(model.error) : [],
+        !model.open && model.error !== null ? h.p.attr('role', 'alert').class(inlineError).children(model.error) : [],
       )
   },
 })
