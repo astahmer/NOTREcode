@@ -730,6 +730,20 @@ const makePresence = (options: {
     )
 
   /**
+   * Whether a thread may stand on the caller's rows: only one `threads.get` answers for the caller. Stricter than
+   * `readable`, which keeps a thread this installation does not hold (a peer's, a purged one) open because its caller
+   * named it; the overview names threads itself, so such a lease would tell anyone, a guest too, of a thread and who is
+   * on it (D1). No threads plugin keeps presence open, as everywhere else: there is no thread list to fill either.
+   */
+  const onRows = (thread: string) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.invokeEncoded('threads.get', { thread }).pipe(
+        Effect.as(true),
+        Effect.catch(error => Effect.succeed(error._tag === 'ResolutionError' && error.kind === 'UnknownOperation')),
+      ),
+    )
+
+  /**
    * Who else is on each thread, for the thread list's rows (M11): the fresh leases of every thread the caller can read,
    * one face per participant, the most recently seen first. Hiding where one is hides one from every row (the thread is
    * the place); the caller is left out, as the header leaves it out. Agents that heartbeat are named by their agent (D47).
@@ -746,7 +760,7 @@ const makePresence = (options: {
       byThread.set(row.thread, people)
     }
     const candidates = [...byThread.entries()].slice(0, overviewThreads)
-    const allowed = yield* Effect.forEach(candidates, ([thread]) => readable(thread), { concurrency: 8 })
+    const allowed = yield* Effect.forEach(candidates, ([thread]) => onRows(thread), { concurrency: 8 })
     const shown = candidates
       .filter((_, index) => allowed[index] === true)
       .map(([thread, people]) => ({ thread, watching: people.size, rows: [...people.values()].slice(0, rowFaces) }))

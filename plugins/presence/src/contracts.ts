@@ -280,7 +280,7 @@ export const presenceOverview = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Follow who else is on each thread, for the thread list: every thread with a fresh lease the caller can read, most recently seen first, each with up to three faces and the count. Never the caller, never a thread the caller cannot read (it is not named), and never a participant that hides where it is (`presence.setVisibility`): on a row, the thread is where one is. A new overview follows each join, leave, move or visibility change. Read-only.',
+    'Follow who else is on each thread, for the thread list: every thread with a fresh lease the caller can read, most recently seen first, each with up to three faces and the count. Never the caller, never a thread the caller cannot read or this installation does not hold (it is not named), and never a participant that hides where it is (`presence.setVisibility`): on a row, the thread is where one is. A new overview follows each join, leave, move or visibility change. Read-only.',
   input: Schema.Struct({}),
   output: PresenceOverview,
   error: PresenceError,

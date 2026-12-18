@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
-import { membersAdd, orgsCreate, threadsUnshare } from '@notrecode/members/contracts'
+import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
 import { makeParticipantsPlugin } from '@notrecode/participants'
 import { makePresencePlugin, presenceOverview, presenceSetVisibility, presenceWatch } from '@notrecode/presence'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
@@ -84,6 +84,27 @@ describe('presence.overview: who is on each thread row (M11)', () => {
         ]),
       )
     }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('names no thread this installation does not hold, even to a guest invited to one thread', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), makePresencePlugin()])
+      const guest = as('guest:inv_a:1')
+      const invited = yield* kernel.invoke(threadsCreate, { title: 'Invited' }).pipe(withInvocation(root))
+      yield* kernel.invoke(threadsShare, { thread: invited.id, with: 'guest:inv_a:*', rights: ['read'] }).pipe(withInvocation(root))
+      yield* kernel.invoke(presenceWatch, { thread: invited.id }).pipe(withInvocation(root))
+      // A lease on an id `threads.get` does not know (a peer's thread, a purged one): its guard lets the call through to a
+      // not-found, which `presence.list` reads as open. The overview enumerates, so it must not: no row stands for it.
+      yield* kernel.invoke(presenceWatch, { thread: 'not-held-here' }).pipe(withInvocation(alice))
+
+      const overview = Option.getOrThrow(yield* Stream.runHead(kernel.stream(presenceOverview, {}).pipe(Stream.provideService(CurrentInvocation, guest))))
+      assert.deepStrictEqual(
+        overview.threads.map(row => [row.thread, row.watchers.map(watcher => watcher.participant), row.watching]),
+        [[invited.id, ['root'], 1]],
+        'the guest reads her invited thread’s row and learns of no other thread or who is on it',
+      )
+    }).pipe(Effect.provide(database)),
   )
 
   it.effect('caps each row at three faces and counts the rest', () =>
