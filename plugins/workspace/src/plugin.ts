@@ -31,6 +31,7 @@ import {
   pullRequestPanel,
   revisionChip,
   revisionCodeChip,
+  revisionCommitChip,
   threadPrChip,
   turnLand,
   vcsHistoryPanel,
@@ -53,6 +54,7 @@ const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly
       turnLand,
       revisionChip,
       revisionCodeChip,
+      revisionCommitChip,
       landCommand,
       changesCard,
       threadPrChip,
@@ -60,7 +62,9 @@ const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly
     ]
   return [
     ...input.entries,
-    ...[workspaceChip, turnLand, revisionChip, revisionCodeChip, threadPrChip, missingWorkspaceNotice].filter(item => item.slot === input.slot),
+    ...[workspaceChip, turnLand, revisionChip, revisionCodeChip, revisionCommitChip, threadPrChip, missingWorkspaceNotice].filter(
+      item => item.slot === input.slot,
+    ),
   ]
 }
 import { vcsHistoryContributions } from './vcs-history.ts'

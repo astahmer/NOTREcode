@@ -7,7 +7,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import RevisionChipIsland, { LoadGraph, Message, ReadParams, Resolve, RevisionChipNoDeps } from '../src/ui/revision-chip.ts'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
-import { revisionChip, revisionCodeChip } from '../src/ui-metadata.ts'
+import { revisionChip, revisionCodeChip, revisionCommitChip } from '../src/ui-metadata.ts'
 import type { VcsRevision } from '../src/vcs-contracts.ts'
 import { layoutGraph } from '../src/vcs-graph.ts'
 
@@ -75,7 +75,7 @@ const drawn = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(RevisionChipNoDeps, {})
 
-    s.resolve(ReadParams, Message.Params({ ref: 'mtkz', thread: 't1', bare: false }))
+    s.resolve(ReadParams, Message.Params({ ref: 'mtkz', thread: 't1', scheme: 'jj' }))
     s.expectExact(Resolve.make({ ref: 'mtkz', thread: 't1' }))
     return s
   })
@@ -137,7 +137,7 @@ describe('the revision chip', () => {
   it.effect('a bare code span stays code while it reads and when no revision answers it, and is the chip once one does', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RevisionChipNoDeps, {})
-      s.resolve(ReadParams, Message.Params({ ref: 'a8c03454', thread: 't1', bare: true }))
+      s.resolve(ReadParams, Message.Params({ ref: 'a8c03454', thread: 't1', scheme: 'code' }))
       s.expectExact(Resolve.make({ ref: 'a8c03454', thread: 't1' }))
       s.expect(Locator.tag('code')).toHaveText('a8c03454')
       s.resolve(Resolve, Message.Missing())
@@ -145,10 +145,26 @@ describe('the revision chip', () => {
       s.expect(chip).toHaveAttribute('data-revision-chip', 'missing')
       s.expect(Locator.text('jj:a8c03454')).toBeAbsent()
       const known = yield* HtmlScene.make(RevisionChipNoDeps, {})
-      known.resolve(ReadParams, Message.Params({ ref: '66db976e', thread: 't1', bare: true }))
+      known.resolve(ReadParams, Message.Params({ ref: '66db976e', thread: 't1', scheme: 'code' }))
       known.expectExact(Resolve.make({ ref: '66db976e', thread: 't1' }))
       known.resolve(Resolve, Message.Resolved({ found }))
       known.expect(chip).toHaveText(found.title)
+    }),
+  )
+
+  // Owner, 2026-12-18: an agent names a commit as `commit:8e4eb474`; the same chip draws it, and one no revision answers
+  // keeps the `commit:` it was written with.
+  it.effect('draws `commit:<hex>` and keeps that prefix when no revision answers it', () =>
+    Effect.gen(function* () {
+      assert.strictEqual(revisionCommitChip.slot, 'markdown.inline:commit')
+      const draws = (value: string) => slotWhenHolds({ when: revisionCommitChip.when, params: { value } })
+      for (const value of ['8e4eb474', '66db976e3f00']) assert.isTrue(draws(value), value)
+      for (const value of ['8e4eb4', 'kxqpmzvw', '8E4EB474']) assert.isFalse(draws(value), value)
+      const s = yield* HtmlScene.make(RevisionChipNoDeps, {})
+      s.resolve(ReadParams, Message.Params({ ref: '8e4eb474', thread: 't1', scheme: 'commit' }))
+      s.expectExact(Resolve.make({ ref: '8e4eb474', thread: 't1' }))
+      s.resolve(Resolve, Message.Missing())
+      s.expect(chip).toHaveText('commit:8e4eb474')
     }),
   )
 })

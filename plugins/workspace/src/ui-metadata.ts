@@ -139,6 +139,17 @@ export const revisionCodeChip = {
 } satisfies UiContribution
 
 /**
+ * The same chip for `commit:8e4eb474` (owner 2026-12-18): a commit id the agent names with its kind, so a hex word in
+ * prose never asks. `vcs.show` takes a commit id as it takes a change id.
+ */
+export const revisionCommitChip = {
+  ...revisionChip,
+  slot: 'markdown.inline:commit',
+  id: 'workspace.revision-commit',
+  when: [{ param: 'value', matches: '^[0-9a-f]{7,64}$' }],
+} satisfies UiContribution
+
+/**
  * Workspaces, the landing board: every project's thread workspaces, what each needs to land and the project's Land all
  * ready (DSH's Workspaces page). Two panels keep their own filter and folded projects, so it opens more than once.
  */
