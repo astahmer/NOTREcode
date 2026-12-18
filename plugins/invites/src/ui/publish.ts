@@ -82,7 +82,8 @@ export const PublishMessage = UiSchema.TaggedEnum({
   /** The summary field lost focus: the preview reads the edited text through the server's redaction. */
   CommittedSummary: {},
   ClickedPublish: {},
-  Published: { url: Schema.String, copied: Schema.Boolean },
+  /** The link made, whether the clipboard took it, and this thread's pages read again with it. */
+  Published: { url: Schema.String, copied: Schema.Boolean, links: Schema.Array(ShareLinkSchema), now: Schema.Number },
   ClickedCopy: {},
   Copied: { copied: Schema.Boolean },
   ToggledQr: {},
@@ -218,10 +219,17 @@ export class PublishPage extends Command.Service<PublishPage>()('invites/Publish
             ...(expiry === 'never' ? { neverExpires: true } : { expiresInHours: Number(expiry) * 24 }),
           })
           .pipe(
-            Effect.flatMap(created => {
-              const url = PageAddress.of(created.path)
-              return Effect.map(copyText(url), copied => PublishMessage.Published({ url, copied }))
-            }),
+            Effect.flatMap(created =>
+              Effect.gen(function* () {
+                const url = PageAddress.of(created.path)
+                const copied = yield* copyText(url)
+                // The list read again: views and expiry as the server keeps them. Unread, the new page shows on its own.
+                const links = yield* client.invoke(shareLinksList, { thread: selection.thread }).pipe(Effect.orElseSucceed(() => [created.share]))
+                const now = yield* Clock.currentTimeMillis
+
+                return PublishMessage.Published({ url, copied, links, now })
+              }),
+            ),
             Effect.catch(error => Effect.succeed(PublishMessage.Failed({ message: `${describeError(error)}. Try again.` }))),
           )
     }),
@@ -325,6 +333,8 @@ const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   row: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
+  // From and To, one under the other at the sheet's width: a message's first words fit, and neither spills past the sheet.
+  range: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, minWidth: 0, '& > *': { minWidth: 0 } }),
   // The preview: a short scrolling list of what the page would serve, each message with its Hide.
   preview: css.class({
     margin: 0,
@@ -391,6 +401,8 @@ const styles = {
     phone: { '& > button': { flex: '1 1 auto', justifyContent: 'center' } },
   }),
   warning: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  // A finger's target on a phone or a touch screen: the small buttons grow to 44 px there, as Share's own.
+  target: css.class({ phone: { minHeight: '44px', minWidth: '44px' }, touch: { minHeight: '44px', minWidth: '44px' } }),
   pages: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
   page: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '44px', paddingBlock: 0.25 }),
   pageFacts: css.class({ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }),
@@ -519,7 +531,7 @@ const previewList = (h: Html.H<PublishMessage>, model: Model, preview: SharePrev
                 ),
               h.button
                 .attr('type', 'button')
-                .class(buttonClasses.ghostSm)
+                .class(classes(buttonClasses.ghostSm, styles.target))
                 .attr('data-publish', 'hide')
                 .attr('aria-pressed', isHidden ? 'true' : 'false')
                 .attr('aria-label', isHidden ? `Show message ${entry.seq} on the page` : `Hide message ${entry.seq} from the page`)
@@ -566,7 +578,7 @@ const pagesList = (h: Html.H<PublishMessage>, model: Model) =>
                     ),
                   h.button
                     .attr('type', 'button')
-                    .class(buttonClasses.ghostSm)
+                    .class(classes(buttonClasses.ghostSm, styles.target))
                     .attr('data-publish', 'revoke')
                     .disabled(model.busy)
                     .on('click', PublishMessage.ClickedRevoke({ id: link.id }))
@@ -591,7 +603,7 @@ const readyView = (h: Html.H<PublishMessage>, model: Model, preview: SharePrevie
     }),
     model.mode === 'range' &&
       h.div
-        .class(styles.row)
+        .class(styles.range)
         .attr('data-publish', 'range')
         .children(
           SelectField(h, {
@@ -610,7 +622,7 @@ const readyView = (h: Html.H<PublishMessage>, model: Model, preview: SharePrevie
         h.div.class(styles.row).children(
           h.button
             .attr('type', 'button')
-            .class(buttonClasses.secondarySm)
+            .class(classes(buttonClasses.secondarySm, styles.target))
             .attr('data-publish', 'generate')
             .disabled(model.generating)
             .on('click', PublishMessage.ClickedGenerate())
@@ -644,14 +656,14 @@ const readyView = (h: Html.H<PublishMessage>, model: Model, preview: SharePrevie
     h.div.class(styles.actions).children(
       h.button
         .attr('type', 'button')
-        .class(buttonClasses.primarySm)
+        .class(classes(buttonClasses.primarySm, styles.target))
         .attr('data-publish', 'publish')
         .disabled(model.busy || scope === null)
         .on('click', PublishMessage.ClickedPublish())
         .children(h.span.class(iconMasks.link).attr('aria-hidden', 'true'), 'Publish & copy'),
       h.button
         .attr('type', 'button')
-        .class(buttonClasses.secondarySm)
+        .class(classes(buttonClasses.secondarySm, styles.target))
         .attr('data-publish', 'download')
         .disabled(model.busy || scope === null)
         .on('click', PublishMessage.ClickedDownload())
@@ -666,13 +678,13 @@ const readyView = (h: Html.H<PublishMessage>, model: Model, preview: SharePrevie
           h.input.class(styles.link).attr('type', 'text').attr('readonly', '').attr('aria-label', 'Public page link').value(model.published),
           h.button
             .attr('type', 'button')
-            .class(buttonClasses.secondarySm)
+            .class(classes(buttonClasses.secondarySm, styles.target))
             .attr('data-publish', 'copy')
             .on('click', PublishMessage.ClickedCopy())
             .children(model.copied ? 'Copied' : 'Copy'),
           h.button
             .attr('type', 'button')
-            .class(buttonClasses.iconSm)
+            .class(classes(buttonClasses.iconSm, styles.target))
             .attr('data-publish', 'qr')
             .attr('aria-label', 'QR code of the page')
             .attr('aria-pressed', model.qrOpen ? 'true' : 'false')
@@ -766,13 +778,16 @@ export const publishComponent = Def.make({
         PublishPage.make({ ...selectionOf($.props.threadId, $.model, scope), expiry: $.model.expiry }),
       )
     },
-    Published: ($, { url, copied }) =>
+    // The range, the summary and the hidden messages stay as picked: publishing again or downloading takes the same page.
+    Published: ($, { url, copied, links, now }) =>
       $.evolve({
         busy: false,
         published: url,
         copied,
+        links: [...links],
+        now,
         notice: copied ? 'Published and copied.' : 'Published. This browser refused the clipboard: copy the link below.',
-      }).run(LoadPublish.make({ thread: $.props.threadId, from: null })),
+      }),
     ClickedCopy: $ => ($.model.published === null ? $ : $.run(CopyPublished.make({ url: $.model.published }))),
     Copied: ($, { copied }) => (copied ? $.evolve({ copied: true }) : $.evolve({ error: 'This browser refused the clipboard: select the link and copy it.' })),
     ToggledQr: $ => {

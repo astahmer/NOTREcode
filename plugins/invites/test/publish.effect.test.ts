@@ -172,11 +172,14 @@ describe('Publish', () => {
       s.click(at('publish'))
       s.expectHas(PublishPage.make({ thread: 't1', scope: { kind: 'range', fromSeq: 2, toSeq: 4 }, hidden: [], expiry: '30' }))
       const url = 'https://box-a.tail0000.ts.net/share/tok'
-      s.resolve(PublishPage, PublishMessage.Published({ url, copied: false }))
-      // The list is read again, so the new page shows with its views and Revoke.
-      s.expectHas(LoadPublish.make({ thread: 't1', from: null }))
-      s.resolve(LoadPublish, PublishMessage.Loaded({ ...fromSecond, links: [page('sl_2', { expiresAt: now + 30 * 24 * 3_600_000 }), page('sl_1')] }))
+      // The list comes back with the link, so the new page shows with its views and Revoke; the range stays as picked.
+      s.resolve(
+        PublishPage,
+        PublishMessage.Published({ url, copied: false, links: [page('sl_2', { expiresAt: now + 30 * 24 * 3_600_000 }), page('sl_1')], now }),
+      )
       s.expect(at('notice')).toHaveText(/refused the clipboard/)
+      s.expect(at('range')).toExist()
+      assert.strictEqual(selectProps(s.view, 'publish-from').value, '2')
       assert.strictEqual(s.get(Locator.inside(at('published'), Locator.attr('aria-label', 'Public page link'))).props?.['value'], url)
       s.expect(Locator.attr('data-publish-page', 'sl_2')).toHaveText(/ends in 30 d/)
 
@@ -233,10 +236,11 @@ describe('Publish', () => {
       s.type(at('summary'), 'Staging is live.')
       s.click(at('publish'))
       s.expectHas(PublishPage.make({ thread: 't1', scope: { kind: 'summary', text: 'Staging is live.' }, hidden: [], expiry: '7' }))
-      s.resolve(PublishPage, PublishMessage.Published({ url: 'https://studio.example.com/share/tok', copied: true }))
-      s.expectHas(LoadPublish.make({ thread: 't1', from: null }))
-      s.resolve(LoadPublish, whole)
+      s.resolve(PublishPage, PublishMessage.Published({ url: 'https://studio.example.com/share/tok', copied: true, links: [page('sl_2')], now }))
       s.expect(at('notice')).toHaveText('Published and copied.')
+      // Still the summary, as edited: publishing again or downloading takes the same text.
+      assert.strictEqual(s.get(at('summary')).props?.['value'], 'Staging is live.')
+      s.expect(Locator.attr('data-publish-page', 'sl_2')).toExist()
     }),
   )
 
