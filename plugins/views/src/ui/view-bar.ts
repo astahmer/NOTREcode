@@ -1,4 +1,4 @@
-import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { MenuTrigger } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
@@ -7,6 +7,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Menu } from '@notrecode/web-plugin/menu'
+import { pageScope } from '@notrecode/web-plugin/scoped-project'
 import { Effect, Schema, Stream } from 'effect'
 import { type View, viewsWatch, Workspace } from '../contracts.ts'
 import { Workspaces } from '../workspace.ts'
@@ -27,6 +28,10 @@ import { Workspaces } from '../workspace.ts'
  * On a phone (VP11, the M1 mockup) the bar keeps only its stripe, 6 px of the active view's colour over the thread, and
  * the views are buttons at the top of the app menu: the shell draws this same item in its drawer with
  * `placement: 'drawer'`. That copy switches as the bar does and leaves following a switch made elsewhere to the bar.
+ *
+ * The bar also names the active view's projects on the page (`data-view-projects`, VP1, VP8), which the project-scope
+ * plugin's bubbles read without importing this plugin; views off, the watch unavailable or a view naming no project
+ * removes it (the shell removes it too while no view bar is drawn). The drawer's copy leaves it to the bar.
  */
 
 /** Where the item sits: the bar over the work area, or the phone drawer's views (its region's `placement` input). */
@@ -84,6 +89,25 @@ const deviceInput = (): typeof viewsWatch.input.Type => {
     return {}
   }
 }
+
+/** Names the active view's projects on the page (`null` or none removes the name): the bubbles show only those. */
+export const WriteViewProjects = Command.make(
+  'views/WriteViewProjects',
+  { args: { projects: Schema.NullOr(Schema.Array(Schema.String)) }, mode: 'switch' },
+  ({ projects }) => Effect.sync(() => pageScope.setViewProjects(projects ?? undefined)).pipe(Effect.as(Component.noop)),
+)
+
+/** The projects the view this page shows names, `null` with views off, before the watch answers or for a view with none. */
+const viewProjectsOf = (model: Pick<ViewBarModel, 'workspace' | 'enabled' | 'shown'>) => {
+  const workspace = model.workspace
+  const projects = workspace === null || !model.enabled ? [] : (workspace.list.find(view => view.id === model.shown) ?? Workspaces.active(workspace)).projects
+  return projects.length === 0 ? null : projects
+}
+
+type Step = Component.Step<ViewBarModel, ViewBarMessage, IslandEvents, any, any>
+
+/** The bar (never the drawer's copy) names the shown view's projects on the page. */
+const publish = (step: Step): Step => (step.model.placement === 'bar' ? step.run(WriteViewProjects.make({ projects: viewProjectsOf(step.model) })) : step)
 
 const run = (command: string, input: Readonly<Record<string, Schema.Json>>) => IslandEvents.RunCommand({ command, input })
 
@@ -225,18 +249,20 @@ export const ViewBarNoDeps = ViewBarDef.make({
   init: $ =>
     $.set({ placement: null, workspace: null, enabled: false, shown: '', revision: null, awaiting: false, menuFor: '', menuOpen: false, renaming: null }),
   update: {
-    Configured: ($, { placement }) => $.evolve({ placement }),
+    Configured: ($, { placement }) => publish($.evolve({ placement })),
     Watched: ($, { workspace, revision, shown }) => {
       const moved = $.model.revision !== null && $.model.revision !== revision
       const own = moved && $.model.awaiting
       const next = $.evolve({ workspace, enabled: shown, shown: workspace.active, revision, awaiting: $.model.awaiting && !moved })
       // Another channel replaced the layout this device reads (a switch, a preset, views off here): the page shows the
       // layout the server now answers. The bar asks for it; the drawer's copy leaves it to the bar, so the page reloads once.
-      return $.model.placement === 'bar' && moved && !own ? next.emit(reload()) : next
+      return publish($.model.placement === 'bar' && moved && !own ? next.emit(reload()) : next)
     },
-    Unavailable: $ => $.evolve({ workspace: null, enabled: false, ...closed, renaming: null }),
+    Unavailable: $ => publish($.evolve({ workspace: null, enabled: false, ...closed, renaming: null })),
     Pressed: ($, { id }) =>
-      id === $.model.shown ? $.evolve({}) : $.evolve({ shown: id, awaiting: true, ...closed }).emit(reload({ operation: 'views.switch', input: { id } })),
+      id === $.model.shown
+        ? $.evolve({})
+        : publish($.evolve({ shown: id, awaiting: true, ...closed }).emit(reload({ operation: 'views.switch', input: { id } }))),
     Added: $ => {
       const count = $.model.workspace?.list.length ?? 0
       return $.evolve({ ...closed, awaiting: true }).emit(reload({ operation: 'views.create', input: { name: `View ${count + 1}`, activate: true } }))

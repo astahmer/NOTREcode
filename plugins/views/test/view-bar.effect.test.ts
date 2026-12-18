@@ -1,3 +1,4 @@
+import { Component } from '@effect/ui'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -13,7 +14,7 @@ import { css } from '@notrecode/design/css'
 import { Effect, Layer } from 'effect'
 import type { View, Workspace } from '../src/contracts.ts'
 import { viewsPlugin } from '../src/plugin.ts'
-import { SelectName, ViewBarMessage, ViewBarNoDeps } from '../src/ui/view-bar.ts'
+import { SelectName, ViewBarMessage, ViewBarNoDeps, WriteViewProjects } from '../src/ui/view-bar.ts'
 
 /**
  * The view bar (VP8, B4): one tab per view, the active one filled with its colour over a stripe of it, the others a
@@ -47,6 +48,10 @@ const mounted = (placement: 'bar' | 'drawer' = 'bar') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ViewBarNoDeps, {})
     s.subscription('placement', ViewBarMessage.Configured({ placement }))
+    // The bar names the shown view's projects on the page at each step (`WriteViewProjects`, a `switch` Command the tests
+    // below check by name); the write left last settles when the test ends. Added after the scene, so it runs before its
+    // end check.
+    yield* Effect.addFinalizer(() => Effect.sync(() => (s.pending.length > 0 ? s.resolve(WriteViewProjects, Component.noop) : s)))
 
     return s
   })
@@ -213,6 +218,7 @@ describe('the view bar', () => {
       s.expect(bar).toBeAbsent()
       s.subscription('placement', ViewBarMessage.Configured({ placement: 'bar' }))
       s.expect(bar).toExist()
+      s.expectHas(WriteViewProjects.make({ projects: null })).resolve(WriteViewProjects, Component.noop)
     }),
   )
 })
@@ -249,6 +255,52 @@ describe('the views in the phone’s drawer (VP11)', () => {
       const s = yield* mounted('drawer')
       s.subscription('views', watched(off))
       s.expect(Locator.attr('data-view-drawer')).toBeAbsent()
+    }),
+  )
+})
+
+// VP1, VP8: the bubbles show the active view's projects without importing this plugin: the bar names them on the page
+// (`data-view-projects`, `pageScope.viewProjects`), and removes the name with views off or a view naming no project.
+describe('the active view’s projects on the page', () => {
+  const client = { ...view('client', 'Client', '#10b981'), projects: ['/home/me/api-backend', '/home/me/mobile-app'] }
+  const withClient = (active: string): Workspace => ({ enabled: true, active, list: [main, client], parked: [] })
+
+  it.effect('the bar names the active view’s projects in its order, and none for a view without projects', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(withClient('client'), 1))
+      s.expectHas(WriteViewProjects.make({ projects: ['/home/me/api-backend', '/home/me/mobile-app'] }))
+      s.subscription('views', watched(withClient('main'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
+      s.expectHas(WriteViewProjects.make({ projects: null }))
+    }),
+  )
+
+  it.effect('a press names the pressed view’s projects at once', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched(withClient('main'), 1))
+      s.click(tab('client')).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: { operation: 'views.switch', input: { id: 'client' } } }))
+      s.expectHas(WriteViewProjects.make({ projects: ['/home/me/api-backend', '/home/me/mobile-app'] }))
+    }),
+  )
+
+  it.effect('views off, or the watch unavailable, removes the name', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted()
+      s.subscription('views', watched({ ...withClient('client'), enabled: false }, 1))
+      s.expectHas(WriteViewProjects.make({ projects: null }))
+      s.subscription('views', watched(withClient('client'), 2)).emitted(IslandEvents.RunCommand({ command: 'layout.reload', input: {} }))
+      s.expectHas(WriteViewProjects.make({ projects: ['/home/me/api-backend', '/home/me/mobile-app'] }))
+      s.subscription('views', ViewBarMessage.Unavailable())
+      s.expectHas(WriteViewProjects.make({ projects: null }))
+    }),
+  )
+
+  it.effect('the drawer’s copy leaves the page to the bar', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted('drawer')
+      s.subscription('views', watched(withClient('client'), 1))
+      s.expectNone()
     }),
   )
 })

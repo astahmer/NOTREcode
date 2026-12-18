@@ -623,6 +623,9 @@ const styles = {
     '&[data-target="true"]': { backgroundColor: 'accent-subtle' },
   }),
   railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // Under a rail head (the host's projects): the free room, so the views, launchers and + sit just above the foot
+  // (owner, 2026-12-18). It shrinks to nothing when the rail is full; a rail without a head has none.
+  railSpacer: css.class({ flex: '1 1 0px', minHeight: 0 }),
   railItem: css.class({
     position: 'relative',
     display: 'flex',
@@ -1163,8 +1166,8 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly railTop?: (side: 'left' | 'right', lifted: ReadonlyArray<string>) => LayoutChild<M, RV> | null
   /**
    * Drawn at the very top of the rail, above its views and launchers (Discord's server column under its Home): the host's
-   * own list, such as its projects; the views, the launchers and the + follow it. `null` draws nothing, and the rail is
-   * the one it is without a head.
+   * own list, such as its projects. The free room follows it, so the views, the launchers and the + sit at the bottom,
+   * just above the foot. `null` draws nothing, and the rail is the one it is without a head.
    */
   readonly railHead?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
   /**
@@ -2623,6 +2626,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const dock = Layouts.docksOf(model.layout)[side]
       const group = dock.group === null ? undefined : model.layout.groups[dock.group]
       const foot = inputs.railFoot?.(side) ?? null
+      const head = inputs.railHead?.(side) ?? null
       const target = dragTarget()
       const footTarget = target?._tag === 'Dock' && target.section === 'foot' && target.side === side
       // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
@@ -2657,7 +2661,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ),
         )
         .children(
-          inputs.railHead?.(side) ?? null,
+          head,
+          head !== null && h.div.class(styles.railSpacer).attr('data-wb-rail-spacer', side).attr('aria-hidden', 'true'),
           ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
           h.div
             .attr('role', 'tablist')

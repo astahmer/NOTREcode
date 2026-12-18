@@ -11,6 +11,7 @@ import {
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
   shownPanelKindsAttribute,
+  viewProjectsAttribute,
 } from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -27,7 +28,7 @@ import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
-import { Regions } from './regions.ts'
+import { Regions, ShellRegions } from './regions.ts'
 import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
@@ -473,6 +474,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       document.documentElement.removeAttribute(layoutProjectScopeAttribute)
       document.documentElement.removeAttribute(scopedProjectAttribute)
     }
+    // The active view's projects (VP1, VP8) are named by the view bar's plugin; with no view bar drawn (its plugin off, its
+    // item hidden) no view names any, so the bubbles show every project again.
+    if (!Regions.fills(options.registry, model, ShellRegions.viewBar)) document.documentElement.removeAttribute(viewProjectsAttribute)
     const draft =
       ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined
     document.documentElement.setAttribute(focusedDraftProjectAttribute, ShellLayout.projectOf(draft))

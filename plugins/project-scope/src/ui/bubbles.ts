@@ -11,7 +11,9 @@ import { KnownProject, ScopeParts } from './parts.ts'
 
 /**
  * The project bubbles (views-and-projects V2, V3), drawn at the rail's top, above its launchers (`shell.rail-projects`, Discord's
- * server column): All, then one bubble per known project (`projects.list`), the lit one with Discord's pill. In the
+ * server column): All, then one bubble per known project (`projects.list`), the lit one with Discord's pill. While the
+ * page names the active view's projects (`data-view-projects`, the views plugin's bar writes it, VP1, VP8), only those
+ * show, in the view's order; absent (views off, the view names none, that plugin off), every project shows. In the
  * phone's drawer (`compact: 'false'`) the same bubbles are one row that scrolls sideways (VP11). The project's apps are
  * their own island beside the rail (`apps.ts`, VP8's second column).
  *
@@ -33,6 +35,8 @@ export const ProjectBubblesMessage = UiSchema.TaggedEnum({
   /** Where the island sits: the rail (`compact`) or the phone's drawer. */
   Configured: { compact: Schema.Boolean },
   LoadedProjects: { projects: Schema.Array(KnownProject) },
+  /** The active view's projects as the page names them (`null`: none named, every project shows). */
+  ViewProjects: { projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** `projects.list` failed: the column keeps All, and its tip says why. */
   ProjectsFailed: { message: Schema.String },
   /** The layout shown turned project scope on or off. */
@@ -104,6 +108,8 @@ const ProjectBubblesModel = Schema.Struct({
   /** Where it sits: `null` until its region's input is read, and nothing is drawn. */
   compact: Schema.NullOr(Schema.Boolean),
   projects: Schema.Array(KnownProject),
+  /** The active view's project paths in its order; `null` while the page names none (every project shows). */
+  viewProjects: Schema.NullOr(Schema.Array(Schema.String)),
   problem: Schema.String,
   /** The layout shown turns project scope on: only then does the island write the scoped project and draw. */
   layoutOn: Schema.Boolean,
@@ -125,8 +131,19 @@ const written = (model: Pick<ProjectBubblesModel, 'layoutOn' | 'scoped' | 'tab'>
 /** The active tab's project's bubble keeps a ring while a bubble press made the side views show another one (VP10). */
 const ringed = (model: ProjectBubblesModel): string | null => (model.tab !== null && model.tab !== model.scoped ? model.tab : null)
 
+/** The bubbles drawn: the active view's projects in its order (a path `projects.list` does not know is left out), else all. */
+const shownProjects = (model: Pick<ProjectBubblesModel, 'projects' | 'viewProjects'>) => {
+  if (model.viewProjects === null) return model.projects
+  const byPath = new Map(model.projects.map(project => [project.path, project]))
+  return model.viewProjects.flatMap(path => {
+    const project = byPath.get(path)
+    return project === undefined ? [] : [project]
+  })
+}
+
 const styles = {
-  column: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, width: '100%' }),
+  // 8 px between the rail's bubbles (owner, 2026-12-18): 30 px plates read as separate tiles, as Discord's column.
+  column: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, width: '100%' }),
   // The phone drawer's row (M1): the bubbles side by side, scrolling sideways past the drawer's width.
   row: css.class({
     display: 'flex',
@@ -205,6 +222,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
     const model: ProjectBubblesModel = {
       compact: null,
       projects: [],
+      viewProjects: pageScope.viewProjects() ?? null,
       problem: '',
       layoutOn,
       // The focused new-thread tab's folder names it; else a remount (a hot reload, the phone's menu) keeps the project
@@ -220,6 +238,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     LoadedProjects: ($, { projects }) => $.evolve({ projects, problem: '' }),
+    ViewProjects: ($, { projects }) => $.evolve({ viewProjects: projects }),
     ProjectsFailed: ($, { message }) => $.evolve({ problem: message }),
     LayoutScope: ($, { on }) => {
       const next = $.evolve({ layoutOn: on })
@@ -253,6 +272,10 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       Stream.fromEffect(IslandParams.use(params => Effect.succeed(ProjectBubblesMessage.Configured({ compact: ScopeParts.compactOf(params) })))),
     ),
     Subscription.make('layout-scope', pageScope.layoutChanges.pipe(Stream.map(on => ProjectBubblesMessage.LayoutScope({ on })))),
+    Subscription.make(
+      'view-projects',
+      pageScope.viewProjectsChanges.pipe(Stream.map(projects => ProjectBubblesMessage.ViewProjects({ projects: projects ?? null }))),
+    ),
     Subscription.make('focus', pageScope.focusChanges.pipe(Stream.map(tab => ProjectBubblesMessage.Focused(tab)))),
     Subscription.make(
       'scope',
@@ -282,7 +305,7 @@ export const ProjectBubblesNoDeps = ProjectBubblesDef.make({
       .class(classes(size, allLit ? styles.allLit : styles.all))
       .on('click', ProjectBubblesMessage.ClickedBubble({ project: '' }))
       .children(...(allLit ? [pill()] : []), 'All')
-    const bubbles = model.projects.map(project => {
+    const bubbles = shownProjects(model).map(project => {
       const lit = project.path === model.scoped
       const tone = viewToneOf(project.path)
       return h.button

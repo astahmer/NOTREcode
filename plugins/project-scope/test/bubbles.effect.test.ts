@@ -13,6 +13,7 @@ import {
   layoutProjectScopeAttribute,
   scopedProjectAttribute,
   scopedTabProjectAttribute,
+  viewProjectsAttribute,
 } from '@notrecode/web-plugin/page-focus'
 import { css } from '@notrecode/design/css'
 import { Effect } from 'effect'
@@ -44,13 +45,19 @@ afterEach(() => {
     focusedDraftProjectAttribute,
     scopedProjectAttribute,
     scopedTabProjectAttribute,
+    viewProjectsAttribute,
   ])
     root().removeAttribute(attribute)
 })
 
 const app = { path: '/home/me/app', name: 'app', position: null }
 const lib = { path: '/home/me/lib', name: 'lib', position: null }
+const web = { path: '/home/me/web', name: 'web', position: null }
 const bubble = (path: string) => Locator.attr('data-project-bubble', path)
+
+/** The bubbles drawn, in order (`''` is All). */
+const drawnBubbles = (s: HtmlScene.Steps<typeof ProjectBubblesNoDeps>) =>
+  s.current.all(Locator.attr('data-project-bubble')).map(node => node.attrs?.['data-project-bubble'])
 
 /** Mounts the bubbles with the reads answered: both projects, in the rail unless `compact: false` (the phone's drawer). */
 const mounted = (options: Parameters<typeof page>[0] & { readonly compact?: boolean }) =>
@@ -245,6 +252,44 @@ describe('the project bubbles', () => {
       s.resolve(LoadProjects, ProjectBubblesMessage.ProjectsFailed({ message: 'projects.list is not served' }))
       s.resolve(WriteScope, Component.noop)
       s.expect(bubble('')).toHaveAttribute('data-tip', 'All projects · the projects could not be read: projects.list is not served')
+    }),
+  )
+
+  // VP1, VP8: column 1 is All and the active view's projects. The views plugin names them through the page
+  // (`data-view-projects`), never through an import: absent (views off, the view names none), every project shows.
+  it.effect('show only the active view’s projects, in the view’s order, while the page names them, and every project without', () =>
+    Effect.gen(function* () {
+      page({ layout: true })
+      root().setAttribute(viewProjectsAttribute, JSON.stringify([web.path, app.path]))
+      const s = yield* HtmlScene.make(ProjectBubblesNoDeps, {})
+      s.subscription('placement', ProjectBubblesMessage.Configured({ compact: true }))
+      s.resolve(LoadProjects, ProjectBubblesMessage.LoadedProjects({ projects: [app, lib, web] }))
+      s.resolve(WriteScope, Component.noop)
+      assert.deepStrictEqual(drawnBubbles(s), ['', web.path, app.path], 'All, then the view’s projects in its order')
+
+      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ projects: [lib.path] }))
+      assert.deepStrictEqual(drawnBubbles(s), ['', lib.path])
+
+      // Views off (or a view with no projects): the attribute goes and every project shows again.
+      s.subscription('view-projects', ProjectBubblesMessage.ViewProjects({ projects: null }))
+      assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path, web.path])
+    }),
+  )
+
+  it.effect('show every project when the page names no view projects (the views plugin off)', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      assert.deepStrictEqual(drawnBubbles(s), ['', app.path, lib.path])
+    }),
+  )
+
+  it.effect('leave 8 px between the rail’s bubbles', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted({ layout: true })
+      s.resolve(WriteScope, Component.noop)
+      const atoms = (s.current.get(Locator.attr('data-project-scope', 'rail')).attrs?.['class'] ?? '').split(' ')
+      assert.include(atoms, css.class({ gap: 1 }))
     }),
   )
 })

@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Queue, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   focusedDraftProjectAttribute,
   focusedThreadAttribute,
@@ -6,6 +6,7 @@ import {
   scopedProjectAttribute,
   scopedTabProjectAttribute,
   shownPanelKindsAttribute,
+  viewProjectsAttribute,
 } from './page-focus.ts'
 
 const page = () => (typeof globalThis.document === 'undefined' ? undefined : globalThis.document.documentElement)
@@ -96,6 +97,22 @@ const focusedTab = (): FocusedTab => ({
 
 const shownKinds = (): ReadonlyArray<string> => (page()?.getAttribute(shownPanelKindsAttribute) ?? '').split(' ').filter(kind => kind !== '')
 
+const decodeViewProjects = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+/** The active view's project paths in its order; `undefined` while no view names any (views off, or the plugin off). */
+const viewProjects = (): ReadonlyArray<string> | undefined => {
+  const value = page()?.getAttribute(viewProjectsAttribute)
+  return value === null || value === undefined ? undefined : Option.getOrUndefined(decodeViewProjects(value))
+}
+
+/** Writes the active view's projects: `undefined` or none removes the attribute. Only the views plugin's bar writes it. */
+const setViewProjects = (projects: ReadonlyArray<string> | undefined): void => {
+  const root = page()
+  if (root === undefined) return
+  if (projects === undefined || projects.length === 0) root.removeAttribute(viewProjectsAttribute)
+  else root.setAttribute(viewProjectsAttribute, JSON.stringify(projects))
+}
+
 /**
  * What the project-scope plugin reads to drive the scoped project (VP4, VP9): whether the layout shown turns scope on,
  * and the focused tab. Each `changes` leaves the value at subscription out (a mount reads it with the plain reader).
@@ -112,4 +129,11 @@ export const pageScope = {
   tabs: watched([scopedTabProjectAttribute], tab, project => project ?? '\u0000'),
   /** The panel kinds the page shows (the focused tab's, each side dock's shown view), now first, then each change. */
   shownKinds: watched([shownPanelKindsAttribute], shownKinds, kinds => kinds.join(' ')),
+  /** The active view's projects (`undefined`: no view names any, every project shows), written by the views plugin. */
+  viewProjects,
+  setViewProjects,
+  /** Each later change of the view's projects; a mount reads the value now with `viewProjects`. */
+  viewProjectsChanges: watched([viewProjectsAttribute], viewProjects, projects => (projects === undefined ? '\u0000' : projects.join('\n'))).pipe(
+    Stream.drop(1),
+  ),
 }

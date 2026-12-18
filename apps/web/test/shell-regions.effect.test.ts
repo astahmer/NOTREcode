@@ -231,6 +231,21 @@ describe('the shell’s regions as slots', () => {
         'rail',
         'the projects are the rail’s first child',
       )
+      // The free room goes between the bubbles and the launchers: a flexible spacer follows the projects, so the views,
+      // the launchers and the + sit at the bottom just above the foot. With the plugin off there is none (today's rail).
+      const rail = on.element.querySelector('[data-wb-rail="left"]')
+      assert.isTrue(rail?.children[1]?.hasAttribute('data-wb-rail-spacer'), 'a spacer follows the projects')
+      const spacer = rail?.querySelector('[data-wb-rail-spacer]')
+      const launchers = rail?.querySelector('[role="tablist"]')
+      assert.isTrue(
+        spacer !== null &&
+          spacer !== undefined &&
+          launchers !== null &&
+          launchers !== undefined &&
+          (spacer.compareDocumentPosition(launchers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+        'the launchers come after the spacer',
+      )
+      assert.isNull(off.element.querySelector('[data-wb-rail-spacer]'), 'with the plugin off the rail has no spacer')
       assert.isFalse(root.hasAttribute('data-scoped-project'), 'a layout that keeps scope off scopes no project')
 
       for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)

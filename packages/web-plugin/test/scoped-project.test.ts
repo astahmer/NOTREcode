@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Stream } from 'effect'
-import { scopedProjectAttribute } from '../src/page-focus.ts'
-import { ScopedProject, scopedProject } from '../src/scoped-project.ts'
+import { scopedProjectAttribute, viewProjectsAttribute } from '../src/page-focus.ts'
+import { pageScope, ScopedProject, scopedProject } from '../src/scoped-project.ts'
 
 /**
  * The page's scoped project (views-and-projects V1 decision 3): no attribute is scope off, `''` is All, anything else a
@@ -47,4 +47,20 @@ describe('the scoped project', () => {
       assert.deepStrictEqual([...(yield* Fiber.join(seen))], [{ project: '/b' }])
     }),
   )
+})
+
+// VP1, VP8: the views plugin names the active view's projects; the bubbles read them, neither importing the other.
+describe('the active view’s projects on the page', () => {
+  it('reads absent as none named, keeps the view’s order, and writing none removes the attribute', () => {
+    pageScope.setViewProjects(undefined)
+    assert.isUndefined(pageScope.viewProjects())
+    pageScope.setViewProjects(['/b', '/a b'])
+    assert.deepStrictEqual(pageScope.viewProjects(), ['/b', '/a b'])
+    pageScope.setViewProjects([])
+    assert.isFalse(document.documentElement.hasAttribute(viewProjectsAttribute))
+    // A value nobody can read is none named: every project shows.
+    document.documentElement.setAttribute(viewProjectsAttribute, 'not json')
+    assert.isUndefined(pageScope.viewProjects())
+    pageScope.setViewProjects(undefined)
+  })
 })

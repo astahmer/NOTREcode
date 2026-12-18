@@ -28,6 +28,14 @@ export const scopedTabProjectAttribute = 'data-scoped-tab-project'
 export const layoutProjectScopeAttribute = 'data-layout-project-scope'
 
 /**
+ * The active view's projects (views-and-projects VP1, VP8), a JSON array of project paths in the view's order: present
+ * while views are on and the active view names projects, absent otherwise. The views plugin's bar writes it; the
+ * project-scope plugin's bubbles read it to show only those projects (absent: every project), so neither imports the
+ * other (`./scoped-project`, `pageScope.viewProjects`).
+ */
+export const viewProjectsAttribute = 'data-view-projects'
+
+/**
  * The panel kinds the page shows now, space-separated: the focused tab's and each side dock's shown view (not folded).
  * The shell writes it beside the focused thread; the project-scope plugin's apps read it to mark the app whose view is
  * shown (VP8), as the rail marks its own.
