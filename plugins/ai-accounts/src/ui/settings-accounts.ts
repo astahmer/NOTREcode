@@ -203,7 +203,7 @@ const readAccounts = (client: Kernel) =>
       client.invoke(accountsImportFrom, { source: 'dsh' }).pipe(Effect.orElseSucceed(() => null)),
     ])
     const instructions = yield* Effect.forEach(
-      accounts.filter(view => view.auth?.state !== 'authenticated'),
+      accounts.filter(view => view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified'),
       view => client.invoke(accountsLogin, { account: view.account.id }),
       { concurrency: 'unbounded' },
     )

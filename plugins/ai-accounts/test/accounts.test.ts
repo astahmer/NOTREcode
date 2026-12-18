@@ -23,6 +23,7 @@ import {
   accountsSelect,
   accountsStatus,
 } from '../src/contracts.ts'
+import { accountsClearRefusal, accountsRecovery } from '../src/panel-contracts.ts'
 import { accountsKernel, fakeCli, recordingTracer, scratch, sentinel, withEnv } from './harness.ts'
 
 const minute = 60_000
@@ -175,7 +176,7 @@ describe('enable, disable, remove', () => {
       assert.isFalse((yield* kernel.invoke(accountsList, {}))[0]?.account.enabled)
       const enabled = yield* kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({ VERIFY_KEY: sentinel }))
       assert.isTrue(enabled.enabled)
-      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'authenticated')
+      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'unverified')
     }),
   )
 
@@ -621,7 +622,7 @@ describe('API-key account statuses', () => {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
       const [first] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({ DS_KEY: sentinel }))
-      assert.strictEqual(first?.auth?.state, 'authenticated')
+      assert.strictEqual(first?.auth?.state, 'unverified')
       yield* TestClock.adjust(60 * minute)
       const [later] = yield* kernel.invoke(accountsRefresh, {}).pipe(withEnv({}))
       assert.deepStrictEqual(later?.auth, first?.auth, 'the refresh left the resolved key alone')
@@ -640,6 +641,26 @@ describe('API-key account statuses', () => {
       assert.strictEqual(later?.auth?.state, 'unauthenticated')
     }),
   )
+
+  // 2026-12-18: commandcode-1's key had expired server-side, yet accounts.status said "authenticated" because the secret
+  // still resolved, and every refresh wiped the refusal a turn had recorded.
+  it.effect('a provider refusal outlasts a secret that still resolves, until accounts.clearRefusal lifts it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'cc', kind: 'api', provider: 'commandcode', secret: 'secret:CC_KEY' })
+      const env = withEnv({ CC_KEY: sentinel })
+      assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'cc' }).pipe(env)).state, 'unverified')
+      yield* kernel.invoke(accountsMarkRefused, { account: 'cc', refusal: 'auth', message: 'Your API key has expired.' })
+      const refused = yield* kernel.invoke(accountsStatus, { account: 'cc' }).pipe(env)
+      assert.deepInclude(refused, { state: 'unauthenticated', method: 'api-key', providerAnswer: 'refused' })
+      assert.include(refused.detail, 'Your API key has expired.')
+      assert.include(refused.detail, 'store a new key under secret:CC_KEY')
+      const [recovery] = yield* kernel.invoke(accountsRecovery, { account: 'cc' })
+      assert.include(recovery?.hint ?? '', 'accounts.clearRefusal')
+      yield* kernel.invoke(accountsClearRefusal, { account: 'cc' }).pipe(env)
+      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'unverified')
+    }),
+  )
 })
 
 describe('API-key accounts never expose the key', () => {
@@ -649,7 +670,7 @@ describe('API-key accounts never expose the key', () => {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:DS_KEY' })
       const resolved = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({ DS_KEY: sentinel }), Effect.provideService(Tracer.Tracer, tracer))
-      assert.deepInclude(resolved, { state: 'authenticated', method: 'api-key', detail: 'secret:DS_KEY resolves' })
+      assert.deepInclude(resolved, { state: 'unverified', method: 'api-key', detail: 'secret:DS_KEY resolves; no provider answer has confirmed the key yet' })
       const missing = yield* kernel.invoke(accountsStatus, { account: 'ds' }).pipe(withEnv({}), Effect.provideService(Tracer.Tracer, tracer))
       assert.strictEqual(missing.state, 'unauthenticated')
       assert.match(missing.detail, /DS_KEY is not set/)

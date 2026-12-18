@@ -101,7 +101,8 @@ const projectWindow = (window: QuotaWindow): QuotaWindow => {
 
 const projectStatus = (status: AuthStatus): AuthStatus => ({
   account: status.account,
-  state: status.state,
+  // A peer on an older release decodes three states only; an unconfirmed key is `unknown` to it, the detail says why.
+  state: status.state === 'unverified' ? 'unknown' : status.state,
   method: status.method,
   detail: statusDetail(status.detail),
   checkedAt: status.checkedAt,

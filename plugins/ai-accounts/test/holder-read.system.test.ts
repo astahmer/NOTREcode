@@ -168,7 +168,7 @@ describe('a holder answers its coordinator with a projected billing reading, nev
 
           // The holder's own status: an API key that resolves there, with the reference it names replaced.
           const status = yield* readStatus(resource)
-          assert.deepInclude(status, { account: 'mistral', state: 'authenticated', method: 'api-key' })
+          assert.deepInclude(status, { account: 'mistral', state: 'unknown', method: 'api-key' })
           assert.notInclude(status.detail, 'secret:')
           assert.include(status.detail, 'not sent')
           assert.notInclude(JSON.stringify(status), sentinel)

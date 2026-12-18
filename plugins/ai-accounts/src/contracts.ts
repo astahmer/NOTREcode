@@ -52,7 +52,8 @@ export const Account = Schema.Struct({
 })
 export type Account = typeof Account.Type
 
-export const AuthState = Schema.Literals(['authenticated', 'unauthenticated', 'unknown'])
+/** `unverified`: an API key's secret resolves, and no provider answer has confirmed or refused it yet. */
+export const AuthState = Schema.Literals(['authenticated', 'unverified', 'unauthenticated', 'unknown'])
 export type AuthState = typeof AuthState.Type
 
 /** The account a CLI reports as signed in: an email, an organization, or a provider login (a GitHub login). */
@@ -72,6 +73,11 @@ export const AuthStatus = Schema.Struct({
   identity: Schema.optionalKey(Identity),
   /** Why, in words, with the next step when it is not authenticated. */
   detail: Schema.String,
+  /**
+   * What the provider itself answered about an API key (a usage read it accepted, a turn it refused): a status check that
+   * only sees the secret resolve keeps this reading, until accounts.clearRefusal lifts a refusal.
+   */
+  providerAnswer: Schema.optionalKey(Schema.Literals(['accepted', 'refused'])),
   /** The subscription plan the CLI's status names (`max`, `team`); absent when it names none. */
   plan: Schema.optional(Schema.String),
   checkedAt: Millis,

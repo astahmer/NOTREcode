@@ -101,6 +101,7 @@ const accountStatus = (view: AccountView): AccountStatus => {
   if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
   const signedIn = auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null)
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }
+  if (auth?.state === 'unverified') return { health: 'unchecked', label: 'Key unverified', identity: method ?? 'Key saved', detail }
   if (signedIn) return { health: 'healthy', label: 'Connected', identity: method ?? (view.account.kind === 'api' ? 'Key saved' : 'Signed in'), detail }
   if (auth?.state === 'unknown') return { health: 'unchecked', label: 'Unconfirmed', identity: method ?? 'Sign-in unconfirmed', detail }
   return { health: 'unchecked', label: 'Not checked', identity: 'Not checked yet', detail }

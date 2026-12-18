@@ -539,11 +539,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
           detail: 'no Secrets service is provided; provide envSecrets (or another Secrets layer) at the entry point',
         })
       const resolved = yield* Effect.result(deps.secrets.value.resolve(account.secret))
-      return yield* recorded(
-        resolved._tag === 'Success'
-          ? { state: 'authenticated', method: 'api-key', detail: `${account.secret} resolves` }
-          : { state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message },
-      )
+      if (resolved._tag === 'Failure') return yield* recorded({ state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message })
+      // A resolving secret proves only that a value is stored: the provider's own answer (a refusal, an accepted usage
+      // read) outranks it until accounts.clearRefusal or a new answer replaces it.
+      const previous = (yield* deps.store.state(account.id)).auth
+      if (previous?.providerAnswer !== undefined)
+        return yield* recorded({ state: previous.state, method: previous.method, detail: previous.detail, providerAnswer: previous.providerAnswer })
+      return yield* recorded({ state: 'unverified', method: 'api-key', detail: `${account.secret} resolves; no provider answer has confirmed the key yet` })
     }
     if (account.kind === 'copilot' && account.secret !== null) {
       if (Option.isNone(deps.secrets))
@@ -756,7 +758,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const enable = Effect.fn('accounts enable verified')(function* (input: { readonly account: string; readonly verify?: boolean }) {
     if (input.verify === true) {
       const reading = yield* status(input.account)
-      if (reading.state !== 'authenticated')
+      if (reading.state !== 'authenticated' && reading.state !== 'unverified')
         return yield* new InvalidAccount({
           message:
             reading.state === 'unknown'
@@ -842,7 +844,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
             state: 'signed-out',
             until: null,
             reason: view.auth.detail,
-            hint: `Sign it in with \`notre accounts login --account ${account.id}\`, then check it with accounts.status.`,
+            hint:
+              view.auth.providerAnswer === 'refused' && account.kind === 'api'
+                ? `Store a new key under ${account.secret ?? 'the account secret'}, then lift the refusal with accounts.clearRefusal.`
+                : `Sign it in with \`notre accounts login --account ${account.id}\`, then check it with accounts.status.`,
           },
         ]
       if (view.quota?.exhausted === true)
@@ -864,6 +869,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
   const clearRefusal = Effect.fn('accounts clear refusal')(function* (input: { readonly account: string }) {
     const stored = yield* require(input.account)
     yield* deps.store.markExhausted(stored.account.id, null, null)
+    const auth = (yield* deps.store.state(stored.account.id)).auth
+    if (auth?.providerAnswer === 'refused') {
+      yield* deps.store.saveAuth({
+        account: stored.account.id,
+        state: 'unknown',
+        method: auth.method,
+        detail: 'the provider refusal was lifted; the next status check reads the credential again',
+        checkedAt: auth.checkedAt,
+      })
+      yield* Effect.ignore(status(stored.account.id))
+    }
 
     return view(stored, yield* deps.store.state(stored.account.id), yield* Clock.currentTimeMillis)
   })
@@ -899,11 +915,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const stored = yield* require(input.account)
     const now = yield* Clock.currentTimeMillis
     if (input.refusal === 'auth') {
+      const keyed = driverOf(stored.account) === null
       yield* deps.store.saveAuth({
         account: stored.account.id,
         state: 'unauthenticated',
-        method: null,
-        detail: `refused by the provider: ${input.message}; run accounts.login`,
+        method: keyed ? 'api-key' : null,
+        detail: keyed
+          ? `refused by the provider: ${input.message}; store a new key under ${stored.account.secret ?? 'the account secret'}, then run accounts.clearRefusal`
+          : `refused by the provider: ${input.message}; run accounts.login`,
+        providerAnswer: 'refused',
         checkedAt: now,
       })
     } else {
@@ -1147,7 +1167,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     // (`accounts.status`), after a provider refused it, or after the long key TTL, instead of a keychain read per account
     // every status TTL.
     const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
-    const statusTtl = keyed && state.auth?.state === 'authenticated' ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
+    const statusTtl =
+      keyed && (state.auth?.state === 'authenticated' || state.auth?.state === 'unverified') ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
     const statusDue = awaitingSignIn.has(stored.account.id) || stale(state.auth?.checkedAt, statusTtl, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
@@ -1187,18 +1208,20 @@ export const makeAccounts = (deps: AccountsDeps) => {
         noteQuota(id, read)
         if (account.kind === 'vibe') return // Its quota read already checked the profile sign-in.
         if (read._tag === 'Success' && read.success.state === 'known') {
-          if (!due.status) return
           const state = yield* deps.store.state(id)
+          const keyUnconfirmed = account.kind === 'api' && state.auth?.providerAnswer !== 'accepted'
+          if (!due.status && !keyUnconfirmed) return
           yield* deps.store.saveAuth({
             account: id,
             state: 'authenticated',
             method: account.kind === 'api' ? 'api-key' : (state.auth?.method ?? null),
             detail:
-              state.auth?.state === 'authenticated'
-                ? state.auth.detail
-                : account.kind === 'api'
-                  ? `${account.provider} accepted the account key`
+              account.kind === 'api'
+                ? `${account.provider} accepted the account key`
+                : state.auth?.state === 'authenticated'
+                  ? state.auth.detail
                   : 'signed in (its CLI answered a usage read)',
+            ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()
