@@ -1,5 +1,5 @@
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Popover, PopoverEvents } from '@effect/ui-kit'
+import { Menu, MenuEvents, Popover, PopoverEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -7,7 +7,7 @@ import { Link } from '@notrecode/web-plugin/link'
 import { Effect } from 'effect'
 import type { PresenceOverview, RowWatcher } from '../src/contracts.ts'
 import { hereNow, hereNowChip } from '../src/ui-metadata.ts'
-import { Configure, HereNowMessage, HereNowNoDeps, narrowQuery, ResolveColors } from '../src/ui/here-now.ts'
+import { Configure, HereNowMessage, HereNowNoDeps, narrowQuery, ResolveColors, SetAgents } from '../src/ui/here-now.ts'
 
 /**
  * "Here now" (M17), in the sidebar and on a phone's thread header: who else is where. A row press jumps to their place
@@ -297,4 +297,57 @@ describe('the presence "Here now" list', () => {
       s.expect(chip).toBeAbsent()
     }),
   )
+
+  describe('the reader’s "Agents" choice (M21)', () => {
+    const busy = overviewOf([
+      { thread: 't1', title: 'Release notes', watching: 3, watchers: [coder, agent('rev', 'reviewer', 'r2'), ada] },
+      { thread: 't2', title: 'Billing bug', watching: 1, watchers: [agent('ops', 'ops', 'r3')] },
+    ])
+    const menuButton = Locator.attr('data-part', 'here-agents-menu')
+
+    it.effect('all lists every agent on its own row, grouped folds them', () =>
+      Effect.gen(function* () {
+        const s = yield* sidebar({ ...busy, agents: 'all' })
+        s.expect(agentsRow).toBeAbsent()
+        assert.deepStrictEqual(order(s), ['ada', 'run:r1', 'run:r2', 'run:r3'])
+        s.expect(place('run:r1')).toHaveText('running')
+        // The same agents, the reader back on grouped: one row again.
+        s.subscription('presence-here', HereNowMessage.Received({ overview: { ...busy, agents: 'grouped' } }))
+        s.expect(agentsRow).toHaveText(/3 agents running$/)
+        s.expect(entry('run:r1')).toBeAbsent()
+      }),
+    )
+
+    it.effect('the head’s ⋯ menu stores the pick with presence.setVisibility and draws it at once', () =>
+      Effect.gen(function* () {
+        const s = yield* sidebar(busy)
+        s.expect(menuButton).toHaveAttribute('aria-label', 'Here now options')
+        s.expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+        s.expect(agentsRow).toExist()
+        s.childEmit(Menu, 'here-agents', MenuEvents.Picked({ value: 'all' }))
+        s.expectHas(SetAgents.make({ agents: 'all', previous: 'grouped' }))
+        // Drawn before the server answers: each agent on its own row.
+        s.expect(agentsRow).toBeAbsent()
+        s.expect(entry('run:r2')).toExist()
+        s.resolve(SetAgents, HereNowMessage.AgentsSaved({ agents: 'all' }))
+        s.expect(entry('run:r2')).toExist()
+        // A refused write answers the choice that holds: the rows fold back.
+        s.childEmit(Menu, 'here-agents', MenuEvents.Picked({ value: 'grouped' }))
+        s.expectHas(SetAgents.make({ agents: 'grouped', previous: 'all' }))
+        s.resolve(SetAgents, HereNowMessage.AgentsSaved({ agents: 'all' }))
+        s.expect(agentsRow).toBeAbsent()
+        // Hidden: the server's next overview leaves the agents out, so the list is the people alone.
+        s.childEmit(Menu, 'here-agents', MenuEvents.Picked({ value: 'hidden' }))
+        s.expectHas(SetAgents.make({ agents: 'hidden', previous: 'all' }))
+        s.resolve(SetAgents, HereNowMessage.AgentsSaved({ agents: 'hidden' }))
+        s.subscription(
+          'presence-here',
+          HereNowMessage.Received({ overview: { agents: 'hidden', threads: [{ thread: 't1', title: 'Release notes', watching: 1, watchers: [ada] }] } }),
+        )
+        assert.deepStrictEqual(order(s), ['ada'])
+        // A pick that is none of the three is ignored.
+        s.childEmit(Menu, 'here-agents', MenuEvents.Picked({ value: 'everyone' }))
+      }),
+    )
+  })
 })

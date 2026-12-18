@@ -7,6 +7,16 @@ import type { LeaseRow } from './store.ts'
  * the rows, "Here now", the reading marks), except an agent waiting for approval, which still needs a person.
  */
 export class Agents {
+  /** The three choices in the order every control lists them, with the words they show. */
+  static readonly choices: ReadonlyArray<{ readonly value: AgentsChoice; readonly label: string }> = [
+    { value: 'grouped', label: 'Grouped' },
+    { value: 'all', label: 'All' },
+    { value: 'hidden', label: 'Hidden' },
+  ]
+
+  /** What every control says under the choices. */
+  static readonly help = 'Hidden still shows an agent waiting for your approval.'
+
   /** Whether a watcher stays in a reader's view: hiding agents keeps one waiting for approval, and the reader itself. */
   static keeps(choice: AgentsChoice, watcher: Pick<Watcher, 'kind' | 'activity' | 'participant'>, reader: string) {
     return choice !== 'hidden' || watcher.kind !== 'agent' || watcher.activity === 'waiting-approval' || watcher.participant === reader
