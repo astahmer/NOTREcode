@@ -303,11 +303,13 @@ export const HereNowNoDeps = Def.make({
   view: (h, model) => {
     const entries = entriesOf(model)
     if (entries.length === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
-    const folded = model.narrow && !model.expanded && entries.length > phoneEntries
     const more = (model.overview?.threads ?? []).flatMap(row => {
       const extra = row.watching - row.watchers.length
       return extra > 0 ? [{ thread: row.thread, title: row.title ?? row.thread, extra }] : []
     })
+    // The overview caps each thread's faces: the count and the fold say everyone here, the "+N more" rows included.
+    const total = more.reduce((sum, row) => sum + row.extra, entries.length)
+    const folded = model.narrow && !model.expanded && total > phoneEntries
     return h.section
       .class(classes(styles.section, phoneTargets))
       .attr('data-here-now', 'shown')
@@ -323,7 +325,7 @@ export const HereNowNoDeps = Def.make({
           .children(
             h.span.class(classes(iconMasks.chevron, styles.chevron, model.collapsed ? false : styles.chevronOpen)).attr('aria-hidden', 'true'),
             h.span.class(classes(styles.label, truncate)).children('Here now'),
-            h.span.class(styles.count).attr('data-part', 'here-count').children(String(entries.length)),
+            h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
           ),
         !model.collapsed &&
           (folded
@@ -332,7 +334,7 @@ export const HereNowNoDeps = Def.make({
                 .attr('data-part', 'here-folded')
                 .class(classes(styles.pressable, styles.folded))
                 .on('click', () => HereNowMessage.Expanded())
-                .children(`${String(entries.length)} others here · Show`)
+                .children(`${String(total)} others here · Show`)
             : h.ul
                 .attr('id', 'here-now-rows')
                 .class(styles.rows)

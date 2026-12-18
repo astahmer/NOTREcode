@@ -129,6 +129,8 @@ describe('the presence "Here now" section', () => {
       // No page draws m-12 in a scene: the open thread's message is "an earlier message" there, never a stranger's id.
       s.expect(place('ada')).toHaveText('an earlier message')
       s.expect(more).toHaveText('+4 more on Release notes')
+      // The head counts everyone here, the four left out included.
+      s.expect(count).toHaveText('5')
     }),
   )
 
@@ -153,6 +155,12 @@ describe('the presence "Here now" section', () => {
       s.mediaQuery(narrowQuery, true)
       s.expect(entry('bea')).toExist()
       s.expect(folded).toBeAbsent()
+      // Faces the overview capped still count: one face among six here folds to "6 others".
+      s.subscription(
+        'presence-here',
+        HereNowMessage.Received({ overview: overviewOf([{ thread: 't1', title: 'Release notes', watching: 6, watchers: [ada] }]) }),
+      )
+      s.expect(folded).toHaveText('6 others here · Show')
     }),
   )
 })
