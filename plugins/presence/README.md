@@ -45,15 +45,15 @@ On by default (`notre plugins disable presence` turns it off). The entry cost is
 
 ## Configuration (`plugins.builtin.presence.config`)
 
-| Key                | Default | Meaning                                                                    |
-| ------------------ | ------- | -------------------------------------------------------------------------- |
-| `ttlMillis`        | `30000` | How long one heartbeat keeps a watcher listed.                             |
-| `staleAfterMillis` | `15000` | Not seen for this long: still listed, marked `stale` (dimmed in the chip). |
-| `heartbeatMillis`  | `10000` | The interval clients are told to heartbeat at (in every answer).           |
-| `sweepEveryMillis` | `60000` | How often a heartbeat may also clear other threads' expired leases.        |
-| `includeRuns`      | `true`  | List active agent runs of the thread from `runs.list`.                     |
-| `maxWatchers`      | `50`    | Watchers one answer lists at most; `watching` still counts everyone.       |
-| `panel`            | `true`  | Contribute who is watching (avatars) to `thread.header.actions`.           |
+| Key                | Default | Meaning                                                                                  |
+| ------------------ | ------- | ---------------------------------------------------------------------------------------- |
+| `ttlMillis`        | `30000` | How long one heartbeat keeps a watcher listed.                                           |
+| `staleAfterMillis` | `15000` | Not seen for this long: still listed, marked `stale` (dimmed in the chip).               |
+| `heartbeatMillis`  | `10000` | The interval clients are told to heartbeat at (in every answer).                         |
+| `sweepEveryMillis` | `60000` | How often a heartbeat may also clear other threads' expired leases.                      |
+| `includeRuns`      | `true`  | List active agent runs of the thread from `runs.list`.                                   |
+| `maxWatchers`      | `50`    | Watchers one answer lists at most; `watching` still counts everyone.                     |
+| `panel`            | `true`  | Contribute who is watching (avatars) to `thread.header.actions` and `thread.row.badges`. |
 
 ## UI: the watching chip
 

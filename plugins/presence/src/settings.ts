@@ -41,8 +41,11 @@ export const PresenceOptions = Schema.Struct({
   maxWatchers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
     description: 'Watchers one answer lists at most; `watching` still counts every participant. Default 50.',
   }),
-  /** Contribute the "N watching" chip to the thread header. Default true. */
-  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Contribute the "N watching" chip to the thread header. Default true.', default: true }),
+  /** Contribute the "N watching" chip to the thread header and the avatars to thread rows. Default true. */
+  panel: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Contribute the "N watching" chip to the thread header and the avatars to thread rows. Default true.',
+    default: true,
+  }),
 })
 export type PresenceOptions = typeof PresenceOptions.Type
 
