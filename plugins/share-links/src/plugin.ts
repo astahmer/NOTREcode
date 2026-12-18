@@ -55,7 +55,7 @@ const summarySystem =
   'Plain prose, a few short paragraphs separated by blank lines, no headings, no links, no names of files outside the project. ' +
   'Never repeat a credential, a token or a redaction marker. Say what was asked, what was done and how it ended.'
 
-/** A file name a browser saves without asking: the title's words, then the day it was made. */
+/** A file name a browser saves without asking: the redacted title's words, then the day it was made. */
 const fileNameOf = (title: string, at: number): string => {
   const slug = title
     .toLowerCase()
@@ -336,7 +336,7 @@ export const shareLinksPlugin = (options: ShareLinksPluginOptions = {}) =>
           const title = SharePage.redact(page.thread.title)
 
           return {
-            filename: fileNameOf(page.thread.title, page.at),
+            filename: fileNameOf(title, page.at),
             html: SharePage.render({ title, entries: page.entries, live: false, token: '', label: page.label }),
           }
         }).pipe(Effect.withSpan('share-link download'))

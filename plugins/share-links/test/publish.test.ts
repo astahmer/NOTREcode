@@ -302,4 +302,15 @@ describe('shareLinks.download', () => {
       assert.lengthOf(links, 0)
     }),
   )
+
+  scenario('names the file from the redacted title: no key or home path reaches the saved file name', kernel =>
+    Effect.gen(function* () {
+      const created = yield* kernel.invoke(threadsCreate, { title: `Rotate ${fakeKey} in /home/alice/app` }).pipe(withInvocation(alice))
+      yield* kernel.invoke(messagesSend, { thread: created.id, parts: [text('done')] }).pipe(withInvocation(alice))
+      const file = yield* kernel.invoke(shareLinksDownload, { thread: created.id }).pipe(withInvocation(alice))
+      assert.notInclude(file.filename, 'abcdefghijklmnop1234')
+      assert.notInclude(file.filename, 'alice')
+      assert.match(file.filename, /^rotate-redacted-api-key-in-app-\d{4}-\d{2}-\d{2}\.html$/)
+    }),
+  )
 })
