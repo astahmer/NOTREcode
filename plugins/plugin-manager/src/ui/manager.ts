@@ -15,6 +15,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { pluginSettings } from '@notrecode/web-plugin/settings-form'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Match, Option, Schema, Stream } from 'effect'
 import {
@@ -647,23 +648,6 @@ const styles = {
   text: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, gap: 0.25 }),
   name: css.class({ fontSize: 'md', fontWeight: 'medium' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  switch: css.class({
-    width: '18px',
-    height: '18px',
-    margin: 0,
-    accentColor: 'accent',
-    cursor: 'pointer',
-    phone: { width: '24px', height: '24px' },
-  }),
-  // The check is 24 px on a phone; the label around it is the 44 px target a thumb hits (DESIGN.md, Phone 2). The
-  // row's own button opens the plugin's details, so without this the switch was a 24 px square in a 60 px row.
-  switchTarget: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    phone: { minWidth: '44px', minHeight: '44px' },
-  }),
   // The phone's 44 px thumb target around the 32 px square (DESIGN.md, Phone 2).
   rowAction: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
   // Linear's and Raycast's filter bar: the two segmented switches side by side at their own height, the tag chips on a
@@ -767,18 +751,14 @@ const PluginManagerDef = Html.component({
 })
 
 const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>
-  h.label.class(styles.switchTarget).children(
-    h.input
-      .attr('type', 'checkbox')
-      .attr('role', 'switch')
-      .attr('id', `plugin-toggle-${plugin.id}`)
-      .attr('aria-label', `${plugin.status === 'disabled' ? 'Enable' : 'Disable'} ${plugin.name}`)
-      .class(styles.switch)
-      .checked(plugin.status !== 'disabled')
-      .disabled(model.busy || !canToggle(plugin))
-      .attr('data-tip', lockedReason(plugin))
-      .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
-  ),
+  switchControl(h, {
+    id: `plugin-toggle-${plugin.id}`,
+    label: `${plugin.status === 'disabled' ? 'Enable' : 'Disable'} ${plugin.name}`,
+    checked: plugin.status !== 'disabled',
+    onToggle: PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' }),
+    disabled: model.busy || !canToggle(plugin),
+    showLabel: false,
+  }).attr('data-tip', lockedReason(plugin)),
 )
 
 const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin: PluginSummary) =>

@@ -104,7 +104,6 @@
     "./settings-form/controls": "./src/settings-form/controls.ts",
     "./settings-form/labels": "./src/settings-form/labels.ts",
     "./settings-form/shape": "./src/settings-form/shape.ts",
-    "./settings-form/styles": "./src/settings-form/styles.ts",
     "./dialog-chrome": "./src/dialog-chrome.ts",
     "./qr": "./src/qr.ts",
     "./qr-encode": "./src/qr-encode.ts",

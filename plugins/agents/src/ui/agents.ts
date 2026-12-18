@@ -22,6 +22,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
 import { SelectField } from '@notrecode/web-plugin/select-field'
+import { switchControl, switchTrack } from '@notrecode/web-plugin/switch'
 import { Clock, Effect, Layer, Schema, Stream, type Types } from 'effect'
 import {
   AgentGlyph,
@@ -942,48 +943,6 @@ const styles = {
   harnesses: css.class({ display: 'flex', marginTop: 1, paddingTop: 1, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
   harnessesButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1.25 }),
   harnessesLabel: css.class({ flex: 'none', color: 'fg' }),
-  switchTarget: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    gap: 0.75,
-    minHeight: '28px',
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    phone: { minHeight: '44px', minWidth: '44px' },
-    touch: { minHeight: '44px', minWidth: '44px' },
-  }),
-  track: css.class({
-    position: 'relative',
-    flex: 'none',
-    width: '32px',
-    height: '18px',
-    borderRadius: 'full',
-    backgroundColor: 'border-strong',
-    transitionProperty: 'background-color',
-    transitionDuration: 'fast',
-    transitionTimingFunction: 'out',
-    '&::after': {
-      content: '""',
-      position: 'absolute',
-      top: '2px',
-      left: '2px',
-      width: '14px',
-      height: '14px',
-      borderRadius: 'round',
-      backgroundColor: 'bg-raised',
-      boxShadow: 'control',
-      transitionProperty: 'transform',
-      transitionDuration: 'fast',
-      transitionTimingFunction: 'out',
-    },
-    '[aria-checked="true"] > &': { backgroundColor: 'control-on', '&::after': { transform: 'translateX(14px)' } },
-  }),
   more: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -1435,16 +1394,16 @@ const glyphTile = AgentsDef.fragment((h, glyph: AgentGlyph, name: string, slot: 
 /** A control's outlined icon, decoration beside its words. */
 const chromeIcon = AgentsDef.fragment((h, name: keyof typeof chromeMasks) => h.span.attr('aria-hidden', 'true').class(chromeMasks[name]))
 
-const switchControl = AgentsDef.fragment((h, handle: string, enabled: boolean, label: string, word: boolean) =>
-  h.button
-    .attr('type', 'button')
-    .attr('role', 'switch')
-    .attr('aria-checked', String(enabled))
-    .attr('aria-label', label)
-    .attr('data-agent-enable', handle)
-    .class(styles.switchTarget)
-    .on('click', AgentsMessage.ToggledEnabled({ handle, enabled: !enabled }))
-    .children(h.span.class(styles.track).attr('aria-hidden', 'true'), word ? (enabled ? 'On' : 'Off') : []),
+const enableSwitch = AgentsDef.fragment((h, handle: string, enabled: boolean, label: string, word: boolean) =>
+  switchControl(h, {
+    id: `agent-enable-${word ? 'detail-' : ''}${handle}`,
+    label,
+    checked: enabled,
+    onToggle: AgentsMessage.ToggledEnabled({ handle, enabled: !enabled }),
+    showLabel: word,
+    labelAfter: true,
+    text: enabled ? 'On' : 'Off',
+  }).attr('data-agent-enable', handle),
 )
 
 /** An agent's menu: Start thread, Turn on/off (the header's), Duplicate, Remove. The built-in cannot be removed. */
@@ -1516,7 +1475,7 @@ const listRow = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => 
             ),
           h.span.attr('data-agent-line', agent.id).class(classes(styles.rowLine, truncate)).children(rowLine(agent)),
         ),
-      switchControl(h, agent.id, enabled, `${enabled ? 'Turn off' : 'Turn on'} @${agent.id}`, false),
+      enableSwitch(h, agent.id, enabled, `${enabled ? 'Turn off' : 'Turn on'} @${agent.id}`, false),
       agentMenu(h, model, agent, agent.id, false),
     )
 })
@@ -1763,7 +1722,7 @@ const accountChip = AgentsDef.fragment((h, model: AgentsModel, route: Route, ind
       .attr('disabled', options.disabled ? '' : undefined)
       .class(styles.accountRow)
       .on('click', options.message)
-      .children(h.span.class(styles.accountName).children(options.label), h.span.class(styles.track).attr('aria-hidden', 'true'))
+      .children(h.span.class(styles.accountName).children(options.label), h.span.class(switchTrack).attr('aria-hidden', 'true'))
   return h.span
     .attr('data-route-account', String(index))
     .class(styles.routeAccount)
@@ -2024,15 +1983,13 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                   accounts.length === 0 ? [] : accountChip(h, model, route, index, accounts),
                   primary
                     ? h.span.attr('data-route-primary', '').class(styles.routeTag).children('Primary')
-                    : h.button
-                        .attr('type', 'button')
-                        .attr('role', 'switch')
-                        .attr('aria-checked', String(route.enabled))
-                        .attr('aria-label', `Use ${route.model} as a fallback`)
-                        .attr('data-route-switch', String(index))
-                        .class(styles.switchTarget)
-                        .on('click', AgentsMessage.ToggledRoute({ index }))
-                        .children(h.span.class(styles.track).attr('aria-hidden', 'true')),
+                    : switchControl(h, {
+                        id: `route-switch-${index}`,
+                        label: `Use ${route.model} as a fallback`,
+                        checked: route.enabled,
+                        onToggle: AgentsMessage.ToggledRoute({ index }),
+                        showLabel: false,
+                      }).attr('data-route-switch', String(index)),
                   routeButton(h, 'data-route-up', index, `Move ${route.model} up`, 'up', AgentsMessage.MovedRoute({ index, delta: -1 }), index === 0),
                   routeButton(
                     h,
@@ -2499,7 +2456,7 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
       agent === undefined
         ? []
         : h.div.class(styles.headActions).children(
-            switchControl(h, agent.id, agent.enabled !== false, 'Enabled', true),
+            enableSwitch(h, agent.id, agent.enabled !== false, 'Enabled', true),
             Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedStart({ handle: agent.id }) })
               .attr('data-agent-action', 'start')
               .class(buttonClasses.secondarySm)

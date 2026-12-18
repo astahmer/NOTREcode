@@ -89,6 +89,9 @@ const switchStyles = {
   }),
 }
 
+/** The 32 × 18 track alone, for a row that is itself the switch, as a menu's account row. */
+export const switchTrack = switchStyles.track
+
 /**
  * DSH's settings switch (a 32 × 18 track), with its words before it when `showLabel`: the AI accounts' "Show this
  * account" and the MCP servers' on/off share it (golden rule 15). A 44 px target on a phone and a touch screen.
@@ -104,6 +107,8 @@ export const switchControl = <M>(
     readonly showLabel: boolean
     /** The words after the track, as DSH's quota card writes "Enable account". */
     readonly labelAfter?: boolean
+    /** The words beside the track when they are not its label, as a settings form's `On` and `Off`. */
+    readonly text?: string
     /** `small`: the 26 × 14 track a card header carries beside its name. */
     readonly size?: 'small'
   },
@@ -118,7 +123,7 @@ export const switchControl = <M>(
     .class(input.size === 'small' ? switchStyles.smallTarget : switchStyles.target)
     .on('click', input.onToggle)
     .children(
-      ...(input.showLabel && input.labelAfter !== true ? [input.label] : []),
+      ...(input.showLabel && input.labelAfter !== true ? [input.text ?? input.label] : []),
       h.span.class(input.size === 'small' ? switchStyles.smallTrack : switchStyles.track).attr('aria-hidden', 'true'),
-      ...(input.showLabel && input.labelAfter === true ? [input.label] : []),
+      ...(input.showLabel && input.labelAfter === true ? [input.text ?? input.label] : []),
     )

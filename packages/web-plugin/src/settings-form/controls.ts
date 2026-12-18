@@ -8,6 +8,7 @@ import { pageOperations, pageSlots } from '../page-sources.ts'
 import { PanelParts } from '../panel.ts'
 import { slotItems } from '../slot-items.ts'
 import { SelectField } from '../select-field.ts'
+import { switchControl } from '../switch.ts'
 import { Option, type Schema } from 'effect'
 import { classes } from '../design.ts'
 import { settingLabel } from './labels.ts'
@@ -71,17 +72,15 @@ interface FieldContext<Msg> {
 type Control<Msg> = View.ElementBuilder<Msg, any, any, any>
 
 const switchView = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, checked: boolean, label: string, text: string): Control<Msg> => {
-  const h = context.h
-  return h.button
-    .attr('type', 'button')
-    .attr('role', 'switch')
-    .attr('id', context.idOf(path))
-    .class(styles.switchTarget)
-    .attr('aria-checked', String(checked))
-    .attr('aria-label', label)
-    .attr('data-setting-switch', context.key)
-    .on('click', () => context.events.set(path, !checked))
-    .children(h.span.class(styles.track).attr('aria-hidden', 'true'), text)
+  return switchControl(context.h, {
+    id: context.idOf(path),
+    label,
+    checked,
+    onToggle: context.events.set(path, !checked),
+    showLabel: true,
+    labelAfter: true,
+    text,
+  }).attr('data-setting-switch', context.key)
 }
 
 /** The bounds a number field states under it: `1–3`, `≥ 1`, `≤ 3`, or nothing when it has none. */

@@ -8,7 +8,7 @@ import { css } from '@notrecode/design/css'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
-import { styles as settingStyles } from '@notrecode/web-plugin/settings-form/styles'
+import { switchControl } from '@notrecode/web-plugin/switch'
 
 /**
  * Organize rail (owner round 11): every view of a sidebar's rail and its folders in one list, as VS Code's activity bar
@@ -164,16 +164,14 @@ export const RailOrganizeView = RailOrganizeDef.make({
     const run = (name: string, input: Schema.Json) => RailOrganizeMessage.Ran({ command: command(name, input) })
 
     const switchFor = (row: RailRow) =>
-      h.button
-        .attr('type', 'button')
-        .attr('role', 'switch')
-        .class(settingStyles.switchTarget)
-        .attr('aria-checked', String(!row.hidden && row.unavailable === ''))
-        .disabled(row.unavailable !== '')
-        .attr('aria-label', `Show ${row.title} on the rail`)
-        .attr('data-rail-show', row.key)
-        .on('click', run('rail.hide', { panel: row.key, hidden: !row.hidden }))
-        .children(h.span.class(settingStyles.track).attr('aria-hidden', 'true'))
+      switchControl(h, {
+        id: `rail-show-${side}-${row.key}`,
+        label: `Show ${row.title} on the rail`,
+        checked: !row.hidden && row.unavailable === '',
+        onToggle: run('rail.hide', { panel: row.key, hidden: !row.hidden }),
+        disabled: row.unavailable !== '',
+        showLabel: false,
+      }).attr('data-rail-show', row.key)
 
     const folderPicker = (row: RailRow) =>
       h.div.class(styles.picker).children(
@@ -290,15 +288,13 @@ export const RailOrganizeView = RailOrganizeDef.make({
       .children(
         h.div.class(styles.bar).children(
           h.h2.class(styles.railTitle).attr('id', `rail-title-${side}`).children(railName),
-          h.button
-            .attr('type', 'button')
-            .attr('role', 'switch')
-            .class(settingStyles.switchTarget)
-            .attr('aria-checked', String(h.props.shown))
-            .attr('aria-label', `Show the ${side} sidebar`)
-            .attr('data-rail-sidebar', side)
-            .on('click', run('sidebar.collapse', { side, collapsed: h.props.shown }))
-            .children(h.span.class(settingStyles.track).attr('aria-hidden', 'true')),
+          switchControl(h, {
+            id: `rail-sidebar-${side}`,
+            label: `Show the ${side} sidebar`,
+            checked: h.props.shown,
+            onToggle: run('sidebar.collapse', { side, collapsed: h.props.shown }),
+            showLabel: false,
+          }).attr('data-rail-sidebar', side),
           h.span.class(styles.grow),
           h.button
             .attr('type', 'button')
