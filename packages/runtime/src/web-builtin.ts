@@ -35,7 +35,7 @@ const WebConfig = Schema.Struct({
   ),
   fontSize: Schema.optionalKey(
     Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 13, maximum: 18 }))).annotate({
-      description: "The conversation's text size in pixels: the thread's messages and the composer. Every open page follows a change.",
+      description: "The text size in pixels of the thread's messages and the composer. Every open page follows a change.",
       default: 14,
     }),
   ),

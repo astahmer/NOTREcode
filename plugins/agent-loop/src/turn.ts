@@ -859,7 +859,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const missing = missingJournalMessages({ messages: yield* threadMessages(input.threadId), seqs })
         if (missing.length === 0) return
         return yield* new AgentLoopFailure({
-          message: `This run's journal references thread messages ${missing.join(', ')} that thread ${input.threadId} no longer holds, so its committed steps cannot resume on this conversation.`,
+          message: `This run's journal references thread messages ${missing.join(', ')} that thread ${input.threadId} no longer holds, so its committed steps cannot resume on this thread.`,
           hint: 'The thread history changed after the run journaled its steps. Start a new turn, or call runs.replay to inspect the journal.',
         })
       })

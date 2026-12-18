@@ -398,7 +398,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           if (summary.source === 'dsh')
             return yield* new SessionImportUnsupported({
               id: input.id,
-              hint: 'DSH keeps the full conversation itself: read it here live with `notre config set sessions.dshLive true`, or open it in DSH.',
+              hint: 'DSH keeps every message itself: read it here live with `notre config set sessions.dshLive true`, or open it in DSH.',
             })
           // The same session imports once: a second call returns the thread the first one made, unless `again`. A thread
           // the user deleted falls through, as `threads.get` reports it missing.

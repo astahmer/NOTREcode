@@ -86,7 +86,7 @@ const pageCommands: ReadonlyArray<ComposerCommand> = [
     id: 'web.model',
     slash: 'model',
     title: 'Model',
-    description: 'Select the model for this conversation',
+    description: 'Select the model for this thread',
     icon: 'model',
     section: 'commands',
     run: { _tag: 'Page', command: 'page.picker.open', input: {} },

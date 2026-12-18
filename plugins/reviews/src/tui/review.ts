@@ -93,7 +93,7 @@ const diffText = (output: Schema.Json): string => {
 /** Every changed file of the thread's workspace, grouped by directory; `d` opens the whole change set in the pager. */
 const reviewScreen: ScreenSpec = {
   id: 'review',
-  title: 'Review',
+  title: 'Changes',
   slash: 'review',
   load: { operation: 'reviews.threadDiff', input: context => ({ threadId: context.thread ?? '' }) },
   rows: output => {

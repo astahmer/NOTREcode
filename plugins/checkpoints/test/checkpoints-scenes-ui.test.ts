@@ -132,7 +132,7 @@ describe('the Checkpoints panel from its scenes', () => {
         .expectHas(
           AskConfirm.make({
             title: 'Rewind to this checkpoint?',
-            body: 'The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.',
+            body: 'The files are restored and the thread continues in a fork; messages after this checkpoint stay in this thread.',
             confirmLabel: 'Rewind',
             danger: true,
           }),

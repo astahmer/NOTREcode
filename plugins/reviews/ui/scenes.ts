@@ -274,7 +274,7 @@ const empty = {
   stats: { files: 0, additions: 0, deletions: 0, binary: 0 },
   repos: [],
   truncated: false,
-  note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
+  note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its changes appear here.',
 }
 
 /** The person's pending comment on a line of the change set: an annotation draft naming the file (`annotations.list`). */
@@ -379,26 +379,24 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [{ operation: 'reviews.threadDiff', reply: { ok: true, output: empty } }],
     },
-    { id: 'reviews-thread-diff-loading', label: 'Reading the change set', state: 'loading', viewport: 'desktop', fixtures: [] },
+    { id: 'reviews-thread-diff-loading', label: 'Reading the changes', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'reviews-thread-diff-error',
-      label: 'Reading the change set failed',
+      label: 'Reading the changes failed',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [
-        { operation: 'reviews.threadDiff', reply: { ok: false, error: 'ReviewsFailure: reading the thread’s change set failed — check the workspace' } },
-      ],
+      fixtures: [{ operation: 'reviews.threadDiff', reply: { ok: false, error: 'ReviewsFailure: reading the thread’s changes failed — check the workspace' } }],
     },
     {
       id: 'reviews-thread-diff',
-      label: 'A thread’s change set: a file tree over two hunks, a rename, a binary file and a pending comment',
+      label: 'A thread’s changes: a file tree over two hunks, a rename, a binary file and a pending comment',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, { operation: 'fs.readImage', reply: { ok: true, output: logo } }, pendingComment],
     },
     {
       id: 'reviews-thread-diff-phone',
-      label: 'The same change set at 390 px, one column',
+      label: 'The same changes at 390 px, one column',
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'reviews.threadDiff', reply: answer }, { operation: 'fs.readImage', reply: { ok: true, output: logo } }, pendingComment],

@@ -144,7 +144,7 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open conversation opens its thread', () =>
+  it.effect('scene: a picked branch opens its details — state, question, stack and revisions — and Open thread opens its thread', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
@@ -163,7 +163,7 @@ describe('the Branch map panel', () => {
     }),
   )
 
-  it.effect('scene: the drawer names the thread on its own line, so Open conversation stays one short button at any width', () =>
+  it.effect('scene: the drawer names the thread on its own line, so Open thread stays one short button at any width', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
       s.resolve(LoadBranchMap, loaded)
@@ -174,7 +174,7 @@ describe('the Branch map panel', () => {
         .expect(Locator.attr('data-branch-map-thread'))
         .toHaveAttribute('data-tip', 'Palette scope chip')
         .expect(Locator.attr('data-branch-map-open', 'th_kq'))
-        .toHaveText(/^Open conversation\s*O$/)
+        .toHaveText(/^Open thread\s*O$/)
     }),
   )
 

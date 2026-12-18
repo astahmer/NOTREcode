@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { FocusSearch, LauncherMessage, LauncherNoDeps, LoadViews, Refine } from '../src/ui/launcher.ts'
 
 const views = [
-  { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
+  { kind: 'thread', title: 'New thread', description: 'A thread with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
   { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
   { kind: 'vcs-history', title: 'Version control', description: null, icon: null, plugin: 'workspace', count: 0, tone: 'accent' as const },
 ]

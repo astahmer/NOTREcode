@@ -224,7 +224,7 @@ const routed = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedSte
     }
     const at = remaining.findIndex(entry => entry.pattern === undefined || entry.pattern.test(conversation))
     const [found] = at < 0 ? [] : remaining.splice(at, 1)
-    return found === undefined ? { text: [`(no scripted turn left for this conversation: ${conversation.slice(0, 80)})`] } : toTurn(found.turn)
+    return found === undefined ? { text: [`(no scripted turn left for this thread: ${conversation.slice(0, 80)})`] } : toTurn(found.turn)
   }
   return turns.map(() => pick)
 }

@@ -14,7 +14,7 @@ type BranchMapConfig = typeof BranchMapConfig.Type
 export const branchMapBuiltin = {
   id: 'branch-map',
   description:
-    "The Branch map panel: every agent's jj branch as one ray off main, stacks as columns, coloured by what it needs from you — an answer, a conflict fixed, a landing — with the details, the conversation and a finder one key away.",
+    "The Branch map panel: every agent's jj branch as one ray off main, stacks as columns, coloured by what it needs from you — an answer, a conflict fixed, a landing — with the details, the thread and a finder one key away.",
   enabledByDefault: true,
   config: BranchMapConfig,
   manifest: {

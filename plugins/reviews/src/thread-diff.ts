@@ -55,11 +55,11 @@ export const reviewsThreadDiff = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "A thread's whole change set against the base its workspace branched from, or one revision against its parent with `revision`: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
+    "A thread's whole changes against the base its workspace branched from, or one revision against its parent with `revision`: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread whose workspace is reviewed.' }),
     revision: Schema.optionalKey(Schema.NonEmptyString).annotate({
-      description: 'One revision (change id or commit id) to diff against its parent, instead of the whole change set against the base.',
+      description: 'One revision (change id or commit id) to diff against its parent, instead of the thread’s whole changes against the base.',
     }),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 5_000_000 }))),
   }),
@@ -76,9 +76,9 @@ export const reviewsMarkViewed = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    "Marks files of a thread's change set as viewed (or not, with `viewed: false`) for the version `reviews.threadDiff` showed: each file's `fingerprint`. A file the agent changes again reads as not viewed. Runs only when the user asked.",
+    "Marks files of a thread's changes as viewed (or not, with `viewed: false`) for the version `reviews.threadDiff` showed: each file's `fingerprint`. A file the agent changes again reads as not viewed. Runs only when the user asked.",
   input: Schema.Struct({
-    threadId: Schema.String.annotate({ description: 'The thread whose change set is reviewed.' }),
+    threadId: Schema.String.annotate({ description: 'The thread whose changes are reviewed.' }),
     files: Schema.Array(
       Schema.Struct({
         path: Schema.NonEmptyString.annotate({ description: 'The file path as `reviews.threadDiff` lists it.' }),

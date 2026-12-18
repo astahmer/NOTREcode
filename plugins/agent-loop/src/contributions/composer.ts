@@ -65,7 +65,7 @@ export const composerDomain: ContributionDomain = {
             id: 'agent-loop.compact',
             slash: 'compact',
             title: 'Compact',
-            description: 'Compact older conversation history',
+            description: 'Compact older messages',
             icon: 'compact',
             section: 'commands',
             // Asked for by name, so it compacts now: below the threshold `context.compact` would do nothing.

@@ -123,7 +123,7 @@ const threadChanges = Effect.fn('thread changes')(function* (input: {
     return {
       ...empty,
       source: 'none',
-      note: 'workspace is not loaded: a thread needs its own workspace, so its change set cannot be read.',
+      note: 'workspace is not loaded: a thread needs its own workspace, so its changes cannot be read.',
     } satisfies ThreadChanges
   const outcome = yield* Effect.result(
     kernel.invoke(workspacesDiff, {
@@ -137,11 +137,11 @@ const threadChanges = Effect.fn('thread changes')(function* (input: {
       return {
         ...empty,
         source: 'none',
-        note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
+        note: 'This thread has no workspace yet: create one with `notre workspaces create --thread <thread> --project <path>` (or let the agent create one) and its changes appear here.',
       } satisfies ThreadChanges
     return yield* Effect.fail(
       new ReviewsFailure({
-        message: `reading the thread's change set failed: ${outcome.failure._tag}`,
+        message: `reading the thread's changes failed: ${outcome.failure._tag}`,
         hint: 'Check the thread workspace (`notre workspaces status --thread <thread>`), then retry.',
       }),
     )
