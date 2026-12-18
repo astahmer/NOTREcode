@@ -11,7 +11,7 @@ import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/r
 import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { agentExternalAccount, agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
 import { commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
 import { detailOf, live, scratch, spawns, threadWith, type Scratch } from './harness.ts'
 
@@ -96,6 +96,11 @@ if (mode === 'text') {
   process.stdout.write('this release printed its answer as text, not as JSON\n')
 } else if (mode === 'events-only') {
   line({ type: 'event', event: { type: 'tool_running', toolCallId: 'call-1', toolName: 'read_file', description: 'README.md' } })
+} else if (mode === 'expired-key') {
+  line({ type: 'event', event: { type: 'run_error', error: { name: 'TransportError', message: 'POST /alpha/generate → 401 error: Your API key has expired.' } } })
+  line({ type: 'result', subtype: 'error', usage: {}, durationMs: 3, finalText: '', error: 'Error: Authentication failed. Please run "cmd login" first.' })
+  process.stderr.write('Error: Authentication failed. Please run "cmd login" first.\n')
+  process.exitCode = 1
 } else if (mode === 'error-result') {
   line({ type: 'result', subtype: 'error', usage: {}, durationMs: 3, finalText: '', error: 'the API key was rejected' })
 } else {
@@ -402,6 +407,39 @@ describe('Command Code (`cmd -p --output-format json`)', () => {
         }
       }),
     spawns(0) + 20_000,
+  )
+
+  live(
+    'a refused key fails the turn with the CLI wording when no plugin records refusals for commandcode',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fake = yield* writeFake(dirs)
+        yield* writeKey(dirs)
+        const runtime = withServices(commandcodeRuntime({ binary: fake.binary, args: [...fake.args, '--fake', 'expired-key'] }), NodeServices.layer)
+        // Like ai-accounts: the refusal seam is declared, with impls keyed to the subscription CLIs only.
+        const subscriptionRefusals = definePlugin({
+          id: 'fixture-subscription-refusals',
+          version: '1.0.0',
+          operations: [agentExternalAccountFailed],
+          setup: Effect.succeed([
+            contribute(agentExternalAccountFailed).impl({ name: 'claude-only', match: { keys: ['claude-code'] }, run: () => Effect.succeed({ retry: true }) }),
+          ]),
+        })
+        yield* boot(
+          { dirs, runtime, accounts: [apiAccount({})], plugins: [subscriptionRefusals] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('go')
+            const started = yield* kernel.invoke(agentRun, { threadId, agent: commandcodeAgentId, wait: true })
+            assert.strictEqual(started.state, 'failed')
+            const reason = yield* reasonOf(started.runId)
+            assert.include(reason, 'Authentication failed')
+            assert.notInclude(reason, 'no implementation')
+          }),
+        )
+      }),
+    spawns(1),
   )
 
   live(

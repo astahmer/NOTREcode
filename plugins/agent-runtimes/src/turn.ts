@@ -1615,7 +1615,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             reason: refusal,
             message: (reported ?? result.stderr).slice(0, 500),
           })
-          .pipe(withInvocation(as))
+          .pipe(
+            withInvocation(as),
+            // No plugin records refusals for this agent (a keyed runtime such as Command Code): the CLI's own failure stands.
+            Effect.catchTag('ResolutionError', () => Effect.succeed({ retry: false })),
+          )
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
