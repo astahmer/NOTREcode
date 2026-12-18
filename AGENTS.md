@@ -73,6 +73,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 17. **History is kept, not rewritten.** Editing forks, deleting is an explicit opt-in, retention is opt-in, and a destructive call made without its opt-in returns a preview of what it would do and changes nothing.
 18. **Tests and experiments never touch live data.** Tests, checks, conformance runs, QA sessions and agents' experiments run on a scratch home and an ephemeral port, unless the user named the live installation.
 19. **Unknown is not absent.** A claim nobody checked is marked unknown (`?`, `⚠`, _unverified_), never reported as missing or as working.
+20. **One word per concept.** A concept has one name on every surface: titles, buttons, empty states, palette rows, operation and field descriptions, CLI help. Use the word in [PRINCIPLES.md § One word per concept](PRINCIPLES.md#one-word-per-concept); a new concept gets its row there before its first label ships, and `apps/web/test/vocabulary.test.ts` refuses the banned synonyms. Search `keywords` may list them so the other word still finds the feature.
 
 ## Pre-release: break freely, delete dead code
 
