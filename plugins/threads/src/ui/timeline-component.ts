@@ -429,13 +429,15 @@ const styles = {
   mailHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   mailIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
   mailCount: css.class({ paddingInline: 0.75, borderRadius: 'sm', backgroundColor: 'bg-muted', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
-  // A sidebar-wide pane has no room to spare for the indent that marks a message as yours: the bubble's fill already does.
+  // A message is yours by its right edge and a fixed indent, not a share of the column (owner 2026-12-18: a 600 px cap
+  // left a long message tall beside full-width answers). A sidebar-wide pane has no room to spare for the indent: the
+  // bubble's fill already marks it.
   turnUser: css.class({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'flex-end',
     alignSelf: 'flex-end',
-    maxWidth: 'min(85%, 600px)',
+    maxWidth: 'calc(100% - 48px)',
     paneTight: { maxWidth: '100%' },
   }),
   bubble: css.class({
