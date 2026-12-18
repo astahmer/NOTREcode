@@ -143,7 +143,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       band: 'outermost',
       map: (output, input) =>
         Effect.gen(function* () {
-          if (options.servers.length === 0 || input.project !== undefined || input.localOnly === true) return output
+          if (options.servers.length === 0 || input.project !== undefined || input.projects !== undefined || input.localOnly === true) return output
           if (!(yield* callerRootedAtOwner)) return output
           const remote = yield* Effect.forEach(options.servers, server => pageOf(server, input), { concurrency: 'unbounded' })
 

@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { Subscription } from '@effect/ui'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import { Combobox, ComboboxEvents } from '@effect/ui-kit'
-import { scopedProjectAttribute } from '@notrecode/web-plugin/page-focus'
+import { scopedProjectAttribute, viewProjectsAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { LoadThreadsPage, ReadClock, RowPrefetch, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 
@@ -19,6 +19,7 @@ const root = () => document.documentElement
 
 afterEach(() => {
   root().removeAttribute(scopedProjectAttribute)
+  root().removeAttribute(viewProjectsAttribute)
 })
 
 const thread = (id: string, project: string | null): Thread => ({
@@ -41,12 +42,18 @@ type ListScene = Effect.Success<ReturnType<typeof scene>>
 const choose = (s: ListScene, project: string) => s.childEmit(Combobox, 'project-picker', ComboboxEvents.Picked({ value: project, reason: 'item-press' }))
 
 /** A list mounted with `scope` on the page (`undefined`: no attribute), its first page answered. */
-const scene = (scope: string | undefined, threads: ReadonlyArray<Thread> = []) =>
+const scene = (scope: string | undefined, threads: ReadonlyArray<Thread> = [], view?: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     if (scope === undefined) root().removeAttribute(scopedProjectAttribute)
     else root().setAttribute(scopedProjectAttribute, scope)
+    if (view === undefined) root().removeAttribute(viewProjectsAttribute)
+    else root().setAttribute(viewProjectsAttribute, JSON.stringify(view))
     const s = (yield* HtmlScene.make(ThreadListNoDeps, {})).mounted(RowPrefetch)
-    s.expectHas(LoadThreadsPage.make(scope === undefined || scope === '' ? { append: false } : { append: false, project: scope }))
+    s.expectHas(
+      LoadThreadsPage.make(
+        scope !== undefined && scope !== '' ? { append: false, project: scope } : view === undefined ? { append: false } : { append: false, projects: view },
+      ),
+    )
     s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -117,6 +124,72 @@ describe('the thread list and the page’s project scope', () => {
       first.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       first.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('a view on All: the list reads only the view’s projects, and groups only those (VP12)', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('', [thread('a', '/home/me/app'), thread('b', '/home/me/lib')], ['/home/me/app', '/home/me/lib'])
+      s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [] }))
+      s.subscription(
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/app', '/home/me/lib', '/home/me/other'] }),
+      )
+      s.expect(Locator.attr('data-project', '/home/me/app')).toExist()
+      s.expect(Locator.attr('data-project', '/home/me/lib')).toExist()
+      // A known folder the view does not name keeps no header.
+      s.expect(Locator.attr('data-project', '/home/me/other')).toBeAbsent()
+      // A thread of another project arriving live does not join the list.
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('z', '/home/me/other') } }))
+      s.expect(Locator.attr('data-thread', 'z')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a view with scope off: All reads the view’s projects and the picker offers only those', () =>
+    Effect.gen(function* () {
+      const s = yield* scene(undefined, [thread('a', '/home/me/app')], ['/home/me/app', '/home/me/lib'])
+      s.subscription(
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/app', '/home/me/lib', '/home/me/other'] }),
+      )
+      s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
+      s.expect(Locator.attr('data-project-option', '/home/me/app')).toExist()
+      s.expect(Locator.attr('data-project-option', '/home/me/lib')).toExist()
+      s.expect(Locator.attr('data-project-option', 'all')).toExist()
+      s.expect(Locator.attr('data-project-option', 'none')).toExist()
+      s.expect(Locator.attr('data-project-option', '/home/me/other')).toBeAbsent()
+    }),
+  )
+
+  it.effect('no view: the picker offers every project, as before', () =>
+    Effect.gen(function* () {
+      const s = yield* scene(undefined, [thread('a', '/home/me/app')])
+      s.subscription(
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({ paths: ['/home/me/app', '/home/me/lib', '/home/me/other'] }),
+      )
+      s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
+      s.expect(Locator.attr('data-project-option', '/home/me/other')).toExist()
+    }),
+  )
+
+  it.effect('a view on a scoped project: the project alone is read', () =>
+    Effect.gen(function* () {
+      yield* scene('/home/me/app', [], ['/home/me/app', '/home/me/lib'])
+    }),
+  )
+
+  it.effect('the view changes: the list reads the new view’s projects, and every project once it is gone', () =>
+    Effect.gen(function* () {
+      const s = yield* scene('', [], ['/home/me/app'])
+      s.subscription('view-projects', ThreadListMessage.ViewProjects({ projects: ['/home/me/lib'] }))
+      s.expectHas(LoadThreadsPage.make({ append: false, projects: ['/home/me/lib'] }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription('view-projects', ThreadListMessage.ViewProjects({ projects: null }))
+      s.expectHas(LoadThreadsPage.make({ append: false }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     }),
   )
 })

@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { LoadLog, LoadRoots, ReadOpening, VcsHistoryMessage, VcsHistoryNoDeps } from '../src/ui/vcs-history.ts'
+import { LoadLog, LoadRoots, offeredRoots, ReadOpening, VcsHistoryMessage, VcsHistoryNoDeps } from '../src/ui/vcs-history.ts'
 
 /**
  * VCS history follows the page's project scope (views-and-projects VP7): with no `data-scoped-project` its repository
@@ -22,7 +22,15 @@ const opened = (scoped: string | undefined) =>
     s.expectExact(ReadOpening.make(), LoadRoots.make())
     s.resolve(
       ReadOpening,
-      VcsHistoryMessage.Opened({ revision: '', thread: '', pick: '', query: '', landed: '', focused: thread, ...(scoped === undefined ? {} : { scoped }) }),
+      VcsHistoryMessage.Opened({
+        revision: '',
+        thread: '',
+        pick: '',
+        query: '',
+        landed: '',
+        focused: thread,
+        ...(scoped === undefined ? {} : { scoped }),
+      }),
     )
     s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
 
@@ -63,6 +71,46 @@ describe('VCS history and the page’s project scope', () => {
       const s = yield* opened('')
       s.expectHas(LoadLog.make({ root: '', thread, ...read })).resolve(LoadLog, failed)
       s.expect(picker).toBeAbsent()
+    }),
+  )
+
+  const roots = [
+    { root: '/home/me/app', label: 'app' },
+    { root: '/home/me/lib', label: 'lib' },
+    { root: '/home/me/other', label: 'other' },
+  ]
+  const offered = (model: Parameters<typeof offeredRoots>[0]) => offeredRoots(model).map(option => option.root)
+
+  /** A story opened with scope off under `view` (`undefined`: none), its repositories read. */
+  const story = (view?: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(
+        ReadOpening,
+        VcsHistoryMessage.Opened({ revision: '', thread: '', pick: '', query: '', landed: '', focused: thread, ...(view === undefined ? {} : { view }) }),
+      )
+        .resolve(LoadLog, failed)
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots, serverProject: null }))
+
+      return s
+    })
+
+  it.effect('scope off under a view: the picker offers only the view’s projects, following each change of the view', () =>
+    Effect.gen(function* () {
+      const s = yield* story(['/home/me/app', '/home/me/lib'])
+      assert.deepStrictEqual(offered(s.model), ['/home/me/app', '/home/me/lib'])
+      s.send(VcsHistoryMessage.ViewProjects({ projects: ['/home/me/other'] }))
+      assert.deepStrictEqual(offered(s.model), ['/home/me/other'])
+      // The view gone: every repository again.
+      s.send(VcsHistoryMessage.ViewProjects({}))
+      assert.deepStrictEqual(offered(s.model), ['/home/me/app', '/home/me/lib', '/home/me/other'])
+    }),
+  )
+
+  it.effect('scope off with no view: the picker offers every repository, as before', () =>
+    Effect.gen(function* () {
+      const s = yield* story()
+      assert.deepStrictEqual(offered(s.model), ['/home/me/app', '/home/me/lib', '/home/me/other'])
     }),
   )
 })

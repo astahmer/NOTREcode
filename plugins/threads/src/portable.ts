@@ -593,6 +593,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const page = yield* store.listThreadsPage({
                 project: input.project,
+                projects: input.projects,
                 includeArchived: input.includeArchived,
                 limit: input.limit ?? defaultPageSize,
                 cursor: input.cursor,

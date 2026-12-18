@@ -376,9 +376,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
     )
 
-  const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
+  const filter = (input: {
+    readonly project?: string | undefined
+    readonly projects?: ReadonlyArray<string> | undefined
+    readonly includeArchived?: boolean | undefined
+  }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
+      ...(input.projects === undefined ? [] : [sql`threads.project IN ${sql.in(input.projects)}`]),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -600,6 +605,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     /** One keyset page: `next` is the cursor of the following page, null on the last one. */
     listThreadsPage: (input: {
       readonly project?: string | undefined
+      readonly projects?: ReadonlyArray<string> | undefined
       readonly includeArchived?: boolean | undefined
       readonly limit: number
       readonly cursor?: string | undefined

@@ -5,7 +5,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@notrecode/web-plugin'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
-import { ScopedProject } from '@notrecode/web-plugin/scoped-project'
+import { ScopedProject, pageScope } from '@notrecode/web-plugin/scoped-project'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -145,6 +145,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
    * the panel's own picker chooses again.
    */
   ScopedProject: { project: Schema.optionalKey(Schema.String) },
+  /** The active view's projects changed (views-and-projects VP12): absent once no view names any. */
+  ViewProjects: { projects: Schema.optionalKey(Schema.Array(Schema.String)) },
   /** The target picker: its menu opened or closed, and the landmark picked from it. */
   ToggledTarget: { open: Schema.Boolean },
   ToggledActions: { open: Schema.Boolean },
@@ -179,6 +181,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
     focused: Schema.String,
     /** The page's project scope as the panel opened (`ScopedProject`): absent while it is off. */
     scoped: Schema.optionalKey(Schema.String),
+    /** The active view's projects as the panel opened (`data-view-projects`): absent while no view names any. */
+    view: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Hide or show the revisions that change nothing (owner round 8: hidden by default, the current one kept). */
   ToggledEmpty: {},
@@ -270,6 +274,9 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
 /** The page's project scope as `Opened` carries it: absent while scope is off. */
 const scopedField = (scoped: string | undefined) => (scoped === undefined ? {} : { scoped })
 
+/** The active view's projects as `Opened` carries them: absent while no view names any. */
+const viewField = (view: ReadonlyArray<string> | undefined) => (view === undefined ? {} : { view })
+
 /** What the panel opens on: its revision and thread params, this panel's pick and search in the address bar, the focused thread. */
 export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/ReadOpening', { args: {}, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
@@ -290,6 +297,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/Rea
             landed: url.landed,
             focused: focused.current(),
             ...scopedField(scope.current()),
+            ...viewField(pageScope.viewProjects()),
           }),
         )
     }),
@@ -851,6 +859,8 @@ const VcsHistoryModel = Schema.Struct({
    * the picker; `''` (All) names no one repository, so the panel follows its thread with the picker hidden.
    */
   scoped: Schema.NullOr(Schema.String),
+  /** The active view's projects (VP12): with scope off, the picker offers only these; `null` when no view names any. */
+  viewProjects: Schema.NullOr(Schema.Array(Schema.String)),
   /** The panel's own thread (`threadId`), `''` for one that follows the focused thread. */
   ownThread: Schema.String,
   /** The page's focused thread, `''` for none. */
@@ -1443,6 +1453,12 @@ const checkoutTip = (log: Log): string => {
   return `${system} ${what} ${log.checkout.name} of ${log.checkout.repository}`
 }
 
+/** The repositories the picker offers: under a view, only the view's projects (VP12); else every one it read. */
+export const offeredRoots = (model: Pick<VcsHistoryModel, 'roots' | 'viewProjects'>) => {
+  const view = model.viewProjects
+  return view === null ? model.roots : model.roots.filter(option => view.includes(option.root))
+}
+
 const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const log = model.log
   const root = log?.root ?? ''
@@ -1463,7 +1479,9 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       label: picked === null && root !== '' ? `${onServerProject(model) ? 'Server project' : follow} · ${rootLabel}` : `Follow ${follow.toLowerCase()}`,
     },
     ...(picked === null ? [] : [{ value: picked, label: pickedLabel(picked) }]),
-    ...model.roots.filter(option => option.root !== picked).map(option => ({ value: option.root, label: option.label })),
+    ...offeredRoots(model)
+      .filter(option => option.root !== picked)
+      .map(option => ({ value: option.root, label: option.label })),
   ]
   const busy = model.writing !== null || log === null
   const writeButton = (write: Write) =>
@@ -1792,6 +1810,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     $.set({
       root: null,
       scoped: null,
+      viewProjects: null,
       ownThread: '',
       followed: '',
       serverProject: null,
@@ -1837,11 +1856,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
-    Opened: ($, { revision, thread, pick, query, landed, focused, scoped }) =>
+    Opened: ($, { revision, thread, pick, query, landed, focused, scoped, view }) =>
       reading(
         $.evolve({
           opened: true,
           scoped: scoped ?? null,
+          viewProjects: view ?? null,
           focus: revision,
           ownThread: thread,
           root: pick === '' ? null : pick,
@@ -1864,6 +1884,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const next = $.evolve({ scoped })
       return $.model.opened ? reading(next.evolve(moved)) : next
     },
+    ViewProjects: ($, { projects }) => $.evolve({ viewProjects: projects ?? null }),
     LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
     RootsLoaded: ($, { roots, serverProject }) => {
       const next = $.evolve({ roots, serverProject })
@@ -2136,6 +2157,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       Stream.unwrap(
         ScopedProject.use(scope => Effect.succeed(scope.switches(project => VcsHistoryMessage.ScopedProject(project === undefined ? {} : { project })))),
       ),
+    ),
+    // The active view's projects (VP12): with scope off, the picker offers only them.
+    Subscription.make(
+      'vcsViewProjects',
+      pageScope.viewProjectsChanges.pipe(Stream.map(projects => VcsHistoryMessage.ViewProjects(projects === undefined ? {} : { projects }))),
     ),
     // Back and Forward: this panel's pick and search are what the address bar names now.
     Subscription.make('vcsPickUrl', vcsUrl.changes.pipe(Stream.map(values => VcsHistoryMessage.PickedByUrl(values)))),

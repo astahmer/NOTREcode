@@ -42,7 +42,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
-import { scopedProject } from '@notrecode/web-plugin/scoped-project'
+import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { ListUrl, type ListUrlState, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
@@ -335,6 +335,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
    * the list's own picker chooses again.
    */
   ScopedProject: { project: Schema.NullOr(Schema.String) },
+  /** The active view's projects changed (VP12): the paths the list reads on All, `null` once no view names any. */
+  ViewProjects: { projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
   Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
@@ -467,6 +469,7 @@ interface ListInput {
   cursor?: string
   includeArchived?: boolean
   project?: string
+  projects?: ReadonlyArray<string>
 }
 
 /**
@@ -477,12 +480,14 @@ const listInput = (options: {
   readonly cursor?: string | undefined
   readonly includeArchived?: boolean | undefined
   readonly project?: string | undefined
+  readonly projects?: ReadonlyArray<string> | undefined
 }): ListInput => {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
   if (options.includeArchived === true) input.includeArchived = true
   // `''` is the threads with no project (the picker's No project), so only an absent project is left out.
   if (options.project !== undefined) input.project = options.project
+  if (options.projects !== undefined) input.projects = options.projects
   return input
 }
 
@@ -494,6 +499,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     includeArchived: Schema.optionalKey(Schema.Boolean),
     /** The project picker's choice: `threads.list` reads that project's threads only. */
     project: Schema.optionalKey(Schema.String),
+    /** The active view's projects while the list shows All: `threads.list` reads only theirs (views-and-projects VP12). */
+    projects: Schema.optionalKey(Schema.Array(Schema.String)),
     /** A background re-read of the first page: the rows and pages already shown stay where they are. */
     refresh: Schema.optionalKey(Schema.Boolean),
   },
@@ -510,15 +517,17 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         append,
         includeArchived,
         project,
+        projects,
         refresh,
       }: {
         readonly cursor?: string
         readonly append: boolean
         readonly includeArchived?: boolean
         readonly project?: string
+        readonly projects?: ReadonlyArray<string>
         readonly refresh?: boolean
       }) =>
-        client.invoke(threadsList, listInput({ cursor, includeArchived, project })).pipe(
+        client.invoke(threadsList, listInput({ cursor, includeArchived, project, projects })).pipe(
           Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append, empty: page.empty, refresh: refresh === true })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
@@ -542,25 +551,38 @@ interface PageRequest {
   cursor?: string
   includeArchived?: boolean
   project?: string
+  projects?: ReadonlyArray<string>
 }
 
-const pageRequest = (filter: ThreadFilter, project = '') => {
+/** The project part of a request: the chosen project, else on All the active view's projects (`view`, `null`: no view). */
+const withProject = (request: PageRequest, project: string, view: ReadonlyArray<string> | null) => {
+  if (project !== '') request.project = serverProject(project)
+  else if (view !== null) request.projects = view
+  return request
+}
+
+const pageRequest = (filter: ThreadFilter, project = '', view: ReadonlyArray<string> | null = null) => {
   const request: PageRequest = { append: false }
   if (filter === 'archived') request.includeArchived = true
-  if (project !== '') request.project = serverProject(project)
-  return request
+  return withProject(request, project, view)
 }
 
 /** The next page's request: the cursor, and the archived threads only in the view that draws them. */
-const moreRequest = (filter: ThreadFilter, cursor: string, project = '') => {
+const moreRequest = (filter: ThreadFilter, cursor: string, project = '', view: ReadonlyArray<string> | null = null) => {
   const request: PageRequest = { cursor, append: true }
   if (filter === 'archived') request.includeArchived = true
-  if (project !== '') request.project = serverProject(project)
-  return request
+  return withProject(request, project, view)
 }
 
 /** A background re-read of the first page (a turn ended, the list's own refresh): it keeps what is drawn. */
-const refreshRequest = (filter: ThreadFilter, project = '') => ({ ...pageRequest(filter, project), refresh: true })
+const refreshRequest = (filter: ThreadFilter, project = '', view: ReadonlyArray<string> | null = null) => ({
+  ...pageRequest(filter, project, view),
+  refresh: true,
+})
+
+/** Whether a thread belongs to what the list reads: its chosen project, else on All the active view's projects. */
+const inListProject = (thread: Thread, project: string, view: ReadonlyArray<string> | null) =>
+  project !== '' ? (thread.project ?? '') === serverProject(project) : view === null || (thread.project !== null && view.includes(thread.project))
 
 /** How long a next page may load before the list says "Loading…": a fast page shows nothing at all. */
 const slowLoadMillis = 400
@@ -1705,6 +1727,11 @@ const ThreadListDef = Html.component({
      * project, `''` for All, which `project` follows and the picker hides for.
      */
     scoped: Schema.NullOr(Schema.String),
+    /**
+     * The active view's projects (the page's `data-view-projects`, VP12): `null` when no view names any. On All the
+     * list reads only their threads, groups only them, and its own picker offers only them.
+     */
+    viewProjects: Schema.NullOr(Schema.Array(Schema.String)),
     projectMenu: Schema.Boolean,
     projectQuery: Schema.String,
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
@@ -1806,7 +1833,7 @@ const startToast = (toastSeq: number, toast: { readonly message: string; readonl
 const makeThreadList = (compact: boolean) =>
   ThreadListDef.make({
     init: $ => {
-      const opening = scoped(ListUrl.read(), scopedProject.current() ?? null)
+      const opening = { ...scoped(ListUrl.read(), scopedProject.current() ?? null), view: pageScope.viewProjects() ?? null }
       return $.set({
         compact,
         startsThreads: !viewer.guest(),
@@ -1820,6 +1847,7 @@ const makeThreadList = (compact: boolean) =>
         group: opening.group,
         project: opening.project,
         scoped: opening.scoped,
+        viewProjects: opening.view,
         projectMenu: false,
         projectQuery: '',
         projects: opening.project === '' ? [] : [opening.project],
@@ -1859,7 +1887,7 @@ const makeThreadList = (compact: boolean) =>
         selected: [],
         batch: null,
       }).run(
-        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, opening.project)),
+        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, opening.project, opening.view)),
         ReadClock.make(),
         ...(ListUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: ListUrl.read().q })]),
       )
@@ -1870,6 +1898,11 @@ const makeThreadList = (compact: boolean) =>
       Subscription.make(
         'scoped-project',
         scopedProject.switches(project => ThreadListMessage.ScopedProject({ project: project ?? null })),
+      ),
+      // The active view's projects (VP12): All reads only theirs, whether the bubbles or the picker chose All.
+      Subscription.make(
+        'view-projects',
+        pageScope.viewProjectsChanges.pipe(Stream.map(projects => ThreadListMessage.ViewProjects({ projects: projects ?? null }))),
       ),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
       Subscription.make(
@@ -2008,7 +2041,7 @@ const makeThreadList = (compact: boolean) =>
       // thread, or a plugin's `api.toast`, is not this restore's to dismiss and keeps its five seconds.
       Unarchived: ($, { threadId }) =>
         $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(
-          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
+          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.viewProjects)),
         ),
       // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
       BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
@@ -2026,7 +2059,7 @@ const makeThreadList = (compact: boolean) =>
           hits: purged ? $.model.hits.filter(hit => hit.thread.id !== threadId) : $.model.hits,
           activity: purged ? withRunState($.model.activity, threadId, null) : $.model.activity,
         })
-        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
+        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.viewProjects)))
       },
       ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
       ToggledSelection: ($, { threadId }) => {
@@ -2063,7 +2096,7 @@ const makeThreadList = (compact: boolean) =>
           selecting: remaining.length > 0,
           batch,
         })
-        return next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
+        return next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.viewProjects)))
       },
       UndoSelected: $ =>
         $.model.batch === null || $.model.batch.undo.length === 0
@@ -2086,11 +2119,11 @@ const makeThreadList = (compact: boolean) =>
         // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
         // person can press Undo again instead of hunting the row down in the Archived view.
         return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
-          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
+          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.viewProjects)),
         )
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
-      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project))),
+      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.viewProjects))),
       ReceivedPage: ($, { threads, next, append, empty, refresh }) => {
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
@@ -2115,7 +2148,7 @@ const makeThreadList = (compact: boolean) =>
         return cutMore && nextCursor !== null
           ? landed.run(
               ReadClock.make(),
-              LoadThreadsPage.make(moreRequest($.model.filter, nextCursor, $.model.project)),
+              LoadThreadsPage.make(moreRequest($.model.filter, nextCursor, $.model.project, $.model.viewProjects)),
               WaitSlowMore.make({ cursor: nextCursor }),
             )
           : landed.run(ReadClock.make())
@@ -2126,7 +2159,7 @@ const makeThreadList = (compact: boolean) =>
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
         const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
-        return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
+        return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project, $.model.viewProjects)))
       },
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
@@ -2142,7 +2175,18 @@ const makeThreadList = (compact: boolean) =>
       ScopedProject: ($, { project }) => {
         const next = scoped(ListUrl.read(), project)
         const evolved = $.evolve({ ...next, projectMenu: false, projectQuery: '', selected: [] })
-        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model.filter, next.project)))
+        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model.filter, next.project, $.model.viewProjects)))
+      },
+      ViewProjects: ($, { projects }) => {
+        const next = $.evolve({
+          viewProjects: projects,
+          hits: $.model.project === '' ? $.model.hits.filter(hit => inListProject(hit.thread, '', projects)) : $.model.hits,
+          selected: [],
+        })
+        // A chosen project is unaffected; All reads the new view's projects, and the search runs again over them.
+        if ($.model.project !== '') return next
+        const reloaded = next.run(LoadThreadsPage.make(pageRequest($.model.filter, '', projects)))
+        return $.model.query.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: $.model.query }))
       },
       UrlState: ($, { q, sort, filter, ...url }) => {
         searchWriter.cancel()
@@ -2161,7 +2205,9 @@ const makeThreadList = (compact: boolean) =>
         })
         // Back and Forward cross the same boundary the filter's own control does.
         const reloaded =
-          crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
+          crossesArchive($.model.filter, filter) || project !== $.model.project
+            ? next.run(LoadThreadsPage.make(pageRequest(filter, project, $.model.viewProjects)))
+            : next
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
       ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open }),
@@ -2187,7 +2233,7 @@ const makeThreadList = (compact: boolean) =>
       ResetList: $ => {
         ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
         const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
-        return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
+        return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project, $.model.viewProjects))) : next
       },
       ChoseGroup: ($, { group }) => {
         // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
@@ -2256,7 +2302,7 @@ const makeThreadList = (compact: boolean) =>
         }),
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: read the page again as this view asks it.
-        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project)))
+        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.viewProjects)))
         if (event._tag === 'Removed')
           return $.evolve({
             threads: $.model.threads.filter(thread => thread.id !== event.thread),
@@ -2270,8 +2316,7 @@ const makeThreadList = (compact: boolean) =>
             hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
-        const inProject = $.model.project === '' || (thread.project ?? '') === serverProject($.model.project)
-        if (!inProject || $.model.filter === 'archived') return $.evolve({})
+        if (!inListProject(thread, $.model.project, $.model.viewProjects) || $.model.filter === 'archived') return $.evolve({})
         return $.evolve({ threads: [thread, ...$.model.threads] })
       },
       ChoseSort: ($, { sort }) => {
@@ -2283,15 +2328,21 @@ const makeThreadList = (compact: boolean) =>
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
         const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
         // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
-        return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
+        return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project, $.model.viewProjects))) : next
       },
-      FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
+      // `threads.search` takes one project at most: on All under a view, the hits of other projects are left out here.
+      FoundHits: ($, { hits }) =>
+        $.evolve({
+          hits: $.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.viewProjects)) : hits,
+          searching: false,
+          error: '',
+        }),
       SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
       ReachedEnd: $ =>
         $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
           ? $.evolve({})
           : $.evolve({ loadingMore: true, slowMore: false }).run(
-              LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project)),
+              LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project, $.model.viewProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
       Ticked: ($, { now }) => $.evolve({ now }),
@@ -2301,7 +2352,7 @@ const makeThreadList = (compact: boolean) =>
           activity: withRunState($.model.activity, step.threadId, step.state),
           factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
         })
-        return step.refresh ? next.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project))) : next
+        return step.refresh ? next.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.viewProjects))) : next
       },
       Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, slowMore: false, menu: '', renaming: null, error: message }),
       ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
@@ -2684,8 +2735,10 @@ const makeThreadList = (compact: boolean) =>
         const label = model.project === '' ? 'All projects' : model.project === noProject ? 'No project' : ThreadRow.projectLabel(model.project)
         const query = model.projectQuery.trim().toLowerCase()
         // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
-        const names = projectNames(model.projects)
-        const projects = model.projects.map(project => ({ value: project, label: names.get(project)?.name ?? ThreadRow.projectLabel(project) }))
+        // Under a view, the picker offers its projects only (VP12), besides All and No project.
+        const choices = model.viewProjects ?? model.projects
+        const names = projectNames(choices)
+        const projects = choices.map(project => ({ value: project, label: names.get(project)?.name ?? ThreadRow.projectLabel(project) }))
         const suffixOf = (project: string) => names.get(project)?.suffix ?? ''
         const fixed = [
           { value: allProjects, label: 'All projects' },
@@ -3565,7 +3618,9 @@ const makeThreadList = (compact: boolean) =>
                     model.collapsed,
                     model.sort,
                     // Known folders without a thread yet keep their header (and its +) on the plain list only.
-                    model.filter === 'all' && model.project === '' ? model.known : [],
+                    model.filter === 'all' && model.project === ''
+                      ? model.known.filter(path => model.viewProjects === null || model.viewProjects.includes(path))
+                      : [],
                   ),
           flat: model.group === 'none' ? ordered : [],
           extras: extraLists(threads),
