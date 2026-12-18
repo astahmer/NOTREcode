@@ -5,6 +5,7 @@ export {
   presenceList,
   presenceOverview,
   presenceSetVisibility,
+  presenceTyping,
   presenceVisibility,
   presenceWatch,
   presenceWhereabouts,

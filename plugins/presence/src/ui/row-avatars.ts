@@ -7,8 +7,10 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
-import { presenceOverview, type RowWatcher, ThreadPresence } from '../contracts.ts'
+import { type RowWatcher, ThreadPresence } from '../contracts.ts'
 import { Avatar } from './avatar.ts'
+import { overview } from './overview.ts'
+import { typingSentence, typistsOf } from './typing-words.ts'
 
 /**
  * Who else is on a thread, on its row in the thread list (M11, D20, D42): the header's avatars, smaller and quieter, at
@@ -17,7 +19,8 @@ import { Avatar } from './avatar.ts'
  *
  * Every row follows one `presence.overview` stream (the transport shares it and replays its last answers to a row drawn
  * late), so a page of rows holds one server stream. The server already left out the reader, threads they cannot read
- * and people who hide where they are; the row draws what it is given and nothing while nobody else is there.
+ * and people who hide where they are; the row draws what it is given and nothing while nobody else is there. Whoever
+ * types in the thread's composer comes first and wears a small beating dot (plan §8.2.3).
  */
 
 export const RowAvatarsMessage = UiSchema.TaggedEnum({
@@ -61,9 +64,6 @@ export class ResolveColors extends Command.Service<ResolveColors>()('presence-ro
   )
 }
 
-/** The one overview every row follows: snapshots only, so a row drawn late takes the last one replayed. */
-const overview = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(presenceOverview, {}, { replay: true }))))
-
 const same = (left: ThreadPresence | null, right: ThreadPresence | null) => JSON.stringify(left) === JSON.stringify(right)
 
 /** One thread's part of the overview, only when it changes. Row presence is the lowest priority (D20): a failure is quiet. */
@@ -78,6 +78,24 @@ const watch = (threadId: string) =>
 const styles = {
   wrap: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
   extra: css.class({ marginLeft: 0.25, fontVariantNumeric: 'tabular-nums' }),
+  /** A typist's face wears a small beating dot at its lower right (plan §8.2.3); still for reduced motion. */
+  typing: css.class({
+    position: 'absolute',
+    right: '-3px',
+    bottom: '-3px',
+    width: '8px',
+    height: '8px',
+    boxSizing: 'border-box',
+    borderRadius: 'full',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'bg',
+    backgroundColor: 'accent',
+    animationName: 'pulse',
+    animationDuration: 'slow',
+    animationIterationCount: 'infinite',
+    '@media (prefers-reduced-motion: reduce)': { animationName: 'none' },
+  }),
 }
 
 const Model = Schema.Struct({
@@ -114,6 +132,8 @@ export const RowAvatarsNoDeps = Def.make({
     const presence = model.presence
     if (presence === null || presence.watchers.length === 0) return h.span.attr('hidden', '')
     const extra = presence.watching - presence.watchers.length
+    const typists = typistsOf(presence.watchers)
+    const typing = typists.length === 0 ? '' : `; ${typingSentence(typists, presence.typing ?? typists.length)}`
     const names = namesOf(presence)
     // An agent wears its directory tile: its glyph, else its name's first letter; a person, initials.
     const face = (watcher: RowWatcher) => {
@@ -124,8 +144,8 @@ export const RowAvatarsNoDeps = Def.make({
     return h.span
       .attr('data-presence', 'row')
       .attr('role', 'img')
-      .attr('aria-label', `Here: ${names}`)
-      .attr('data-tip', `${names} ${presence.watching === 1 ? 'is' : 'are'} here`)
+      .attr('aria-label', `Here: ${names}${typing}`)
+      .attr('data-tip', `${names} ${presence.watching === 1 ? 'is' : 'are'} here${typing}`)
       .class(styles.wrap)
       .children(
         ...presence.watchers.map((watcher, index) =>
@@ -134,6 +154,7 @@ export const RowAvatarsNoDeps = Def.make({
             .attr('data-watcher', watcher.participant)
             .attr('data-color', model.colors[watcher.participant] ?? '')
             .attr('data-shape', Avatar.isAgent(watcher) ? 'square' : 'circle')
+            .attr('data-typing', watcher.typing === true ? 'on' : undefined)
             .attr('aria-hidden', 'true')
             .class(
               classes(
@@ -144,7 +165,7 @@ export const RowAvatarsNoDeps = Def.make({
                 Avatar.fillOf(watcher, model.colors[watcher.participant]),
               ),
             )
-            .children(face(watcher)),
+            .children(face(watcher), ...(watcher.typing === true ? [h.span.attr('data-part', 'presence-typing').class(styles.typing)] : [])),
         ),
         ...(extra > 0
           ? [

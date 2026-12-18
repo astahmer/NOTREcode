@@ -263,6 +263,8 @@ export const RowWatcher = Schema.Struct({
   runId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** What that run is doing now, when the reader may see it; null for people and unread runs. */
   activity: Schema.optionalKey(Schema.NullOr(Schema.Literals(['running', 'waiting-approval']))),
+  /** Present and true while this person types in the thread's composer (`presence.typing`): the row's typing dot. */
+  typing: Schema.optionalKey(Schema.Boolean),
 })
 export type RowWatcher = typeof RowWatcher.Type
 
@@ -274,6 +276,8 @@ export const ThreadPresence = Schema.Struct({
   /** Distinct participants on the thread besides the caller; past the faces listed, the row reads "+N". */
   watching: Count,
   watchers: Schema.Array(RowWatcher),
+  /** How many of them type in its composer now (`presence.typing`); absent while nobody does. The typists are listed first. */
+  typing: Schema.optionalKey(Count),
 })
 export type ThreadPresence = typeof ThreadPresence.Type
 
@@ -326,6 +330,22 @@ export const presenceHere = defineOperation({
   error: PresenceError,
 })
 
+/** Who is typing (M18): the composer's keystrokes, never the text. */
+export const presenceTyping = defineOperation({
+  id: 'presence.typing',
+  kind: 'mutation',
+  exposure: ['default', 'guest'],
+  description:
+    "Say the caller is typing in a thread's composer (`typing: true`, renewed while keys are pressed; it lapses `typingMillis` after the last one) or has stopped (`typing: false`, on send). `presence.overview` carries it to everyone else's row of the thread, never to the caller, and never for a participant that hides where it is. An agent is never typing: its call records nothing and answers `typing: false`. Readers of the thread only. Runs only as the user types.",
+  input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef), typing: Schema.Boolean }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    typing: Schema.Boolean.annotate({ description: 'Whether the caller now reads as typing; false for an agent.' }),
+    typingMillis: Schema.Number.annotate({ description: 'How long one `typing: true` lasts without another.' }),
+  }),
+  error: PresenceError,
+})
+
 export const operations = [
   presenceWatch,
   presenceList,
@@ -336,4 +356,5 @@ export const operations = [
   presenceWhereabouts,
   presenceOverview,
   presenceHere,
+  presenceTyping,
 ]

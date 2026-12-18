@@ -66,6 +66,21 @@ const migrations: ReadonlyArray<Migration> = [
       }),
     ),
   },
+  {
+    // Who types in a thread's composer (plan §8.1): one short-lived row per person and thread, apart from the leases so
+    // a composer that types before its tab's first heartbeat still shows, and a send deletes it.
+    id: '006-presence-typing',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE presence_typing (
+        thread TEXT NOT NULL,
+        participant TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        since INTEGER NOT NULL,
+        until INTEGER NOT NULL,
+        PRIMARY KEY (thread, participant)
+      )`),
+    ),
+  },
 ]
 
 const LeaseRow = Schema.Struct({
@@ -102,6 +117,16 @@ const decodeMoves = Schema.decodeUnknownEffect(
   ),
 )
 const decodeEverywhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread: Schema.String, ...LeaseRow.fields })))
+const TypingRow = Schema.Struct({
+  thread: Schema.String,
+  participant: Schema.String,
+  kind: WatcherKind,
+  since: Schema.Number,
+  until: Schema.Number,
+})
+export type TypingRow = typeof TypingRow.Type
+const decodeTyping = Schema.decodeUnknownEffect(Schema.Array(TypingRow))
+const decodeUntil = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ until: Schema.Number })))
 const decodeHidden = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: Schema.String })))
 const decodeWhere = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ share_where: Schema.Number })))
 
@@ -265,7 +290,52 @@ export const makeLeaseStore = Effect.fn('presence store open')(function* (sql: S
       ),
     )
 
-  return { expire, sweep, beat, live, moves, everywhere, leave, hidden, sharesWhere, setSharesWhere }
+  /**
+   * Marks one person typing in a thread until `until`, and drops every lapsed flag on the way: no timer clears them.
+   * Answers whether this keystroke started the flag (a change to announce) rather than renewing it.
+   */
+  const startTyping = (options: {
+    readonly thread: string
+    readonly participant: string
+    readonly kind: WatcherKind
+    readonly now: number
+    readonly until: number
+  }) =>
+    run(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`DELETE FROM presence_typing WHERE until <= ${options.now}`
+          const before = yield* sql`SELECT 1 FROM presence_typing WHERE thread = ${options.thread} AND participant = ${options.participant}`
+          yield* sql`INSERT INTO presence_typing (thread, participant, kind, since, until)
+            VALUES (${options.thread}, ${options.participant}, ${options.kind}, ${options.now}, ${options.until})
+            ON CONFLICT (thread, participant) DO UPDATE SET kind = excluded.kind, until = excluded.until`
+
+          return before.length === 0
+        }),
+      ),
+    )
+
+  /** Ends one person's typing in a thread (a send); answers whether a live flag went, so only a real change announces. */
+  const stopTyping = (options: { readonly thread: string; readonly participant: string; readonly now: number }) =>
+    run(
+      Effect.map(
+        Effect.flatMap(sql`DELETE FROM presence_typing WHERE thread = ${options.thread} AND participant = ${options.participant} RETURNING until`, decodeUntil),
+        rows => rows.some(row => row.until > options.now),
+      ),
+    )
+
+  /** Every live typing flag, leaving out each participant that hides where it is: typing in a thread is being there. */
+  const typists = (now: number) =>
+    run(
+      Effect.flatMap(
+        sql`SELECT thread, participant, kind, since, until FROM presence_typing
+          WHERE until > ${now} AND participant NOT IN (SELECT participant FROM presence_prefs WHERE share_where = 0)
+          ORDER BY since DESC`,
+        decodeTyping,
+      ),
+    )
+
+  return { expire, sweep, beat, live, moves, everywhere, leave, hidden, sharesWhere, setSharesWhere, startTyping, stopTyping, typists }
 })
 
 export type LeaseStore = Effect.Success<ReturnType<typeof makeLeaseStore>>

@@ -63,6 +63,23 @@ describe('the presence row avatars', () => {
     }),
   )
 
+  it.effect('marks whoever types with a beating dot, first among the faces, and says so', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
+      s.expectHas(Configure.make()).resolve(Configure, RowAvatarsMessage.Configured({ threadId: 't1' }))
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: { ...row([{ ...bea, typing: true }, ada]), typing: 1 } }))
+      s.expectHas(ResolveColors.make({ ids: ['bea', 'ada'] })).resolve(ResolveColors, RowAvatarsMessage.Colored({ colors: {} }))
+      s.expect(tile('bea')).toHaveAttribute('data-typing', 'on')
+      s.expect(Locator.attr('data-part', 'presence-typing')).toHaveCount(1)
+      s.expect(Locator.attr('data-typing', 'on')).toHaveCount(1)
+      s.expect(avatars).toHaveAttribute('aria-label', 'Here: Bea and Ada Lovelace; Bea is typing…')
+      // The flag lapsed: the face stays, the dot goes.
+      s.subscription(overview, RowAvatarsMessage.Received({ presence: row([bea, ada]) }))
+      s.expect(Locator.attr('data-part', 'presence-typing')).toBeAbsent()
+      s.expect(avatars).toHaveAttribute('aria-label', 'Here: Bea and Ada Lovelace')
+    }),
+  )
+
   it.effect('caps the row at three faces and counts the rest', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(RowAvatarsNoDeps, {})
