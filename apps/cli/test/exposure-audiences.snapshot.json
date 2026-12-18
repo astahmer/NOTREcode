@@ -160,6 +160,7 @@
     "plugins.outcomes",
     "plugins.recommended",
     "presence.changed",
+    "presence.here",
     "presence.leave",
     "presence.list",
     "presence.overview",
