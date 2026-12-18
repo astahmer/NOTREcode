@@ -6198,6 +6198,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/annotations':
+        specifier: workspace:*
+        version: link:../../annotations
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../comments

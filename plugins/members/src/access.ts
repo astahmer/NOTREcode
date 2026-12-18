@@ -118,6 +118,23 @@ const Target = Schema.Struct({
 type Target = typeof Target.Type
 const decodeTarget = Schema.decodeUnknownOption(Target)
 
+/**
+ * `annotations.send` moves the caller's drafts to the thread `to` names before it posts them there (multiplayer M14), so
+ * that thread is decided on the same right as its own: drafts never land where their send would be refused. `new` is a
+ * fresh thread, decided by the `threads.create` the send makes. Read apart from `Target`, where another operation's `to`
+ * is not a thread.
+ */
+const movesDraftsTo = new Set(['annotations.send'])
+const DraftsDestination = Schema.Struct({ to: Schema.optionalKey(Schema.String) })
+type DraftsDestination = typeof DraftsDestination.Type
+const decodeDraftsDestination = Schema.decodeUnknownOption(DraftsDestination)
+
+/** The other thread a call acts on, decided like its own: `toThreadId`, or the drafts' destination. */
+const destinationOf = (decoded: Target | undefined, drafts: DraftsDestination | undefined) => {
+  if (decoded?.toThreadId !== undefined) return decoded.toThreadId
+  return drafts?.to === 'new' ? undefined : drafts?.to
+}
+
 const ElementRefs = {
   threadId: Schema.optionalKey(Schema.String),
   runId: Schema.optionalKey(Schema.String),
@@ -427,7 +444,7 @@ export const makeAccess = (options: AccessOptions) => {
       hint: 'Ask an owner or admin of the organization for access (notre members add / notre threads share), then retry.',
     })
 
-  const admit = (operation: string, right: Right) => (decoded: Target | undefined) =>
+  const admit = (operation: string, right: Right) => (decoded: Target | undefined, destinationId: string | undefined) =>
     Effect.gen(function* () {
       const invocation = yield* CurrentInvocation
       if (invocation.participant === lookup) return Verdict.allow
@@ -443,8 +460,8 @@ export const makeAccess = (options: AccessOptions) => {
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       if (!decision.allowed) return Verdict.deny(decision.reason)
-      if (decoded?.toThreadId !== undefined) {
-        const to = yield* factsOf(decoded.toThreadId)
+      if (destinationId !== undefined) {
+        const to = yield* factsOf(destinationId)
         if (to !== undefined) {
           const destination = decide({ snapshot, invocation, operation, right, thread: to, project: to.project })
           if (!destination.allowed) return Verdict.deny(destination.reason)
@@ -713,7 +730,11 @@ export const makeAccess = (options: AccessOptions) => {
       build: operation => ({
         phase: 'admit',
         name: `admit-${operation.id}`,
-        guard: input => admit(operation.id, rightOf(operation.id))(Option.getOrUndefined(decodeTarget(input))),
+        guard: input => {
+          const decoded = Option.getOrUndefined(decodeTarget(input))
+          const drafts = movesDraftsTo.has(operation.id) ? Option.getOrUndefined(decodeDraftsDestination(input)) : undefined
+          return admit(operation.id, rightOf(operation.id))(decoded, destinationOf(decoded, drafts))
+        },
       }),
     }),
     contributeEach({

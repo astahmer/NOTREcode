@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@notrecode/annotations": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/federation": "workspace:*",

@@ -304,6 +304,30 @@
           "test": "`commenter` is a built-in role: added to an organization, threads.access reads exactly read and comment"
         }
       ]
+    },
+    {
+      "id": "line-comments-by-role",
+      "title": "Line comments by role",
+      "summary": "With members on, drafting, listing, editing and removing line comments (annotations) needs comment, so a viewer is refused; sending them to the agent needs queue, on the thread they move to as well, so a commenter keeps its drafts and never reaches the agent.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["annotations.add", "annotations.list", "annotations.remove", "annotations.send"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "owner, member and commenter (an org role or an invitation) draft, list and remove; a viewer is refused each"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "owner, member and a member invitation send drafts to the agent; a commenter and a viewer are refused and keep their drafts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/annotations.test.ts",
+          "test": "sending to another thread needs queue there too: the drafts never move to a thread the sender may only read"
+        }
+      ]
     }
   ]
 }
