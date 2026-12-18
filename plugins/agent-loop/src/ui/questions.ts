@@ -109,11 +109,13 @@ const matching = (rows: ReadonlyArray<QuestionRow>, url: QuestionsUrl): Readonly
   const words = url.q
     .toLowerCase()
     .split(/\s+/u)
+    // `^ask00003` is how a plan line and an agent write an ask's id: the caret is the anchor, not part of the id.
+    .map(word => word.replace(/^\^/u, ''))
     .filter(word => word !== '')
   return rows.filter(row => {
     if (url.direction !== 'all' && row.direction !== url.direction) return false
     const haystack =
-      `${row.text} ${row.detail} ${row.directionText} ${row.links.map(link => `${link.kind} ${link.value} ${link.label ?? ''}`).join(' ')}`.toLowerCase()
+      `${row.id} ${row.text} ${row.detail} ${row.directionText} ${row.links.map(link => `${link.kind} ${link.value} ${link.label ?? ''}`).join(' ')}`.toLowerCase()
     return words.every(word => haystack.includes(word))
   })
 }

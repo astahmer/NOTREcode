@@ -516,6 +516,15 @@ describe('Questions panel', () => {
     }),
   )
 
+  it.effect('scene: an ask id finds its row, written bare or with the caret a plan line anchors it with', () =>
+    Effect.gen(function* () {
+      const s = yield* opened({ status: 'answered' })
+      s.type(Locator.attr('aria-label', 'Search questions'), '^ak000001').resolve(questionsUrl.writing, undefined)
+      s.expect(Locator.attr('data-question-row')).toHaveCount(1)
+      s.expect(Locator.attr('data-question-row', 'a:ak000001')).toExist()
+    }),
+  )
+
   it.effect('scene: nothing asked yet says so, and offers both directions back', () =>
     Effect.gen(function* () {
       const s = yield* opened({ direction: 'me-asked' }, empty)

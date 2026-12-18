@@ -238,6 +238,11 @@ describe('Workstreams panel', () => {
         ['ak000001'],
         'and the workstream',
       )
+      assert.deepStrictEqual(
+        ['ak000002', '^AK000002'].map(q => WorkRows.visible(rows, { ...base, q }).map(each => each.id)),
+        [['ak000002'], ['ak000002']],
+        'an id finds its row, written bare or as a plan line anchors it',
+      )
     }),
   )
 

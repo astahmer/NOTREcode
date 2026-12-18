@@ -363,7 +363,8 @@ const nameOf = (root: string) =>
 
 /** The rows the URL's filters keep, in the order the board answered. */
 const visible = (rows: ReadonlyArray<BoardRow>, filters: Pick<WorkUrl, 'q' | 'stage' | 'project' | 'kind' | 'needs' | 'thread'>): ReadonlyArray<BoardRow> => {
-  const query = filters.q.trim().toLowerCase()
+  // `^ask00003` is how a plan line and an agent write an ask's id: the caret is the anchor, not part of the id.
+  const query = filters.q.trim().toLowerCase().replace(/^\^/u, '')
   return rows.filter(
     row =>
       (filters.stage === 'all' || row.stage === filters.stage) &&
@@ -372,6 +373,7 @@ const visible = (rows: ReadonlyArray<BoardRow>, filters: Pick<WorkUrl, 'q' | 'st
       (filters.needs === '' || row.attention !== null) &&
       (filters.thread === '' || row.threads.some(thread => thread.id === filters.thread)) &&
       (query === '' ||
+        row.id.toLowerCase() === query ||
         row.text.toLowerCase().includes(query) ||
         (row.workstream?.title.toLowerCase().includes(query) ?? false) ||
         (row.plan?.title.toLowerCase().includes(query) ?? false)),
