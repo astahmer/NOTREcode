@@ -333,6 +333,12 @@ const processLine = {
   phone: { position: 'relative', '&::after': { content: '""', position: 'absolute', top: '-10px', bottom: '-10px', left: 0, right: 0 } },
 } as const
 
+/**
+ * A meta item that draws on the message's edge (`data-meta-edge`, presence's reading stripe on a phone) is placed against
+ * its turn, as `data-meta-pinned` keeps the meta line in view: the turn is its containing block only then.
+ */
+const metaEdgeHost = { '&:has([data-meta-edge])': { position: 'relative' } } as const
+
 /** A fold's header line, closed or open: one quiet row, a chevron that turns when open. */
 const foldLine = {
   display: 'flex',
@@ -439,6 +445,7 @@ const styles = {
     alignSelf: 'flex-end',
     maxWidth: 'calc(100% - 48px)',
     paneTight: { maxWidth: '100%' },
+    ...metaEdgeHost,
   }),
   bubble: css.class({
     display: 'flex',
@@ -457,7 +464,7 @@ const styles = {
   // Another agent's mail steers the thread but is not the person's: the left side and a rule down its sender and body, the
   // way Slack and Telegram set off a forwarded message, keep the filled right-hand bubble for what the person wrote. The
   // rule is an edge, not a blockquote's hairline, so a quote inside an agent's answer never reads as a mail.
-  turnMail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }),
+  turnMail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, ...metaEdgeHost }),
   mailRule: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -494,7 +501,7 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     phone: { minHeight: '44px' },
   }),
-  turnAgent: css.class({ minWidth: 0 }),
+  turnAgent: css.class({ minWidth: 0, ...metaEdgeHost }),
   quotes: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   // DSH's annotation (r12-img1): the passage is a link back into the thread, in the accent after a quote mark, cut to
   // one line; the person's comment reads under it in the bubble's own text.
