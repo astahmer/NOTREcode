@@ -139,7 +139,7 @@ export const RuleRole = Schema.Literals(['viewer', 'commenter'])
 export type RuleRole = typeof RuleRole.Type
 
 /** The rights each rule role grants on a new thread. */
-export const ruleRights: Readonly<Record<RuleRole, ReadonlyArray<Right>>> = { viewer: ['read'], commenter: ['read', 'comment'] }
+export const ruleRights = { viewer: ['read'], commenter: ['read', 'comment'] } as const satisfies Record<RuleRole, ReadonlyArray<Right>>
 
 /**
  * A project rule (multiplayer D70): every thread created in `project` from now on is shared once with the members of
@@ -577,7 +577,9 @@ export const membersHire = defineOperation({
 
 const thread = Schema.NonEmptyString.annotate({ description: 'The thread id.' })
 
-const ruleProject = Schema.NonEmptyString.annotate({ description: 'The project (the `project` of its threads); it belongs to the organization whose admins set its rules.' })
+const ruleProject = Schema.NonEmptyString.annotate({
+  description: 'The project (the `project` of its threads); it belongs to the organization whose admins set its rules.',
+})
 
 export const orgsRulesList = defineOperation({
   id: 'orgs.rules.list',

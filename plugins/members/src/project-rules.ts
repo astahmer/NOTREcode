@@ -49,8 +49,7 @@ export const accessEntries = (options: {
   const owner: AccessEntry = { subject: options.facts.createdBy, rights: options.ownerRights, source: 'owner' }
   const grants = options.grants.map((grant): AccessEntry => {
     const team = Policy.orgOfGrant(grant.participant)
-    if (grant.via === 'project-rule' && team !== undefined)
-      return { subject: grant.participant, rights: grant.rights, source: 'project-rule', ...named(team) }
+    if (grant.via === 'project-rule' && team !== undefined) return { subject: grant.participant, rights: grant.rights, source: 'project-rule', ...named(team) }
     if (Policy.isGuestGrantPattern(grant.participant) || Policy.isGuest(grant.participant))
       return { subject: grant.participant, rights: grant.rights, source: 'invitation' }
     return { subject: grant.participant, rights: grant.rights, source: 'grant', ...(team === undefined ? {} : named(team)) }
@@ -80,7 +79,11 @@ export interface ProjectRulesOptions {
   readonly isMember: (snapshot: Snapshot, org: string, subject: string) => boolean
   readonly requireHuman: (options: { readonly participant: Participant; readonly action: string; readonly hint: string }) => Effect.Effect<void, MembersFailure>
   readonly decidesShares: (options: { readonly snapshot: Snapshot; readonly subject: string; readonly facts: ThreadFacts }) => boolean
-  readonly threadAccess: (options: { readonly thread: string; readonly snapshot: Snapshot; readonly subject: string }) => Effect.Effect<ThreadAccess, MembersFailure, Kernel>
+  readonly threadAccess: (options: {
+    readonly thread: string
+    readonly snapshot: Snapshot
+    readonly subject: string
+  }) => Effect.Effect<ThreadAccess, MembersFailure, Kernel>
 }
 
 export const projectRulesContributions = (options: ProjectRulesOptions) => {
@@ -151,6 +154,7 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
             const home = Policy.orgOf(snapshot, rule.project)
             return options.isMember(snapshot, rule.org, subject) || (home !== undefined && options.isMember(snapshot, home.id, subject))
           }
+
           return { rules: (snapshot.rules ?? []).filter(rule => (input.project === undefined || rule.project === input.project) && sees(rule)) }
         }),
     }),
@@ -166,6 +170,7 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
             yield* options.orgOf(snapshot, input.org)
             const rule: ProjectRule = { org: input.org, project: input.project, role: input.role, setBy: who.subject.id, setAt: yield* options.now }
             yield* options.store.putRule(rule)
+
             return rule
           }),
         ),
@@ -180,6 +185,7 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
             const snapshot = yield* options.fresh
             yield* requireRuleAdmin(snapshot, input.project, who.participant, who.subject.id, 'remove a project rule')
             const removed = yield* options.store.removeRule({ org: input.org, project: input.project })
+
             return { org: input.org, project: input.project, removed }
           }),
         ),

@@ -424,7 +424,9 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
     removeRule: (options: { readonly org: string; readonly project: string }) =>
       run(
         'remove the project rule',
-        sql`DELETE FROM members_project_rules WHERE org = ${options.org} AND project = ${options.project} RETURNING org`.pipe(Effect.map(rows => rows.length > 0)),
+        sql`DELETE FROM members_project_rules WHERE org = ${options.org} AND project = ${options.project} RETURNING org`.pipe(
+          Effect.map(rows => rows.length > 0),
+        ),
       ),
     /**
      * Applies a new thread's project rules once (D71): the thread's row is claimed first, so a second call (a retry, another
@@ -441,6 +443,7 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
             yield* sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at, via)
                 VALUES (${options.thread}, ${grant.participant}, ${encodeRights(grant.rights)}, ${grant.grantedBy}, ${grant.at}, 'project-rule')
                 ON CONFLICT (thread, participant) DO NOTHING`
+
           return true
         }),
       ),
@@ -457,6 +460,7 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
               ON CONFLICT (thread) DO UPDATE SET state = excluded.state, changed_by = excluded.changed_by, changed_at = excluded.changed_at`
           yield* sql`INSERT INTO members_threads (thread, visibility, changed_by, changed_at) VALUES (${options.thread}, 'private', ${options.by}, ${options.at})
               ON CONFLICT (thread) DO UPDATE SET visibility = excluded.visibility, changed_by = excluded.changed_by, changed_at = excluded.changed_at`
+
           return removed.map(row => row.participant)
         }),
       ),

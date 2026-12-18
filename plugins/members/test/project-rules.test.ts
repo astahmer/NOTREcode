@@ -31,6 +31,7 @@ const teams = Effect.gen(function* () {
   yield* kernel.invoke(orgsCreate, { id: 'backend', name: 'Backend' }).pipe(withInvocation(root))
   yield* kernel.invoke(membersAdd, { org: 'backend', participant: 'bob', role: 'member' }).pipe(withInvocation(root))
   yield* kernel.invoke(membersAdd, { org: 'backend', participant: 'carol', role: 'member' }).pipe(withInvocation(root))
+
   return kernel
 })
 
@@ -72,12 +73,14 @@ describe('project rules', () => {
       assert.deepInclude(sourced.entries ?? [], { subject: 'dave', rights: ['read'], source: 'grant' })
       assert.deepInclude(sourced.entries ?? [], { subject: 'guest:abc:*', rights: ['read'], source: 'invitation' })
       // The notification audience of the thread reaches the team.
-      const readers = yield* kernel.invoke(notificationsAudience, {
-        audience: { _tag: 'Thread', thread: thread.id },
-        kind: 'threads.mention',
-        severity: 'blocking',
-        subject: { kind: 'thread', id: thread.id },
-      }).pipe(withInvocation(alice))
+      const readers = yield* kernel
+        .invoke(notificationsAudience, {
+          audience: { _tag: 'Thread', thread: thread.id },
+          kind: 'threads.mention',
+          severity: 'blocking',
+          subject: { kind: 'thread', id: thread.id },
+        })
+        .pipe(withInvocation(alice))
       assert.includeMembers(
         readers.map(reader => reader.id),
         ['bob', 'carol'],
@@ -136,17 +139,23 @@ describe('project rules', () => {
       assert.isTrue(Exit.isFailure(decode({ org: 'backend', project: 'api', role: 'member', confirm: true })), 'a rule granted member')
       assert.isTrue(Exit.isFailure(decode({ org: 'backend', project: 'api', role: 'viewer' })), 'a rule was set without confirmation')
       // alice is a member of acme, not an admin.
-      const member = yield* Effect.exit(kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(alice)))
+      const member = yield* Effect.exit(
+        kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(alice)),
+      )
       assert.include(reasonOf(member), 'forbidden')
       // bob administers nothing in acme; being in the target org is not enough.
-      const target = yield* Effect.exit(kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(bob)))
+      const target = yield* Effect.exit(
+        kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(bob)),
+      )
       assert.include(reasonOf(target), 'forbidden')
       yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'carol', role: 'admin' }).pipe(withInvocation(root))
       const agent = yield* Effect.exit(
         kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(agentFor(carol))),
       )
       assert.isTrue(Exit.isFailure(agent), 'an agent set a rule for its admin')
-      const unknown = yield* Effect.exit(kernel.invoke(orgsRulesSet, { org: 'nope', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(carol)))
+      const unknown = yield* Effect.exit(
+        kernel.invoke(orgsRulesSet, { org: 'nope', project: 'api', role: 'viewer', confirm: true }).pipe(withInvocation(carol)),
+      )
       assert.include(reasonOf(unknown), 'not-found')
       yield* kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'commenter', confirm: true }).pipe(withInvocation(carol))
       // The target team sees the rule that shares with it; alice sees her organization's.
@@ -167,7 +176,9 @@ describe('project rules', () => {
       const kernel = yield* teams
       yield* kernel.invoke(membersAdd, { org: 'backend', participant: 'alice', role: 'member' }).pipe(withInvocation(root))
       const thread = yield* kernel.invoke(threadsCreate, { title: 'Review', project: 'api' }).pipe(withInvocation(alice))
-      const shared = yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'org:backend', rights: ['read', 'comment', 'queue'] }).pipe(withInvocation(alice))
+      const shared = yield* kernel
+        .invoke(threadsShare, { thread: thread.id, with: 'org:backend', rights: ['read', 'comment', 'queue'] })
+        .pipe(withInvocation(alice))
       assert.deepInclude(shared.grants[0], { participant: 'org:backend', rights: ['read', 'comment'] })
       assert.deepInclude(shared.entries ?? [], { subject: 'org:backend', rights: ['read', 'comment'], source: 'grant', org: 'backend', name: 'Backend' })
       assert.include(reasonOf(yield* Effect.exit(send(kernel, thread.id, bob, 'can I?'))), 'messages.send')
