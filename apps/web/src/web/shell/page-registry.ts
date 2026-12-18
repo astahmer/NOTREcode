@@ -36,7 +36,7 @@ pagePanels.provide(() =>
       PanelOffers.of(pageRegistry.kinds(), { threadId: focusedThread.current() }).map(kind => ({
         kind: kind.id,
         title: kind.id === shellKinds.thread ? 'New thread' : PanelOffers.title(kind),
-        ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords']),
+        ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords', 'project']),
         params: kind.params ?? [],
         thread: (kind.params ?? []).includes('threadId') || (kind.needs ?? []).includes('threadId'),
         description: kind.description ?? viewDescriptions.get(kind.id),

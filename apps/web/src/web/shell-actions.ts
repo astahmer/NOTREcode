@@ -195,6 +195,9 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
 
 const layoutWords = 'layout layouts arrangement workspace'
 
+/** The plugin whose bubbles read the layout's project scope (`page.layout.projectscope`). */
+const projectScopePlugin = 'project-scope'
+
 /** A word typed starts one of the layout words: the palette reads the saved layouts then, not at rest. */
 const namesLayouts = (query: PaletteQuery) =>
   query.query
@@ -924,6 +927,8 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   if (actsOnThread(command) && threadId === '') return `${command.title} acts on a thread: focus a thread tab first (page.thread.open).`
   const values = { threadId, input }
   const run = command.run
+  // Saved first, then run, then reloaded: a layout change still waiting for its save stays in the view it was made in.
+  if (run._tag === 'Operation' && run.layout === 'reload') return [call.m.ReloadedLayout({ operation: run.operation, input: filled(run.input, values) })]
   if (run._tag === 'Operation')
     return [call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), ...correlation(call) } })]
   if (run._tag === 'Copy')
@@ -1011,7 +1016,7 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
           readOnly: command.readOnly ?? false,
           destructive: command.destructive ?? false,
           webmcpLocal: command.authority === 'any',
-          affects: [affectedBy[command.run._tag]],
+          affects: command.run._tag === 'Operation' && command.run.layout === 'reload' ? ['layout.panels', 'kernel'] : [affectedBy[command.run._tag]],
           when: actsOnThread(command) ? WebWhen.focused : undefined,
           run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
           palette: query =>
@@ -2382,6 +2387,18 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.DeletedPreset() })],
   }),
   action({
+    name: 'layout.reload',
+    affects: ['layout.panels'],
+    paletteless: 'the page runs it after a view switch (the view bar, or a switch another channel made); a person switches the view itself',
+    // Not an agent tool: with `operation` it runs any operation id, so a page tool would proxy calls the page tools
+    // do not offer. An agent switches with `views.switch`, and the page reloads when it sees the change.
+    title: 'Show the layout the server holds',
+    description:
+      "Replaces the arrangement on screen with the one this device's `docklayout.get` answers now. With `operation`, the arrangement shown is saved first, then that operation runs with `input` (one that changes which layout this device reads, as `views.switch` does), then the new layout shows; a failure leaves the arrangement as it was. Runs only when the user asked.",
+    input: Schema.Struct({ operation: Schema.optionalKey(Schema.NonEmptyString), input: Schema.optionalKey(JsonObject) }),
+    run: call => [call.m.ReloadedLayout({ operation: call.input.operation ?? null, input: call.input.input ?? {} })],
+  }),
+  action({
     name: 'layout.reset',
     affects: ['layout.panels'],
     webmcpLocal: true,
@@ -2394,6 +2411,24 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [
       { label: 'Reset layout to default', icon: 'refresh', keywords: `reset restore default ${layoutWords}`, input: { confirm: true }, onQuery: true },
     ],
+  }),
+  action({
+    name: 'layout.projectscope',
+    affects: ['layout.panels'],
+    webmcpLocal: true,
+    title: 'Turn project scope on or off',
+    description:
+      "Turns project scope on (`on: true`) or off (`false`; left out, it flips) for the layout shown (views-and-projects VP4): on, the project-scope plugin's bubbles choose the project of the views that follow one (Threads, VCS history) and their own project pickers hide; off, each view shows its own picker again. Run only when the user asked.",
+    input: Schema.Struct({ on: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const on = call.model.panels.layout.projectScope === true
+      return (call.input.on ?? !on) === on ? [] : [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjectScope({ on: !on }) })]
+    },
+    // The bubbles are the project-scope plugin's: with it off the switch would change nothing a person sees.
+    palette: query =>
+      pluginOff({ plugin: projectScopePlugin }, query)
+        ? []
+        : [{ label: 'Toggle project scope', icon: 'folder', keywords: `project scope bubbles projects ${layoutWords}`, input: {}, onQuery: true }],
   }),
   action({
     name: 'presence.follow',

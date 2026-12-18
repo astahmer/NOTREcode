@@ -8,6 +8,7 @@ import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'
 import { describeError } from '../errors.ts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import type { Registry } from '@notrecode/docklayout/ui/body'
+import { LayoutStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -23,7 +24,7 @@ import { Palette, paletteInitial } from '../views/palette.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import type { Layout, Panel } from '@notrecode/docklayout/tree'
-import { Layouts } from '@notrecode/docklayout/tree'
+import { LayoutDocument, Layouts } from '@notrecode/docklayout/tree'
 import { RememberContextColumn, ContextColumnStore } from './context-column-state.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
@@ -122,6 +123,46 @@ class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgen
   )
 }
 
+/**
+ * `page.layout.reload`: the layout this device reads now replaces the one on screen. With an operation (the view bar's
+ * switch), the arrangement shown is saved first, so the view it leaves keeps it, then the operation runs, then the
+ * layout it leads to shows. The shell names no view: a plugin's operation decides what `docklayout.get` answers next.
+ * `LoadLayout` is the first read only (its `Restored` keeps a layout already changed on the page), so the answer is
+ * applied as a preset's is.
+ */
+class ReloadLayout extends Command.Service<ReloadLayout>()('ReloadLayout', {
+  args: { leave: Schema.NullOr(LayoutDocument), operation: Schema.NullOr(Schema.String), input: Schema.Record(Schema.String, Schema.Json) },
+  success: ShellMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const store = yield* LayoutStore
+
+      return ({ leave, operation, input }) =>
+        Effect.gen(function* () {
+          if (leave !== null) yield* store.save(leave)
+          if (operation !== null) yield* client.invokeById(operation, input)
+          const document = yield* store.load
+          const message =
+            document === null
+              ? LayoutMessage.ResetLayout()
+              : LayoutMessage.AppliedDocument(document.preset === undefined ? { document } : { document, preset: document.preset })
+
+          return ShellMessage.LayoutReloaded({ message })
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed(
+              ShellMessage.LayoutReloaded({
+                message: LayoutMessage.SaveFailed({ message: `The layout was not switched: ${describeError(error)}. Nothing moved; try again.` }),
+              }),
+            ),
+          ),
+        )
+    }),
+  )
+}
+
 const pickedEffort = Schema.decodeUnknownOption(ReasoningEffort)
 
 /** A choice keeps the role the composer's agent select picked on this page, whichever control changed. */
@@ -146,6 +187,7 @@ export const shellCommands = Layer.mergeAll(
   StatusItems.save.layer,
   layoutCommands,
   RetryConnection.layer,
+  ReloadLayout.layer,
   ReadInstallationRoute.layer,
   KeepThreadAgent.layer,
 )
@@ -826,6 +868,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (model.status === 'connected') return step(model)
         return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
       },
+      ReloadedLayout: (message): ShellStep => {
+        const panels = model.panels
+        // Only a switch saves first: a reload after another channel switched must not write this arrangement into the new view.
+        const unsaved = message.operation !== null && panels.restored && panels.revision > panels.saved
+        return step(model, [
+          ReloadLayout.make({ leave: unsaved ? layout.helpers.deviceDocument(panels) : null, operation: message.operation, input: message.input }),
+        ])
+      },
+      LayoutReloaded: (message): ShellStep => {
+        const applied = update(model, ShellMessage.GotPanelsMessage({ message: message.message }))
+        return step({ ...applied.model, layoutReloads: model.layoutReloads + 1 }, applied.commands)
+      },
       SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
       OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
       DismissedUpdate: (): ShellStep => step({ ...model, updateReady: false }),
@@ -1448,6 +1502,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       reloadOnUpdate: false,
       restarted: false,
       railUndo: null,
+      layoutReloads: 0,
       follow: null,
       webmcpRequested: false,
       webmcpAuto: 'unchecked',

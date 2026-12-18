@@ -31,4 +31,10 @@ describe('placing a layout menu', () => {
   it('shifts inside the window when right-aligning would cross its left edge', () => {
     expect(LayoutDom.menuPlacement({ anchor: button(20, 100), menu: { width: 220, height: 100 }, viewport }).left).toBe(8)
   })
+
+  // Owner 2026-12-18: a right click's menu opens at the mouse, its top-left corner on the pointer (a desktop context menu).
+  it("starts at a right click's pointer instead of right-aligning to a button", () => {
+    const at = { left: 300, top: 200, right: 300, bottom: 200 }
+    expect(LayoutDom.menuPlacement({ anchor: at, menu: { width: 220, height: 100 }, viewport, pointer: true })).toMatchObject({ top: 200, left: 300 })
+  })
 })

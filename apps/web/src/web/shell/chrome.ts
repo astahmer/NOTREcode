@@ -266,17 +266,17 @@ export const shellStyles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
   }),
-  // Discord's server column under the rail's + (Martin Ledoux, 2026-12-07): a hairline, then the projects' tiles.
+  // Discord's server column at the rail's top (VP8, B8): the projects' tiles, then a hairline over the launchers.
   railProjects: css.class({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     gap: 0.75,
-    marginTop: 0.75,
-    paddingTop: 1,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
+    marginBottom: 0.75,
+    paddingBottom: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
     marginInline: 0.5,
   }),
   // The same projects as rows of the phone's menu, under its threads.

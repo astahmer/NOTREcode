@@ -835,6 +835,15 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Zuul-style speculative parallel batches and a predicted-time admission | DEFERRED | Batch halving on timeout and recorded gate times cover the current failure; speculation and admission models need per-file data the book is only starting to hold (council round 2). |
 | Seed the lander's system timing book from main-system's durations      | DEFERRED | The first gate of each file times it; a seed needs main-system's book copied to every lander on each run.                                                                            |
 
+## Project pictures (views-and-projects VP17, 2026-12-18)
+
+| Item                                                                | Status   | Why                                                                                                                                                    |
+| ------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Refresh a detected project picture without a server restart         | DEFERRED | Detection reads each folder once per server start and keeps the answer in memory; a watcher or a stamp check waits until someone misses a new logo.    |
+| `notre projects set-image <path> --file logo.png`                   | DEFERRED | The generated CLI has no file flag; a data URL (`--image "data:image/png;base64,$(base64 -w0 logo.png)"`) works today, a hand-written flag can follow. |
+| Serve project pictures by hash instead of inline in `projects.list` | DEFERRED | Up to 256 KB per project travels with every list read; participants' avatars already fetch by hash, measure the list size first.                       |
+| Hide a detected picture for one project                             | DEFERRED | Remove image clears only a set picture; a found one goes only with `detectProjectImages: false`, for every project.                                    |
+
 ## Landing gate time (2026-12-18)
 
 | Item                                                                                                        | Status   | Why                                                                                                                                                                            |

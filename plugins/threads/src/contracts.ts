@@ -231,6 +231,9 @@ export const threadsList = defineOperation({
     project: Schema.optionalKey(Schema.String).annotate({
       description: "Only this project’s threads; `''` for the threads with no project; omit for every project.",
     }),
+    projects: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+      description: 'Only the threads of one of these project paths (a view’s projects); omit for every project. With `project`, both apply.',
+    }),
     includeArchived: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Include archived threads; omitted hides them.' }),
     parent: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',

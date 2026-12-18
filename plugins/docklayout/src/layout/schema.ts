@@ -238,6 +238,11 @@ const LayoutFields = Schema.Struct({
   docks: Schema.optionalKey(Docks),
   /** The area under the tree. Omitted means empty. */
   bottom: Schema.optionalKey(BottomDock),
+  /**
+   * Whether this layout shows the project scope columns (views-and-projects VP4): the project bubbles and the project's
+   * apps, which choose the project of the panels that follow it. Omitted means off.
+   */
+  projectScope: Schema.optionalKey(Schema.Boolean),
   /** The next id the operations mint (`g<seq>`, `p<seq>`), so they stay pure and deterministic. */
   seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })

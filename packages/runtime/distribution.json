@@ -88,6 +88,7 @@
     "@notrecode/presence",
     "@notrecode/processes",
     "@notrecode/project-checks",
+    "@notrecode/project-scope",
     "@notrecode/project-scripts",
     "@notrecode/prompt-stash",
     "@notrecode/references",
@@ -124,6 +125,7 @@
     "@notrecode/tunnel",
     "@notrecode/tweet-context",
     "@notrecode/ui-kit",
+    "@notrecode/views",
     "@notrecode/vision",
     "@notrecode/watchtower",
     "@notrecode/web-app",
@@ -296,6 +298,10 @@
             "source": "notrecode:standard"
           },
           "vision": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "project-scope": {
             "source": "notrecode:standard",
             "enabled": false
           },
@@ -508,6 +514,10 @@
           },
           "keep-awake": {
             "source": "notrecode:standard"
+          },
+          "views": {
+            "source": "notrecode:standard",
+            "enabled": false
           },
           "starters": {
             "source": "notrecode:standard"

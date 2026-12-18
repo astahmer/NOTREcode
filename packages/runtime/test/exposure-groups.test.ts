@@ -217,6 +217,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/kernel-client.ts' && argument === 'operation') ||
   // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.
   (file === 'plugins/threads/src/ui/thread-view-part.ts' && argument === 'key') ||
+  // The views plugin's page commands name the operation to run between saving and reloading the layout
+  // (`page.layout.reload { operation }`, apps/web/src/web/shell-actions.ts); each one is a contract the plugin declares.
+  (file === 'apps/web/src/web/shell/shell-update.ts' && argument === 'operation') ||
   // The composer's `/` menu: a plugin's `ComposerCommand` (`ui.contributions`) names the operation its row runs.
   (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation') ||
   // The composer's `@` list: each plugin's `MentionSource` (`ui.contributions`) names the query its section reads.

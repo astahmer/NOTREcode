@@ -4,7 +4,17 @@ import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
+import {
+  focusedDraftProjectAttribute,
+  focusedThreadAttribute,
+  followingAttribute,
+  layoutProjectScopeAttribute,
+  scopedProjectAttribute,
+  shownPanelKindsAttribute,
+  viewIdAttribute,
+  viewProjectsAttribute,
+  ViewProjectsOnPage,
+} from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -20,7 +30,8 @@ import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
-import type { ShellRegistry } from './shell-layout.ts'
+import { Regions, ShellRegions } from './regions.ts'
+import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -453,6 +464,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
   )
   /** What the key listener reads at each press; the listener never restarts, so a key right after a close is kept. */
   const overlays = { palette: false, sidebar: false, replay: false, following: false }
+  /** The `page.layout.reload` answers this page has shown, so each moves the held view projects once. */
+  let reloadsShown = 0
 
   return (model: ShellModel): ReadonlyArray<Subscription.Subscription<ShellMessage, KernelClient>> => {
     latest = model
@@ -462,6 +475,33 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.following = model.follow !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
+    // Project scope (views-and-projects VP4, VP9): whether the layout turns it on, and the folder a focused new-thread tab
+    // opens in, which has no thread to read its project from. The project-scope plugin reads both; nothing else does.
+    // With no project column drawn (its plugin off, its item hidden) or the layout keeping scope off, no view follows a
+    // scoped project: the shell clears what the column last wrote, so each view shows its own picker again (VP4, VP7).
+    // A view switch's projects are held until the layout it reloaded shows (`data-view-projects-next`): they move onto the
+    // page in this same pass, so the projects column never draws the next view's projects in the last view's layout.
+    if (model.layoutReloads !== reloadsShown) {
+      reloadsShown = model.layoutReloads
+      ViewProjectsOnPage.promote(document.documentElement)
+    }
+    if (Regions.scopesProject(options.registry, model)) document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
+    else {
+      document.documentElement.removeAttribute(layoutProjectScopeAttribute)
+      document.documentElement.removeAttribute(scopedProjectAttribute)
+    }
+    // The active view's projects (VP1, VP8) are named by the view bar's plugin; with no view bar drawn (its plugin off, its
+    // item hidden) no view names any, so the bubbles show every project again.
+    if (!Regions.fills(options.registry, model, ShellRegions.viewBar)) {
+      document.documentElement.removeAttribute(viewProjectsAttribute)
+      document.documentElement.removeAttribute(viewIdAttribute)
+      ViewProjectsOnPage.dropNext(document.documentElement)
+    }
+    const draft =
+      ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined
+    document.documentElement.setAttribute(focusedDraftProjectAttribute, ShellLayout.projectOf(draft))
+    // The views shown now (the focused tab's, each side dock's unless folded), for the project's apps to mark theirs (VP8).
+    document.documentElement.setAttribute(shownPanelKindsAttribute, ShellRead.shownKinds(model).join(' '))
     // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
     document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
     const connected = model.status === 'connected'

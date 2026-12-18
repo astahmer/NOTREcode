@@ -183,6 +183,8 @@ describe('the web command catalog', () => {
       // DSH's sidebar head: Back and Forward through the page's own history.
       'history.back',
       'history.forward',
+      // Project scope on the layout shown (views-and-projects VP4): a presentation switch, like a sidebar's collapse.
+      'layout.projectscope',
       'menu.toggle',
       'overlays.dismiss',
       // A row's actions (Mod+.): it opens the palette on them; each one's form still runs it.

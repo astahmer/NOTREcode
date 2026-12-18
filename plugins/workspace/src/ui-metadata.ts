@@ -185,6 +185,8 @@ export const vcsHistoryPanel = {
   multiple: true,
   rail: true,
   threadLauncher: true,
+  // Shows the project the page's project scope chooses; its own root picker hides while scope is on.
+  project: 'follows',
   source: { _tag: 'Island', module: '@notrecode/workspace/ui/vcs-history' },
 } satisfies UiContribution
 

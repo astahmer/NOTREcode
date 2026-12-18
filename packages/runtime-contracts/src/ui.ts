@@ -52,6 +52,17 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['compact'],
     what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
   },
+  {
+    name: 'shell.view-bar',
+    params: [],
+    what: 'Across the top of the work area, over the rail and the docks (the views bar); nothing is drawn while no item fills it.',
+  },
+  {
+    name: 'shell.rail-project-apps',
+    params: ['compact'],
+    what: "Beside the left rail (a second 60 px column): the apps of the scoped project; the phone menu's rows under the projects. Nothing is drawn while no item fills it.",
+  },
+  { name: 'shell.phone-lead', params: [], what: "A strip over the phone's shown panel (the scoped project's chip); nothing is drawn while no item fills it." },
   { name: 'shell.phone-nav', params: [], what: "The phone's bottom bar: Threads, Inbox, New, Search, More." },
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
@@ -401,7 +412,15 @@ const MentionChip = Schema.Struct({
  * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
  */
 const PageCommandRun = Schema.Union([
-  Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
+  Schema.TaggedStruct('Operation', {
+    operation: Schema.NonEmptyString,
+    input: JsonObject,
+    /**
+     * `reload`: the operation changes which layout this device reads (a view switch). The page saves the arrangement
+     * shown first, runs it, then shows the layout `docklayout.get` answers, as `page.layout.reload` with an operation does.
+     */
+    layout: Schema.optionalKey(Schema.Literal('reload')),
+  }),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
   Schema.TaggedStruct('Copy', {
     operation: Schema.NonEmptyString,
@@ -836,6 +855,17 @@ export const ToolApproval = Schema.Struct({
 })
 export type ToolApproval = typeof ToolApproval.Type
 
+/**
+ * Whether a panel kind or a rail item follows the page's project (views-and-projects VP7): `follows` reads the project
+ * the shell's project scope chooses and hides its own project dropdown while scope is on; `global` ignores it.
+ * Undeclared means global.
+ */
+export const ProjectScope = Schema.Literals(['follows', 'global']).annotate({
+  description:
+    "`follows`: the view shows the project the page's project scope chooses (its own project dropdown hides while scope is on); `global`: it ignores the project. Undeclared means global.",
+})
+export type ProjectScope = typeof ProjectScope.Type
+
 export const UiContribution = Schema.Union([
   ThemeEntry,
   MenuItem,
@@ -864,6 +894,8 @@ export const UiContribution = Schema.Union([
      * it like any tab. Default false.
      */
     rail: Schema.optionalKey(Schema.Boolean),
+    /** Whether the view follows the page's project scope (`ProjectScope`). Default global. */
+    project: Schema.optionalKey(ProjectScope),
     /**
      * `true`: a view of one thread offered as an icon at the end of every thread's header (VS Code's editor title
      * actions), opening it on that thread (`params.threadId`). Default false.
@@ -984,6 +1016,8 @@ export const UiContribution = Schema.Union([
      * that spends machine time while it draws, such as a host reading polled every few seconds. Default false.
      */
     hiddenByDefault: Schema.optionalKey(Schema.Boolean),
+    /** Whether the item follows the page's project scope (`ProjectScope`), as a rail item does in the project column. Default global. */
+    project: Schema.optionalKey(ProjectScope),
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**
