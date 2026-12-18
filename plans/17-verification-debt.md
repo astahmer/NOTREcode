@@ -758,3 +758,9 @@ code's first answer (`runTui`'s `onLive`) instead of polling for a frame, which 
 | ID   | Claim                                                                  | Where                                                       | Status                                                                                        |
 | ---- | ---------------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | SCR1 | Claude Code launch and message rows render at desktop and phone widths | `plugins/delegation/test/subagent-tool-rows.system.test.ts` | OPEN 2026-12-15: capture the desktop and phone screenshots and add them to the feature proof. |
+
+## HN — "Here now" captures (multiplayer M17)
+
+| ID  | Claim                                                                                   | Where                                           | Status                                                                                                                                                                                                                       |
+| --- | --------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HN1 | The sidebar's "Here now" section lists the teammate and her thread at desktop and phone | `plugins/presence/test/here-now.system.test.ts` | OPEN 2026-12-18: the system test was written on a machine that cannot run Playwright; run it with `NOTRECODE_SCREENSHOTS=1`, commit `here-now-{desktop,phone}-01-mate-here.webp` and replace the `debt` proof with the pair. |
