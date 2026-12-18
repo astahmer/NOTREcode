@@ -4,6 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { CurrentPin } from '@notrecode/kernel/pin'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Context, Effect, Option, Schema, Stream, Tracer } from 'effect'
+import { jsonByteSize } from './json-size.ts'
 
 /** A type alias, not an interface, so it stays assignable to Effect's `Record<string, unknown>` span attributes. */
 type OperationSpanAttributes = {
@@ -43,21 +44,6 @@ const attributesOf = (operation: { readonly id: string; readonly kind: string },
   return attributes
 }
 
-/** UTF-8 size of JSON text without a second copy of it. */
-const utf8Length = (text: string): number => {
-  let bytes = 0
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code <= 0xdbff) {
-      bytes += 4
-      index += 1
-    } else bytes += 3
-  }
-  return bytes
-}
-
 /**
  * A call's answer size as JSON, the count Usage → Tools totals per operation. Measured on the typed answer, so it is
  * the wire size give or take how a schema encodes dates and options; an answer JSON cannot hold (a `bigint`) is left
@@ -66,8 +52,7 @@ const utf8Length = (text: string): number => {
 const annotateOutputBytes = <Answer>(answer: Answer) =>
   Effect.suspend(() => {
     try {
-      const text = JSON.stringify(answer)
-      return Effect.annotateCurrentSpan('output.bytes', text === undefined ? 0 : utf8Length(text))
+      return Effect.annotateCurrentSpan('output.bytes', jsonByteSize(answer))
     } catch {
       return Effect.void
     }

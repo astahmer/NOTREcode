@@ -1,10 +1,34 @@
 import { assert, describe, it } from '@effect/vitest'
+import { vi } from 'vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Effect, Stream, Tracer } from 'effect'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Schema, Stream, Tracer } from 'effect'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { memoryUsageStore, tracingPlugin, usagePlugin } from '../src/index.ts'
+import { jsonByteSize } from '../src/json-size.ts'
 import { asBuilder, chatInvoke, chatPlugin, chatStream, recordingTracer } from './fixtures.ts'
+
+const transcriptRead = defineOperation({
+  id: 'transcript.read',
+  kind: 'query',
+  input: Schema.Struct({ count: Schema.Number }),
+  output: Schema.Array(Schema.Struct({ seq: Schema.Number, text: Schema.String })),
+})
+
+const transcriptPlugin = definePlugin({
+  id: 'transcript',
+  version: '1.0.0',
+  operations: [transcriptRead],
+  setup: Effect.succeed([
+    contribute(transcriptRead).impl({
+      name: 'scripted',
+      run: input => Effect.succeed(Array.from({ length: input.count }, (_, seq) => ({ seq, text: `message ${seq}: é "quoted"\n😀` }))),
+    }),
+  ]),
+})
 
 describe('tracingPlugin', () => {
   it.effect('wraps every operation, including nested ones, in a span with participant, scope and correlation', () =>
@@ -22,6 +46,7 @@ describe('tracingPlugin', () => {
         'correlation.id': 'turn-42',
         'scope.thread': 'th-1',
         'scope.project': 'notrecode',
+        'output.bytes': 15,
       })
       assert.strictEqual(chat?.status, 'ok')
       assert.strictEqual(record?.parentSpanId, chat?.spanId)
@@ -88,6 +113,56 @@ describe('tracingPlugin', () => {
       yield* pin.release
     }).pipe(Effect.provide(memoryUsageStore)),
   )
+
+  it.effect('measures an answer as JSON bytes without writing it out as JSON text', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, transcriptPlugin])
+      const stringify = vi.spyOn(JSON, 'stringify')
+      let written = 0
+      const answer = yield* kernel.invoke(transcriptRead, { count: 200 }).pipe(
+        Effect.provideService(Tracer.Tracer, tracer),
+        Effect.ensuring(
+          Effect.sync(() => {
+            written = stringify.mock.calls.length
+            stringify.mockRestore()
+          }),
+        ),
+      )
+      assert.strictEqual(written, 0)
+      assert.strictEqual(spans[0]?.attributes.get('output.bytes'), new TextEncoder().encode(JSON.stringify(answer)).length)
+    }),
+  )
+
+  it('sizes values exactly as JSON.stringify writes them', () => {
+    const date = new Date(0)
+    const cases: ReadonlyArray<unknown> = [
+      null,
+      true,
+      false,
+      0,
+      -0,
+      1.5e-7,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      'plain',
+      'é"\\\n\t\u0001😀',
+      '\ud800 lone',
+      [undefined, () => 0, Symbol('s'), 1],
+      { a: undefined, b: () => 0, c: 'kept', 'ké"y': [date, { toJSON: () => ({ nested: true }) }] },
+      [new Number(3), new String('boxed'), new Boolean(false)],
+      new Map([['a', 1]]),
+      { deep: { deeper: [[], {}, [{}]] } },
+    ]
+    for (const value of cases) assert.strictEqual(jsonByteSize(value), new TextEncoder().encode(JSON.stringify(value)).length, JSON.stringify(value))
+    assert.strictEqual(jsonByteSize(undefined), 0)
+    assert.throws(() => jsonByteSize({ big: 1n }))
+    const cyclic: Array<object> = []
+    cyclic.push({ self: cyclic })
+    assert.throws(() => jsonByteSize(cyclic))
+    const shared = { seen: true }
+    assert.strictEqual(jsonByteSize([shared, shared]), new TextEncoder().encode(JSON.stringify([shared, shared])).length)
+  })
 
   it.effect('is opt-in: without the plugin the operation compiles to its implementation', () =>
     Effect.gen(function* () {
