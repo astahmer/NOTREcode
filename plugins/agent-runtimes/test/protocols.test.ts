@@ -142,6 +142,22 @@ describe('claude code stream-json', () => {
     assert.deepInclude(ledger[0] ?? {}, { _tag: 'Usage', inputTokens: 104, cachedTokens: 90, cacheWriteTokens: 4, ledger: 'process' })
   })
 
+  // prompt-cache study 2026-12-18: a turn's one row hid its 9 requests, so a thread's steps read as its turns.
+  it('counts the requests a cold turn made (num_turns) as its model calls', () => {
+    const result = (numTurns: number) =>
+      eventsOf(claudeCodeProtocol, {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        session_id: 's1',
+        num_turns: numTurns,
+        total_cost_usd: 0.0001,
+        modelUsage: { 'claude-opus-5-5': { inputTokens: 10, outputTokens: 5, costUSD: 0.0001 } },
+      })[0] ?? {}
+    assert.deepInclude(result(9), { _tag: 'Usage', modelCalls: 9 })
+    assert.notProperty(result(1), 'modelCalls')
+  })
+
   // Recorded from claude 2.1.314 (2026-12-07): an `Agent` subagent runs in the background; its own lines carry
   // `parent_tool_use_id`, the call answers at once with metadata the CLI says never to quote, and the outcome comes later.
   describe('a background subagent', () => {
@@ -616,6 +632,21 @@ describe('claude code arguments', () => {
     assert.include(claudeCodeProtocol.stdin('hi') ?? '', '"text":"hi"')
   })
 
+  // prompt-cache study 2026-12-18: 22 inline images (45 blocks) passed the API's 20-block lookback and rewrote ~105k tokens.
+  it('inlines up to nine pictures and names more as files to read, so one message stays inside the cache lookback', () => {
+    const images = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ path: `/w/.tmp/notrecode-images/r/${index}.png`, mediaType: 'image/png', base64: 'AA==' }))
+    const contentOf = (count: number): ReadonlyArray<{ readonly type: string; readonly text?: string }> =>
+      JSON.parse(claudeCodeProtocol.stdin('look', images(count)) ?? '{}').message.content
+    assert.strictEqual(contentOf(9).filter(block => block.type === 'image').length, 9)
+    const many = contentOf(10)
+    assert.deepStrictEqual(
+      many.map(block => block.type),
+      ['text'],
+    )
+    assert.include(many[0]?.text ?? '', '/w/.tmp/notrecode-images/r/9.png')
+  })
+
   // daily-drive 2026-12-06 B1: with no mode the headless CLI refused every write on a full-access thread.
   it("passes Claude Code's own bypass mode on a full-access thread, and the mode that runs reads and refuses the rest otherwise", () => {
     const modeOf = (fullAccess: boolean) => {
@@ -679,9 +710,19 @@ describe('the MCP gateway a CLI turn is handed', () => {
     assert.deepStrictEqual(gateway, {
       name: 'notrecode',
       command: '/opt/notre/bin/notre',
-      args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
+      args: gateway.args,
       env: { NOTRECODE_HOME: '/tmp/a home/.notrecode' },
     })
+    assert.deepStrictEqual(gateway.args.slice(0, 8), ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'])
+  })
+
+  // prompt-cache study 2026-12-18: listing all 783 tools put ~11k tokens of deferred names in every cached prefix.
+  it('lists a small core of the most used tools, the rest one tools.search away', () => {
+    const core = gateway.args.flatMap((arg, index) => (gateway.args[index - 1] === '--core' ? [arg] : []))
+    assert.isAtLeast(core.length, 20)
+    assert.isAtMost(core.length, 48)
+    assert.includeMembers(core, ['agents.send', 'messages.list', 'threads.get', 'runs.get'])
+    assert.notInclude(core, 'serve.restart')
   })
 
   it('runs the very CLI that serves the turn, never whichever `notre` is first on PATH', () => {
@@ -707,7 +748,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
       '-c',
       'mcp_servers.notrecode.command="/opt/notre/bin/notre"',
       '-c',
-      'mcp_servers.notrecode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
+      `mcp_servers.notrecode.args=${JSON.stringify(gateway.args)}`,
       '-c',
       'mcp_servers.notrecode.env={ NOTRECODE_HOME = "/tmp/a home/.notrecode" }',
     ])

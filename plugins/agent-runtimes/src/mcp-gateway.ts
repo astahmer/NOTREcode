@@ -16,6 +16,54 @@ export const McpGateway = Context.Reference<McpGatewayServer | undefined>('@notr
  */
 export const PlainChatRoot = Context.Reference<string | undefined>('@notrecode/agent-runtimes/PlainChatRoot', { defaultValue: () => undefined })
 
+/**
+ * The tools a CLI turn sees listed; every other exposed tool stays one `tools.search` away. Claude Code puts each listed
+ * name in its cached prefix: all 783 cost ~11k tokens per request (prompt-cache study 2026-12-18). These are the most
+ * called across 16k agent calls (the top 40 carried 73% of them), less the owner-only administration.
+ */
+const gatewayCore = [
+  'agents.send',
+  'agents.read',
+  'agents.mail',
+  'agents.list',
+  'agents.ofThread',
+  'agent.delegate',
+  'agent.steer',
+  'agent.interrupt',
+  'agent.children',
+  'wake.me',
+  'messages.list',
+  'messages.send',
+  'threads.get',
+  'threads.search',
+  'threads.list',
+  'threads.create',
+  'runs.list',
+  'runs.get',
+  'runs.inspect',
+  'runs.timeline',
+  'traces.list',
+  'traces.get',
+  'landing.queue',
+  'landing.enqueue',
+  'landing.history',
+  'browser.navigate',
+  'browser.snapshot',
+  'browser.screenshot',
+  'browser.click',
+  'browser.status',
+  'browser.close',
+  'page.tools',
+  'page.call',
+  'runtime.info',
+  'server.clients',
+  'accounts.list',
+  'config.get',
+  'config.search',
+  'triggers.create',
+  'usage.thread',
+]
+
 /** How the gateway a CLI turn is handed is built. */
 export class McpGatewayServers {
   /**
@@ -25,7 +73,17 @@ export class McpGatewayServers {
    * first on PATH, which can be another build with other operations.
    */
   static for(options: { readonly home: string; readonly host: Pick<HostShape, 'execPath' | 'script'> }): McpGatewayServer {
-    const serve = ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*']
+    const serve = [
+      'mcp',
+      'serve',
+      '--expose',
+      'mcp.*',
+      '--exclude',
+      'mcp.servers.*',
+      '--exclude',
+      'mcp.approvals.*',
+      ...gatewayCore.flatMap(id => ['--core', id]),
+    ]
     const entry = options.host.script
     return {
       name: 'notrecode',

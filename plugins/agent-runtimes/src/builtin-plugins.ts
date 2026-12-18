@@ -40,6 +40,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   }
   // Warm sessions are Claude Code's alone (one CLI that reads many turns on its stdin).
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }
+  const cacheWarm = config.claudeCacheWarmMs === undefined ? {} : { claudeCacheWarmMs: config.claudeCacheWarmMs }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
   const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
@@ -51,6 +52,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     claudeNonessentialTraffic: config.claudeNonessentialTraffic,
     ...compactWindow,
     ...idleLimit,
+    ...cacheWarm,
     ...pinLimit,
     ...warmCap,
   }

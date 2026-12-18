@@ -62,6 +62,7 @@ import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
+import type { CliCacheWarmer } from './cli-cache-warm.ts'
 import { type CliAnswer, type CliQuestion, type KeeperOptions, type PermissionRequest, runExternalProcess, type StartedCli } from './process.ts'
 import { SessionLines } from './session-lines.ts'
 import { cliModel } from './protocols.ts'
@@ -304,6 +305,8 @@ export interface TurnDeps {
   readonly keeperHome: string | null
   /** How long a server waits for its keeper to listen, and a keeper for a server to attach (`keeperAttachTimeoutMs`). */
   readonly keeperAttachTimeoutMs: number
+  /** Keeps an idle session's prompt cache warm after a local turn (`claudeCacheWarmMs`); null for a CLI that has none. */
+  readonly cacheWarm: { readonly warmer: CliCacheWarmer; readonly lifetimeMs: number; readonly durationMs: number } | null
   /** Claude Code's warm sessions (`agent-runtimes.claudeSessions`): their limits, or null to run a CLI per turn. */
   readonly warmSessions: { readonly idleMs: number; readonly backgroundPinMs: number; readonly maxWarmIdle: number } | null
   /**
@@ -910,6 +913,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 outputTokens: spent.outputTokens,
                 cachedTokens: spent.cachedTokens,
                 cacheWriteTokens: spent.cacheWriteTokens ?? 0,
+                ...(event.modelCalls === undefined ? {} : { modelCalls: event.modelCalls }),
                 costMicros: spent.costMicros,
                 measured: true,
                 purpose: 'agent',
@@ -1534,6 +1538,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
             // after every pre-dispatch refusal and before the process exists.
             yield* dispatch({ fenced: request.keeper !== undefined })
+            if (deps.cacheWarm !== null) yield* deps.cacheWarm.warmer.disarm(input.threadId)
             // The report a CLI writes in its own directory on the worker: asked for by a relative path, and saved where
             // this turn reads a local one, so a remote turn keeps the session and usage its report names.
             const saved =
@@ -1573,6 +1578,53 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             // The report lands after the process exits, and before the outcome is read: its failure text feeds the refusal check.
             // A remote turn's report was saved into the same directory by `fleet.exec`'s `Collected`, and read the same way.
             if (report !== undefined && exportDir !== null) yield* readReport(exportDir, report, outcome.signal !== null)
+            // A temporary instructions directory is gone after this attempt: a ping without it would miss the cache.
+            const warm = deps.cacheWarm
+            const warmSession = yield* Ref.get(sessionId)
+            if (warm !== null && local && outcome.exitCode === 0 && outcome.signal === null && instructionsDirectory === null && warmSession !== null) {
+              const spent = yield* Ref.make<Extract<ExternalEvent, { readonly _tag: 'Usage' }> | undefined>(undefined)
+              const ping = runExternalProcess(deps.spawner, {
+                ...request,
+                // The turn's own launch, so the ping reads the prefix it wrote; nothing is saved to the session.
+                extraArgs: [...deps.args, '--no-session-persistence'],
+                prompt: 'Reply with ok.',
+                images: [],
+                sessionId: warmSession,
+                exportDir: null,
+                askPermission: request.askPermission === undefined ? undefined : () => Effect.succeed(false),
+                askQuestion: request.askQuestion === undefined ? undefined : () => Effect.succeed([]),
+                register: () => Effect.void,
+                unregister: () => Effect.void,
+                onEvents: events => Effect.forEach(events, event => (event._tag === 'Usage' ? Ref.set(spent, event) : Effect.void), { discard: true }),
+                onNotifications: () => Effect.void,
+                keeper: undefined,
+              }).pipe(
+                withPlatform,
+                Effect.andThen(Ref.get(spent)),
+                Effect.tap(usage =>
+                  usage === undefined
+                    ? Effect.void
+                    : kernel
+                        .invoke(usageRecord, {
+                          provider: usage.provider,
+                          model: usage.model ?? runModel ?? deps.protocol.defaultModel,
+                          thread: input.threadId,
+                          ...attribution(leased.account),
+                          inputTokens: usage.inputTokens,
+                          outputTokens: usage.outputTokens,
+                          cachedTokens: usage.cachedTokens,
+                          cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+                          costMicros: usage.costMicros,
+                          measured: true,
+                          purpose: 'cache-warm',
+                        })
+                        .pipe(withInvocation(as)),
+                ),
+                Effect.map(usage => (usage === undefined ? undefined : { cachedTokens: usage.cachedTokens, cacheWriteTokens: usage.cacheWriteTokens ?? 0 })),
+                Effect.catchCause(cause => Effect.as(Effect.logWarning('a cache-warm ping failed', { threadId: input.threadId, cause: Cause.pretty(cause) }), undefined)),
+              )
+              yield* warm.warmer.arm({ threadId: input.threadId, ping, lifetimeMs: warm.lifetimeMs, durationMs: warm.durationMs })
+            }
 
             return outcome
           })

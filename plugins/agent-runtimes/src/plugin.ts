@@ -41,6 +41,7 @@ import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
+import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { agentRunDomain } from './contributions/agent-run.ts'
@@ -694,6 +695,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 backgroundPinMs: definition.claudeBackgroundPinMs ?? 1_800_000,
                 maxWarmIdle: definition.maxWarmIdleSessions ?? (yield* warmIdleDefault),
               }
+            : null,
+        cacheWarm:
+          protocol.id === claudeCodeProtocolId && (definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs) > 0
+            ? { warmer: yield* makeCliCacheWarmer(2), lifetimeMs: claudeCacheLifetimeMs, durationMs: definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs }
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
