@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
+    "./ui/reading-marks": "./src/ui/reading-marks.ts",
     "./ui/row-avatars": "./src/ui/row-avatars.ts",
     "./ui/watching": "./src/ui/watching.ts",
     "./web/follow": "./src/web/follow.ts",

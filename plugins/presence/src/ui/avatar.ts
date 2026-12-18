@@ -3,7 +3,8 @@ import { Identity } from '@notrecode/web-plugin/identity'
 import type { RowWatcher } from '../contracts.ts'
 
 /**
- * One avatar's look, shared by the thread header's stack (`watching.ts`) and the thread list's rows (`row-avatars.ts`):
+ * One avatar's look, shared by the thread header's stack (`watching.ts`), the thread list's rows (`row-avatars.ts`) and
+ * the timeline's reading marks (`reading-marks.ts`):
  * people are circles in their profile colour with their initials, agents 6 px-corner squares in their tone with their
  * glyph (D39, D42, D45). A colour not read yet is the quiet grey, never a guess.
  */
@@ -44,15 +45,18 @@ const styles = {
   },
   /**
    * DSH's 24 px in the thread header; 20 px on a thread row, the quietest place presence draws (D20), and the least that
-   * still holds two initials at the 11 px minimum text.
+   * still holds two initials at the 11 px minimum text. 16 px for a reading mark in the timeline's margin (M17), which
+   * holds one initial and a 1 px ring.
    */
   size: {
     header: css.class({ width: '24px', height: '24px' }),
     row: css.class({ width: '20px', height: '20px' }),
+    mark: css.class({ width: '16px', height: '16px', borderWidth: '1px' }),
   },
   glyph: {
     header: css.class({ width: '14px', height: '14px', flex: 'none' }),
     row: css.class({ width: '12px', height: '12px', flex: 'none' }),
+    mark: css.class({ width: '10px', height: '10px', flex: 'none' }),
   },
 }
 
