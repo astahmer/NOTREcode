@@ -1,11 +1,15 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
+import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { participantsResolve } from '@notrecode/participants/contracts'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { shellChannel } from '@notrecode/web-plugin/shell-channel'
@@ -16,58 +20,83 @@ import { Avatar } from './avatar.ts'
 import { PageReads } from './page-reads.ts'
 
 /**
- * "Here now" (plan §9 M17, D42, D45, D46): a compact section under the thread list (`sidebar.sections`) naming each other
- * person, then each agent, on a thread the reader can read, with the thread's title and where in it they are. A press on
- * someone opens their thread and follows them (the shell's `presence.follow`); a press on the title only opens it.
+ * "Here now" (plan §9 M17, D42, D45, D46): who else is where, after Live Share's participant list. A compact section under
+ * the thread list (`sidebar.sections`) and, on a phone, a 44 px chip in the thread header (`thread.header.actions`, an
+ * avatar stack and the count) that opens the same list in a bottom sheet. One module draws both: the header passes a
+ * `threadId`, the sidebar none.
+ *
+ * A row press jumps: it opens the thread at their place (the message they read, the tool call an agent runs) and follows
+ * no one. Following is the row's own small eye button (`data-follow-control`), and a second press on it stops (D42).
+ * People on the reader's open thread come first, then the other active ones (they publish a place, or type), then the
+ * idle ones (no place); agents fold into one row, "3 agents running", that opens on a press. At most `shownRows` rows,
+ * then "+N". A guest wears a "guest" tag.
  *
  * It follows the page's one `presence.overview` stream, shared with the rows' avatars (the transport replays its last
- * answer), so the section adds no server stream and nothing runs at setup. The server already left out the reader,
- * threads they cannot read and people who hide where they are; the section draws nothing while nobody else is here. A
- * message is named by its place ("message 12") on the thread this page draws; elsewhere the person is `reading`. On a
- * phone, past `phoneEntries` the list folds to a count the reader opens.
+ * answer), so it adds no server stream. The server already left out the reader, threads they cannot read and people who
+ * hide where they are; nothing is drawn while nobody else is here. An agent is listed only while its run heartbeats a
+ * lease (the overview's limit, README open item 6).
  */
 
-/** Past this many entries a phone shows the count, not the list: the sidebar is the thread list's first. */
-export const phoneEntries = 3
+/** The rows listed before "+N": the sidebar is the thread list's first. */
+export const shownRows = 5
 
-/** The phone width (the header chip's): the section folds to its count past `phoneEntries`. */
+/** The phone width: the header chip draws only here, where the sidebar is a drawer away. */
 export const narrowQuery = '(max-width: 767px)'
 
+/** The faces the header chip stacks before its count. */
+const chipFaces = 3
+
+const Intent = Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split']))
+
 export const HereNowMessage = UiSchema.TaggedEnum({
+  /** The island's params: the thread header passes a `threadId`, the sidebar none. */
+  Placed: { header: Schema.Boolean },
   /** The page's overview changed. */
   Received: { overview: PresenceOverview },
   /** `participants.resolve` named the faces' colours (cobalt, green, ink). */
   Colored: { colors: Schema.Record(Schema.String, Schema.String) },
   Toggled: {},
-  /** The phone's count was pressed: the list unfolds until the width changes. */
-  Expanded: {},
+  /** "+N" was pressed (or "Show fewer"): every row, or the first `shownRows` again. */
+  ToggledMore: {},
+  /** The agents' row was pressed: its agents unfold under it, or fold back. */
+  ToggledAgents: {},
   WidthChanged: { narrow: Schema.Boolean },
   ReceivedActive: { thread: Schema.String },
   FollowingChanged: { participant: Schema.String },
-  /** Someone was pressed: open their thread and follow them. */
-  PressedEntry: {
+  /** A row was pressed: open the thread at their place, following no one. */
+  PressedRow: {
     thread: Schema.String,
     title: Schema.String,
-    follow: Schema.String,
-    name: Schema.String,
-    intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])),
+    messageId: Schema.optionalKey(Schema.String),
+    callId: Schema.optionalKey(Schema.String),
+    intent: Intent,
   },
-  /** A thread's title was pressed: only open it. */
-  PressedThread: { thread: Schema.String, title: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
+  /** A row's eye was pressed: open their thread and follow them, or stop following the one followed. */
+  PressedFollow: { thread: Schema.String, title: Schema.String, participant: Schema.String, follow: Schema.String, name: Schema.String },
+  SheetOpened: {},
+  SheetClosed: {},
 })
 export type HereNowMessage = typeof HereNowMessage.Type
 
 const Model = Schema.Struct({
+  /** This island's number on the page: its ids are its own, the sidebar's and the header's both drawn. */
+  instance: Schema.Number,
+  header: Schema.Boolean,
   overview: Schema.NullOr(PresenceOverview),
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
   collapsed: Schema.Boolean,
   narrow: Schema.Boolean,
-  expanded: Schema.Boolean,
+  more: Schema.Boolean,
+  agentsOpen: Schema.Boolean,
+  sheetOpen: Schema.Boolean,
   active: Schema.String,
   following: Schema.String,
 })
 type Model = typeof Model.Type
+
+/** Each drawn island takes the next number (`canvas.ts`'s ids): two on one page never share an `id`. */
+let instances = 0
 
 /** Whether this device folded the section: kept with the thread list's own folds. */
 const foldedStore = deviceStore('notrecode.presence.here-now-folded', Schema.Boolean, false)
@@ -75,6 +104,17 @@ const foldedStore = deviceStore('notrecode.presence.here-now-folded', Schema.Boo
 export const RememberHereNowFolded = Command.make('RememberHereNowFolded', { args: { folded: Schema.Boolean } }, ({ folded }) =>
   Effect.sync(() => foldedStore.write(folded)).pipe(Effect.as(Component.noop)),
 )
+
+/** Where the island is drawn, read once: a thread header passes its thread, the sidebar nothing. */
+export class Configure extends Command.Service<Configure>()('presence-here-now/Configure', { args: {}, success: HereNowMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+
+      return () => Effect.succeed(HereNowMessage.Placed({ header: (params.threadId ?? '') !== '' }))
+    }),
+  )
+}
 
 /** The colours of the faces named here; a profile with none, or a refused read, leaves the quiet grey. */
 export class ResolveColors extends Command.Service<ResolveColors>()('presence-here-now/ResolveColors', {
@@ -140,43 +180,139 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
   }),
   rows: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
-  entry: css.class({ display: 'flex', alignItems: 'stretch', gap: 0.5, minWidth: 0 }),
+  nested: css.class({ paddingLeft: 2 }),
+  entry: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0 }),
+  // A row is 30 px on a desktop (Live Share's, Linear's sidebar rows) and the 44 px target on touch.
   pressable: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 1,
     minWidth: 0,
-    minHeight: '32px',
+    boxSizing: 'border-box',
+    minHeight: '30px',
     paddingInline: 1.25,
-    paddingBlock: 0.25,
+    paddingBlock: 0,
     border: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'inherit',
     font: 'inherit',
+    fontSize: 'sm',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { backgroundColor: 'bg-hover', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
-  who: css.class({
-    flex: 1,
-    fontSize: 'sm',
-    '&[aria-pressed="true"]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border-strong', outlineOffset: '-1px' },
+  row: css.class({ flex: 1, '&[aria-current="true"]': { color: 'fg' } }),
+  name: css.class({ flex: '0 1 auto', minWidth: '3ch' }),
+  detail: css.class({ flex: '1 1 0', minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  guest: css.class({
+    flex: 'none',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-muted',
+    fontSize: '2xs',
+    lineHeight: 'snug',
   }),
-  lines: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 'snug' }),
-  place: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
-  thread: css.class({ flex: 'none', maxWidth: '45%', color: 'fg-muted', fontSize: 'xs', paddingInline: 0.75 }),
+  // The eye: a small quiet square on a desktop, the 44 px target on touch, filled while it follows.
+  follow: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    boxSizing: 'border-box',
+    width: '26px',
+    height: '26px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+    touch: { width: '44px', height: '44px' },
+    phone: { width: '44px', height: '44px' },
+  }),
+  eye: css.class({ width: '14px', height: '14px' }),
+  faces: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center' }),
   more: css.class({ marginBlock: 0.25, marginInline: 1.25, color: 'fg-subtle', fontSize: 'xs' }),
-  folded: css.class({ fontSize: 'sm', color: 'fg-muted' }),
+  overflow: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  chip: css.class({ gap: 0.5, fontVariantNumeric: 'tabular-nums' }),
+  sheetBody: css.class({ gap: 0, paddingInline: 1, paddingBlock: 1 }),
 }
 
 const Def = Html.component({ name: 'PresenceHereNow', model: Model, message: HereNowMessage, events: IslandEvents })
 
-/** The page's open thread names a message by its place; any other thread's reader is `reading`. */
-const entriesOf = (model: Model): ReadonlyArray<HereEntry> =>
-  model.overview === null ? [] : Here.hereOf(model.overview, (thread, anchor) => (thread === model.active ? PageReads.messagePlace(anchor) : 'reading'))
+/** One person or agent listed: the entry, and what the order and a jump read. */
+interface Row extends HereEntry {
+  /** The message they read, or the tool call an agent runs: where a jump lands. */
+  readonly messageId: string | null
+  readonly callId: string | null
+  /** They publish a place or type: listed before the idle ones. */
+  readonly busy: boolean
+  readonly guest: boolean
+}
+
+/** A line of the list: someone, or the agents folded into one row. */
+type Line = { readonly _tag: 'Someone'; readonly row: Row } | { readonly _tag: 'Agents'; readonly rows: ReadonlyArray<Row> }
+
+/** A guest's participant id (`ProfileDefaults.isGuest` in the participants plugin). */
+const isGuest = (participant: string) => participant.startsWith('guest:')
+
+/** Each face of the overview as a row: the page's open thread names a message by its place, any other `reading`. */
+const rowsOf = (model: Model): ReadonlyArray<Row> =>
+  (model.overview?.threads ?? []).flatMap(thread =>
+    thread.watchers.map((watcher): Row => {
+      const focus = watcher.focus ?? null
+      const anchor = focus?.anchor ?? null
+      return {
+        participant: watcher.participant,
+        kind: watcher.kind,
+        name: Here.nameOf(watcher),
+        agent: watcher.agent,
+        thread: thread.thread,
+        title: thread.title ?? thread.thread,
+        place: Here.placeOf(watcher, thread.thread === model.active ? PageReads.messagePlace : () => 'reading'),
+        follow: Here.followOf(watcher),
+        messageId: focus?.panel === 'thread' ? anchor : null,
+        callId: focus?.panel === 'tool' ? anchor : null,
+        busy: focus !== null || watcher.typing === true,
+        guest: isGuest(watcher.participant),
+      }
+    }),
+  )
+
+/**
+ * The list's lines in order: people on the open thread, then the other active ones, then agents (one row past one), then
+ * the idle ones. Each keeps the overview's order (the thread seen last first, then its faces seen last first).
+ */
+const linesOf = (model: Model): ReadonlyArray<Line> => {
+  const rows = rowsOf(model)
+  const people = rows.filter(row => row.kind !== 'agent')
+  const agents = rows.filter(row => row.kind === 'agent')
+  const someone = (row: Row): Line => ({ _tag: 'Someone', row })
+  const here = people.filter(row => row.thread === model.active)
+  const elsewhere = people.filter(row => row.thread !== model.active)
+  const folded: ReadonlyArray<Line> = agents.length > 1 ? [{ _tag: 'Agents', rows: agents }] : agents.map(someone)
+  return [...here.map(someone), ...elsewhere.filter(row => row.busy).map(someone), ...folded, ...elsewhere.filter(row => !row.busy).map(someone)]
+}
+
+/** How many people a line holds. */
+const sizeOf = (line: Line) => (line._tag === 'Agents' ? line.rows.length : 1)
+
+/** The faces the overview capped on each thread: they count, and are named per thread, but have no row. */
+const cappedOf = (model: Model) =>
+  (model.overview?.threads ?? []).flatMap(row => {
+    const extra = row.watching - row.watchers.length
+    return extra > 0 ? [{ thread: row.thread, title: row.title ?? row.thread, extra }] : []
+  })
 
 /** Each id not asked yet, and the list of the ones asked. */
 const unasked = (model: Model, overview: PresenceOverview) =>
@@ -185,7 +321,12 @@ const unasked = (model: Model, overview: PresenceOverview) =>
     model.asked,
   )
 
-const face = Def.fragment((h, model: Model, entry: HereEntry) => {
+const ids = (model: Model) => {
+  const of = (part: string) => `here-now-${part}-${String(model.instance)}`
+  return { head: of('head'), rows: of('rows'), chip: of('chip'), sheet: of('sheet'), sheetTitle: of('sheet-title'), agents: of('agents') }
+}
+
+const face = Def.fragment((h, model: Model, entry: Row, stacked: boolean) => {
   const glyph = entry.agent?.glyph ?? ''
   const agent = entry.kind === 'agent'
   const look = { participant: entry.participant, kind: entry.kind, name: entry.name, agent: entry.agent }
@@ -193,7 +334,15 @@ const face = Def.fragment((h, model: Model, entry: HereEntry) => {
     .attr('data-color', model.colors[entry.participant] ?? '')
     .attr('data-shape', agent ? 'square' : 'circle')
     .attr('aria-hidden', 'true')
-    .class(classes(Avatar.styles.avatar, Avatar.styles.size.row, agent && Avatar.styles.agentShape, Avatar.fillOf(look, model.colors[entry.participant])))
+    .class(
+      classes(
+        Avatar.styles.avatar,
+        Avatar.styles.size.row,
+        agent && Avatar.styles.agentShape,
+        stacked && Avatar.styles.stacked,
+        Avatar.fillOf(look, model.colors[entry.participant]),
+      ),
+    )
     .children(
       isMask(glyph)
         ? h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.row)).attr('data-glyph', glyph)
@@ -203,96 +352,260 @@ const face = Def.fragment((h, model: Model, entry: HereEntry) => {
     )
 })
 
-const entryRow = Def.fragment((h, model: Model, entry: HereEntry) => {
+const entryRow = Def.fragment((h, model: Model, entry: Row) => {
   const followed = model.following === entry.follow
+  const current = entry.thread === model.active
   return h.li
     .key(`${entry.thread}/${entry.participant}`)
     .class(styles.entry)
     .attr('data-here', entry.follow)
     .children(
+      // The row is the jump (Live Share's participant row): their thread, at their message or tool call; never a follow.
       Link.on(
         h.button
           .attr('type', 'button')
-          .attr('data-follow-control', '')
-          .attr('data-part', 'here-who')
-          .attr('aria-pressed', String(followed))
-          .attr('aria-label', `Follow ${entry.name} on ${entry.title}, ${entry.place}`)
-          .class(classes(styles.pressable, styles.who)),
+          .attr('data-part', 'here-row')
+          .attr('aria-current', current ? 'true' : undefined)
+          .attr('aria-label', `Go to ${entry.name}${entry.guest ? ' (guest)' : ''} on ${entry.title}, ${entry.place}`)
+          .class(classes(styles.pressable, styles.row)),
         {
           as: 'button',
           activate: intent =>
-            HereNowMessage.PressedEntry({
+            HereNowMessage.PressedRow({
               thread: entry.thread,
               title: entry.title,
-              follow: entry.follow,
-              name: entry.name,
+              ...(entry.messageId === null ? {} : { messageId: entry.messageId }),
+              ...(entry.callId === null ? {} : { callId: entry.callId }),
               intent,
             }),
         },
       ).children(
-        face(h, model, entry),
+        face(h, model, entry, false),
+        h.span.class(classes(styles.name, truncate)).attr('data-part', 'here-name').children(entry.name),
+        entry.guest && h.span.class(styles.guest).attr('data-part', 'here-guest').children('guest'),
         h.span
-          .class(styles.lines)
-          .children(
-            h.span.class(truncate).children(entry.name),
-            h.span.class(classes(styles.place, truncate)).attr('data-part', 'here-place').children(entry.place),
-          ),
+          .class(classes(styles.detail, truncate))
+          .children(h.span.attr('data-part', 'here-thread').children(entry.title), ' · ', h.span.attr('data-part', 'here-place').children(entry.place)),
       ),
-      Link.on(
-        h.button
-          .attr('type', 'button')
-          .attr('data-part', 'here-thread')
-          .attr('aria-current', entry.thread === model.active ? 'true' : undefined)
-          .attr('aria-label', `Open ${entry.title}`)
-          .attr('data-tip', entry.title)
-          .class(classes(styles.pressable, styles.thread)),
-        {
-          as: 'button',
-          activate: intent => HereNowMessage.PressedThread({ thread: entry.thread, title: entry.title, intent }),
-        },
-      ).children(h.span.class(truncate).children(entry.title)),
+      h.button
+        .attr('type', 'button')
+        .attr('data-follow-control', '')
+        .attr('data-part', 'here-follow')
+        .attr('aria-pressed', String(followed))
+        .attr('aria-label', followed ? `Stop following ${entry.name}` : `Follow ${entry.name}`)
+        .attr('data-tip', followed ? 'Stop following' : 'Follow')
+        .class(styles.follow)
+        .on('click', () =>
+          HereNowMessage.PressedFollow({
+            thread: entry.thread,
+            title: entry.title,
+            participant: entry.participant,
+            follow: entry.follow,
+            name: entry.name,
+          }),
+        )
+        .children(h.span.class(classes(iconMasks.eye, styles.eye)).attr('aria-hidden', 'true')),
     )
 })
+
+const agentsRow = Def.fragment((h, model: Model, rows: ReadonlyArray<Row>) => {
+  const words = `${String(rows.length)} agents running`
+  return h.li
+    .key('agents')
+    .class(styles.rows)
+    .attr('data-here', 'agents')
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-part', 'here-agents')
+        .attr('aria-expanded', String(model.agentsOpen))
+        .attr('aria-controls', ids(model).agents)
+        .class(classes(styles.pressable, styles.row))
+        .on('click', () => HereNowMessage.ToggledAgents())
+        .children(
+          h.span.class(styles.faces).children(...rows.slice(0, chipFaces).map((row, index) => face(h, model, row, index > 0))),
+          h.span.class(classes(styles.name, truncate)).children(words),
+          h.span.class(classes(iconMasks.chevron, styles.chevron, model.agentsOpen && styles.chevronOpen)).attr('aria-hidden', 'true'),
+        ),
+      model.agentsOpen &&
+        h.ul
+          .attr('id', ids(model).agents)
+          .class(classes(styles.rows, styles.nested))
+          .children(...rows.map(row => entryRow(h, model, row))),
+    )
+})
+
+/** The list itself, the section's and the sheet's: at most `shownRows` lines, then "+N". */
+const listOf = Def.fragment((h, model: Model) => {
+  const lines = linesOf(model)
+  const capped = cappedOf(model)
+  const hidden = lines.slice(shownRows)
+  const cut = !model.more && hidden.length > 0
+  const shown = cut ? lines.slice(0, shownRows) : lines
+  const left = hidden.reduce(
+    (sum, line) => sum + sizeOf(line),
+    capped.reduce((sum, row) => sum + row.extra, 0),
+  )
+  return h.ul
+    .attr('id', ids(model).rows)
+    .class(styles.rows)
+    .children(
+      ...shown.map(line => (line._tag === 'Agents' ? agentsRow(h, model, line.rows) : entryRow(h, model, line.row))),
+      ...(cut
+        ? [
+            h.li.key('overflow').children(
+              h.button
+                .attr('type', 'button')
+                .attr('data-part', 'here-overflow')
+                .attr('aria-expanded', 'false')
+                .attr('aria-label', `Show ${String(left)} more`)
+                .class(classes(styles.pressable, styles.overflow))
+                .on('click', () => HereNowMessage.ToggledMore())
+                .children(`+${String(left)}`),
+            ),
+          ]
+        : [
+            ...capped.map(row =>
+              h.li
+                .key(`more/${row.thread}`)
+                .class(styles.more)
+                .attr('data-part', 'here-more')
+                .children(`+${String(row.extra)} more on ${row.title}`),
+            ),
+            ...(model.more && hidden.length > 0
+              ? [
+                  h.li.key('fewer').children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-part', 'here-fewer')
+                      .attr('aria-expanded', 'true')
+                      .class(classes(styles.pressable, styles.overflow))
+                      .on('click', () => HereNowMessage.ToggledMore())
+                      .children('Show fewer'),
+                  ),
+                ]
+              : []),
+          ]),
+    )
+})
+
+/** The phone's header chip: the stack and the count, opening the list in a bottom sheet (the Share sheet's). */
+const chipView = Def.fragment((h, model: Model, total: number) => {
+  const { chip, sheet, sheetTitle } = ids(model)
+  const faces = rowsOf(model).slice(0, chipFaces)
+  return Popover(h, {
+    key: 'here-now-sheet',
+    props: { open: model.sheetOpen, id: sheet, triggerId: chip, side: 'bottom', align: 'end', sideOffset: 4, collisionPadding: 8 },
+    onEmit: {
+      RequestedOpen: () => HereNowMessage.SheetOpened(),
+      RequestedClose: () => HereNowMessage.SheetClosed(),
+      Settled: () => undefined,
+    },
+    view: popover => {
+      const portal = popover.portal(h.dialog)
+      return h.span.attr('data-here-now', 'chip').children(
+        popover.trigger({
+          element: h.button
+            .attr('type', 'button')
+            .attr('id', chip)
+            .attr('data-part', 'here-chip')
+            .attr('aria-label', `Here now: ${String(total)} ${total === 1 ? 'other' : 'others'}`)
+            .attr('aria-expanded', String(model.sheetOpen))
+            .class(classes(headerChip.chip, styles.chip))
+            .children(
+              h.span.class(styles.faces).children(...faces.map((row, index) => face(h, model, row, index > 0))),
+              h.span.attr('data-part', 'here-count').children(String(total)),
+            ),
+        }),
+        !(portal === undefined || !model.sheetOpen) &&
+          portal.children(
+            popover.backdrop(h.div.class(anchoredPanel.layer)),
+            popover.positioner(h.div).children(
+              popover
+                .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
+                .attr('data-here-now', 'sheet')
+                .attr('aria-labelledby', sheetTitle)
+                .children(
+                  h.div.class(anchoredPanel.header).children(
+                    h.h2.attr('id', sheetTitle).class(anchoredPanel.title).children('Here now'),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-part', 'here-sheet-close')
+                      .attr('aria-label', 'Close')
+                      .attr('data-tip', 'Close')
+                      .class(buttonClasses.iconSm)
+                      .on('click', () => HereNowMessage.SheetClosed())
+                      .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+                  ),
+                  h.div.class(classes(anchoredPanel.body, styles.sheetBody)).children(listOf(h, model)),
+                ),
+            ),
+          ),
+      )
+    },
+  })
+})
+
+const opened = (thread: string, title: string, intent: 'current' | 'newTab' | 'split') =>
+  IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread, title } }, intent))
 
 export const HereNowNoDeps = Def.make({
   init: $ =>
     $.set({
+      instance: ++instances,
+      header: false,
       overview: null,
       colors: {},
       asked: [],
       collapsed: foldedStore.read(),
       narrow: false,
-      expanded: false,
+      more: false,
+      agentsOpen: false,
+      sheetOpen: false,
       active: shellChannel.current().activeThreadId,
       following: PageReads.followingNow(),
-    }),
+    }).run(Configure.make()),
   update: {
+    Placed: ($, { header }) => $.evolve({ header }),
     Received: ($, { overview }) => {
       const colors = unasked($.model, overview)
       return $.evolve({ overview, asked: colors.asked }).run(...(colors.ids.length === 0 ? [] : [ResolveColors.make({ ids: colors.ids })]))
     },
     Colored: ($, { colors }) => $.evolve({ colors: { ...$.model.colors, ...colors } }),
     Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberHereNowFolded.make({ folded: !$.model.collapsed })),
-    Expanded: $ => $.evolve({ expanded: true }),
-    WidthChanged: ($, { narrow }) => $.evolve({ narrow, expanded: false }),
+    ToggledMore: $ => $.evolve({ more: !$.model.more }),
+    ToggledAgents: $ => $.evolve({ agentsOpen: !$.model.agentsOpen }),
+    WidthChanged: ($, { narrow }) => $.evolve({ narrow, sheetOpen: narrow && $.model.sheetOpen }),
     ReceivedActive: ($, { thread }) => $.evolve({ active: thread }),
     FollowingChanged: ($, { participant }) => $.evolve({ following: participant }),
-    // Open their thread at once, then follow them from there (in their colour for the frame); a second press on the one
-    // already followed stops following, as the header's avatar does (D42), so `aria-pressed` toggles what it says.
-    PressedEntry: ($, { thread, title, follow, name, intent }) => {
-      if ($.model.following === follow) return $.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
-      const open = IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread, title } }, intent ?? 'current'))
-      const color = $.model.colors[follow]
-      return $.emit(
-        open,
+    // A jump: the thread, then (in this tab) the message or tool call they are on. No follow: the eye is for that.
+    PressedRow: ($, { thread, title, messageId, callId, intent }) => {
+      const where = intent ?? 'current'
+      const closed = $.evolve({ sheetOpen: false })
+      // The reveal names the focused thread's message: only the same tab reveals (the Deliverables' jump).
+      if (where !== 'current') return closed.emit(opened(thread, title, where))
+      if (messageId !== undefined)
+        return closed.emit(opened(thread, title, where), IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { messageId } }))
+      if (callId !== undefined)
+        return closed.emit(opened(thread, title, where), IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId } }))
+      return closed.emit(opened(thread, title, where))
+    },
+    // Open their thread at once, then follow them from there in their colour for the frame (read by their participant:
+    // an agent is followed by its run, `run:<id>`, but coloured as itself). The one already followed stops (D42).
+    PressedFollow: ($, { thread, title, participant, follow, name }) => {
+      const closed = $.evolve({ sheetOpen: false })
+      if ($.model.following === follow) return closed.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
+      const color = $.model.colors[participant]
+      return closed.emit(
+        opened(thread, title, 'current'),
         IslandEvents.RunCommand({
           command: 'presence.follow',
           input: color === undefined ? { participant: follow, name } : { participant: follow, name, color },
         }),
       )
     },
-    PressedThread: ($, { thread, title, intent }) =>
-      $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread, title } }, intent ?? 'current'))),
+    SheetOpened: $ => $.evolve({ sheetOpen: true }),
+    SheetClosed: $ => $.evolve({ sheetOpen: false }),
   },
   subscriptions: () => [
     Subscription.make('presence-here', overview),
@@ -301,25 +614,22 @@ export const HereNowNoDeps = Def.make({
     HtmlSubscription.onMediaQuery(narrowQuery, narrow => HereNowMessage.WidthChanged({ narrow })),
   ],
   view: (h, model) => {
-    const entries = entriesOf(model)
-    if (entries.length === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
-    const more = (model.overview?.threads ?? []).flatMap(row => {
-      const extra = row.watching - row.watchers.length
-      return extra > 0 ? [{ thread: row.thread, title: row.title ?? row.thread, extra }] : []
-    })
-    // The overview caps each thread's faces: the count and the fold say everyone here, the "+N more" rows included.
-    const total = more.reduce((sum, row) => sum + row.extra, entries.length)
-    const folded = model.narrow && !model.expanded && total > phoneEntries
+    const people = rowsOf(model).length
+    // The overview caps each thread's faces: the count says everyone here, the "+N more" ones included.
+    const total = cappedOf(model).reduce((sum, row) => sum + row.extra, people)
+    if (model.header) return people === 0 || !model.narrow ? h.span.attr('hidden', '').attr('data-here-now', 'chip-empty') : chipView(h, model, total)
+    if (people === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
+    const { head, rows } = ids(model)
     return h.section
       .class(classes(styles.section, phoneTargets))
       .attr('data-here-now', 'shown')
-      .attr('aria-labelledby', 'here-now-head')
+      .attr('aria-labelledby', head)
       .children(
         h.button
           .attr('type', 'button')
-          .attr('id', 'here-now-head')
+          .attr('id', head)
           .attr('aria-expanded', String(!model.collapsed))
-          .attr('aria-controls', 'here-now-rows')
+          .attr('aria-controls', rows)
           .class(styles.head)
           .on('click', () => HereNowMessage.Toggled())
           .children(
@@ -327,32 +637,12 @@ export const HereNowNoDeps = Def.make({
             h.span.class(classes(styles.label, truncate)).children('Here now'),
             h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
           ),
-        !model.collapsed &&
-          (folded
-            ? h.button
-                .attr('type', 'button')
-                .attr('data-part', 'here-folded')
-                .class(classes(styles.pressable, styles.folded))
-                .on('click', () => HereNowMessage.Expanded())
-                .children(`${String(total)} others here · Show`)
-            : h.ul
-                .attr('id', 'here-now-rows')
-                .class(styles.rows)
-                .children(
-                  ...entries.map(entry => entryRow(h, model, entry)),
-                  ...more.map(row =>
-                    h.li
-                      .key(`more/${row.thread}`)
-                      .class(styles.more)
-                      .attr('data-part', 'here-more')
-                      .children(`+${String(row.extra)} more on ${row.title}`),
-                  ),
-                )),
+        !model.collapsed && listOf(h, model),
       )
   },
 })
 
-/** "Here now" on Effect UI: colours read through the page's client. */
-export const HereNow = HereNowNoDeps.pipe(Component.provide([ResolveColors.layer], { local: true }))
+/** "Here now" on Effect UI: colours read through the page's client, the place from the island's params. */
+export const HereNow = HereNowNoDeps.pipe(Component.provide([ResolveColors.layer, Configure.layer], { local: true }))
 
 export default { component: HereNow, events: IslandEvents } satisfies IslandModule
