@@ -37,7 +37,7 @@ export const KeeperSpec = Schema.Struct({
    * each turn, and stops its CLI only once nobody attached for `idleMs` (closing its stdin), never while a background task
    * of the CLI runs, unless that lasts past `backgroundPinMs`.
    */
-  session: Schema.NullOr(Schema.Struct({ idleMs: Schema.Int, backgroundPinMs: Schema.Int })),
+  session: Schema.NullOr(Schema.Struct({ idleMs: Schema.Int, backgroundPinMs: Schema.Int, threadId: Schema.optionalKey(Schema.String) })),
 })
 export type KeeperSpec = typeof KeeperSpec.Type
 
@@ -51,6 +51,10 @@ export const KeeperRecord = Schema.Struct({
   account: Schema.NullOr(Schema.String),
   /** A warm session's background tasks running now, and how many of them only poll (`BackgroundTasks`). */
   background: Schema.optionalKey(Schema.Struct({ tasks: Schema.Int, polls: Schema.Int })),
+  /** A warm session's thread, whatever id its launch hashed into: a server whose launch differs still finds it. */
+  threadId: Schema.optionalKey(Schema.String),
+  /** A warm session's CLI took a user line it has not answered yet. */
+  answering: Schema.optionalKey(Schema.Boolean),
 })
 export type KeeperRecord = typeof KeeperRecord.Type
 

@@ -1801,3 +1801,87 @@ describe('a warm Claude Code session whose run a restart ended', () => {
     }),
   )
 })
+
+/** A warm fake for a scratch home and the boot options of a server that prunes Claude Code's unused tools or not: its argv, so its keeper id. */
+const driftingLaunch = Effect.gen(function* () {
+  const dirs = yield* scratch
+  yield* reapedAtEnd(dirs.home)
+  const files = yield* filesOf(dirs)
+  const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_GATE: files.gate })
+  const launching = (claudePruneTools: boolean) => ({
+    ...dirs,
+    mode: 'claude' as const,
+    keepers: true,
+    claudeBinary: claude,
+    runtimeOptions: { claudeSessions: true, claudePruneTools },
+  })
+  const liveKeepers = Effect.gen(function* () {
+    const names = (yield* sessionsOf(dirs.home)).filter(name => !name.endsWith('.wake.json'))
+    const found = yield* Effect.forEach(names, name => KeeperClient.find({ home: dirs.home, runId: name.replace(/\.json$/, '') }))
+
+    return { names, live: found.filter(Option.isSome).length }
+  })
+
+  return { dirs, files, launching, liveKeepers }
+})
+
+describe('a warm Claude Code session that outlived its server, under a server whose launch differs', () => {
+  // Incident 2026-12-18: a restarted serve hashed the same thread's launch into another keeper id (the account had left the
+  // hash), missed the keeper its predecessor left and started a second `claude --resume` on the same session and workspace.
+  live('a session still answering is re-adopted by the next turn: one keeper, one claude', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const setup = yield* driftingLaunch
+      const crashed = yield* session(setup.launching(true), serverDiesMidTurn('drift', 'first message'))
+      yield* spawnsOf(setup.files.spawns).pipe(
+        Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: spawns => spawns.length === 1 }),
+        Effect.timeout('15 seconds'),
+      )
+      const run = yield* session(
+        setup.launching(false),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel.invoke(runsCancel, { runId: crashed.runId, force: true })
+          yield* kernel.invoke(messagesSend, { thread: crashed.threadId, parts: [{ _tag: 'Text', text: 'second message' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const next = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: crashed.threadId, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          yield* fs.writeFileString(setup.files.gate, '')
+          yield* Fiber.join(next)
+
+          return yield* kernel.invoke(runsGet, { runId })
+        }),
+      )
+      const keepers = yield* setup.liveKeepers
+      assert.strictEqual(run.state, 'completed', run.reason ?? '')
+      assert.strictEqual(keepers.live, 1, `one live keeper on the thread: ${keepers.names.join(', ')}`)
+      assert.lengthOf(yield* spawnsOf(setup.files.spawns), 1, 'one claude answered both runs')
+    }),
+  )
+
+  live('an idle session makes way for one on the new launch: still one keeper', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const setup = yield* driftingLaunch
+      yield* fs.writeFileString(setup.files.gate, '')
+      const first = yield* session(
+        setup.launching(true),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'idle drift' })
+
+          return { threadId: thread.id, run: yield* turn(thread.id, 'first message') }
+        }),
+      )
+      assert.strictEqual(first.run.state, 'completed', first.run.reason ?? '')
+      const second = yield* session(setup.launching(false), turn(first.threadId, 'second message'))
+      const keepers = yield* setup.liveKeepers
+      assert.strictEqual(second.state, 'completed', second.reason ?? '')
+      assert.strictEqual(keepers.live, 1, `one live keeper on the thread: ${keepers.names.join(', ')}`)
+      assert.lengthOf(yield* spawnsOf(setup.files.spawns), 2, 'the idle session was stopped and one claude on the new launch answered')
+    }),
+  )
+})

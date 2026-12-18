@@ -51,17 +51,46 @@ const reapRank = (record: KeeperRecord) => {
   return (record.background?.tasks ?? 0) === 0 ? 1 : 2
 }
 
+/** The keeper ids of the warm sessions whose records are under this home. */
+const sessionIds = Effect.fn('claude session ids')(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.dirname(KeeperClient.recordOf({ path, home, runId: 'any' }))
+  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
+  return names.filter(name => name.startsWith(prefix) && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length))
+})
+
+/**
+ * The keeper a live turn of a thread runs on: `own`, the id its launch hashes into, unless a live session of the thread
+ * runs under another id (a server whose launch differs: a build that changed the signature, another model). That one
+ * is never run beside: answering a turn or running background work it is adopted, so no work is cut; idle it is
+ * stopped, so the new launch takes effect (incident 2026-12-18, two `claude --resume` on one session).
+ */
+const keeperIdFor = Effect.fn('claude session keeper id')(function* (input: { readonly home: string; readonly threadId: string; readonly own: string }) {
+  if (Option.isSome(yield* KeeperClient.find({ home: input.home, runId: input.own }))) return input.own
+  const others = yield* Effect.forEach(
+    (yield* sessionIds(input.home)).filter(id => id !== input.own),
+    id => KeeperClient.find({ home: input.home, runId: id }),
+    { concurrency: 'unbounded' },
+  )
+  const siblings = others.flatMap(each => (Option.isSome(each) && each.value.threadId === input.threadId ? [each.value] : []))
+  const busy = siblings.find(record => record.answering === true || (record.background?.tasks ?? 0) > 0)
+  if (busy !== undefined) return busy.runId
+  yield* Effect.forEach(siblings, record => Effect.andThen(KeeperClient.reap(record), KeeperClient.finish({ home: input.home, runId: record.runId })), {
+    discard: true,
+  })
+
+  return input.own
+})
+
 /**
  * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop one, by `reapRank` and
  * then least recently used. A session answering a turn is never stopped; one this process never used (a previous
  * server's) counts as the oldest.
  */
 const makeRoom = Effect.fn('claude session make room')(function* (input: { readonly home: string; readonly cap: number }) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const directory = path.dirname(KeeperClient.recordOf({ path, home: input.home, runId: 'any' }))
-  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-  const ids = names.filter(name => name.startsWith(prefix) && name.endsWith('.json')).map(name => name.slice(0, -'.json'.length))
+  const ids = yield* sessionIds(input.home)
   const found = yield* Effect.forEach(
     ids.filter(id => !inFlight.has(id)),
     id =>
@@ -215,6 +244,7 @@ export const ClaudeSessions = {
     return known?.token === input.token ? known.seq : undefined
   },
   keeperIdOf,
+  keeperIdFor,
   idleCapFor,
   makeRoom,
   begin: (id: string) => void inFlight.add(id),

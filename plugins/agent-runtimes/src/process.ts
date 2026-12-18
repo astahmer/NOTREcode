@@ -674,7 +674,13 @@ export const runExternalProcess = <E>(
           const keeperId =
             session === undefined
               ? keeper.runId
-              : (session.resume?.keeperId ?? wake?.keeperId ?? ClaudeSessions.keeperIdOf({ threadId: session.threadId, args: [...request.extraArgs, ...args] }))
+              : (session.resume?.keeperId ??
+                wake?.keeperId ??
+                (yield* ClaudeSessions.keeperIdFor({
+                  home: keeper.home,
+                  threadId: session.threadId,
+                  own: ClaudeSessions.keeperIdOf({ threadId: session.threadId, args: [...request.extraArgs, ...args] }),
+                })))
           if (wake !== undefined && ClaudeSessions.liveBusy(keeperId, wake.armedBy)) {
             // A live turn of the thread already reads this session: the wake folds into it instead of attaching beside it.
             yield* Ref.set(sawResult, true)
@@ -773,7 +779,7 @@ export const runExternalProcess = <E>(
             (yield* KeeperClient.start(spawner, {
               home: keeper.home,
               runId: keeperId,
-              session: session === undefined ? null : { idleMs: session.idleMs, backgroundPinMs: session.backgroundPinMs },
+              session: session === undefined ? null : { idleMs: session.idleMs, backgroundPinMs: session.backgroundPinMs, threadId: session.threadId },
               binary: request.binary,
               args: [...request.extraArgs, ...args],
               cwd: request.cwd,

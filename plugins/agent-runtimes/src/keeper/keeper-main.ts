@@ -190,14 +190,16 @@ const program = Effect.gen(function* () {
    */
   let answering = false
   const countTurn = (line: string) => {
-    if (Option.exists(decodeTaskLine(line), each => each.type === 'result')) answering = false
-    return background.observe(line) ? SubscriptionRef.set(pin, background.summary()) : Effect.void
+    const answered = answering && Option.exists(decodeTaskLine(line), each => each.type === 'result')
+    if (answered) answering = false
+    return background.observe(line) || answered ? SubscriptionRef.set(pin, background.summary()) : Effect.void
   }
   /** Lines a server writes to the CLI's stdin: a warm session's `user` line starts a turn its CLI then answers. */
   const toCli = (text: string) =>
     Effect.suspend(() => {
-      if (spec.session !== null && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))) answering = true
-      return Queue.offer(input, text)
+      const asks = spec.session !== null && !answering && text.split('\n').some(line => Option.exists(decodeTaskLine(line), each => each.type === 'user'))
+      if (asks) answering = true
+      return Effect.andThen(asks ? SubscriptionRef.set(pin, background.summary()) : Effect.void, Queue.offer(input, text))
     })
   const acked = yield* Ref.make(0)
   const finished = yield* Deferred.make<void>()
@@ -322,7 +324,9 @@ const program = Effect.gen(function* () {
                   childPid,
                   owner: spec.owner,
                   account: spec.account,
-                  ...(spec.session === null ? {} : { background: background.summary() }),
+                  ...(spec.session === null
+                    ? {}
+                    : { background: background.summary(), answering, ...(spec.session.threadId === undefined ? {} : { threadId: spec.session.threadId }) }),
                 }),
                 { mode: 0o600 },
               ),

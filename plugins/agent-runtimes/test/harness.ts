@@ -134,6 +134,7 @@ export interface SessionOptions {
         readonly claudeSessions?: boolean
         readonly claudeIdleMs?: number
         readonly maxWarmIdleSessions?: number
+        readonly claudePruneTools?: boolean
         /** The model the runtime's profile names: an alias (`sonnet`) the CLI resolves into the id it reports. */
         readonly model?: string
       }
