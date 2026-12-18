@@ -1,6 +1,6 @@
 import { Command, UiSchema } from '@effect/ui'
 import { threadsList } from '@notrecode/threads/contracts'
-import { Clock, Effect, Option, Schema, type Types } from 'effect'
+import { Clock, Effect, Option, Schema, Stream, type Types } from 'effect'
 import { IslandInstance } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -308,6 +308,18 @@ export const UsageMessage = UiSchema.TaggedEnum({
   FailedLoad: { part: Schema.Literals(['dashboard', 'requests', 'tools', 'quota']), key: Schema.String, message: Schema.String },
 })
 export type UsageMsg = typeof UsageMessage.Type
+
+/**
+ * The page's reloads from the runs it watches. A reload reads `usage.dashboard` and three `usage.report` groupings, and
+ * a busy installation changes some run every few seconds: the changes of each 30 s are read once, and a quiet
+ * installation is not read at all.
+ */
+export const usageReloads = <A extends { readonly event: { readonly _tag: string } }, E, R>(watched: Stream.Stream<A, E, R>) =>
+  watched.pipe(
+    Stream.filter(item => item.event._tag === 'Lifecycle'),
+    Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '30 seconds'),
+    Stream.map(() => UsageMessage.TurnFinished()),
+  )
 
 /** One read's identity: an answer to an older filter set is dropped, never drawn over the newer one. */
 const keyOf = (...parts: ReadonlyArray<string | number>) => parts.join('|')

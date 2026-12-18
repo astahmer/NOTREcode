@@ -28,6 +28,7 @@ import {
   type UsageSorts,
   type UsageTab,
   UsageUrl,
+  usageReloads,
   usageUrl,
 } from './usage-model.ts'
 import { quotaColumns, requestsColumns, toolsColumns } from './usage-columns.ts'
@@ -350,9 +351,7 @@ export const UsageNoDeps = UsageDef.make({
     Subscription.make(
       'turns',
       // A run that changed state (a turn finished) is what records usage: the page reads it again.
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-        Stream.filter(watched => watched.event._tag === 'Lifecycle'),
-        Stream.map(() => UsageMessage.TurnFinished()),
+      usageReloads(Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true }))))).pipe(
         Stream.catch(error => Stream.make(UsageMessage.FailedLoad({ part: 'dashboard', key: '', message: describeError(error) }))),
       ),
     ),
