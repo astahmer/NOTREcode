@@ -1,3 +1,5 @@
+import { Command, Component } from '@effect/ui'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
@@ -109,7 +111,7 @@ export class ListUrl {
    * Picks projects (`''` for every project) or Show states for every view that follows the list, the list included: a
    * history entry, as the list's own picker writes, then the views hear it through `changes`.
    */
-  static pick(changes: Partial<Pick<ListUrlState, 'project' | 'filter'>>): void {
+  static pick(changes: Partial<ListScopeFields>): void {
     listUrl.writeShared(changes, 'push')
     for (const listener of pickListeners) listener()
   }
@@ -117,3 +119,95 @@ export class ListUrl {
   /** Back and Forward, and a project or a preset another view picked. */
   static readonly changes: Stream.Stream<unknown> = Stream.merge(listUrl.changes, picks)
 }
+
+/** What a saved view and the remembered scope hold: the Show states, the projects, the order and the grouping, never the search. */
+const ScopeFields = Schema.Struct({ filter: Schema.String, project: Schema.String, sort: ThreadSort, group: ThreadGroup })
+export type ListScopeFields = typeof ScopeFields.Type
+
+/** A scope the person saved under a name, offered at the top of the View menu. */
+export const SavedView = Schema.Struct({ name: Schema.String, ...ScopeFields.fields })
+export type SavedView = typeof SavedView.Type
+
+/**
+ * The list's scope this device keeps (owner 2026-12-18, "everything customizable"): the last one the person picked or
+ * went Back to, which the dock's list opened with none in its address starts on, and the saved views. Device-local like
+ * the Display switches (`list-display.ts`); the address still carries the scope, so a link with a Show, a project, a
+ * sort or a grouping lands on the list it names. All threads newest first is the address with none, so a link to it
+ * starts on the remembered scope.
+ *
+ * Two keys, and the views read one by one: a view a later release no longer reads drops alone, and never takes the
+ * others or the last scope with it.
+ */
+const lastKept = deviceStore('notrecode.thread-list.last-scope', Schema.NullOr(ScopeFields), null)
+const viewsKept = deviceStore('notrecode.thread-list.views', Schema.Array(Schema.Unknown), [])
+const isSavedView = Schema.is(SavedView)
+
+/** The most views kept: the menu stays one screen tall. */
+const mostViews = 12
+
+export class ListViews {
+  /** The scope fields of a list state. */
+  static scopeOf(state: ListScopeFields): ListScopeFields {
+    return { filter: state.filter, project: state.project, sort: state.sort, group: state.group }
+  }
+
+  /** Whether two scopes list the same threads the same way: the ticks compare as sets. */
+  static same(left: ListScopeFields, right: ListScopeFields): boolean {
+    const set = (values: ReadonlyArray<string>) => [...values].sort().join('\n')
+    return (
+      left.sort === right.sort &&
+      left.group === right.group &&
+      set(ListScope.states(left.filter)) === set(ListScope.states(right.filter)) &&
+      set(ListScope.projects(left.project)) === set(ListScope.projects(right.project))
+    )
+  }
+
+  /** Whether `scope` is the list's default one: every thread, newest first, grouped by state. */
+  static isDefault(scope: ListScopeFields): boolean {
+    return ListViews.same(scope, ListViews.scopeOf(listUrl.defaults))
+  }
+
+  /** The views kept on this device, read again each time: another tab or list may have saved one since. */
+  static read(): ReadonlyArray<SavedView> {
+    return viewsKept.read().filter(isSavedView)
+  }
+
+  /**
+   * Keeps the address's scope as the one a list with none starts on. Called by the person's own picks and by Back and
+   * Forward, never by `ListUrl.write` itself: a write the list makes on its own (a new folder groups by project) or
+   * another plugin's write is not a scope the person chose.
+   */
+  static remember(): void {
+    lastKept.write(ListViews.scopeOf(ListUrl.read()))
+  }
+
+  /**
+   * A list opened with no scope in its address starts on the last one picked on this device, written to the address so
+   * a reload and a link keep it.
+   */
+  static restore(): void {
+    const last = lastKept.read()
+    if (last === null || !ListViews.isDefault(ListViews.scopeOf(ListUrl.read())) || ListViews.isDefault(last)) return
+    listUrl.writeShared(last, 'replace')
+  }
+
+  /** `views` with `scope` added under `name`, unless the same scope is kept already or the list is full. */
+  static saved(views: ReadonlyArray<SavedView>, scope: ListScopeFields, name: string): ReadonlyArray<SavedView> {
+    if (views.some(view => ListViews.same(view, scope)) || ListViews.full(views)) return views
+    return [...views, { name, ...ListViews.scopeOf(scope) }]
+  }
+
+  /** Whether no other view fits: the menu stays one screen tall. */
+  static full(views: ReadonlyArray<SavedView>): boolean {
+    return views.length >= mostViews
+  }
+
+  /** `views` without the one that lists `scope`. */
+  static removed(views: ReadonlyArray<SavedView>, scope: ListScopeFields): ReadonlyArray<SavedView> {
+    return views.filter(view => !ListViews.same(view, scope))
+  }
+}
+
+export const RememberListViews = Command.make('RememberThreadListViews', { args: { views: Schema.Array(SavedView) } }, ({ views }) =>
+  Effect.sync(() => viewsKept.write(views)).pipe(Effect.as(Component.noop)),
+)

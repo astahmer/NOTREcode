@@ -44,7 +44,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import { ListScope, ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
+import { ListScope, ListUrl, ListViews, RememberListViews, SavedView, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
 import { ProjectMark } from './project-mark.ts'
@@ -394,6 +394,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledShow: { state: ThreadFilter },
   /** One project picked or unpicked; the submenu stays open, so several combine. */
   PickedProject: { project: Schema.String },
+  /** A saved view picked from the top of the View menu: its Show, projects, order and grouping at once. */
+  PickedView: { index: Schema.Number },
+  /** The scope drawn now saved as a view, named for what it shows. */
+  SavedCurrentView: {},
+  /** The saved view that matches the scope drawn now, removed. */
+  RemovedCurrentView: {},
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
@@ -663,6 +669,20 @@ const serverProject = (project: string) => (project === noProject ? '' : project
  * The one project the server can scope a read to (`threads.list`, `threads.counts`, the list's slots): the picked one, or
  * `''` when none or several are picked. Several are read whole and narrowed here (`inScope`).
  */
+/**
+ * A saved view's name: what it shows, then the order and grouping when they are not the default ones, e.g.
+ * "Done, Settled · alpha, beta · By title".
+ */
+const scopeName = (scope: { readonly filter: string; readonly project: string; readonly sort: ThreadSort; readonly group: ThreadGroup }) => {
+  const stateWords = { 'needs-you': 'Needs you', working: 'Working', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Settled', archived: 'Archived' }
+  const states = ListScope.states(scope.filter).map(state => stateWords[state])
+  const projects = ListScope.projects(scope.project).map(project => (project === noProject ? 'No project' : ThreadRow.projectLabel(project)))
+  const sort = { recent: '', oldest: 'Oldest first', title: 'By title' }[scope.sort]
+  const group = { state: '', project: 'By project', host: 'By machine', none: 'Ungrouped' }[scope.group]
+  const parts = [states.length === 0 ? 'All threads' : states.join(', '), projects.join(', '), sort, group].filter(part => part !== '')
+  return parts.join(' · ')
+}
+
 const soleProject = (project: string) => {
   const projects = ListScope.projects(project)
   return projects.length === 1 ? (projects[0] ?? '') : ''
@@ -1843,6 +1863,8 @@ const styles = {
     color: 'fg-subtle',
     fontSize: 'xs',
   }),
+  /** A menu action that is not a pick (Save this view): quieter than the options around it. */
+  menuMuted: css.class({ color: 'fg-muted' }),
   menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
@@ -2237,6 +2259,8 @@ const ThreadListDef = Html.component({
     filter: Schema.String,
     group: ThreadGroup,
     project: Schema.String,
+    /** The views saved on this device (`ListViews`), offered at the top of the View menu. */
+    views: Schema.Array(SavedView),
     /** The View menu's open submenu: Project, Sort or Group; `''` when none. */
     viewSubmenu: Schema.Literals(['', 'project', 'sort', 'group']),
     /** One line per row (the default) or a second line with what the run does or asks (`list-display.ts`). */
@@ -2347,8 +2371,11 @@ const startToast = (toastSeq: number, toast: { readonly message: string; readonl
  */
 const makeThreadList = (compact: boolean) =>
   ThreadListDef.make({
-    init: $ =>
-      $.set({
+    init: $ => {
+      // The dock's list opened with no scope in its address starts on the last one picked here (owner 2026-12-18). The
+      // phone's landing has no View menu to leave a remembered Archived or project by, so it lists what the address says.
+      if (!compact) ListViews.restore()
+      return $.set({
         compact,
         startsThreads: !viewer.guest(),
         threads: [],
@@ -2362,6 +2389,7 @@ const makeThreadList = (compact: boolean) =>
         filter: ListUrl.read().filter,
         group: ListUrl.read().group,
         project: ListUrl.read().project,
+        views: ListViews.read(),
         viewSubmenu: '',
         dense: readListDisplay().dense,
         modelLogos: readListDisplay().modelLogos,
@@ -2414,7 +2442,8 @@ const makeThreadList = (compact: boolean) =>
         LoadThreadsPage.make(pageRequest(ListUrl.read().filter, ListUrl.read().project)),
         ReadClock.make(),
         ...(ListUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: ListUrl.read().q })]),
-      ),
+      )
+    },
     subscriptions: $ => [
       Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
@@ -2690,14 +2719,44 @@ const makeThreadList = (compact: boolean) =>
       LoadedIcons: ($, { icons }) => $.evolve({ icons }),
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
+        ListViews.remember()
         const next = $.evolve({ project, filtersOpen: false, viewSubmenu: '', selected: [] })
         return crossesPage($.model, { filter: $.model.filter, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project))) : next
       },
       PickedProject: ($, { project: path }) => {
         const project = ListScope.toggleProject($.model.project, path)
         ListUrl.pick({ project })
+        ListViews.remember()
         const next = $.evolve({ project, selected: [] })
         return crossesPage($.model, { filter: $.model.filter, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project))) : next
+      },
+      PickedView: ($, { index }) => {
+        const view = $.model.views[index]
+        if (view === undefined) return $.evolve({})
+        // The view drawn now: picking it again only closes the menu, with no history entry and the picks kept.
+        if (ListViews.same(view, $.model)) return $.evolve({ filtersOpen: false, viewSubmenu: '' })
+        const scope = ListViews.scopeOf(view)
+        ListUrl.pick(scope)
+        ListViews.remember()
+        const next = $.evolve({
+          ...scope,
+          filtersOpen: false,
+          viewSubmenu: '',
+          selected: [],
+          selecting: ListScope.onlyArchived(scope.filter) ? false : $.model.selecting,
+        })
+        return crossesPage($.model, scope) ? next.run(LoadThreadsPage.make(pageRequest(scope.filter, scope.project))) : next
+      },
+      SavedCurrentView: $ => {
+        // From the views kept now, not the ones this list read: another tab or list may have saved one since.
+        const kept = ListViews.read()
+        const views = ListViews.saved(kept, $.model, scopeName($.model))
+        return views === kept ? $.evolve({ views }) : $.evolve({ views }).run(RememberListViews.make({ views }))
+      },
+      RemovedCurrentView: $ => {
+        const kept = ListViews.read()
+        const views = ListViews.removed(kept, $.model)
+        return views.length === kept.length ? $.evolve({ views }) : $.evolve({ views }).run(RememberListViews.make({ views }))
       },
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
@@ -2712,6 +2771,8 @@ const makeThreadList = (compact: boolean) =>
       },
       UrlState: ($, { q, sort, filter, group, project }) => {
         searchWriter.cancel()
+        // Back and Forward land on a scope the person chose: a list opened later starts on it, not on the one left.
+        ListViews.remember()
         const next = $.evolve({
           query: q,
           sort,
@@ -2727,7 +2788,9 @@ const makeThreadList = (compact: boolean) =>
         const reloaded = crossesPage($.model, { filter, project }) ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
-      ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open, viewSubmenu: open ? $.model.viewSubmenu : '' }),
+      ToggledFilters: ($, { open }) =>
+        // Opening reads the saved views again: another tab or list may have saved or removed one.
+        $.evolve({ filtersOpen: open, viewSubmenu: open ? $.model.viewSubmenu : '', ...(open ? { views: ListViews.read() } : {}) }),
       ToggledChildren: ($, { threadId }) => {
         // A fold keeps a running row folded and an opening shows every subagent, also the settled ones.
         const open = opensChildren($.model, threadId)
@@ -2797,6 +2860,7 @@ const makeThreadList = (compact: boolean) =>
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
         ListUrl.write({ filter: '', sort: 'recent', group: 'state', project: '' }, 'push')
+        ListViews.remember()
         const next = $.evolve({ filter: '', sort: 'recent', group: 'state', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
         return crossesPage($.model, { filter: '', project: '' }) ? next.run(LoadThreadsPage.make(pageRequest('', ''))) : next
       },
@@ -2805,6 +2869,7 @@ const makeThreadList = (compact: boolean) =>
         const next = group === $.model.group && group !== 'none' ? 'none' : group
         if (next === $.model.group) return $.evolve({})
         ListUrl.write({ group: next }, 'push')
+        ListViews.remember()
         return $.evolve({ group: next })
       },
       MarkThread: ($, { threadId, mark }) => {
@@ -2895,10 +2960,12 @@ const makeThreadList = (compact: boolean) =>
       },
       ChoseSort: ($, { sort }) => {
         ListUrl.write({ sort }, 'push')
+        ListViews.remember()
         return $.evolve({ sort, selected: [] })
       },
       ChoseFilter: ($, { filter }) => {
         ListUrl.pick({ filter })
+        ListViews.remember()
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         // Only a Show with Archived ticked asks for archived threads, so crossing that boundary needs a page of its own.
@@ -2907,6 +2974,7 @@ const makeThreadList = (compact: boolean) =>
       ToggledShow: ($, { state }) => {
         const filter = ListScope.toggleState($.model.filter, state)
         ListUrl.pick({ filter })
+        ListViews.remember()
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         return crossesPage($.model, { filter, project: $.model.project }) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
       },
@@ -3274,7 +3342,18 @@ const makeThreadList = (compact: boolean) =>
           { value: 'runningSubagentsOnly', label: 'Only running subagents', on: model.runningSubagentsOnly },
         ] as const
         const selectable = !ListScope.onlyArchived(model.filter) && model.threads.length > 0
+        // Saved views lead the menu; the scope drawn now is saved, or removed when it is one of them. Nothing to offer
+        // while the list is on its default scope and no view is saved.
+        const currentView = model.views.findIndex(view => ListViews.same(view, model))
+        const viewAction =
+          currentView !== -1
+            ? { value: 'saved:remove', label: 'Remove this view' }
+            : ListViews.isDefault(model) || ListViews.full(model.views)
+              ? null
+              : { value: 'saved:save', label: 'Save this view' }
         const items = [
+          ...model.views.map((view, index) => ({ value: `saved:${index}`, label: view.name })),
+          ...(viewAction === null ? [] : [viewAction]),
           { value: 'filter:all', label: 'All threads' },
           ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
           { value: 'view:project', label: 'Project' },
@@ -3286,6 +3365,12 @@ const makeThreadList = (compact: boolean) =>
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
+          if (kind === 'saved')
+            return option === 'save'
+              ? ThreadListMessage.SavedCurrentView()
+              : option === 'remove'
+                ? ThreadListMessage.RemovedCurrentView()
+                : ThreadListMessage.PickedView({ index: Number(option) })
           if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ToggledShow({ state: option })
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
@@ -3427,6 +3512,29 @@ const makeThreadList = (compact: boolean) =>
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'View')
                   .children(
+                    ...(model.views.length === 0 && viewAction === null
+                      ? []
+                      : [
+                          ...(model.views.length === 0 ? [] : [h.div.class(styles.menuHeading).children('Views')]),
+                          ...model.views.map((view, index) =>
+                            menu
+                              .checkboxItem({ element: h.div, value: `saved:${index}`, checked: index === currentView, closeOnClick: true })
+                              .class(styles.menuEntry)
+                              .attr('data-list-option', `saved:${index}`)
+                              .attr('data-tip', view.name)
+                              .children(h.span.class(classes(styles.menuLabel, truncate)).children(view.name), check(menu, `saved:${index}`, 'checkbox')),
+                          ),
+                          ...(viewAction === null
+                            ? []
+                            : [
+                                menu
+                                  .item({ element: h.div, value: viewAction.value, closeOnClick: false })
+                                  .class(classes(styles.menuEntry, styles.menuMuted))
+                                  .attr('data-list-option', viewAction.value)
+                                  .children(h.span.class(classes(styles.menuLabel, truncate)).children(viewAction.label)),
+                              ]),
+                          menu.separator(h.div.class(styles.menuSeparator)),
+                        ]),
                     h.div.class(styles.menuHead).children(
                       h.span.children('Show'),
                       Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ResetList() })

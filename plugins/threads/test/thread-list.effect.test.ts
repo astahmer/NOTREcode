@@ -28,6 +28,7 @@ import {
   SearchThreads,
   SelectRenameTitle,
   ThreadListMessage,
+  ThreadListLandingNoDeps,
   ThreadListNoDeps,
   UnarchiveThread,
   UndoSelected,
@@ -35,6 +36,7 @@ import {
 } from '../src/ui/thread-list.ts'
 import { RememberListFolds } from '../src/ui/list-folds.ts'
 import { RememberListDisplay } from '../src/ui/list-display.ts'
+import { ListUrl, ListViews, RememberListViews } from '../src/ui/list-url.ts'
 
 /**
  * The sidebar's thread list as an Effect UI component: its page, its paging cursor, its search, its presets and the
@@ -549,6 +551,88 @@ describe('the thread list granular scope', () => {
       s.expect(Locator.attr('data-thread', 'b')).toExist()
       s.expect(Locator.attr('data-thread', 'c')).toBeAbsent()
     }).pipe(Effect.ensuring(reset)),
+  )
+})
+
+describe('the thread list saved views', () => {
+  it.effect('scene: Save this view keeps the scope under its name, Reset leaves it, and picking it brings the scope back', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      s.expect(Locator.attr('data-list-option', 'saved:save')).toBeAbsent()
+      listOption(s, 'filter:unread')
+      listOption(s, 'sort:title')
+      listOption(s, 'saved:save')
+      const saved = [{ name: 'Unread · By title', filter: 'unread', project: '', sort: 'title', group: 'state' }] as const
+      s.expectExact(RememberListViews.make({ views: saved })).resolve(RememberListViews, Component.noop)
+      // What the command does, which the scene stands in for.
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify(saved))
+      s.click(Locator.attr('id', 'thread-filters-reset'))
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-filter', '')
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveText('Unread · By title')
+      listOption(s, 'saved:0')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-filter', 'unread')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'title')
+      assert.include(decodeURIComponent(globalThis.location.search), 'filter=unread')
+      s.expect(Locator.attr('data-list-option', 'saved:remove')).toExist()
+      listOption(s, 'saved:remove')
+      s.expectExact(RememberListViews.make({ views: [] })).resolve(RememberListViews, Component.noop)
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Save this view adds to the views another tab kept since, never over them', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      // Another tab saved Done after this list read its views.
+      const other = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([other]))
+      listOption(s, 'filter:unread')
+      listOption(s, 'saved:save')
+      s.expectExact(RememberListViews.make({ views: [other, { name: 'Unread', filter: 'unread', project: '', sort: 'recent', group: 'state' }] })).resolve(
+        RememberListViews,
+        Component.noop,
+      )
+    }),
+  )
+
+  it.effect('the phone landing lists what its address says, never a remembered Archived it has no menu to leave', () =>
+    Effect.gen(function* () {
+      const archived = { filter: 'archived', project: '', sort: 'recent', group: 'state' }
+      globalThis.localStorage.setItem('notrecode.thread-list.last-scope', JSON.stringify(archived))
+      const settle = (s: Effect.Success<ReturnType<typeof Story.make<typeof ThreadListNoDeps>>>) => {
+        s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
+        s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      }
+      const landing = yield* Story.make(ThreadListLandingNoDeps, {})
+      settle(landing)
+      assert.strictEqual(landing.model.filter, '')
+      assert.notInclude(globalThis.location.search, 'archived')
+      const dock = yield* Story.make(ThreadListNoDeps, {})
+      settle(dock)
+      assert.strictEqual(dock.model.filter, 'archived', 'the dock list still starts on it')
+    }),
+  )
+
+  it.effect('Back to every thread is the scope a list opened later starts on', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2)])
+      s.send(ThreadListMessage.ChoseFilter({ filter: 'unread' }))
+      // Back: the address loses the Show, and the list hears it.
+      globalThis.history.replaceState(null, '', '/')
+      s.send(ThreadListMessage.UrlState(ListUrl.read()))
+      const reopened = yield* loaded([thread('a', 2)])
+      assert.strictEqual(reopened.model.filter, '')
+    }),
+  )
+
+  it.effect('a grouping the list writes on its own is not remembered as the person’s pick', () =>
+    Effect.sync(() => {
+      ListUrl.write({ group: 'project' }, 'push')
+      globalThis.history.replaceState(null, '', '/')
+      ListViews.restore()
+      assert.strictEqual(ListUrl.read().group, 'state')
+    }),
   )
 })
 
