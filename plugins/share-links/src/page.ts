@@ -11,6 +11,8 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** One rendered message: who wrote it, when, and its text lines. Built from `Message`s, never from the page's own HTML. */
 export const ShareEntry = Schema.Struct({
+  /** The message's seq, for a range and the per-message Hide; absent on a summary and on links made before ranges. */
+  seq: Schema.optionalKey(Schema.Int),
   author: Schema.String,
   at: Schema.Int,
   /** Text already redacted and clipped by the caller (`project`). */
@@ -27,6 +29,7 @@ type ShareInclude = 'text' | 'text-and-tool-names'
 type ProjectablePart = MessagePart
 
 interface ProjectableMessage {
+  readonly seq?: number
   readonly author: { readonly id: string }
   readonly at: number
   readonly parts: ReadonlyArray<ProjectablePart>
@@ -50,22 +53,109 @@ const homePathPattern = /(\/Users|\/home)\/[^/\s]+/g
 /** `redactText`'s credential shapes, then home paths. Best effort: the README tells the user to review before sharing. */
 const redact = (text: string): string => redactText(text).text.replace(homePathPattern, '~')
 
+/** One replacement in a redacted line: offsets into the redacted text. */
+export interface RedactionMark {
+  readonly start: number
+  readonly end: number
+  readonly kind: 'secret' | 'path'
+}
+
+/** One line after redaction: its text, what was replaced, and where. */
+export interface RedactedLine {
+  readonly text: string
+  readonly secrets: number
+  readonly paths: number
+  readonly marks: ReadonlyArray<RedactionMark>
+}
+
+/** `redactText` writes one of these per credential it replaced. */
+const secretMarkPattern = /\[REDACTED(?::[a-z-]+)?\]/g
+
+/**
+ * `redact`, also reporting what it replaced and where (the Publish tab's highlights and "N secrets, M paths hidden"). The
+ * counts are `redactText`'s own and the home paths replaced; the marks are offsets into the returned text.
+ */
+const redactCounted = (text: string): RedactedLine => {
+  const first = redactText(text)
+  const marks: Array<RedactionMark> = []
+  let paths = 0
+  let shift = 0
+  const out = first.text.replace(homePathPattern, (match: string, _prefix: string, offset: number) => {
+    marks.push({ start: offset + shift, end: offset + shift + 1, kind: 'path' })
+    shift += 1 - match.length
+    paths++
+    return '~'
+  })
+  for (const found of out.matchAll(secretMarkPattern)) marks.push({ start: found.index, end: found.index + found[0].length, kind: 'secret' })
+  marks.sort((left, right) => left.start - right.start)
+  return { text: out, secrets: first.count, paths, marks }
+}
+
+/** A clipped line keeps only the marks it still holds whole. */
+const clipCounted = (line: RedactedLine, maxChars: number): RedactedLine => {
+  const text = TextKit.clip({ text: line.text, max: maxChars })
+  return { ...line, text, marks: line.marks.filter(mark => mark.end <= text.length) }
+}
+
+/** What redaction replaced across a page: totals and, per entry and line, the marks. */
+export interface RedactionReport {
+  readonly secrets: number
+  readonly paths: number
+  readonly spans: ReadonlyArray<RedactionMark & { readonly entry: number; readonly line: number }>
+}
+
+/** A page's entries as served, and the redaction report the Publish tab shows for them. */
+export interface RedactedPage {
+  readonly entries: ReadonlyArray<ShareEntry>
+  readonly report: RedactionReport
+}
+
 /**
  * Keeps only what a public page may show: `Text` lines, and for `text-and-tool-names` one `used tool <name>` line per
  * tool call. Tool input, tool output, attachments and extension parts are dropped, never redacted and kept.
  */
-const project = (messages: ReadonlyArray<ProjectableMessage>, include: ShareInclude, maxChars: number): ReadonlyArray<ShareEntry> =>
-  messages.map(message => {
+const projectCounted = (messages: ReadonlyArray<ProjectableMessage>, include: ShareInclude, maxChars: number): RedactedPage => {
+  let secrets = 0
+  let paths = 0
+  const spans: Array<RedactionReport['spans'][number]> = []
+  const entries = messages.map((message, entry) => {
     const lines: Array<string> = []
+    const push = (raw: string) => {
+      const line = clipCounted(redactCounted(raw), maxChars)
+      secrets += line.secrets
+      paths += line.paths
+      for (const mark of line.marks) spans.push({ ...mark, entry, line: lines.length })
+      lines.push(line.text)
+    }
     for (const part of message.parts) {
       if (part._tag === 'Text') {
-        if (part.text.trim().length > 0) lines.push(TextKit.clip({ text: redact(part.text), max: maxChars }))
+        if (part.text.trim().length > 0) push(part.text)
         continue
       }
-      if (include === 'text-and-tool-names' && part._tag === 'ToolCall') lines.push(TextKit.clip({ text: redact(`used tool ${part.tool}`), max: maxChars }))
+      if (include === 'text-and-tool-names' && part._tag === 'ToolCall') push(`used tool ${part.tool}`)
     }
-    return { author: message.author.id, at: message.at, lines }
+    return message.seq === undefined
+      ? { author: message.author.id, at: message.at, lines }
+      : { seq: message.seq, author: message.author.id, at: message.at, lines }
   })
+  return { entries, report: { secrets, paths, spans } }
+}
+
+const project = (messages: ReadonlyArray<ProjectableMessage>, include: ShareInclude, maxChars: number): ReadonlyArray<ShareEntry> =>
+  projectCounted(messages, include, maxChars).entries
+
+/**
+ * A summary page's one entry: the creator's edited text, redacted here on the server whatever the browser sent, one
+ * line per paragraph.
+ */
+const summaryCounted = (text: string, at: number, maxChars: number): RedactedPage => {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map(paragraph => paragraph.trim())
+    .filter(paragraph => paragraph.length > 0)
+  const message: ProjectableMessage = { author: { id: 'AI summary' }, at, parts: paragraphs.map(paragraph => ({ _tag: 'Text', text: paragraph }) as const) }
+  return projectCounted([message], 'text', maxChars)
+}
 
 const timeOf = (at: number): string => new Date(at).toISOString().replace('T', ' ').slice(0, 16)
 
@@ -130,7 +220,14 @@ const rateLimitedPage = (options: { readonly retryAfterSeconds: number }): strin
  * The thread page. `live` adds the meta refresh that keeps the page current; `token` goes into the refresh URL only (never
  * a script), and `needPassphrase` is only ever false on the page that rendered the messages.
  */
-const render = (options: { readonly title: string; readonly entries: ReadonlyArray<ShareEntry>; readonly live: boolean; readonly token: string }): string => {
+const render = (options: {
+  readonly title: string
+  readonly entries: ReadonlyArray<ShareEntry>
+  readonly live: boolean
+  readonly token: string
+  /** The meta line under the title; default `Shared read-only`. A summary page names its editor here. */
+  readonly label?: string | null | undefined
+}): string => {
   const refresh = options.live ? `\n<meta http-equiv="refresh" content="30; url=/share/${encodeURIComponent(options.token)}?refresh=1">` : ''
   const items =
     options.entries.length === 0
@@ -156,7 +253,7 @@ ${entry.lines.map(line => `    <p>${escapeHtml(line)}</p>`).join('\n')}
 </head>
 <body>
 <h1>${escapeHtml(options.title)}</h1>
-<p class="meta">Shared read-only</p>
+<p class="meta">${escapeHtml(options.label ?? 'Shared read-only')}</p>
 ${items}
 </body>
 </html>`
@@ -170,6 +267,9 @@ export class SharePage {
   static readonly escapeHtml = escapeHtml
   static readonly redact = redact
   static readonly project = project
+  static readonly projectCounted = projectCounted
+  static readonly summaryCounted = summaryCounted
+  static readonly redactCounted = redactCounted
   static readonly notFoundPage = notFoundPage
   static readonly passphrasePage = passphrasePage
   static readonly rateLimitedPage = rateLimitedPage

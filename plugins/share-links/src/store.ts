@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ShareCreator, ShareLink, ShareLinkInclude, ShareLinkMode, ShareLinksFailure } from './contracts.ts'
+import { ShareCreator, ShareLink, ShareLinkInclude, ShareLinkMode, ShareLinkScope, ShareLinksFailure } from './contracts.ts'
 
 /**
  * One row per link. The token lives only as its SHA-256 hex: a reader of the database cannot turn a hash back into a
@@ -37,6 +37,17 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX share_links_by_thread ON share_links (thread_id, created_at DESC)`),
     ),
   },
+  {
+    // What a published page shows: `scope` is the JSON `ShareLinkScope` (NULL on older rows, read as the whole thread);
+    // `label` replaces the page's "Shared read-only" line (a summary names its editor). Nothing older changes meaning.
+    id: '003-share-links-scope',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE share_links ADD COLUMN scope TEXT`
+        yield* sql`ALTER TABLE share_links ADD COLUMN label TEXT`
+      }),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -52,12 +63,17 @@ const Row = Schema.Struct({
   views: Schema.Int,
   last_viewed_at: Schema.NullOr(Schema.Int),
   snapshot: Schema.NullOr(Schema.String),
+  scope: Schema.NullOr(Schema.String),
+  label: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeCreator = Schema.decodeUnknownEffect(Schema.fromJsonString(ShareCreator))
 const encodeCreator = Schema.encodeEffect(Schema.fromJsonString(ShareCreator))
+const decodeScope = Schema.decodeUnknownEffect(Schema.fromJsonString(ShareLinkScope))
+const encodeScope = Schema.encodeEffect(Schema.fromJsonString(ShareLinkScope))
+const wholeThread: ShareLinkScope = { kind: 'whole' }
 
 const storageFailure = (cause: { readonly message?: string; readonly _tag?: string }) =>
   new ShareLinksFailure({
@@ -84,6 +100,8 @@ export interface NewShareLink {
   readonly createdAt: number
   readonly expiresAt: number | null
   readonly snapshot: string | null
+  readonly scope: ShareLinkScope
+  readonly label: string | null
 }
 
 /** What `shareLinks.open` needs beyond the public record: the hash to verify and the frozen entries to render. */
@@ -91,9 +109,10 @@ export interface StoredShareLink {
   readonly share: ShareLink
   readonly passphraseHash: string | null
   readonly snapshot: string | null
+  readonly label: string | null
 }
 
-const shareOf = (row: Row, createdBy: ShareCreator): ShareLink => ({
+const shareOf = (row: Row, createdBy: ShareCreator, scope: ShareLinkScope): ShareLink => ({
   id: row.id,
   thread: row.thread_id,
   mode: row.mode,
@@ -105,26 +124,36 @@ const shareOf = (row: Row, createdBy: ShareCreator): ShareLink => ({
   revokedAt: row.revoked_at,
   views: row.views,
   lastViewedAt: row.last_viewed_at,
+  scope,
 })
 
+const decodeParts = (row: Row) =>
+  Effect.all({
+    createdBy: decodeCreator(row.created_by),
+    scope: row.scope === null ? Effect.succeed(wholeThread) : decodeScope(row.scope),
+  })
+
 const stored = (row: Row) =>
-  Effect.map(decodeCreator(row.created_by), (createdBy): StoredShareLink => ({
-    share: shareOf(row, createdBy),
+  Effect.map(decodeParts(row), ({ createdBy, scope }): StoredShareLink => ({
+    share: shareOf(row, createdBy, scope),
     passphraseHash: row.passphrase_hash,
     snapshot: row.snapshot,
+    label: row.label,
   })).pipe(Effect.mapError(decodeFailure))
 
-const publicLink = (row: Row) => Effect.map(decodeCreator(row.created_by), createdBy => shareOf(row, createdBy)).pipe(Effect.mapError(decodeFailure))
+const publicLink = (row: Row) => Effect.map(decodeParts(row), ({ createdBy, scope }) => shareOf(row, createdBy, scope)).pipe(Effect.mapError(decodeFailure))
 
-const selected = 'id, thread_id, mode, "include", passphrase_hash, created_by, created_at, expires_at, revoked_at, views, last_viewed_at, snapshot'
+const selected =
+  'id, thread_id, mode, "include", passphrase_hash, created_by, created_at, expires_at, revoked_at, views, last_viewed_at, snapshot, scope, label'
 
 export const makeShareLinksStore = (sql: SqlClient.SqlClient) => {
   const columns = sql.literal(selected)
   const insert = (link: NewShareLink) =>
     Effect.gen(function* () {
       const createdBy = yield* encodeCreator(link.createdBy)
-      yield* sql`INSERT INTO share_links (id, token_hash, thread_id, mode, "include", passphrase_hash, created_by, created_at, expires_at, snapshot)
-        VALUES (${link.id}, ${link.tokenHash}, ${link.thread}, ${link.mode}, ${link.include}, ${link.passphraseHash}, ${createdBy}, ${link.createdAt}, ${link.expiresAt}, ${link.snapshot})`
+      const scope = link.scope.kind === 'whole' ? null : yield* encodeScope(link.scope)
+      yield* sql`INSERT INTO share_links (id, token_hash, thread_id, mode, "include", passphrase_hash, created_by, created_at, expires_at, snapshot, scope, label)
+        VALUES (${link.id}, ${link.tokenHash}, ${link.thread}, ${link.mode}, ${link.include}, ${link.passphraseHash}, ${createdBy}, ${link.createdAt}, ${link.expiresAt}, ${link.snapshot}, ${scope}, ${link.label})`
     }).pipe(Effect.mapError(storageFailure))
 
   const byTokenHash = (tokenHash: string) =>
