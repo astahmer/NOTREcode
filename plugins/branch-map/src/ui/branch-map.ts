@@ -853,7 +853,10 @@ const finder = BranchMapDef.fragment((h, model: BranchMapModel) => {
                   h.div
                     .key(`group-${group.lane}`)
                     .class(styles.group)
-                    .children(groupLabels[group.lane], group.total > group.hits.length ? `${group.hits.length} of ${group.total}` : String(group.total)),
+                    .children(
+                      h.span.children(groupLabels[group.lane]),
+                      h.span.children(group.total > group.hits.length ? `${group.hits.length} of ${group.total}` : String(group.total)),
+                    ),
                   ...group.hits.map(hit =>
                     combobox
                       .item({ element: h.div, value: hitValue(hit) })
