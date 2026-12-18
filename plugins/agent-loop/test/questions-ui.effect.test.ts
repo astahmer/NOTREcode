@@ -128,6 +128,8 @@ const board: QuestionBoard = {
   viewer: 'person:alice',
   rows,
   card: [rows[0]!, rows[1]!],
+  unanswered: [rows[0]!],
+  answered: [rows[1]!],
   counts: { total: 4, needsYou: 2, open: 2, answered: 1, history: 1, landed: 0, withdrawn: 1, missingWorkLink: 1 },
   settled: '',
 }
@@ -136,6 +138,8 @@ const empty: QuestionBoard = {
   viewer: 'person:alice',
   rows: [],
   card: [],
+  unanswered: [],
+  answered: [],
   counts: { total: 0, needsYou: 0, open: 0, answered: 0, history: 0, landed: 0, withdrawn: 0, missingWorkLink: 0 },
   settled: '',
 }
@@ -283,6 +287,23 @@ describe('Questions panel', () => {
       assert.strictEqual(waiting?.summary, '1 answered of 4')
       assert.strictEqual(waiting?.settled, undefined)
       assert.isTrue(Schema.is(ContextCard)(questionsCard), 'the declaration decodes')
+    }),
+  )
+
+  it.effect('the thread card flips between Unanswered, Answered and All, each from the board, without the Latest answer rule', () =>
+    Effect.sync(() => {
+      const fixture = questionBoardOf(rows, { now: 1_000, viewer: 'person:alice' })
+      const view = ContextCards.view({ now: 0, card: questionsCard, answer: fixture, threadId: 't-1' })
+      assert.deepStrictEqual(
+        view?.tabs?.map(tab => [tab.value, tab.rows.length]),
+        [
+          ['unanswered', fixture.unanswered.length],
+          ['answered', 1],
+          ['all', rows.length],
+        ],
+      )
+      assert.isTrue(fixture.unanswered.length > 0)
+      assert.isTrue(view?.tabs?.every(tab => tab.rows.every(row => row.divider === null)))
     }),
   )
 

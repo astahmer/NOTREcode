@@ -73,6 +73,12 @@ export const questionsCard = {
     },
     open: { command: 'page.panel.open', input: { kind: 'questions.questions', params: { thread: '{threadId}', item: '{id}' } } },
   },
+  // What still waits first; what was answered and every question a press away, the panel's own filters in small.
+  tabs: [
+    { value: 'unanswered', label: 'Unanswered', list: 'unanswered' },
+    { value: 'answered', label: 'Answered', list: 'answered' },
+    { value: 'all', label: 'All', list: 'rows' },
+  ],
   actions: [
     {
       id: 'open-questions',

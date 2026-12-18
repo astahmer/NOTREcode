@@ -564,6 +564,9 @@ export const QuestionBoard = Schema.Struct({
   viewer: Schema.String,
   rows: Schema.Array(QuestionRow),
   card: Schema.Array(QuestionRow),
+  /** The card's tabs: what nobody answered yet, and what is answered, each in the board's order. */
+  unanswered: Schema.Array(QuestionRow),
+  answered: Schema.Array(QuestionRow),
   counts: QuestionBoardCounts,
   /**
    * `answered` once every question on the board is answered, `''` otherwise: the card's summary reads "answered", with

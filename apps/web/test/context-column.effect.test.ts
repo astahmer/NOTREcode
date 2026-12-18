@@ -6,6 +6,7 @@ import { Locator } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Effect } from 'effect'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
@@ -195,6 +196,30 @@ describe('the context column', () => {
       )
       scene.click(Locator.attr('data-context-action', 'land')).emitted(ContextColumnEvents.Ran({ command: 'workspace.land', input: {} }))
       scene.click(Locator.attr('data-part', 'context-row')).emitted(ContextColumnEvents.Ran({ command: 'thread.open', input: { threadId: 'c1' } }))
+    }),
+  )
+
+  it.effect('draws a card’s declared tabs, opens on the first with rows and keeps each column’s pick its own', () =>
+    Effect.gen(function* () {
+      const row = (label: string) => ({ ...subagents.rows[0]!, label, state: null, since: null })
+      const questions = card('agent-loop.questions', {
+        title: 'Questions',
+        rows: [row('Which header?')],
+        tabs: [
+          { value: 'unanswered', label: 'Unanswered', rows: [] },
+          { value: 'answered', label: 'Answered', rows: [row('Which header?')] },
+          { value: 'all', label: 'All', rows: [row('Which header?'), row('Ship it?')] },
+        ],
+      })
+      const scene = yield* loaded([questions])
+      const other = yield* loaded([questions])
+      scene.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveText('Unanswered0')
+      scene.expect(Locator.attr('data-card-tab', 'answered')).toHaveAttribute('aria-selected', 'true')
+      scene.childEmit(cardTabsChild.component, 'context-card-tabs:agent-loop.questions', cardTabsChild.selected('all'))
+      scene.expect(Locator.attr('data-card-tab', 'all')).toHaveAttribute('aria-selected', 'true')
+      scene.expect(Locator.attr('data-part', 'context-row')).toHaveCount(2)
+      other.expect(Locator.attr('data-card-tab', 'answered')).toHaveAttribute('aria-selected', 'true')
+      other.expect(Locator.attr('data-part', 'context-row')).toHaveCount(1)
     }),
   )
 

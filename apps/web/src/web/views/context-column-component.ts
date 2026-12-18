@@ -1,4 +1,4 @@
-import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
@@ -27,6 +27,7 @@ import { Ui } from '@notrecode/web-plugin/parts'
 import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
+import { cardTabs } from '@notrecode/web-plugin/card-tabs'
 
 /**
  * The thread's context column (owner round 39): t3code's and Claude's right-side cards beside the conversation. Every card
@@ -105,6 +106,8 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   Copied: { label: Schema.String, copied: Schema.Boolean },
   /** A row that opens nothing pressed on its words: they unfold whole (an automation's long prompt), or fold back. */
   ToggledRow: { row: Schema.String },
+  /** A card's tab picked (Unanswered, Answered, All): that card draws the tab's rows. */
+  SelectedCardTab: { card: Schema.String, tab: Schema.String },
   /** A panel action's chevron: the menu of places the dock has opens under it, or closes (`''`). */
   PressedPlace: { action: Schema.String },
   /** A place picked in that menu: the action's command runs with `to` set. */
@@ -152,6 +155,8 @@ const ContextColumnModel = Schema.Struct({
   copied: Schema.String,
   /** The rows whose words are unfolded whole (`rowKey`), by a press on them. */
   unfolded: Schema.Array(Schema.String),
+  /** The tab each card with tabs shows, by card id; a card absent shows its first tab with rows. */
+  tabs: Schema.Record(Schema.String, Schema.String),
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
   answeredInPlace: Schema.Boolean,
   /** The folded strip's card that floats beside it (VS Code's activity bar peek), and the icon the pointer is on. */
@@ -1147,6 +1152,7 @@ const cardView = (
     readonly placing: string
     readonly copied: string
     readonly unfolded: ReadonlyArray<string>
+    readonly tabs: { readonly [card: string]: string }
     readonly phone: boolean
     readonly pinned: string
     readonly single: boolean
@@ -1387,6 +1393,31 @@ const actionView = (
   return h.span.class(styles.actionGroup).children(button, segment, menu)
 }
 
+/** A card's rows, under its tab strip when it declares tabs: each tab says how many rows it holds. */
+const rowsView = (
+  h: H,
+  input: {
+    readonly card: Cards[number]
+    readonly tab: NonNullable<Cards[number]['tabs']>[number] | undefined
+    readonly tabs: NonNullable<Cards[number]['tabs']>
+    readonly more: number
+    readonly rows: View.Children<ContextColumnMessage>[number]
+  },
+): View.Children<ContextColumnMessage> => {
+  const more = input.more > 0 && h.span.class(styles.more).children(`${input.more} more`)
+  if (input.tab === undefined) return [input.rows, more]
+  return [
+    cardTabs(h, {
+      key: `context-card-tabs:${input.card.id}`,
+      label: input.card.title,
+      value: input.tab.value,
+      tabs: input.tabs.map(each => ({ value: each.value, label: each.label, count: each.rows.length })),
+      onSelect: tab => ContextColumnMessage.SelectedCardTab({ card: input.card.id, tab }),
+      body: [input.rows, more],
+    }),
+  ]
+}
+
 /** A card's footer: its actions but those drawn on the row of the fact they name (`beside`). */
 const footerActions = (card: Cards[number]) =>
   card.actions.filter(action => action.beside === undefined || !card.facts.some(fact => fact.label === action.beside))
@@ -1401,11 +1432,15 @@ const bodyView = (
     readonly placing: string
     readonly copied: string
     readonly unfolded: ReadonlyArray<string>
+    readonly tabs: { readonly [card: string]: string }
     readonly phone: boolean
     readonly pinned: string
   },
 ) => {
-  const shown = card.rows.slice(0, rowsShown)
+  const tabs = card.tabs ?? []
+  const tab = tabs.find(each => each.value === options.tabs[card.id]) ?? tabs.find(each => each.rows.length > 0) ?? tabs[0]
+  const listed = tab === undefined ? card.rows : tab.rows
+  const shown = listed.slice(0, rowsShown)
   const besideOf = (label: string) => card.actions.filter(action => action.beside === label)
   const footer = footerActions(card)
   // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows.
@@ -1433,12 +1468,18 @@ const bodyView = (
         : [
             ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label) })),
             card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
-            shown.length !== 0 &&
-              h.ul
-                .class(styles.rows)
-                .attr('data-list', '')
-                .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
-            card.rows.length > rowsShown && h.span.class(styles.more).children(`${card.rows.length - rowsShown} more`),
+            ...rowsView(h, {
+              card,
+              tab,
+              tabs,
+              more: listed.length - shown.length,
+              rows:
+                shown.length !== 0 &&
+                h.ul
+                  .class(styles.rows)
+                  .attr('data-list', '')
+                  .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
+            }),
           ]),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
       !(footer.length === 0 || options.pinned === card.id) &&
@@ -1523,6 +1564,7 @@ const cardsView = (
       placing: model.placing,
       copied: model.copied,
       unfolded: model.unfolded,
+      tabs: model.tabs,
       phone: options.phone,
       pinned: options.pinned ?? '',
       single: options.single ?? false,
@@ -1615,6 +1657,7 @@ const stripIconView = (
               placing: model.placing,
               copied: model.copied,
               unfolded: model.unfolded,
+              tabs: model.tabs,
               phone: options.phone,
               pinned: '',
               single: true,
@@ -1850,6 +1893,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       placing: '',
       copied: '',
       unfolded: [],
+      tabs: {},
       answeredInPlace: false,
       peek: hoverIntent.idle,
       widest: null,
@@ -1932,6 +1976,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     PressedPlace: ($, { action }) => $.evolve({ placing: action }),
     PressedCopy: ($, { label, text }) => $.run(CopyFact.make({ label, text })),
     Copied: ($, { label, copied }) => $.evolve({ copied: copied ? label : '' }),
+    SelectedCardTab: ($, { card, tab }) => $.evolve({ tabs: { ...$.model.tabs, [card]: tab } }),
     ToggledRow: ($, { row }) =>
       $.evolve({ unfolded: $.model.unfolded.includes(row) ? $.model.unfolded.filter(each => each !== row) : [...$.model.unfolded, row] }),
     OpenedSheet: ($, { open }) => $.evolve({ sheet: open, sheetTall: false }).run(focusSheet(open)),

@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schema, Stream, Struct } from 'effect'
 import { FieldPath, fieldOf } from './status-items.ts'
 import { TextKit } from './text.ts'
 
@@ -149,6 +149,15 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
       actions: Schema.optionalKey(Schema.Array(CardAction).check(Schema.isMaxLength(4))),
     }),
   ),
+  /**
+   * Views of the rows a person flips between (Unanswered, Answered, All): each its own `list` drawn with the card's `rows`
+   * template under a tab strip, the first with rows chosen first. `rows.list` stays the list the strip and the CLI read.
+   */
+  tabs: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ value: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,23}$/u)), label: Schema.NonEmptyString, list: FieldPath }),
+    ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+  ),
   actions: Schema.optionalKey(Schema.Array(CardAction).check(Schema.isMaxLength(4))),
   island: Schema.optionalKey(Schema.NonEmptyString),
   strip: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
@@ -168,6 +177,21 @@ const ActionView = Schema.Struct({
   quiet: Schema.Boolean,
   /** The fact whose row draws it, when it is that fact's own; absent: the card's footer. */
   beside: Schema.optionalKey(Schema.String),
+})
+
+const RowView = Schema.Struct({
+  label: Schema.String,
+  detail: Schema.NullOr(Schema.String),
+  value: Schema.NullOr(Schema.String),
+  state: Schema.NullOr(Schema.String),
+  since: Schema.NullOr(Schema.Number),
+  /** Changed since this viewer last read the thread: the row carries a dot, as the panel's rows do. */
+  new: Schema.Boolean,
+  divider: Schema.NullOr(Schema.String),
+  avatar: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  open: Schema.NullOr(CardCommand),
+  links: Schema.Array(Schema.Struct({ label: Schema.String, ...CardCommand.fields })),
+  actions: Schema.optionalKey(Schema.Array(ActionView)),
 })
 
 /** One card as the column draws it: every template filled, every test decided. */
@@ -204,22 +228,9 @@ export const ContextCardView = Schema.Struct({
       open: Schema.NullOr(CardCommand),
     }),
   ),
-  rows: Schema.Array(
-    Schema.Struct({
-      label: Schema.String,
-      detail: Schema.NullOr(Schema.String),
-      value: Schema.NullOr(Schema.String),
-      state: Schema.NullOr(Schema.String),
-      since: Schema.NullOr(Schema.Number),
-      /** Changed since this viewer last read the thread: the row carries a dot, as the panel's rows do. */
-      new: Schema.Boolean,
-      divider: Schema.NullOr(Schema.String),
-      avatar: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
-      open: Schema.NullOr(CardCommand),
-      links: Schema.Array(Schema.Struct({ label: Schema.String, ...CardCommand.fields })),
-      actions: Schema.optionalKey(Schema.Array(ActionView)),
-    }),
-  ),
+  rows: Schema.Array(RowView),
+  /** The card's declared tabs, each with its rows filled; absent when it declares none. */
+  tabs: Schema.optionalKey(Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, rows: Schema.Array(RowView) }))),
   actions: Schema.Array(ActionView),
   island: Schema.NullOr(Schema.String),
   /** Where its line belongs in the one-line strip: always, only on a phone, or never. */
@@ -379,11 +390,34 @@ const view = (options: {
       return [{ label: fact.label, value, icon: fact.icon ?? null, tip: filled(fact.tip, answer, count), copy: filled(fact.copy, answer, count), open }]
     }),
     rows,
+    ...tabsOf({ card, answer, threadId: options.threadId, since: options.since ?? null }),
     actions: (card.actions ?? []).flatMap(action =>
       passes(action.when, answer) ? [actionViewOf(action, Object.assign({}, isJsonObject(answer) ? answer : {}, { threadId: options.threadId }))] : [],
     ),
     island: card.island ?? null,
     strip: card.strip === 'phone' ? 'phone' : card.strip === false ? 'never' : 'always',
+  }
+}
+
+/** Each declared tab's rows, drawn with the card's row template without its divider: a tab is one flat list. */
+const tabsOf = (options: {
+  readonly card: ContextCard
+  readonly answer: Schema.Json
+  readonly threadId: string
+  readonly since: number | null
+}) => {
+  const template = options.card.rows
+  if (options.card.tabs === undefined || template === undefined) return {}
+  const flat = Struct.omit(template, ['divider'])
+  return {
+    tabs: options.card.tabs.map(tab => {
+      const listed = at(options.answer, tab.list)
+      return {
+        value: tab.value,
+        label: tab.label,
+        rows: (Array.isArray(listed) ? listed : []).flatMap(row => rowOf(flat, row, options.threadId, options.since)),
+      }
+    }),
   }
 }
 

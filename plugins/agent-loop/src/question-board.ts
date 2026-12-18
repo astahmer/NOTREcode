@@ -285,6 +285,8 @@ export const questionBoardOf = (rows: ReadonlyArray<QuestionRow>, options: { rea
     viewer,
     rows: marked,
     card: latest === undefined ? card : card.map(row => marked.find(each => each.id === row.id) ?? row),
+    unanswered: marked.filter(row => row.needsPerson || row.status === 'open'),
+    answered: marked.filter(row => row.status === 'answered'),
     counts: countsOf(marked),
     settled: marked.length > 0 && marked.every(row => row.status === 'answered') ? 'answered' : '',
   }
