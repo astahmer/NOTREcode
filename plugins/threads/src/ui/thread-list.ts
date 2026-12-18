@@ -44,7 +44,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
+import { ListScope, ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
 import { ProjectMark } from './project-mark.ts'
@@ -337,7 +337,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SlowMore: { cursor: Schema.String },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
-  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
+  UrlState: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String },
   ChoseGroup: { group: ThreadGroup },
   /** The filters popover opened or closed; Reset puts the presets, the order and the grouping back to the defaults. */
   ToggledFilters: { open: Schema.Boolean },
@@ -388,7 +388,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The server's thread feed: a row created, changed or gone anywhere is applied in place, never a re-read per message. */
   Watched: { event: ThreadsEvent },
   ChoseSort: { sort: ThreadSort },
-  ChoseFilter: { filter: ThreadFilter },
+  /** The whole Show (`ListScope`): `''` for every unarchived thread, as All threads and the foot's Archived set it. */
+  ChoseFilter: { filter: Schema.String },
+  /** One Show state ticked or unticked; the menu stays open, so several combine. */
+  ToggledShow: { state: ThreadFilter },
+  /** One project picked or unpicked; the submenu stays open, so several combine. */
+  PickedProject: { project: Schema.String },
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
@@ -648,15 +653,63 @@ const openedParents = (model: ChildFolds & { readonly threads: ReadonlyArray<Thr
     .filter(id => ((model.facts[id]?.subagents ?? 0) > 0 || withChildren.has(id) || model.expandedParents.includes(id)) && opensChildren(model, id))
 }
 
-/**
- * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
- * the plain page. Returning the same args an unfiltered reload always sent keeps the rest of the list unchanged.
- */
 /** The picker's \"No project\" (`?project=none`, never a path): `threads.list` reads `''` as the threads with none. */
 const noProject = 'none'
 /** The picker's "All projects" item: a combobox value is never `''`, which it reads as no value at all. */
 const allProjects = 'all'
 const serverProject = (project: string) => (project === noProject ? '' : project)
+
+/**
+ * The one project the server can scope a read to (`threads.list`, `threads.counts`, the list's slots): the picked one, or
+ * `''` when none or several are picked. Several are read whole and narrowed here (`inScope`).
+ */
+const soleProject = (project: string) => {
+  const projects = ListScope.projects(project)
+  return projects.length === 1 ? (projects[0] ?? '') : ''
+}
+
+/**
+ * Whether the View menu's Show and Project keep `thread`: one of the picked projects (any, none picked), and one of the
+ * ticked states (none ticked: any unarchived thread). Done is a person's mark, Settled a quiet thread nobody marked, Idle
+ * one neither of those; the states other than Archived only ever name unarchived threads.
+ */
+const inScope = (
+  model: {
+    readonly filter: string
+    readonly project: string
+    readonly activity: ReadonlyArray<ThreadActivity>
+    readonly facts: Readonly<Record<string, Facts>>
+  },
+  thread: Thread,
+): boolean => {
+  const projects = ListScope.projects(model.project)
+  if (projects.length > 0 && !projects.some(project => serverProject(project) === (thread.project ?? ''))) return false
+  const archived = thread.archivedAt !== null
+  const states = ListScope.states(model.filter)
+  if (states.length === 0) return !archived
+  const facts = model.facts[thread.id]
+  const state = stateOfModel(model, thread.id)
+  const section = ThreadSections.sectionOf({ archived: false, state, facts })
+  const done = facts?.done === true
+  const settled = facts?.settled === true && !done
+  const is = (each: ThreadFilter): boolean => {
+    if (each === 'archived') return archived
+    if (archived) return false
+    if (each === 'needs-you') return section === 'needs-you' || section === 'failed'
+    if (each === 'working') return state === 'working' || state === 'waiting'
+    if (each === 'unread') return facts?.unread === true
+    if (each === 'done') return done
+    if (each === 'settled') return settled
+    return state === 'idle' && !done && !settled
+  }
+  return states.some(is)
+}
+
+/**
+ * The page read a Show draws: with Archived ticked `threads.list` also sends archived threads, else the plain page, for
+ * the one picked project (`soleProject`). Returning the same args an unfiltered reload always sent keeps the rest of the
+ * list unchanged.
+ */
 
 /** `LoadThreadsPage`'s args, built field by field so an absent field stays absent. */
 interface PageRequest {
@@ -666,23 +719,23 @@ interface PageRequest {
   project?: string
 }
 
-const pageRequest = (filter: ThreadFilter, project = '') => {
+const pageRequest = (filter: string, project = '') => {
   const request: PageRequest = { append: false }
-  if (filter === 'archived') request.includeArchived = true
-  if (project !== '') request.project = serverProject(project)
+  if (ListScope.showsArchived(filter)) request.includeArchived = true
+  if (soleProject(project) !== '') request.project = serverProject(soleProject(project))
   return request
 }
 
 /** The next page's request: the cursor, and the archived threads only in the view that draws them. */
-const moreRequest = (filter: ThreadFilter, cursor: string, project = '') => {
+const moreRequest = (filter: string, cursor: string, project = '') => {
   const request: PageRequest = { cursor, append: true }
-  if (filter === 'archived') request.includeArchived = true
-  if (project !== '') request.project = serverProject(project)
+  if (ListScope.showsArchived(filter)) request.includeArchived = true
+  if (soleProject(project) !== '') request.project = serverProject(soleProject(project))
   return request
 }
 
 /** A background re-read of the first page (a turn ended, the list's own refresh): it keeps what is drawn. */
-const refreshRequest = (filter: ThreadFilter, project = '') => ({ ...pageRequest(filter, project), refresh: true })
+const refreshRequest = (filter: string, project = '') => ({ ...pageRequest(filter, project), refresh: true })
 
 /** How long a next page may load before the list says "Loading…": a fast page shows nothing at all. */
 const slowLoadMillis = 400
@@ -701,8 +754,11 @@ const refreshedRows = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Threa
   return [...page, ...current.filter(thread => !fresh.has(thread.id) && !replaced.has(thread.id))]
 }
 
-/** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
-const crossesArchive = (from: ThreadFilter, to: ThreadFilter): boolean => (from === 'archived') !== (to === 'archived')
+/** Whether two scopes draw from different pages: Archived ticked or not, or another project the server scopes to. */
+const crossesPage = (from: { readonly filter: string; readonly project: string }, to: { readonly filter: string; readonly project: string }): boolean =>
+  ListScope.showsArchived(from.filter) !== ListScope.showsArchived(to.filter) ||
+  soleProject(from.project) !== soleProject(to.project) ||
+  ListScope.projects(from.project).length > 1 !== ListScope.projects(to.project).length > 1
 
 /** Typing restarts the run, so the delay debounces: only the query that rests for 150 ms reaches the kernel. */
 export class SearchThreads extends Command.Service<SearchThreads>()('thread-list-island/SearchThreads', {
@@ -1158,23 +1214,26 @@ const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>):
 /** What a batch picks from: the threads the filter draws, minus the project groups folded away. */
 interface RenderedList {
   readonly threads: ReadonlyArray<Thread>
-  readonly filter: ThreadFilter
+  readonly filter: string
+  readonly project: string
+  readonly activity: ReadonlyArray<ThreadActivity>
   readonly facts: Readonly<Record<string, Facts>>
   readonly collapsed: ReadonlyArray<string>
 }
 
-/** The threads the caller has not read to the end (`threads.facts`): what the Unread preset draws and counts. */
-const unreadOf = (facts: Readonly<Record<string, Facts>>) => Object.values(facts).flatMap(fact => (fact.unread ? [{ thread: fact.thread }] : []))
-
 /** The rows the list draws right now, in the order it draws them. A row it does not draw cannot be picked. */
 const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
-  ThreadRow.projectGroups(ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts)), model.collapsed)
+  ThreadRow.projectGroups(
+    model.threads.filter(thread => inScope(model, thread)),
+    model.collapsed,
+  )
     .filter(group => !group.collapsed)
     .flatMap(group => group.threads)
 
 /** What decides which loaded rows the list draws: its presets, grouping, folds, opened rows and search. */
 type DrawnInput = SettleInput & {
-  readonly filter: ThreadFilter
+  readonly filter: string
+  readonly project: string
   readonly group: ThreadGroup
   readonly collapsed: ReadonlyArray<string>
   readonly activity: ReadonlyArray<ThreadActivity>
@@ -1205,13 +1264,7 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
   const facts = settledFacts(model)
   const read = { activity: model.activity, facts }
   const busy = (threadId: string) => ['working', 'waiting'].includes(stateOfModel(read, threadId))
-  const presets = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(facts))
-  const threads =
-    model.filter === 'working'
-      ? presets.filter(thread => busy(thread.id))
-      : model.filter === 'done'
-        ? presets.filter(thread => facts[thread.id]?.done === true || facts[thread.id]?.settled === true)
-        : presets
+  const threads = model.threads.filter(thread => inScope({ ...model, facts }, thread))
   const loaded = new Set(model.threads.map(thread => thread.id))
   const open = openThreads(model)
   const placeOf = (thread: Thread) =>
@@ -2180,7 +2233,8 @@ const ThreadListDef = Html.component({
     empty: Schema.Array(Schema.String),
     query: Schema.String,
     sort: ThreadSort,
-    filter: ThreadFilter,
+    /** The Show states ticked (`ListScope.states`), `|`-separated; `''` for every unarchived thread. */
+    filter: Schema.String,
     group: ThreadGroup,
     project: Schema.String,
     /** The View menu's open submenu: Project, Sort or Group; `''` when none. */
@@ -2315,7 +2369,7 @@ const makeThreadList = (compact: boolean) =>
         expandSubagents: readListDisplay().expandSubagents,
         runningSubagentsOnly: readListDisplay().runningSubagentsOnly,
         icons: {},
-        projects: ListUrl.read().project === '' ? [] : [ListUrl.read().project],
+        projects: [...ListScope.projects(ListUrl.read().project)].sort(),
         known: [],
         knownVersion: 0,
         counts: null,
@@ -2371,7 +2425,11 @@ const makeThreadList = (compact: boolean) =>
         .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
         .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
       Subscription.make('project-icons', [...new Set([...$.model.known, ...$.model.projects])].sort().join('\n'), readProjectIcons),
-      Subscription.make('counts', [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}`] as const, readCounts),
+      Subscription.make(
+        'counts',
+        [soleProject($.model.project), openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}`] as const,
+        readCounts,
+      ),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
       Subscription.make('facts', [wantedFacts($.model), $.model.factsVersion] as const, readFacts),
       Subscription.make(
@@ -2633,7 +2691,13 @@ const makeThreadList = (compact: boolean) =>
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
         const next = $.evolve({ project, filtersOpen: false, viewSubmenu: '', selected: [] })
-        return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
+        return crossesPage($.model, { filter: $.model.filter, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project))) : next
+      },
+      PickedProject: ($, { project: path }) => {
+        const project = ListScope.toggleProject($.model.project, path)
+        ListUrl.pick({ project })
+        const next = $.evolve({ project, selected: [] })
+        return crossesPage($.model, { filter: $.model.filter, project }) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, project))) : next
       },
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
@@ -2657,11 +2721,10 @@ const makeThreadList = (compact: boolean) =>
           hits: [],
           searching: q.trim() !== '',
           selected: [],
-          selecting: filter === 'archived' ? false : $.model.selecting,
+          selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting,
         })
         // Back and Forward cross the same boundary the filter's own control does.
-        const reloaded =
-          crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
+        const reloaded = crossesPage($.model, { filter, project }) ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
       ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open, viewSubmenu: open ? $.model.viewSubmenu : '' }),
@@ -2733,9 +2796,9 @@ const makeThreadList = (compact: boolean) =>
       ClosedRowCard: $ => $.evolve({ hover: hoverIntent.closed() }),
       LoadedRowUsage: ($, { thread, usage }) => $.evolve({ rowUsage: { ...$.model.rowUsage, [thread]: usage } }),
       ResetList: $ => {
-        ListUrl.write({ filter: 'all', sort: 'recent', group: 'state', project: '' }, 'push')
-        const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
-        return crossesArchive($.model.filter, 'all') || $.model.project !== '' ? next.run(LoadThreadsPage.make(pageRequest('all', ''))) : next
+        ListUrl.write({ filter: '', sort: 'recent', group: 'state', project: '' }, 'push')
+        const next = $.evolve({ filter: '', sort: 'recent', group: 'state', project: '', filtersOpen: false, viewSubmenu: '', selected: [] })
+        return crossesPage($.model, { filter: '', project: '' }) ? next.run(LoadThreadsPage.make(pageRequest('', ''))) : next
       },
       ChoseGroup: ($, { group }) => {
         // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
@@ -2824,9 +2887,10 @@ const makeThreadList = (compact: boolean) =>
             listVersion: loaded.archivedAt === thread.archivedAt ? $.model.listVersion : $.model.listVersion + 1,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
-        const inProject = $.model.project === '' || (thread.project ?? '') === serverProject($.model.project)
+        const projects = ListScope.projects($.model.project)
+        const inProject = projects.length === 0 || projects.some(project => (thread.project ?? '') === serverProject(project))
         if (!inProject) return $.evolve({})
-        if ($.model.filter === 'archived') return $.evolve({ listVersion: $.model.listVersion + 1 })
+        if (ListScope.onlyArchived($.model.filter)) return $.evolve({ listVersion: $.model.listVersion + 1 })
         return $.evolve({ threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
       },
       ChoseSort: ($, { sort }) => {
@@ -2836,9 +2900,15 @@ const makeThreadList = (compact: boolean) =>
       ChoseFilter: ($, { filter }) => {
         ListUrl.pick({ filter })
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
-        const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
-        // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
-        return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
+        const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
+        // Only a Show with Archived ticked asks for archived threads, so crossing that boundary needs a page of its own.
+        return crossesPage($.model, { filter, project: $.model.project }) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
+      },
+      ToggledShow: ($, { state }) => {
+        const filter = ListScope.toggleState($.model.filter, state)
+        ListUrl.pick({ filter })
+        const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
+        return crossesPage($.model, { filter, project: $.model.project }) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
       },
       FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
       SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
@@ -2920,7 +2990,7 @@ const makeThreadList = (compact: boolean) =>
       ToggledProject: ($, { project }) => {
         const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
         // A folded group's rows are not drawn, so they leave the batch with the screen.
-        const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, facts: $.model.facts, collapsed }).map(thread => thread.id))
+        const shown = new Set(renderedThreads({ ...$.model, collapsed }).map(thread => thread.id))
         return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) }).run(
           RememberListFolds.make({ folds: { collapsed, expandedParents: $.model.expandedParents, foldedParents: $.model.foldedParents } }),
         )
@@ -3133,19 +3203,31 @@ const makeThreadList = (compact: boolean) =>
         })
       }
 
-      /** What the list shows, in the View button's words: the preset (or the picked project) and the grouping. */
+      /** What the list shows, in the View button's words: the Show states, the picked projects, and the grouping. */
       const presetWords = {
-        all: 'All',
         'needs-you': 'Needs you',
         working: 'Working',
         unread: 'Unread',
+        idle: 'Idle',
         done: 'Done',
+        settled: 'Settled',
         archived: 'Archived',
       } satisfies Record<ThreadFilter, string>
+      const shownStates = ListScope.states(model.filter)
+      const pickedProjects = ListScope.projects(model.project)
       const sortWords = { recent: 'Newest', oldest: 'Oldest', title: 'Title' } satisfies Record<ThreadSort, string>
       const groupWords = { state: 'State', project: 'Project', host: 'Machine', none: 'None' } satisfies Record<ThreadGroup, string>
       const projectWords = (project: string) => (project === '' ? 'All' : project === noProject ? 'No project' : ThreadRow.projectLabel(project))
-      const viewLabel = `${model.filter === 'all' && model.project !== '' ? projectWords(model.project) : presetWords[model.filter]} · ${groupWords[model.group]}`
+      /** One name, or the first and how many more: the button stays one short line. */
+      const fewWords = (names: ReadonlyArray<string>, none: string) =>
+        names.length === 0 ? none : names.length === 1 ? (names[0] ?? none) : `${names[0] ?? none} +${names.length - 1}`
+      const statesLabel = fewWords(
+        shownStates.map(state => presetWords[state]),
+        'All',
+      )
+      const projectsLabel = fewWords(pickedProjects.map(projectWords), 'All')
+      const scopeLabel = pickedProjects.length === 0 ? statesLabel : shownStates.length === 0 ? projectsLabel : `${statesLabel}, ${projectsLabel}`
+      const viewLabel = `${scopeLabel} · ${groupWords[model.group]}`
 
       /**
        * The View menu (Linear's display options, DSH's filters popover): Show with each preset's count and Reset, then
@@ -3153,13 +3235,17 @@ const makeThreadList = (compact: boolean) =>
        * order, a grouping or a switch keeps it open, so the list behind it changes while it is read.
        */
       const viewMenu = () => {
-        const counts = model.counts
+        // `threads.counts` scopes to one project at most: with several picked its counts are not theirs, so none are drawn.
+        const counts = pickedProjects.length > 1 ? null : model.counts
+        // Every state a row can be in, each a tick of its own (owner 2026-12-18): Done is a mark, Settled a quiet thread
+        // nobody marked, so Done + Settled + Archived reads every finished thread. A count only where the server keeps one.
         const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
-          { value: 'all', label: 'All threads', count: counts?.all ?? null },
           { value: 'needs-you', label: 'Needs you', count: counts === null ? null : counts.sections['needs-you'] + counts.sections.failed },
           { value: 'working', label: 'Working', count: counts?.working ?? null },
           { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
-          { value: 'done', label: 'Done', count: counts?.done ?? null },
+          { value: 'idle', label: 'Idle', count: null },
+          { value: 'done', label: 'Done', count: null },
+          { value: 'settled', label: 'Settled', count: null },
           { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
         ]
         const sorts = [
@@ -3187,8 +3273,9 @@ const makeThreadList = (compact: boolean) =>
           { value: 'expandSubagents', label: 'Expand subagents', on: model.expandSubagents },
           { value: 'runningSubagentsOnly', label: 'Only running subagents', on: model.runningSubagentsOnly },
         ] as const
-        const selectable = model.filter !== 'archived' && model.threads.length > 0
+        const selectable = !ListScope.onlyArchived(model.filter) && model.threads.length > 0
         const items = [
+          { value: 'filter:all', label: 'All threads' },
           ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
           { value: 'view:project', label: 'Project' },
           { value: 'view:sort', label: 'Sort' },
@@ -3199,10 +3286,12 @@ const makeThreadList = (compact: boolean) =>
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
-          if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ChoseFilter({ filter: option })
+          if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
+          if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ToggledShow({ state: option })
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
-          if (kind === 'project') return ThreadListMessage.ChoseProject({ project: option === allProjects ? '' : option })
+          if (kind === 'project')
+            return option === allProjects ? ThreadListMessage.ChoseProject({ project: '' }) : ThreadListMessage.PickedProject({ project: option })
           if (kind === 'display' && Schema.is(DisplayOption)(option)) return ThreadListMessage.ToggledDisplay({ option })
           return value === 'select' ? ThreadListMessage.ToggledSelecting() : undefined
         }
@@ -3220,10 +3309,24 @@ const makeThreadList = (compact: boolean) =>
                 ? menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value })
                 : menu.checkboxItemIndicator({ element: h.span.class(iconMasks.check), value })) ?? [],
             )
-        /** One radio row; `project` is the path whose mark leads it (the Project submenu's rows), `''` for none. */
-        const radio = (menu: RowMenuParts, value: string, label: string, count: number | null, closeOnClick: boolean, project = '', suffix = '') =>
-          menu
-            .radioItem({ element: h.div, value, closeOnClick })
+        /**
+         * One option row, a radio or (`checked` given) a tick of its own; `project` is the path whose mark leads it (the
+         * Project submenu's rows), `''` for none.
+         */
+        const radio = (
+          menu: RowMenuParts,
+          value: string,
+          label: string,
+          count: number | null,
+          closeOnClick: boolean,
+          project = '',
+          suffix = '',
+          checked?: boolean,
+        ) =>
+          (checked === undefined
+            ? menu.radioItem({ element: h.div, value, closeOnClick })
+            : menu.checkboxItem({ element: h.div, value, checked, closeOnClick })
+          )
             .class(styles.menuEntry)
             .attr('data-list-option', value)
             .attr('data-project-option', value.startsWith('project:') ? value.slice('project:'.length) : undefined)
@@ -3234,7 +3337,7 @@ const makeThreadList = (compact: boolean) =>
                 .class(classes(styles.menuLabel, truncate))
                 .children(label, ...(suffix === '' ? [] : [h.span.class(styles.menuSuffix).children(` · ${suffix}`)])),
               ...(count === null ? [] : [h.span.class(styles.menuCount).children(String(count))]),
-              check(menu, value, 'radio'),
+              check(menu, value, checked === undefined ? 'radio' : 'checkbox'),
             )
         const submenu = (
           menu: RowMenuParts,
@@ -3244,6 +3347,8 @@ const makeThreadList = (compact: boolean) =>
           entries: ReadonlyArray<{ readonly value: string; readonly label: string; readonly path?: string; readonly suffix?: string }>,
           selected: string,
           closeOnClick: boolean,
+          /** The values ticked when the rows are ticks of their own (several projects), not one radio pick. */
+          ticked?: ReadonlyArray<string>,
         ) =>
           Menu(h, {
             key: `view-menu-${name}`,
@@ -3270,9 +3375,15 @@ const makeThreadList = (compact: boolean) =>
                     .popup(h.div.class(classes(styles.menuPopup, styles.subPopup)))
                     .attr('id', name === 'project' ? 'thread-project-menu' : `thread-${name}-menu`)
                     .children(
-                      sub
-                        .radioGroup({ element: h.div, value: selected })
-                        .children(...entries.map(each => radio(sub, each.value, each.label, null, closeOnClick, each.path ?? '', each.suffix ?? ''))),
+                      ticked === undefined
+                        ? sub
+                            .radioGroup({ element: h.div, value: selected })
+                            .children(...entries.map(each => radio(sub, each.value, each.label, null, closeOnClick, each.path ?? '', each.suffix ?? '')))
+                        : h.div.children(
+                            ...entries.map(each =>
+                              radio(sub, each.value, each.label, null, closeOnClick, each.path ?? '', each.suffix ?? '', ticked.includes(each.value)),
+                            ),
+                          ),
                     ),
                 ),
               ),
@@ -3323,18 +3434,21 @@ const makeThreadList = (compact: boolean) =>
                         .class(styles.menuReset)
                         .children('Reset'),
                     ),
-                    menu
-                      .radioGroup({ element: h.div, value: `filter:${model.filter}` })
-                      .children(...presets.map(preset => radio(menu, `filter:${preset.value}`, preset.label, preset.count, true))),
+                    // All threads clears the ticks; each state is a tick of its own, and the menu stays open so several combine.
+                    radio(menu, 'filter:all', 'All threads', counts?.all ?? null, false, '', '', shownStates.length === 0),
+                    ...presets.map(preset =>
+                      radio(menu, `filter:${preset.value}`, preset.label, preset.count, false, '', '', shownStates.includes(preset.value)),
+                    ),
                     menu.separator(h.div.class(styles.menuSeparator)),
                     submenu(
                       menu,
                       'project',
                       'Project',
-                      projectWords(model.project),
+                      projectsLabel,
                       projects.map(each => ({ value: `project:${each.value}`, label: each.label, path: each.path, suffix: each.suffix })),
-                      `project:${model.project === '' ? allProjects : model.project}`,
-                      true,
+                      '',
+                      false,
+                      pickedProjects.length === 0 ? [`project:${allProjects}`] : pickedProjects.map(project => `project:${project}`),
                     ),
                     submenu(
                       menu,
@@ -4239,19 +4353,12 @@ const makeThreadList = (compact: boolean) =>
 
       /** What the plain list draws: its sections or project groups, and the groups below them. */
       const listing = () => {
-        const drawn = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts))
-        // Working and Done read the rows' facts: the presets DSH adds over the plain page.
-        const keeps = (thread: Thread) => {
-          if (model.filter === 'needs-you') return ['needs-you', 'failed'].includes(sectionOf(thread))
-          if (model.filter === 'working') return stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting'
-          if (model.filter === 'done') return model.facts[thread.id]?.done === true || model.facts[thread.id]?.settled === true
-          return true
-        }
-        const threads = drawn.filter(keeps)
+        // Show and Project read the rows' facts: the states DSH adds over the plain page, any of them, in any project picked.
+        const threads = model.threads.filter(thread => inScope(model, thread))
         const ordered = ThreadRow.orderThreads(threads, model.sort).filter(thread => placeOf(thread) === 'row')
         // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
         // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
-        const counted = model.filter === 'all' && model.counts !== null ? model.counts : null
+        const counted = model.filter === '' && ListScope.projects(model.project).length <= 1 && model.counts !== null ? model.counts : null
         // `threads.counts` places every thread by the same rules (`thread-sections.ts`). Never below the rows drawn: a count
         // read a moment before a turn started must not hide the row it now holds.
         const countOf = (sections: ReadonlyArray<Section>, inside: number): number =>
@@ -4284,7 +4391,7 @@ const makeThreadList = (compact: boolean) =>
                     model.collapsed,
                     model.sort,
                     // Known folders without a thread yet keep their header (and its +) on the plain list only.
-                    model.filter === 'all' && model.project === '' ? model.known : [],
+                    model.filter === '' && model.project === '' ? model.known : [],
                   ),
           extras: extraLists(threads),
         }
@@ -4549,9 +4656,10 @@ const makeThreadList = (compact: boolean) =>
        * gets the list's project (`''` for every project) and follows its preset through `ListUrl`. The phone's
        * landing keeps its short list. A head drawn for a picked project names it, so the picker and Add project step aside.
        */
-      const listSlot = (slot: string) => (model.compact ? [] : slotItems(h, { slot, params: { project: model.project }, key: slot, onEmit: passOn }))
+      const listSlot = (slot: string) =>
+        model.compact ? [] : slotItems(h, { slot, params: { project: soleProject(model.project) }, key: slot, onEmit: passOn })
       const headItems = listSlot('threads.list-head')
-      const headNamesProject = headItems.length > 0 && model.project !== ''
+      const headNamesProject = headItems.length > 0 && soleProject(model.project) !== ''
 
       const sections = sidebarSections()
       const card = rowCard()
@@ -4615,7 +4723,7 @@ const makeThreadList = (compact: boolean) =>
       /** The design's foot: Archived and its count, one press into the Archived view and one press back out. */
       const footer = () => {
         if (model.compact) return []
-        const inArchive = model.filter === 'archived'
+        const inArchive = ListScope.onlyArchived(model.filter)
         const count = model.counts?.archived ?? null
         return [
           h.div.class(styles.footer).children(
@@ -4625,7 +4733,7 @@ const makeThreadList = (compact: boolean) =>
               .class(styles.footerButton)
               .attr('aria-pressed', inArchive ? 'true' : 'false')
               .attr('data-tip', inArchive ? 'Back to every thread' : 'Show archived threads')
-              .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? 'all' : 'archived' }))
+              .on('click', ThreadListMessage.ChoseFilter({ filter: inArchive ? '' : 'archived' }))
               .children(count === null ? 'Archived' : `Archived · ${count}`),
           ),
         ]

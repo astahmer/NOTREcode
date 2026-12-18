@@ -492,6 +492,66 @@ describe('the thread list Unread preset', () => {
   )
 })
 
+/**
+ * Owner 2026-12-18: the View menu's Show ticks several states at once (Done + Settled + Archived), and Project picks
+ * several projects; each tick narrows what the list draws without closing the menu.
+ */
+describe('the thread list granular scope', () => {
+  const inProject = (id: string, project: string): Thread => ({ ...thread(id, 1), project })
+  const reset = Effect.sync(() => globalThis.history.replaceState(null, '', '/'))
+
+  it.effect('scene: Done and Archived ticked together draw the done and the archived threads, not the idle one', () =>
+    Effect.gen(function* () {
+      yield* reset
+      const s = yield* loadedScene([thread('fin', 3), thread('live', 2)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['fin,live', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('fin', false), done: true }, fact('live', false)] }),
+      )
+      listOption(s, 'filter:done')
+      s.expect(Locator.attr('data-thread', 'fin')).toExist()
+      s.expect(Locator.attr('data-thread', 'live')).toBeAbsent()
+      listOption(s, 'filter:archived')
+      s.expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('fin', 3), thread('live', 2), thread('gone', 1, 900)], next: null, append: false, empty: [] }),
+        )
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription(
+        Subscription.keyOf('facts', ['fin,gone,live', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('fin', false), done: true }, fact('live', false), fact('gone', false)] }),
+      )
+      s.expect(Locator.attr('data-thread', 'fin')).toExist()
+      s.expect(Locator.attr('data-thread', 'gone')).toExist()
+      s.expect(Locator.attr('data-thread', 'live')).toBeAbsent()
+      assert.include(decodeURIComponent(globalThis.location.search), 'filter=done|archived')
+    }).pipe(Effect.ensuring(reset)),
+  )
+
+  it.effect('scene: two projects picked draw both projects’ threads and not a third', () =>
+    Effect.gen(function* () {
+      yield* reset
+      const threads = [inProject('a', '/srv/a'), inProject('b', '/srv/b'), inProject('c', '/srv/c')]
+      const s = yield* loadedScene(threads)
+      listOption(s, 'project:/srv/a')
+      s.expectExact(LoadThreadsPage.make({ append: false, project: '/srv/a' }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [threads[0]!], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      listOption(s, 'project:/srv/b')
+      s.expectExact(LoadThreadsPage.make({ append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+      s.expect(Locator.attr('data-thread', 'c')).toBeAbsent()
+    }).pipe(Effect.ensuring(reset)),
+  )
+})
+
 describe('the thread list No grouping mode', () => {
   it.effect('keeps a chosen grouping in the URL state, and unselects the chosen one back to no grouping', () => {
     const reset = Effect.sync(() => globalThis.history.replaceState(null, '', '/'))
