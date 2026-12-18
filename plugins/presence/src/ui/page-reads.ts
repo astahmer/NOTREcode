@@ -1,5 +1,5 @@
 import { followingAttribute } from '@notrecode/web-plugin/page-focus'
-import { Effect, Queue, Stream } from 'effect'
+import { Duration, Effect, Queue, Stream } from 'effect'
 
 /**
  * What the watching chip reads from the page it is drawn in: who the page follows (the shell writes it on `<html>`),
@@ -77,6 +77,56 @@ const tabVisibility = Stream.callback<boolean>(queue =>
   ),
 )
 
+/** A thread's scroller, the element whose scroll moves a reader from message to message. */
+const isThreadScroller = (target: EventTarget | null) => target instanceof Element && target.id.startsWith('thread-scroll')
+
+/** When a thread's scroller last scrolled, on the page's clock; one listener for the page, put on at the first read. */
+const scrollClock = { last: Number.NEGATIVE_INFINITY, listening: false }
+
+/** How long after its last scroll event a scroller still counts as scrolling (a wheel's events come about every 16 ms). */
+const scrollQuietMillis = 200
+
+/** This page is scrolling a thread now: a reading mark landing on a row then appears still instead of fading in. */
+const scrollingNow = (): boolean => {
+  const document = page()
+  if (document === undefined) return false
+  if (!scrollClock.listening) {
+    scrollClock.listening = true
+    document.addEventListener(
+      'scroll',
+      event => {
+        if (isThreadScroller(event.target)) scrollClock.last = globalThis.performance.now()
+      },
+      { capture: true, passive: true },
+    )
+  }
+  return globalThis.performance.now() - scrollClock.last < scrollQuietMillis
+}
+
+/** How long a scroll must rest before this tab's place is told: a reader skimming past messages is not on each of them. */
+const settleMillis = 700
+
+/**
+ * This tab's place each time it changes once a scroll rests (`settleMillis`), so the reader's mark follows them within
+ * a second instead of at the next heartbeat, and never jumps along every message a fast scroll passes.
+ */
+const placeSettles = Stream.callback<void>(queue =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const onScroll = (event: Event) => {
+        if (isThreadScroller(event.target)) Queue.offerUnsafe(queue, undefined)
+      }
+      page()?.addEventListener('scroll', onScroll, { capture: true, passive: true })
+      return onScroll
+    }),
+    onScroll => Effect.sync(() => page()?.removeEventListener('scroll', onScroll, { capture: true })),
+  ),
+).pipe(
+  Stream.debounce(Duration.millis(settleMillis)),
+  Stream.map(() => focusNow()),
+  Stream.changesWith((a, b) => a.panel === b.panel && a.anchor === b.anchor),
+)
+
 /** A tab's own lease name: two tabs of one person are two sessions of one watcher. */
 const newSession = (): string => {
   const bytes = new Uint8Array(8)
@@ -84,4 +134,4 @@ const newSession = (): string => {
   return `web-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-export const PageReads = { followingNow, followingChanges, focusNow, messagePlace, tabVisibility, newSession }
+export const PageReads = { followingNow, followingChanges, focusNow, messagePlace, tabVisibility, newSession, scrollingNow, placeSettles }

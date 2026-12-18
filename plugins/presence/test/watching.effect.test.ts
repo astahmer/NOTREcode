@@ -258,4 +258,16 @@ describe('the watching chip', () => {
     first.expect(chip).toHaveAttribute('aria-expanded', 'true')
     assert.include(first.subscriptions, 'presence-changes')
   })
+
+  it('tells where this tab is once its scroll rests, not at the next heartbeat; a hidden tab tells nothing (M19)', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    const session = sessionOf(s)
+    s.resolve(Watch, seen([ada, bea]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    assert.include(s.subscriptions, 'place-settles')
+    s.subscription('place-settles', WatchingMessage.PlaceSettled())
+    s.expectHas(Announce.make({ session, following: '' }))
+    s.subscription('visibility', WatchingMessage.Hidden())
+    assert.notInclude(s.subscriptions, 'place-settles')
+  })
 })
