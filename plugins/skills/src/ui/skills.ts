@@ -23,6 +23,7 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { searchField } from '@notrecode/web-plugin/search-field'
 import { closeGlyph, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 
 /**
@@ -211,24 +212,6 @@ const importPills = {
 
 const styles = {
   search: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }),
-  searchField: css.class({
-    boxSizing: 'border-box',
-    flex: '1 1 200px',
-    minWidth: 0,
-    minHeight: '32px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'md',
-    _focusVisible: { borderColor: 'accent' },
-    phone: { minHeight: '44px' },
-  }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -551,7 +534,7 @@ export const SkillsNoDeps = SkillsDef.make({
               .attr('type', 'search')
               .attr('aria-label', 'Search skills')
               .attr('placeholder', 'Search skills')
-              .class(styles.searchField)
+              .class(searchField)
               .value(model.query)
               .on('input', ({ value }) => SkillsMessage.TypedSearch({ value })),
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SkillsMessage.ClickedFindImportable() })

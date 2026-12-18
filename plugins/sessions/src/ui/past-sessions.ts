@@ -14,6 +14,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { searchField } from '@notrecode/web-plugin/search-field'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { SessionSources } from './session-sources.ts'
 
@@ -165,24 +166,6 @@ const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius
 
 const styles = {
   search: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, marginBottom: 1.5 }),
-  searchField: css.class({
-    boxSizing: 'border-box',
-    flex: '1 1 200px',
-    minWidth: 0,
-    minHeight: '32px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'md',
-    _focusVisible: { borderColor: 'accent' },
-    phone: { minHeight: '44px' },
-  }),
   list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   head: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, paddingBlock: 1.25, paddingInline: 1.75, phone: { flexWrap: 'wrap' } }),
@@ -426,7 +409,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
               .attr('type', 'search')
               .attr('aria-label', 'Search archived sessions')
               .attr('placeholder', 'Search archived sessions')
-              .class(styles.searchField)
+              .class(searchField)
               .value(model.query)
               .on('input', ({ value }) => PastSessionsMessage.TypedQuery({ value })),
             Button(h, { props: { type: 'button', disabled: model.busy || model.query.trim() === '' }, onPress: PastSessionsMessage.ClickedSearch() })

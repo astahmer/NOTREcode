@@ -17,6 +17,7 @@ import { markdownKit } from './markdown.kit.ts'
 import { panelKit } from './panel.kit.ts'
 import { providerIconKit } from './provider-icon.kit.ts'
 import { qrKit } from './qr.kit.ts'
+import { searchFieldKit } from './search-field.kit.ts'
 import { segmentedKit } from './segmented.kit.ts'
 import { selectFieldKit } from './select-field.kit.ts'
 import { stackCardKit } from './stack-card.kit.ts'
@@ -35,6 +36,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   tabStripKit,
   segmentedKit,
   selectFieldKit,
+  searchFieldKit,
   comboFieldKit,
   countBadgeKit,
   statusDotKit,
