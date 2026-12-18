@@ -24,6 +24,8 @@ const guest = [
   // The guest's own "hide where I am" preference: the watching chip reads and writes it, never another participant's.
   'presence.visibility',
   'presence.setVisibility',
+  // Faces on the thread rows (multiplayer M11): only threads the guest may read, so its one thread.
+  'presence.overview',
   'participants.get',
   'participants.resolve',
   'participants.set',
