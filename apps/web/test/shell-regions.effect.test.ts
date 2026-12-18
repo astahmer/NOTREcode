@@ -223,7 +223,16 @@ describe('the shell’s regions as slots', () => {
       const on = yield* bootShell({ registry })
       yield* appeared(on.element, '#thread-title')
       on.root.send(ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['threads', 'project-scope'] }))
-      yield* until(on.element, () => on.element.querySelector('[data-ui-region="shell.rail-projects"]') !== null)
+      yield* until(on.element, () => on.element.querySelector('[data-rail-foot]') !== null)
+      // Scope off in this layout: no bubbles are drawn, so the rail keeps today's order, launchers at the top (owner,
+      // 2026-12-18), with no spacer pushing them down.
+      assert.isNull(on.element.querySelector('[data-wb-rail="left"] [data-wb-rail-spacer]'), 'scope off: no spacer')
+      assert.isNull(on.element.querySelector('[data-wb-rail="left"] [data-rail-projects]'), 'scope off: no projects head')
+      assert.isNull(off.element.querySelector('[data-wb-rail-spacer]'), 'with the plugin off the rail has no spacer')
+      assert.isFalse(root.hasAttribute('data-scoped-project'), 'a layout that keeps scope off scopes no project')
+
+      for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
+      yield* appeared(on.element, '[data-ui-item="project-scope.bubbles"] [data-project-bubble=""]', 'All')
       assert.deepStrictEqual(items(on.element, 'shell.rail-projects'), ['project-scope.bubbles'])
       // VP8 (B8): All and the projects head the rail, above its views, launchers and +; the global items stay in its foot.
       assert.strictEqual(
@@ -245,11 +254,6 @@ describe('the shell’s regions as slots', () => {
           (spacer.compareDocumentPosition(launchers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
         'the launchers come after the spacer',
       )
-      assert.isNull(off.element.querySelector('[data-wb-rail-spacer]'), 'with the plugin off the rail has no spacer')
-      assert.isFalse(root.hasAttribute('data-scoped-project'), 'a layout that keeps scope off scopes no project')
-
-      for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
-      yield* appeared(on.element, '[data-ui-item="project-scope.bubbles"] [data-project-bubble=""]', 'All')
       assert.isTrue(on.model().panels.layout.projectScope, 'the layout carries project scope')
       yield* until(root, () => root.getAttribute('data-scoped-project') === '')
       conform(on.element)

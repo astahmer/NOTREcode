@@ -917,7 +917,9 @@ export const makeShellView = (options: ShellViewOptions) => {
                     : null,
                 // At the rail's top, above the launchers and the +: the projects, Discord's servers (VP8, B8). Nothing fills the
                 // slot (project scope off): no head, and the rail is today's.
-                railHead: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
+                // The bubbles head the rail only while this layout scopes a project; scope off keeps today's rail, launchers on top.
+                railHead: side =>
+                  side === 'left' && model.pluginsLoaded && Regions.scopesProject(registry, model) ? railProjects(h, model, { compact: true }) : null,
                 // Beside the rail: the project's apps, VP8's second column, drawn by the project-scope plugin while scope is on.
                 railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model, { compact: true }) : null),
                 // A thread's header is the phone's one bar: the switcher folds to its end (the thread's header keeps the room).
