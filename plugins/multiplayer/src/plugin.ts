@@ -141,6 +141,9 @@ const Rule = Schema.Struct({
   org: Schema.String,
   project: Schema.String,
   role: Schema.String,
+  // members' ProjectRule names who set it and when (`setBy`, `setAt`); the other names are read as well.
+  setBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  setAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   addedBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdBy: Schema.optionalKey(Schema.NullOr(Schema.String)),
   addedAt: Schema.optionalKey(Schema.NullOr(Schema.Int)),
@@ -345,11 +348,11 @@ export const makeMultiplayerPlugin = (options: MultiplayerPluginOptions = {}) =>
                   thread: null,
                   title: null,
                   org: rule.org,
-                  sharedBy: rule.addedBy ?? rule.createdBy ?? null,
+                  sharedBy: rule.setBy ?? rule.addedBy ?? rule.createdBy ?? null,
                   sharedByName: null,
                   audience: `Organization ${rule.org} · every new thread of ${rule.project}`,
                   role: rule.role,
-                  createdAt: rule.addedAt ?? rule.createdAt ?? null,
+                  createdAt: rule.setAt ?? rule.addedAt ?? rule.createdAt ?? null,
                   expiresAt: null,
                   lastOpenedAt: null,
                 })

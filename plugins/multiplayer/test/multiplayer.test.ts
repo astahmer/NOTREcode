@@ -374,6 +374,23 @@ describe('multiplayer.exposure', () => {
     ),
   )
 
+  it.effect('the owner sees each project rule as members lists it: who set it and when', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { kernel } = yield* scene(null, null, { rules: { rules: [{ org: 'acme', project: 'p1', role: 'viewer', setBy: 'root', setAt: 80 }] } })
+        const inventory = yield* kernel.invoke(multiplayerExposure, {}).pipe(asRoot)
+        assert.deepInclude(
+          inventory.rows.find(row => row.kind === 'rule'),
+          { id: 'p1', org: 'acme', role: 'viewer', sharedBy: 'root', createdAt: 80 },
+        )
+        assert.notInclude(
+          inventory.unavailable.map(entry => entry.source),
+          'rules',
+        )
+      }),
+    ),
+  )
+
   it.effect('a guest is refused every multiplayer operation', () =>
     Effect.scoped(
       Effect.gen(function* () {
