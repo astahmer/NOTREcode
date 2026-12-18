@@ -60,6 +60,10 @@ const roleOptions: ReadonlyArray<{ readonly value: RoleChoice; readonly label: s
   { value: 'member', label: 'Prompt agents' },
 ]
 
+/** The roles a row's select offers: a team is at most a commenter (D73), so its row has no Prompt agents the server would cap. */
+export const roleChoicesFor = (participant: string): ReadonlyArray<{ readonly value: RoleChoice; readonly label: string }> =>
+  participant.startsWith('org:') ? roleOptions.filter(option => option.value !== 'member') : roleOptions
+
 /** The role a set of rights adds up to: approving rides on prompting (the owner decides who approves, D39). */
 const choiceOf = (rights: ReadonlyArray<string>): RoleChoice => {
   if (rights.includes('queue') || rights.includes('steer')) return 'member'
@@ -710,7 +714,7 @@ const roleSelect = (
       label: `Access for ${options.label}`,
       value: choiceOf(options.rights),
       disabled: options.disabled,
-      options: [...roleOptions, { value: 'remove', label: options.removeLabel }],
+      options: [...roleChoicesFor(options.participant), { value: 'remove', label: options.removeLabel }],
     },
     onEmit: ({ value }) => ShareMessage.PickedRole({ participant: options.participant, label: options.label, value, invite: options.invite }),
   })

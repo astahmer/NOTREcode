@@ -2,10 +2,10 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
-import { LoadShare, RunShareChange, ShareMessage, shareComponent } from '../src/ui/share.ts'
+import { LoadShare, RunShareChange, roleChoicesFor, ShareMessage, shareComponent } from '../src/ui/share.ts'
 
 /**
  * Invite by name also offers the caller's teams (multiplayer D73): typing "back" suggests "Backend · 4 members", and
@@ -98,6 +98,21 @@ describe('Share › Invite by name suggests the caller’s teams', () => {
       s.expect(Locator.attr('role', 'alert')).toHaveText('Forbidden. Try again.')
     }),
   )
+
+  it('a team’s row offers View and Comment, never Prompt agents; a person’s keeps every role', () => {
+    assert.deepStrictEqual(
+      roleChoicesFor('org:backend').map(option => option.value),
+      ['viewer', 'commenter'],
+    )
+    assert.deepStrictEqual(
+      roleChoicesFor('bea').map(option => option.value),
+      ['viewer', 'commenter', 'member'],
+    )
+    assert.deepStrictEqual(
+      roleChoicesFor('guest:inv_lee:*').map(option => option.value),
+      ['viewer', 'commenter', 'member'],
+    )
+  })
 
   it.effect('scene: a viewer pick shares as viewer', () =>
     Effect.gen(function* () {
