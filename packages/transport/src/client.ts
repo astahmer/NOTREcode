@@ -192,6 +192,8 @@ interface Subscription {
   queued: number
   /** Elements consumed since the last `Credit`. */
   consumed: number
+  /** One element the consumer took is still being processed; its credit is paid only when the next one is asked for. */
+  pendingCredit: boolean
   /** Ended by a lag; resubscribes when the consumer reaches the marker. */
   lagged: boolean
 }
@@ -358,6 +360,7 @@ export const connect = Effect.fn('client connect')(function* (
       if (subscription.done || subscription.lagged || subscription.sentOn === connection) return Effect.void
       subscription.sentOn = connection
       subscription.consumed = 0
+      subscription.pendingCredit = false
       return checkContract(connection, subscription.operation).pipe(
         Effect.matchEffect({
           onFailure: refused => Effect.sync(() => finish(subscription.id, queue => Queue.failCauseUnsafe(queue, Cause.fail(refused)))),
@@ -408,9 +411,9 @@ export const connect = Effect.fn('client connect')(function* (
     return quietly(connection.send({ _tag: 'Cancel', id: subscription.id }))
   }
 
-  const consumed = (subscription: Subscription): Effect.Effect<void> =>
+  /** The previous element was fully processed: count it and return credit once a batch is ready. */
+  const creditPrevious = (subscription: Subscription): Effect.Effect<void> =>
     Effect.suspend(() => {
-      subscription.queued -= 1
       const connection = subscription.sentOn
       if (connection === undefined || connection !== current || connection.version < flowControlVersion) return Effect.void
       subscription.consumed += 1
@@ -703,13 +706,18 @@ export const connect = Effect.fn('client connect')(function* (
     readonly key: string
     readonly source: Stream.Stream<unknown, SharedError>
     readonly replay: boolean
+    /**
+     * A feed hands an element over only when its consumer asks for it, so a stalled reader keeps its credit; a query's
+     * answer is buffered for its `runHead`, whose subscription may end before the pump offers it.
+     */
+    readonly rendezvous: boolean
   }): Stream.Stream<unknown, SharedError> =>
     Stream.unwrap(
       Effect.uninterruptible(
         Effect.gen(function* () {
           const requests = options.requests
           const key = options.key
-          const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(window)
+          const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(options.rendezvous ? 0 : window)
           const existing = requests.get(key)
           const shared: Shared = existing ?? { history: [], replayable: options.replay ? shareHistory : 0, listeners: new Set(), fiber: undefined }
           const missed = Array.from(shared.history ?? [])
@@ -748,9 +756,9 @@ export const connect = Effect.fn('client connect')(function* (
       if (operation.kind !== 'query') queries.clear()
       const output =
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
-          ? yield* Stream.runHead(join({ requests: queries, key: sharingKey(operation.id, encoded), source: Stream.fromEffect(run), replay: true })).pipe(
-              Effect.map(Option.getOrUndefined),
-            )
+          ? yield* Stream.runHead(
+              join({ requests: queries, key: sharingKey(operation.id, encoded), source: Stream.fromEffect(run), replay: true, rendezvous: false }),
+            ).pipe(Effect.map(Option.getOrUndefined))
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
@@ -772,7 +780,7 @@ export const connect = Effect.fn('client connect')(function* (
       // The wire carries JSON and this call has no contract to decode with, so the shared answer is one already (`frame.output` above).
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
       // the assertion only names that fact for a call whose contract cannot.
-      return Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(run), replay: true })).pipe(
+      return Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(run), replay: true, rendezvous: false })).pipe(
         Effect.map(answer => Option.getOrNull(answer) as Schema.Json),
         Effect.tap(answer => Effect.sync(() => (keep ? remember(key, answer) : undefined))),
       )
@@ -802,6 +810,7 @@ export const connect = Effect.fn('client connect')(function* (
           done: false,
           queued: 0,
           consumed: 0,
+          pendingCredit: false,
           lagged: false,
         }
         subscriptions.set(subscription.id, subscription)
@@ -826,7 +835,14 @@ export const connect = Effect.fn('client connect')(function* (
             }),
           )
         const deliver = (delivery: Delivery): Effect.Effect<ReadonlyArray<unknown>> =>
-          delivery._tag === 'Lagged' ? Effect.as(resume({ cursor: delivery.cursor }), []) : Effect.as(consumed(subscription), [delivery.output])
+          delivery._tag === 'Lagged'
+            ? Effect.as(resume({ cursor: delivery.cursor }), [])
+            : Effect.suspend(() => {
+                subscription.queued -= 1
+                const pay = subscription.pendingCredit ? creditPrevious(subscription) : Effect.void
+                subscription.pendingCredit = true
+                return Effect.as(pay, [delivery.output])
+              })
         return Stream.fromQueue(queue).pipe(Stream.mapEffect(deliver), Stream.flattenIterable)
       }),
     )
@@ -846,7 +862,7 @@ export const connect = Effect.fn('client connect')(function* (
         const replay = requestOptions?.replay === true
         // A replaying stream and one that does not never share: the key says which.
         const key = `${replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
-        return (shareable ? join({ requests: feeds, key, source, replay }) : source).pipe(
+        return (shareable ? join({ requests: feeds, key, source, replay, rendezvous: true }) : source).pipe(
           Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))),
         )
       }),
