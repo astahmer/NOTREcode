@@ -4,7 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { shareButton } from './ui-metadata.ts'
+import { publishFromCommand, publishFromMessage, shareButton } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
@@ -756,7 +756,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         })
 
       return [
-        contributeUi({ plugin: 'invites', entries: [shareButton] }),
+        contributeUi({ plugin: 'invites', entries: [shareButton, publishFromCommand, publishFromMessage] }),
         contribute(invitesCreate).impl({ name: 'invites', strength: 'default', run: create }),
         contribute(invitesList).impl({ name: 'invites', strength: 'default', run: list }),
         contribute(invitesRevoke).impl({ name: 'invites', strength: 'default', run: revoke }),

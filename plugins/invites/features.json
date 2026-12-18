@@ -211,7 +211,21 @@
       "title": "Share in the thread header, as Google Docs: invite by name, general access, roles by what they allow, Copy link",
       "summary": "A person who may manage the thread gets Share in its header (kept on a phone), the one place to invite (it replaced the Invite panel), split as Google Docs for the round 40 council: Invite by name (name, role, Invite: the link is copied), General access (Restricted, or anyone with the link and its role: choosing Anyone mints the link, Restricted revokes it after asking), everyone with access with a role named by what it allows (View, Comment, Prompt agents; Owner fixed) whose last choice removes them, a Needs approval mark where the thread's policy makes their agent wait (D39), and at the foot who needs approval (everyone but the owner, people who cannot approve, or Nobody, which asks first) beside Copy link, which only copies (the link made in this sheet, else the thread's own address), its QR code behind a small button. Nobody else sees Share.",
       "surfaces": ["web"],
-      "operations": ["threads.access", "invites.list", "invites.create", "invites.revoke", "threads.share", "threads.unshare", "participants.resolve"],
+      "operations": [
+        "threads.access",
+        "invites.list",
+        "invites.create",
+        "invites.revoke",
+        "threads.share",
+        "threads.unshare",
+        "participants.resolve",
+        "shareLinks.preview",
+        "shareLinks.create",
+        "shareLinks.list",
+        "shareLinks.revoke",
+        "shareLinks.summarize",
+        "shareLinks.download"
+      ],
       "proof": [
         {
           "kind": "unit",
@@ -247,6 +261,21 @@
           "kind": "system",
           "file": "plugins/comments/test/multiplayer-share.system.test.ts",
           "test": "a commenter guest comments from the Comment bar with no way to start a thread; Sam removes her from Share and her session ends"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/publish.effect.test.ts",
+          "test": "\"Share from here\" starts the range at that message; the pickers and Hide ask the server for the new preview"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/publish.effect.test.ts",
+          "test": "says why it cannot publish, and who can change it: plugin off, public pages off, owner only"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/publish.system.test.ts",
+          "test": "the owner publishes from his second message to his third at 1280 px; a stranger’s browser reads only that range, redacted"
         },
         {
           "kind": "screenshot",

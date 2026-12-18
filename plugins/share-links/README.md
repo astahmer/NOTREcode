@@ -23,6 +23,30 @@ ever shared automatically.
    frozen at creation, and revoking it deletes those entries. A snapshot page also reads the thread as its creator
    (`threads.get` only): a purged thread, or one the creator can no longer read, is the same 404 as a revoked link.
 
+## Publish a part of a thread (multiplayer M23, D60–D64)
+
+A snapshot need not be the whole thread. `shareLinks.create` takes a `scope` and `hidden` (both snapshot only, D62):
+
+1. **`{ kind: 'whole' }`** (the default), **`{ kind: 'range', fromSeq, toSeq }`** (message seqs, both ends kept) or
+   **`{ kind: 'summary', text }`**, an edited summary that is redacted again on the server and served as one entry
+   labelled `AI summary, edited by <name>` (D63).
+2. **`hidden`**: seqs left off the page. Nothing published later joins it, and editing the thread changes nothing on a
+   page already made: there is no live range.
+3. **`shareLinks.preview`** returns exactly the entries the page would serve, after the same redaction, with the spans
+   that were replaced and their counts (`secrets`, `paths`), plus what this caller may publish (`policy`). It creates
+   nothing, so the Publish tab shows "1 secret, 1 path hidden" before anything is public.
+4. **`shareLinks.summarize`** drafts the summary with one model call, only when asked (the Generate button): the messages
+   are redacted before the model reads them and the draft again after it. The person edits it before publishing.
+5. **`shareLinks.download`** returns the same static page as a file (D64). It is gated like publishing, but a file once
+   saved cannot be revoked; the Publish tab says so beside the button.
+6. **Who publishes** is `publicPages` (D60): `everyone` who may read the thread, `admins` (the installation owner only),
+   or `off`. Create, summarize and download are refused otherwise, with the setting to change in the error.
+7. **Expiry** defaults to `defaultExpiryDays` (7). A page that never expires is the installation owner's choice, or
+   anyone's when `defaultExpiryDays` is 0 (D61); `preview`'s `policy.never` says which.
+
+The Publish tab of Share (`@notrecode/invites`) is the web surface: "Share from here" on a message's menu opens it with the
+range starting at that message.
+
 ## Page and headers
 
 The page is one HTML document with inline `<style>` and **no `<script>`**. The title, the author and every message line go
@@ -58,12 +82,15 @@ counted as views.
 
 ## Operations
 
-| Operation           | Kind     | CLI (generated)                                                                              | What it does                                                                                                                                                                        |
-| ------------------- | -------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shareLinks.create` | mutation | `notre share-links create <thread> [--mode] [--include] [--passphrase] [--expires-in-hours]` | Makes a link; prints `/share/<token>` and says it is shown once.                                                                                                                    |
-| `shareLinks.list`   | query    | `notre share-links list [--thread <id>] [--all]`                                             | The caller's own links (every link for the installation owner), active only unless `--all`; never a token.                                                                          |
-| `shareLinks.revoke` | mutation | `notre share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
-| `shareLinks.open`   | mutation | — (`Internal`)                                                                               | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
+| Operation              | Kind     | CLI (generated)                                                                              | What it does                                                                                                                                                                        |
+| ---------------------- | -------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shareLinks.create`    | mutation | `notre share-links create <thread> [--mode] [--include] [--passphrase] [--expires-in-hours]` | Makes a link; prints `/share/<token>` and says it is shown once.                                                                                                                    |
+| `shareLinks.list`      | query    | `notre share-links list [--thread <id>] [--all]`                                             | The caller's own links (every link for the installation owner), active only unless `--all`; never a token.                                                                          |
+| `shareLinks.revoke`    | mutation | `notre share-links revoke <id> --yes`                                                        | Turns a link off at once for every viewer and deletes its snapshot; needs `confirm: true`. Only the link's creator or the installation owner may revoke it (`forbidden` otherwise). |
+| `shareLinks.preview`   | query    | `notre ops run shareLinks.preview '<json>'`                                                  | The page a `create` would serve, redacted, with what was hidden and counted; creates nothing.                                                                                       |
+| `shareLinks.summarize` | mutation | `notre ops run shareLinks.summarize '<json>'`                                                | One model call over the redacted selection, only when asked; returns a redacted draft to edit.                                                                                      |
+| `shareLinks.download`  | query    | `notre ops run shareLinks.download '<json>'`                                                 | The same static page as a file name and HTML. A saved file cannot be revoked.                                                                                                       |
+| `shareLinks.open`      | mutation | — (`Internal`)                                                                               | The `/share/` route's seam: renders one page, or the same 404, or a 429. The token is the credential, so it is not a tool.                                                          |
 
 Recorded output: [plugins/share-links/artifacts/share-links-create.txt](../../plugins/share-links/artifacts/share-links-create.txt),
 [share-links-list.txt](../../plugins/share-links/artifacts/share-links-list.txt),
@@ -72,13 +99,16 @@ Recorded output: [plugins/share-links/artifacts/share-links-create.txt](../../pl
 
 ## Configuration (`plugins.builtin.share-links.config`)
 
-| Key                            | Default  | Meaning                                                                |
-| ------------------------------ | -------- | ---------------------------------------------------------------------- |
-| `passphraseIterations`         | `600000` | PBKDF2-SHA256 rounds for a new hash; older hashes keep their own cost. |
-| `maxMessages`                  | `200`    | Newest messages a page shows.                                          |
-| `maxChars`                     | `8000`   | Characters per message before it is clipped.                           |
-| `viewsPerMinute`               | `120`    | Page opens one client address may make a minute.                       |
-| `wrongPassphrasesPer15Minutes` | `5`      | Wrong passphrases one link accepts before it answers 429.              |
+| Key                            | Default    | Meaning                                                                                     |
+| ------------------------------ | ---------- | ------------------------------------------------------------------------------------------- |
+| `passphraseIterations`         | `600000`   | PBKDF2-SHA256 rounds for a new hash; older hashes keep their own cost.                      |
+| `maxMessages`                  | `200`      | Newest messages a page shows.                                                               |
+| `maxChars`                     | `8000`     | Characters per message before it is clipped.                                                |
+| `viewsPerMinute`               | `120`      | Page opens one client address may make a minute.                                            |
+| `wrongPassphrasesPer15Minutes` | `5`        | Wrong passphrases one link accepts before it answers 429.                                   |
+| `publicPages`                  | `everyone` | Who may publish or download a page: `everyone`, `admins` (the installation owner) or `off`. |
+| `defaultExpiryDays`            | `7`        | A new page's expiry; `0` means none, and lets anyone choose never.                          |
+| `summaryModel`                 | —          | The model `shareLinks.summarize` asks; else the cheapest available.                         |
 
 Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms, well past the 2 s test budget.
 
@@ -86,9 +116,11 @@ Tests pass `passphraseIterations: 1_000`: 600 000 rounds per hash is over 100 ms
 
 1. **No tunnel.** The link points at this installation's own address (`/share/<token>`); exposing it to the internet needs
    a reverse proxy, cloudflared or Tailscale Funnel, as dshfiles' upstream does. Follow-up.
-2. **No members admit guard** yet: whoever may read the thread may create a link; only thread owners being able to publish
-   is a follow-up.
-3. **No web UI** (a share dialog and settled/share chips): `apps/web/src/web/main.ts` is owned elsewhere this wave.
+2. **Publishing is sharing.** With the members plugin and an organization, `create`, `summarize` and `download` need
+   `manage` on the thread (its creator, an owner or an admin); without an organization whoever may read the thread may.
+   `preview`'s `policy.publish` does not know the role yet, so a viewer's Publish fails with the members refusal.
+3. **Web UI**: the Publish tab of Share (`plugins/invites/src/ui/publish.ts`) publishes, downloads and revokes this thread's
+   pages; settled/share chips elsewhere in the app are not built.
 4. **No forwarded-client handling**: the per-minute limit keys on the socket address (`request.remoteAddress`), never
    `X-Forwarded-For` (which a client could forge), so behind a reverse proxy every viewer shares the proxy's budget. Wire
    a trusted-proxy address only with a server setting that names the proxies.

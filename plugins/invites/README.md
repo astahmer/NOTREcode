@@ -76,6 +76,29 @@ the palette action.
 | `invites.link {id}`                                                                      | query                 | The link a live invitation was created with (D43), for Copy after a reload; null once revoked, expired or used up.                          |
 | `invites.reset {id, confirm: true}`                                                      | mutation, destructive | Revokes the invitation (grant, then its sessions and code) and creates one like it; returns the new link (D43).                             |
 
+## Share | Publish (multiplayer M23)
+
+Share in the thread header has two tabs. **Share** is the sheet above (invite by name, general access, people, who needs
+approval). **Publish** makes a read-only public page with [`share-links`](../share-links); with that plugin off the tab
+says so, and who can turn it on. Everything public is redacted on the server (`shareLinks.preview`), never only in the
+page:
+
+1. **Whole | Range | Summary.** Range has a from and a to picker over the thread's messages; **Share from here** on a
+   message's menu opens Share on Publish with the range starting at that message. Summary drafts with **Generate** (one
+   model call, only on the press) into a text box the person edits; the edited text is what is published.
+2. **Preview** lists exactly what the page will serve, with what redaction replaced marked and counted ("1 secret, 1 path
+   hidden"), and a **Hide** on each message.
+3. **Expiry**: 1 day, 7 days (the default, `defaultExpiryDays`) or 30 days; **Never** only where `policy.never` allows it.
+4. **Publish & copy** publishes a snapshot, copies its link on the public origin and shows it with Copy and a QR code.
+   **Download** saves the same page as a file, and says a file cannot be revoked.
+5. **This thread's public pages**, with their views and expiry, each with **Revoke** (it asks first).
+6. When `publicPages` is `off`, or `admins` and the caller is not the installation owner, the tab says why and who can
+   change it, and draws no Publish or Download; pages already published keep their Revoke.
+
+On a phone Share is a bottom sheet and every Publish control is 44 px tall. Proof:
+`plugins/invites/test/publish.effect.test.ts` and `plugins/invites/test/publish.system.test.ts` (captures in
+`plugins/invites/artifacts/publish-*.webp`).
+
 ## Configuration (`plugins.builtin.invites.config`)
 
 | Field         | Default | Meaning                                                                                       |

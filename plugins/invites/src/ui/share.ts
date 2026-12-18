@@ -1,5 +1,5 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsApprovalsSet, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
@@ -18,12 +18,14 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { tunnelStart, tunnelStatus, tunnelStop } from '@notrecode/tunnel/contracts'
 import { webPublicOrigin } from '@notrecode/web-auth/contracts'
 import { Clock, Effect, Layer, Match, Schema } from 'effect'
 import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesRevoke } from '../contracts.ts'
+import { PublishTab } from './publish.ts'
 
 /**
  * Share, in the thread header (multiplayer M8, §8.6; rebuilt for owner round 38, then split as Google Docs for the round
@@ -147,6 +149,10 @@ export const ShareMessage = UiSchema.TaggedEnum({
   Hidden: {},
   Opened: {},
   Closed: {},
+  /** The sheet's tabs: Share (people and the link) or Publish (a public page, M23). */
+  PickedTab: { value: Schema.String },
+  /** "Share from here" in a message's menu: Share opens on Publish, the range starting at that message. */
+  PublishFrom: { threadId: Schema.String, messageId: Schema.String },
   TypedName: { value: Schema.String },
   PickedInviteRole: { value: Schema.String },
   ClickedInvite: {},
@@ -609,6 +615,10 @@ const Model = Schema.Struct({
   reachLink: Schema.NullOr(Schema.String),
   /** A link or an invitation asked for while only this computer could open it: made once the server is reachable. */
   pending: Schema.NullOr(Pending),
+  /** The tab shown, the message Publish's range starts at, and a count that remounts Publish when "Share from here" asks again. */
+  tab: Schema.Literals(['share', 'publish']),
+  publishFrom: Schema.NullOr(Schema.String),
+  publishKey: Schema.Number,
 })
 type Model = typeof Model.Type
 
@@ -813,6 +823,51 @@ const reachRow = (h: Html.H<ShareMessage>, model: Model, sharing: boolean) => {
   )
 }
 
+const tabOptions: ReadonlyArray<{ readonly value: Model['tab']; readonly label: string }> = [
+  { value: 'share', label: 'Share' },
+  { value: 'publish', label: 'Publish' },
+]
+
+/** The sheet's head: its title, the Share | Publish tabs, and Close. */
+const sheetHeader = (h: Html.H<ShareMessage>, model: Model) =>
+  h.div.class(anchoredPanel.header).children(
+    h.h2.class(anchoredPanel.title).children('Share'),
+    PanelParts.segmented(h, {
+      label: 'Share or publish',
+      value: model.tab,
+      options: tabOptions,
+      onPick: value => ShareMessage.PickedTab({ value }),
+      marker: 'data-share-tab',
+    }),
+    h.div
+      .class(styles.headActions)
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('aria-label', 'Close')
+          .attr('data-tip', 'Close')
+          .attr('data-share', 'close')
+          .class(buttonClasses.iconSm)
+          .on('click', ShareMessage.Closed())
+          .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+      ),
+  )
+
+/** Publish (M23): its own component, remounted when "Share from here" picks another message. */
+const publishView = (h: Html.H<ShareMessage>, model: Model) => [
+  sheetHeader(h, model),
+  h.div.class(anchoredPanel.body).children(PublishTab(h, { key: `publish-${model.publishKey}`, props: { threadId: model.threadId, from: model.publishFrom } })),
+]
+
+/** "Share from here": the page event its message menu row sends (`page.invites.publish`), for this thread's Share only. */
+const publishAsked = (threadId: string) =>
+  HtmlSubscription.onCustomEvent('notre:share-publish', ({ detail }) => {
+    const asked = decodePublishAsk(detail)
+    return asked._tag === 'Some' && asked.value.threadId === threadId ? ShareMessage.PublishFrom(asked.value) : undefined
+  })
+
+const decodePublishAsk = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.String, messageId: Schema.String }))
+
 const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadAccess.Type) => {
   const rightsOf = (participant: string) => access.grants.find(grant => grant.participant === participant)?.rights ?? []
   const people = access.grants.filter(grant => !isGuestPattern(grant.participant) && grant.participant !== access.createdBy)
@@ -837,23 +892,7 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
       ? 'Only people with access can open it'
       : `${links.reduce((sum, each) => sum + each.uses, 0)} of ${links.reduce((sum, each) => sum + each.maxUses, 0)} joined · ends in ${until(model.now, link.expiresAt)}`
   return [
-    h.div
-      .class(anchoredPanel.header)
-      .children(
-        h.h2.class(anchoredPanel.title).children('Share'),
-        h.div
-          .class(styles.headActions)
-          .children(
-            h.button
-              .attr('type', 'button')
-              .attr('aria-label', 'Close')
-              .attr('data-tip', 'Close')
-              .attr('data-share', 'close')
-              .class(buttonClasses.iconSm)
-              .on('click', ShareMessage.Closed())
-              .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
-          ),
-      ),
+    sheetHeader(h, model),
     h.div.class(anchoredPanel.body).children(
       h.section.class(styles.section).children(
         h.h3.class(styles.label).children('Invite by name'),
@@ -1087,7 +1126,11 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
       reachError: '',
       reachLink: null,
       pending: null,
+      tab: 'share',
+      publishFrom: null,
+      publishKey: 0,
     }).run(LoadShare.make()),
+  subscriptions: ({ model }) => [publishAsked(model.threadId)],
   update: {
     Loaded: ($, { threadId, access, invites, names, links, now, reach }) =>
       $.evolve({ threadId, access, invites: [...invites], names: { ...names }, links: { ...links }, now, reach, busy: false }),
@@ -1121,8 +1164,14 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
         reachError: '',
         reachLink: null,
         pending: null,
+        tab: 'share',
+        publishFrom: null,
       }).run(LoadShare.make()),
     Closed: $ => $.evolve({ open: false, minted: null, qr: null, qrOpen: false }),
+    PickedTab: ($, { value }) => (value === 'share' || value === 'publish' ? $.evolve({ tab: value }) : $),
+    // Opens on Publish even from closed, a fresh Publish each time so its range starts where this message is.
+    PublishFrom: ($, { messageId }) =>
+      $.evolve({ open: true, tab: 'publish', publishFrom: messageId, publishKey: $.model.publishKey + 1, error: '', notice: '' }).run(LoadShare.make()),
     TypedName: ($, { value }) => $.evolve({ inviteName: value }),
     PickedInviteRole: ($, { value }) => {
       const role = decodeRole(value)
@@ -1267,7 +1316,7 @@ export const shareComponent = Html.component({ name: 'Share', model: Model, mess
                   .popup(h.div.class(classes(anchoredPanel.popup, phoneTargets)))
                   .attr('data-share', 'sheet')
                   .attr('aria-label', 'Share this thread')
-                  .children(...sheetView(h, model, access)),
+                  .children(...(model.tab === 'publish' ? publishView(h, model) : sheetView(h, model, access))),
               ),
             ),
         )

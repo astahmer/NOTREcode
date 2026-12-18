@@ -4,9 +4,10 @@
     {
       "id": "publish",
       "title": "Publish a thread",
-      "summary": "Create a live or snapshot read-only link, with text projection and redaction.",
+      "summary": "Create a live or snapshot read-only link, with text projection and redaction; a snapshot can be a range of messages minus hidden ones, or an edited AI summary, previewed on the server first.",
       "surfaces": ["cli", "web"],
-      "operations": ["shareLinks.create", "shareLinks.open"],
+      "operations": ["shareLinks.create", "shareLinks.open", "shareLinks.preview", "shareLinks.summarize", "shareLinks.download"],
+      "settings": ["share-links.publicPages", "share-links.defaultExpiryDays", "share-links.summaryModel"],
       "proof": [
         {
           "kind": "unit",
@@ -17,6 +18,31 @@
           "kind": "unit",
           "file": "plugins/share-links/test/share-links.test.ts",
           "test": "renders text only: credentials and home paths redacted, tool input and output never shown, the title escaped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "serves exactly the range minus hidden messages, redacted, and counts what redaction replaced"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "a range snapshot serves the previewed entries and nothing outside the range"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "redacts the messages before the model reads them, and the draft after"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "never expiring is the owner’s; a member gets the default and is refused never"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/share-links/test/publish.test.ts",
+          "test": "is the same static page: no script, inline style, redacted, nothing created"
         },
         {
           "kind": "screenshot",

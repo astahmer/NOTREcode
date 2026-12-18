@@ -5917,6 +5917,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/share-links':
+        specifier: workspace:*
+        version: link:../share-links
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -8053,6 +8056,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@notrecode/participants':
+        specifier: workspace:*
+        version: link:../participants
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts

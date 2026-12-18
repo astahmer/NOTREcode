@@ -59,6 +59,7 @@ The web settings section is a Settings island in this plugin (`src/ui/members.ts
 6. **Federation is decided like any caller.** A peer's request reaches the kernel as the peer's did, so the same guards apply; `notre://<owner>/thread/<id>` resource ids are decided on the local thread, and `capabilities.grant` needs `manage` on the thread (a member hands out capabilities only on threads it created).
 7. **Guard lookups run as an in-process sentinel participant** recognized by object identity, so `threads.get` or `drafts.get` inside a guard does not recurse and cannot be forged by a token.
 8. **A guest is decided by its invitation, never by the installation's defaults.** The no-organization "everyone may do everything" behavior is for people with an identity this installation already trusts; a browser joiner holds one grant on one thread, so it is checked first and everywhere, and a lookup that cannot answer refuses instead of opening (fail closed). Members never imports the drafts package: a draft's thread crosses the wire, decoded by a local Schema.
+9. **Publishing a public page is sharing.** `shareLinks.create`, `shareLinks.summarize` and `shareLinks.download` need `manage` on the thread and follow the creator rule, so a viewer, a commenter or another member cannot hand the thread to anyone holding a link; `shareLinks.preview` only reads. share-links' `publicPages` narrows it further (M23, D60).
 
 ## Design: presence, follow and approvals
 

@@ -149,6 +149,11 @@ export const defaultOperationRights = {
   'threads.approvals.set': 'manage',
   // Handing a federation capability on a thread to another installation is sharing it.
   'capabilities.grant': 'manage',
+  // A public page (multiplayer M23) hands the thread to anyone holding the link or the file: wider than any share, so
+  // the creator rule applies too. Preview only reads; share-links' own `publicPages` may narrow this further (D60).
+  'shareLinks.create': 'manage',
+  'shareLinks.summarize': 'manage',
+  'shareLinks.download': 'manage',
   // Portals: its own operations decide on the portal's thread through `threads.access`, with these rights. The ones whose
   // input names a portal rather than a thread (close, extend, ticket, link, connect) are also allowed through the
   // members guard's admit check (access.ts `resolvesOwnThread`), so a guest's ticket or a paired device's channel is
@@ -171,8 +176,16 @@ const operationsNeeding = (needed: ReadonlyArray<Right>) =>
   Object.entries(defaultOperationRights)
     .filter(([, right]) => needed.includes(right))
     .map(([operation]) => operation)
-/** A member shares, unshares or hands a capability only on threads it created (the creator rule), never by role. */
-const sharingOperations = new Set(['threads.share', 'threads.unshare', 'threads.approvals.set', 'capabilities.grant'])
+/** A member shares, unshares, publishes or hands a capability only on threads it created (the creator rule), never by role. */
+const sharingOperations = new Set([
+  'threads.share',
+  'threads.unshare',
+  'threads.approvals.set',
+  'capabilities.grant',
+  'shareLinks.create',
+  'shareLinks.summarize',
+  'shareLinks.download',
+])
 
 const builtinPatterns = {
   owner: ['*'],
