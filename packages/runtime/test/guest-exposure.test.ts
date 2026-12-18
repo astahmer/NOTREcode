@@ -153,4 +153,10 @@ describe('@guest exposure', () => {
     for (const operation of ['invites.joinRequested', 'web.guestRequests', 'web.guestDecide', 'web.guestCode'])
       assert.isFalse(everyClient.has(operation), `${operation} is an in-process call, never a client's`)
   })
+
+  it('keeps project rules and Keep private away from a guest: only members decide who a project shares with', () => {
+    const rules = ['orgs.rules.list', 'orgs.rules.set', 'orgs.rules.remove', 'threads.keepPrivate']
+    assert.includeMembers([...expand(['@default'])], rules)
+    for (const operation of rules) assert.notInclude(guest, operation)
+  })
 })

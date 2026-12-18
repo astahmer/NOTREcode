@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import type { ApprovalPolicy, BuiltinRole, Membership, Org, OrgProject, Right, ThreadGrant, Visibility } from './contracts.ts'
+import type { ApprovalPolicy, BuiltinRole, Membership, Org, OrgProject, ProjectRule, Right, ThreadGrant, Visibility } from './contracts.ts'
 import { builtinRoles, defaultApprovalPolicy, rights } from './contracts.ts'
 
 /**
@@ -18,6 +18,8 @@ export interface ThreadSetting {
   readonly grants: ReadonlyArray<ThreadGrant>
   /** Absent: `everyone` (D39). */
   readonly approvals?: ApprovalPolicy
+  /** Absent: its project's rules were never applied; `applied` once; `kept-private`: someone opted out, never again (D71). */
+  readonly rules?: 'applied' | 'kept-private'
 }
 
 export interface Snapshot {
@@ -26,6 +28,8 @@ export interface Snapshot {
   readonly roles: ReadonlyArray<CustomRole>
   readonly projects: ReadonlyArray<OrgProject>
   readonly threads: ReadonlyMap<string, ThreadSetting>
+  /** Project rules (D70); absent in a snapshot built before any was stored. */
+  readonly rules?: ReadonlyArray<ProjectRule>
 }
 
 export const emptySnapshot: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
@@ -224,6 +228,19 @@ const isGuestGrantPattern = (grant: string) => {
 /** Whether a thread grant names the subject: exactly, or one invitation's guests through `guest:<inviteId>:*`. */
 const grantMatches = (grant: string, subject: string) => grant === subject || (isGuestGrantPattern(grant) && subject.startsWith(grant.slice(0, -1)))
 
+/** An organization grant (`org:<id>`, a project rule's or a share with a team) names every member of that organization. */
+const orgOfGrant = (grant: string) => (grant.startsWith('org:') ? grant.slice(4) : undefined)
+
+/**
+ * Whether a thread grant holds for a person: it names them, or it names an organization they are a member of. A guest is
+ * never reached through an organization grant.
+ */
+const grantHolds = (snapshot: Snapshot, grant: string, subject: string) => {
+  if (grantMatches(grant, subject)) return true
+  const org = orgOfGrant(grant)
+  return org !== undefined && !isGuest(subject) && snapshot.memberships.some(row => row.org === org && row.participant === subject)
+}
+
 /**
  * Rights travel with the person: an agent acting for someone has that person's rights, never more. A participant
  * another installation vouches for (`installation` set) stops the walk: only its own key was verified, so a remote
@@ -305,7 +322,8 @@ const decide = (options: DecideOptions): Decision => {
     if (membership !== undefined && options.thread.createdBy === options.subject) return allow
     const setting = settingOf({ snapshot: options.snapshot, thread: options.thread, defaultVisibility: options.defaultVisibility })
     const right = options.right
-    if (right !== undefined && setting.grants.some(grant => grantMatches(grant.participant, options.subject) && grant.rights.includes(right))) return allow
+    if (right !== undefined && setting.grants.some(grant => grantHolds(options.snapshot, grant.participant, options.subject) && grant.rights.includes(right)))
+      return allow
     if (setting.visibility === 'private')
       return deny(
         `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`notre threads share ${options.thread.id} --with ${options.subject}\``,
@@ -383,6 +401,8 @@ export const Policy = {
   isGuest,
   isGuestGrantPattern,
   grantMatches,
+  grantHolds,
+  orgOfGrant,
   decide,
   threadRights,
   roleIn,

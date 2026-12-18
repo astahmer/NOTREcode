@@ -9,7 +9,9 @@ import {
   MembersFailure,
   type Org,
   type OrgProject,
+  type ProjectRule,
   Right,
+  RuleRole,
   type ThreadGrant,
   Visibility,
 } from './contracts.ts'
@@ -56,6 +58,22 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Project rules (D70): one row per project and organization it shares new threads with. `members_thread_rules` records,
+    // per thread, that its project's rules were applied once or that someone kept it private, so neither happens twice.
+    id: '007-members-project-rules',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.all(
+        [
+          sql`CREATE TABLE members_project_rules (org TEXT NOT NULL, project TEXT NOT NULL, role TEXT NOT NULL, set_by TEXT NOT NULL, set_at INTEGER NOT NULL,
+            PRIMARY KEY (org, project)) WITHOUT ROWID`,
+          sql`CREATE TABLE members_thread_rules (thread TEXT PRIMARY KEY, project TEXT NOT NULL, state TEXT NOT NULL, changed_by TEXT NOT NULL, changed_at INTEGER NOT NULL) WITHOUT ROWID`,
+          sql`ALTER TABLE members_grants ADD COLUMN via TEXT`,
+        ],
+        { discard: true },
+      ),
+    ),
+  },
 ]
 
 const OrgRow = Schema.Struct({ id: Schema.String, name: Schema.String, is_default: Schema.Number, created_by: Schema.String, created_at: Schema.Number })
@@ -93,7 +111,10 @@ const GrantRow = Schema.Struct({
   rights: Schema.fromJsonString(Schema.Array(Right)),
   granted_by: Schema.String,
   at: Schema.Number,
+  via: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
+const RuleRow = Schema.Struct({ org: Schema.String, project: Schema.String, role: RuleRole, set_by: Schema.String, set_at: Schema.Number })
+const ThreadRuleRow = Schema.Struct({ thread: Schema.String, state: Schema.Literals(['applied', 'kept-private']) })
 
 const rowsOf = <S extends Schema.Decoder<unknown>>(schema: S) => Schema.decodeUnknownEffect(Schema.Array(schema))
 
@@ -137,7 +158,15 @@ const toInvitation = (row: typeof InvitationRow.Type): Invitation => ({
   revokedAt: row.revoked_at,
 })
 
-const toGrant = (row: typeof GrantRow.Type): ThreadGrant => ({ participant: row.participant, rights: row.rights, grantedBy: row.granted_by, at: row.at })
+const toGrant = (row: typeof GrantRow.Type): ThreadGrant => ({
+  participant: row.participant,
+  rights: row.rights,
+  grantedBy: row.granted_by,
+  at: row.at,
+  ...(row.via === 'project-rule' ? { via: 'project-rule' as const } : {}),
+})
+
+const toRule = (row: typeof RuleRow.Type): ProjectRule => ({ org: row.org, project: row.project, role: row.role, setBy: row.set_by, setAt: row.set_at })
 
 /** Every table a snapshot reads, each as one JSON array, so a single statement reads them all at one point in time. */
 const SnapshotRow = Schema.Struct({
@@ -148,6 +177,8 @@ const SnapshotRow = Schema.Struct({
   threads: Schema.fromJsonString(Schema.Array(ThreadRow)),
   grants: Schema.fromJsonString(Schema.Array(GrantRow)),
   approvals: Schema.fromJsonString(Schema.Array(ApprovalsRow)),
+  rules: Schema.optionalKey(Schema.fromJsonString(Schema.Array(RuleRow))),
+  threadRules: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ThreadRuleRow))),
 })
 
 const emptySnapshot: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
@@ -160,7 +191,11 @@ const toSnapshot = (tables: typeof SnapshotRow.Type): Snapshot => {
   }
   for (const row of tables.approvals) {
     const current = settings.get(row.thread)
-    settings.set(row.thread, { visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
+    settings.set(row.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
+  }
+  for (const row of tables.threadRules ?? []) {
+    const current = settings.get(row.thread)
+    settings.set(row.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], rules: row.state })
   }
   return {
     orgs: tables.orgs.map(toOrg),
@@ -168,6 +203,7 @@ const toSnapshot = (tables: typeof SnapshotRow.Type): Snapshot => {
     roles: tables.roles.map((row): CustomRole => ({ org: row.org, name: row.name, operations: row.operations })),
     projects: tables.projects.map((row): OrgProject => ({ org: row.org, project: row.project })),
     threads: settings,
+    rules: (tables.rules ?? []).map(toRule),
   }
 }
 
@@ -204,9 +240,12 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
           (SELECT json_group_array(json_object('org', org, 'name', name, 'operations', operations) ORDER BY org, name) FROM members_roles) AS roles,
           (SELECT json_group_array(json_object('project', project, 'org', org) ORDER BY project) FROM members_projects) AS projects,
           (SELECT json_group_array(json_object('thread', thread, 'visibility', visibility)) FROM members_threads) AS threads,
-          (SELECT json_group_array(json_object('thread', thread, 'participant', participant, 'rights', rights, 'granted_by', granted_by, 'at', at)
+          (SELECT json_group_array(json_object('thread', thread, 'participant', participant, 'rights', rights, 'granted_by', granted_by, 'at', at, 'via', via)
             ORDER BY at, participant) FROM members_grants) AS grants,
-          (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals`.pipe(
+          (SELECT json_group_array(json_object('thread', thread, 'policy', policy)) FROM members_thread_approvals) AS approvals,
+          (SELECT json_group_array(json_object('org', org, 'project', project, 'role', role, 'set_by', set_by, 'set_at', set_at) ORDER BY project, org)
+            FROM members_project_rules) AS rules,
+          (SELECT json_group_array(json_object('thread', thread, 'state', state)) FROM members_thread_rules) AS threadRules`.pipe(
       Effect.flatMap(rowsOf(SnapshotRow)),
     )
 
@@ -245,6 +284,8 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
         Effect.gen(function* () {
           yield* Effect.all(
             [
+              // A rule sharing with this organization, and every rule of its projects, goes with it; grants already made stay.
+              sql`DELETE FROM members_project_rules WHERE org = ${org} OR project IN (SELECT project FROM members_projects WHERE org = ${org})`,
               sql`DELETE FROM members_memberships WHERE org = ${org}`,
               sql`DELETE FROM members_roles WHERE org = ${org}`,
               sql`DELETE FROM members_projects WHERE org = ${org}`,
@@ -372,7 +413,56 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
         'store the grant',
         sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at)
             VALUES (${options.thread}, ${options.grant.participant}, ${encodeRights(options.grant.rights)}, ${options.grant.grantedBy}, ${options.grant.at})
-            ON CONFLICT (thread, participant) DO UPDATE SET rights = excluded.rights, granted_by = excluded.granted_by, at = excluded.at`,
+            ON CONFLICT (thread, participant) DO UPDATE SET rights = excluded.rights, granted_by = excluded.granted_by, at = excluded.at, via = NULL`,
+      ),
+    putRule: (rule: ProjectRule) =>
+      run(
+        'store the project rule',
+        sql`INSERT INTO members_project_rules (org, project, role, set_by, set_at) VALUES (${rule.org}, ${rule.project}, ${rule.role}, ${rule.setBy}, ${rule.setAt})
+            ON CONFLICT (org, project) DO UPDATE SET role = excluded.role, set_by = excluded.set_by, set_at = excluded.set_at`,
+      ),
+    removeRule: (options: { readonly org: string; readonly project: string }) =>
+      run(
+        'remove the project rule',
+        sql`DELETE FROM members_project_rules WHERE org = ${options.org} AND project = ${options.project} RETURNING org`.pipe(
+          Effect.map(rows => rows.length > 0),
+        ),
+      ),
+    /**
+     * Applies a new thread's project rules once (D71): the thread's row is claimed first, so a second call (a retry, another
+     * process) adds nothing; a grant someone already gave the organization is left as it is. True when this call applied them.
+     */
+    applyRules: (options: { readonly thread: string; readonly project: string; readonly grants: ReadonlyArray<ThreadGrant>; readonly at: number }) =>
+      run(
+        'apply the project rules',
+        Effect.gen(function* () {
+          const claimed = yield* sql`INSERT INTO members_thread_rules (thread, project, state, changed_by, changed_at)
+              VALUES (${options.thread}, ${options.project}, 'applied', 'project-rule', ${options.at}) ON CONFLICT (thread) DO NOTHING RETURNING thread`
+          if (claimed.length === 0) return false
+          for (const grant of options.grants)
+            yield* sql`INSERT INTO members_grants (thread, participant, rights, granted_by, at, via)
+                VALUES (${options.thread}, ${grant.participant}, ${encodeRights(grant.rights)}, ${grant.grantedBy}, ${grant.at}, 'project-rule')
+                ON CONFLICT (thread, participant) DO NOTHING`
+
+          return true
+        }),
+      ),
+    /** Keep private (D71): drops the grants project rules added, makes the thread private and remembers the choice. */
+    keepPrivate: (options: { readonly thread: string; readonly project: string; readonly by: string; readonly at: number }) =>
+      run(
+        'keep the thread private',
+        Effect.gen(function* () {
+          const removed = yield* sql<{
+            readonly participant: string
+          }>`DELETE FROM members_grants WHERE thread = ${options.thread} AND via = 'project-rule' RETURNING participant`
+          yield* sql`INSERT INTO members_thread_rules (thread, project, state, changed_by, changed_at)
+              VALUES (${options.thread}, ${options.project}, 'kept-private', ${options.by}, ${options.at})
+              ON CONFLICT (thread) DO UPDATE SET state = excluded.state, changed_by = excluded.changed_by, changed_at = excluded.changed_at`
+          yield* sql`INSERT INTO members_threads (thread, visibility, changed_by, changed_at) VALUES (${options.thread}, 'private', ${options.by}, ${options.at})
+              ON CONFLICT (thread) DO UPDATE SET visibility = excluded.visibility, changed_by = excluded.changed_by, changed_at = excluded.changed_at`
+
+          return removed.map(row => row.participant)
+        }),
       ),
     removeGrant: (options: { readonly thread: string; readonly participant: string }) =>
       run('remove the grant', sql`DELETE FROM members_grants WHERE thread = ${options.thread} AND participant = ${options.participant}`),

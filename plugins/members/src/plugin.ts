@@ -1,6 +1,6 @@
 import { notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { membersSettingsSection } from './ui-metadata.ts'
+import { composerAudience, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -56,6 +56,7 @@ import { audienceLimit, audienceUnsupported, MembershipAudience } from './notifi
 import { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 import { makeShareUntil, ShareUntil } from './share-until.ts'
 import { makeStore } from './store.ts'
+import { accessEntries, projectRulesContributions, teamRights } from './project-rules.ts'
 import { requestsContributions, requestsExposures } from './requests.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -352,6 +353,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
           const setting = Policy.settingOf({ snapshot: options_.snapshot, thread: facts, defaultVisibility })
           const decide = { snapshot: options_.snapshot, subject: options_.subject, installationOwners, thread: facts, defaultVisibility }
+          const ownerRights = Policy.threadRights({ ...decide, subject: facts.createdBy })
           return {
             thread: facts.id,
             org: Policy.orgOf(options_.snapshot, facts.project)?.id ?? null,
@@ -361,6 +363,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
             grants: setting.grants,
             rights: Policy.threadRights(decide),
             enforced: Policy.enforced(options_.snapshot),
+            entries: accessEntries({ snapshot: options_.snapshot, facts, grants: setting.grants, visibility: setting.visibility, ownerRights }),
+            ...(setting.rules === 'kept-private' ? { keptPrivate: true } : {}),
           } satisfies ThreadAccess
         })
 
@@ -530,7 +534,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       return [
         ...access.contributions,
         // Settings › Members: this plugin's own section, gone with the plugin.
-        contributeUi({ plugin: 'members', entries: [membersSettingsSection] }),
+        contributeUi({ plugin: 'members', entries: [membersSettingsSection, composerAudience, headerAudience, rowAudience] }),
 
         contribute(orgsCreate).impl({
           name: 'sqlite',
@@ -578,7 +582,9 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
 
               return {
                 enforced: Policy.enforced(snapshot),
-                orgs: snapshot.orgs.filter(org => isMember(snapshot, org.id, who.subject.id)),
+                orgs: snapshot.orgs
+                  .filter(org => isMember(snapshot, org.id, who.subject.id))
+                  .map(org => ({ ...org, members: new Set(snapshot.memberships.filter(row => row.org === org.id).map(row => row.participant)).size })),
               }
             }),
         }),
@@ -1047,16 +1053,32 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     `${input.with} is not a participant that can be granted rights on ${facts.id}`,
                     "only an invitation's guest pattern may end in * (`guest:<inviteId>:*`); grant one participant's exact id otherwise",
                   )
-                else
+                else {
+                  // A team (`org:<id>`): one the sharer belongs to, and never more than reading and commenting (D73).
+                  const team = Policy.orgOfGrant(input.with)
+                  if (team !== undefined) {
+                    const snapshot = yield* fresh
+                    yield* orgOf(snapshot, team)
+                    yield* requireMember(snapshot, team, who.subject.id)
+                  }
+                  const asked = input.rights ?? (team === undefined ? ['read', 'queue'] : teamRights)
+                  const capped = team === undefined ? asked : asked.filter(right => teamRights.includes(right))
+                  if (capped.length === 0)
+                    return yield* failure(
+                      'invalid',
+                      `a team gets at most ${teamRights.join(' and ')} on a thread`,
+                      `Share with the team as viewer or commenter: \`notre threads share ${facts.id} --with ${input.with} --rights read,comment\`.`,
+                    )
                   yield* putShare({
                     thread: input.thread,
                     facts,
                     participant: input.with,
-                    granted: input.rights ?? ['read', 'queue'],
+                    granted: capped,
                     until: input.until,
                     by: who.subject.id,
                     at,
                   })
+                }
                 return yield* threadAccess({ thread: facts.id, snapshot: yield* fresh, subject: who.subject.id })
               }),
             ),
@@ -1314,6 +1336,20 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           }),
         ),
 
+        ...projectRulesContributions({
+          store,
+          access,
+          installationOwners,
+          write,
+          now,
+          fresh,
+          orgOf,
+          requireAdmin,
+          isMember,
+          requireHuman,
+          decidesShares,
+          threadAccess,
+        }),
         whenLoaded(exposures),
         // Asking to join any organization, teams included: its own tables, and one writer shared with every membership change.
         ...(yield* requestsContributions({ sql, store, installationOwners, write, requireHuman })),

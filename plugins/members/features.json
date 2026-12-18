@@ -328,6 +328,91 @@
           "test": "sending to another thread needs queue there too: the drafts never move to a thread the sender may only read"
         }
       ]
+    },
+    {
+      "id": "project-rules",
+      "title": "Share new threads with a team, per project",
+      "summary": "An admin or owner of the organization that owns a project sets a rule (orgs.rules.set, confirmed, at most commenter) that shares every new thread of that project with a team. The grant is written once when the thread is created or first attached to the project, only from rules set by then, so nothing is retroactive. threads.keepPrivate removes the rule's grants, makes the thread private and records the choice. threads.access says where each entry comes from (owner, direct grant, invitation, organization default, project rule). The composer, header and row read one text from audienceLabel; Settings › Members lists, adds and removes rules.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["orgs.rules.list", "orgs.rules.set", "orgs.rules.remove", "threads.keepPrivate", "threads.access"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a rule shares a new thread of its project once, at its role, and says where the access comes from"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a rule is never retroactive: a thread created before it keeps its access"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "Keep private removes the rule’s grant, and the choice sticks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a rule never grants more than commenter, and only an admin of the project’s organization sets one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "sharing with a team by hand is capped at commenter and names a team the sharer belongs to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "removing a rule keeps the grants it already gave, and stops sharing the threads that come after"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules.test.ts",
+          "test": "a team grant never reaches a guest, even one named like a member of the team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/project-rules-cli.test.ts",
+          "test": "a rule is set after a confirmation that names new threads only, shares a new thread of its project, and Keep private takes it back: one recorded session"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/audience-ui.effect.test.ts",
+          "test": "scene: \"Shared with Backend · Keep private\", and after it \"Private\""
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/audience-ui.effect.test.ts",
+          "test": "scene: Keep private on this page makes the thread’s header read again and say \"Private\""
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: lists the rules, adds one for new threads only, and removes one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/members/test/project-rules.system.test.ts",
+          "test": "an admin sets a rule at 1280; a member’s new thread reaches the team, marked on a teammate’s row at 390; Keep private takes it back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/project-rules-desktop-02-composer.webp",
+          "phone": "plugins/members/artifacts/project-rules-phone-03-row.webp"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/members/artifacts/project-rules-session.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/members/artifacts/project-rules-session.txt"]
+        }
+      }
     }
   ]
 }

@@ -272,6 +272,9 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "orgs.roles.list",
   "orgs.roles.remove",
   "orgs.roles.set",
+  "orgs.rules.list",
+  "orgs.rules.remove",
+  "orgs.rules.set",
   "packs.export",
   "packs.install",
   "packs.list",
@@ -420,6 +423,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.handoff",
   "threads.housekeeping",
   "threads.import",
+  "threads.keepPrivate",
   "threads.list",
   "threads.mark",
   "threads.model",
@@ -684,6 +688,8 @@ export type RolesItem = { readonly name: string; readonly builtin: boolean; read
 export type OrgsHiringGetOutput = { readonly org: string; readonly policy: "open" | "approval" }
 export type OrgsJoinPolicyGetOutput = { readonly org: string; readonly policy: "invite" | "request" | "open" }
 export type OrgsProjectsAddInput = { readonly org: string; readonly project: string }
+export type OrgsProjectsRemoveOutput = { readonly org: string; readonly project: string; readonly removed: boolean }
+export type RulesItem3 = { readonly org: string; readonly project: string; readonly role: "viewer" | "commenter"; readonly setBy: string; readonly setAt: number }
 export type Local = { readonly _tag: "Local"; readonly path: string }
 export type Git = { readonly _tag: "Git"; readonly url: string; readonly ref?: string; readonly path?: string }
 export type Standard = { readonly _tag: "Standard"; readonly package: string }
@@ -788,8 +794,9 @@ export type Participant2 = { readonly id: string; readonly kind: "human" | "agen
 export type Participant3 = { readonly id: string; readonly kind: string; readonly installation: string | null }
 export type Client = { readonly kind: "cli" | "web" | "tui" | "mcp" | "worker" | "sdk" | "other"; readonly name?: string; readonly version?: string; readonly host?: string; readonly user?: string; readonly platform?: string }
 export type SkillsAddOutput = { readonly name: string; readonly description: string; readonly origin: "installed" | "project"; readonly path: string; readonly files: ReadonlyArray<string>; readonly pack: string | null }
-export type GrantsItem = { readonly participant: string; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly grantedBy: string; readonly at: number; readonly until?: number | null }
-export type ThreadsAccessOutput = { readonly thread: string; readonly org: string | null; readonly visibility: "shared" | "private"; readonly approvals: "everyone" | "by-role" | "nobody"; readonly createdBy: string | null; readonly grants: ReadonlyArray<GrantsItem>; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly enforced: boolean }
+export type GrantsItem = { readonly participant: string; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly grantedBy: string; readonly at: number; readonly until?: number | null; readonly via?: "project-rule" }
+export type EntriesItem = { readonly subject: string; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly source: "owner" | "grant" | "invitation" | "organization" | "project-rule"; readonly org?: string; readonly name?: string }
+export type ThreadsAccessOutput = { readonly thread: string; readonly org: string | null; readonly visibility: "shared" | "private"; readonly approvals: "everyone" | "by-role" | "nobody"; readonly createdBy: string | null; readonly grants: ReadonlyArray<GrantsItem>; readonly rights: ReadonlyArray<"read" | "comment" | "queue" | "steer" | "approve" | "manage">; readonly enforced: boolean; readonly entries?: ReadonlyArray<EntriesItem>; readonly keptPrivate?: boolean }
 export type ForkedFrom = { readonly threadId: string; readonly seq: number }
 export type ImportedFrom = { readonly threadId: string; readonly exportedAt: number; readonly messageIds: ReadonlyArray<string> }
 export type ThreadsArchiveOutput = { readonly id: string; readonly title: string; readonly project: string | null; readonly createdBy: Participant; readonly createdAt: number; readonly updatedAt: number; readonly archivedAt: number | null; readonly forkedFrom: ForkedFrom | null; readonly importedFrom: ImportedFrom | null; readonly folder?: "none" }
@@ -1148,13 +1155,16 @@ export interface ExposedOperations {
   readonly "orgs.hiring.set": { readonly kind: "mutation"; readonly input: OrgsHiringGetOutput; readonly output: OrgsHiringGetOutput }
   readonly "orgs.joinPolicy.get": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: OrgsJoinPolicyGetOutput }
   readonly "orgs.joinPolicy.set": { readonly kind: "mutation"; readonly input: OrgsJoinPolicyGetOutput; readonly output: OrgsJoinPolicyGetOutput }
-  readonly "orgs.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly enforced: boolean; readonly orgs: ReadonlyArray<OrgsCreateOutput> } }
+  readonly "orgs.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly enforced: boolean; readonly orgs: ReadonlyArray<{ readonly id: string; readonly name: string; readonly isDefault: boolean; readonly createdBy: string; readonly createdAt: number; readonly members?: number }> } }
   readonly "orgs.projects.add": { readonly kind: "mutation"; readonly input: OrgsProjectsAddInput; readonly output: OrgsProjectsAddInput }
-  readonly "orgs.projects.remove": { readonly kind: "mutation"; readonly input: OrgsProjectsAddInput; readonly output: { readonly org: string; readonly project: string; readonly removed: boolean } }
+  readonly "orgs.projects.remove": { readonly kind: "mutation"; readonly input: OrgsProjectsAddInput; readonly output: OrgsProjectsRemoveOutput }
   readonly "orgs.remove": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly confirm: true }; readonly output: { readonly org: string; readonly removed: boolean; readonly enforced: boolean } }
   readonly "orgs.roles.list": { readonly kind: "query"; readonly input: { readonly org: string }; readonly output: ReadonlyArray<RolesItem> }
   readonly "orgs.roles.remove": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly name: string }; readonly output: { readonly org: string; readonly name: string; readonly removed: boolean } }
   readonly "orgs.roles.set": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly name: string; readonly operations: ReadonlyArray<string> }; readonly output: RolesItem }
+  readonly "orgs.rules.list": { readonly kind: "query"; readonly input: { readonly project?: string }; readonly output: { readonly rules: ReadonlyArray<RulesItem3> } }
+  readonly "orgs.rules.remove": { readonly kind: "mutation"; readonly input: OrgsProjectsAddInput; readonly output: OrgsProjectsRemoveOutput }
+  readonly "orgs.rules.set": { readonly kind: "mutation"; readonly input: { readonly org: string; readonly project: string; readonly role: "viewer" | "commenter"; readonly confirm: true }; readonly output: RulesItem3 }
   readonly "packs.export": { readonly kind: "query"; readonly input: { readonly name: string; readonly description?: string; readonly version?: string; readonly readme?: string; readonly plugins?: ReadonlyArray<string>; readonly include?: ReadonlyArray<"plugins" | "agents" | "skills" | "triggers" | "mcpServers" | "prompts"> }; readonly output: PacksExportOutput }
   readonly "packs.install": { readonly kind: "mutation"; readonly input: { readonly name?: string; readonly pack?: PacksExportOutput | Pack; readonly source?: string; readonly plugin?: string; readonly path?: string; readonly scope?: "installation" | "project"; readonly grant?: ReadonlyArray<string>; readonly expect?: string; readonly confirm: true }; readonly output: PacksInstallOutput }
   readonly "packs.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly name: string; readonly description: string; readonly version: string | null; readonly plugins: ReadonlyArray<PluginsItem>; readonly contents: { readonly plugins: ReadonlyArray<string>; readonly agents: ReadonlyArray<string>; readonly skills: ReadonlyArray<string>; readonly triggers: ReadonlyArray<string>; readonly mcpServers: ReadonlyArray<string>; readonly prompts: ReadonlyArray<string> }; readonly origin: "builtin" | "installation" | "installed"; readonly applied: boolean; readonly installed: { readonly at: number | "Infinity" | "-Infinity" | "NaN"; readonly source: string | null; readonly items: number | "Infinity" | "-Infinity" | "NaN" } | null; readonly readme: string | null }> }
@@ -1303,6 +1313,7 @@ export interface ExposedOperations {
   readonly "threads.handoff": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly to: To; readonly mode: "continue" | "summarize"; readonly note?: string; readonly run?: boolean; readonly modelSummary?: boolean; readonly maxBriefBytes?: number }; readonly output: { readonly handoff: HandoffsItem; readonly messageSeq: number; readonly runId: string | null; readonly started: boolean; readonly next: string } }
   readonly "threads.housekeeping": { readonly kind: "query"; readonly input: { readonly project?: string }; readonly output: { readonly enabled: boolean; readonly settleAfterHours: number; readonly archiveAfterDays: number; readonly threads: ReadonlyArray<{ readonly thread: ThreadsArchiveOutput; readonly settledAt: number; readonly archivesAt: number; readonly kept: "queued" | "run" | "setting" | "held" | null; readonly holds: ReadonlyArray<HoldsItem> }> } }
   readonly "threads.import": { readonly kind: "mutation"; readonly input: { readonly document: ThreadsExportOutput; readonly asNew: true }; readonly output: ThreadsArchiveOutput }
+  readonly "threads.keepPrivate": { readonly kind: "mutation"; readonly input: { readonly thread: string }; readonly output: ThreadsAccessOutput }
   readonly "threads.list": { readonly kind: "query"; readonly input: { readonly project?: string; readonly includeArchived?: boolean; readonly parent?: string; readonly limit?: number; readonly cursor?: string; readonly localOnly?: boolean }; readonly output: { readonly threads: ReadonlyArray<ThreadsArchiveOutput>; readonly next: string | null; readonly empty: ReadonlyArray<string> } }
   readonly "threads.mark": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly pinned?: boolean; readonly done?: boolean; readonly snoozedUntil?: number | "Infinity" | "-Infinity" | "NaN" | null; readonly unread?: true }; readonly output: { readonly thread: string; readonly pinned: boolean; readonly done: boolean; readonly snoozedUntil: number | "Infinity" | "-Infinity" | "NaN" | null } }
   readonly "threads.model": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly current: Current | null; readonly changes: ReadonlyArray<{ readonly from: Current | null; readonly to: Current; readonly reason: "initial" | "selected" | "effort" | "failover" | "restored"; readonly by: string | null; readonly detail: string | null; readonly runId: string | null; readonly via?: { readonly machine: string; readonly account: string | null }; readonly seq: number; readonly at: number }>; readonly parent: { readonly threadId: string; readonly kind: string; readonly model: Current | null } | null; readonly origin: "own" | "inherited" | "overridden" } }

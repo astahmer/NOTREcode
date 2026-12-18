@@ -369,6 +369,47 @@
           "recordings": []
         }
       }
+    },
+    {
+      "id": "share-teams",
+      "title": "Share with a team from Invite by name",
+      "summary": "Share's Invite by name also offers the caller's organizations whose name holds what was typed, as \"Backend · 4 members\"; picking one shares the thread with every member of that team through threads.share on org:<id>, at most as a commenter, and mints no link. A team already sharing the thread is not offered again. The list comes with the sheet's own read when it opens, so nothing runs while it is closed (multiplayer D73).",
+      "surfaces": ["web"],
+      "operations": ["orgs.list", "threads.share"],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "scene: typing a team’s name offers it with its member count; picking it shares with the team"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "scene: a team is never granted more than Comment, whatever role is picked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share-orgs.effect.test.ts",
+          "test": "a team’s row offers View and Comment, never Prompt agents; a person’s keeps every role"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/scenes.test.ts",
+          "test": "the team scene decodes as orgs.list, with each team’s member count"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/share-teams-desktop-01-suggested.webp",
+          "phone": "plugins/invites/artifacts/share-teams-phone-02-suggested.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-team"],
+          "screenshots": ["plugins/invites/artifacts/share-teams-desktop-01-suggested.webp", "plugins/invites/artifacts/share-teams-phone-02-suggested.webp"],
+          "recordings": []
+        }
+      }
     }
   ]
 }

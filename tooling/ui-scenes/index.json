@@ -14337,6 +14337,98 @@
             }
           }
         ]
+      },
+      {
+        "id": "invites-team",
+        "label": "Shared with a whole team, which reads its name; Invite by name suggests the caller’s other teams (D73)",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "threads.access",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "org": null,
+                "visibility": "shared",
+                "approvals": "everyone",
+                "createdBy": "local",
+                "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
+                "enforced": true,
+                "grants": [
+                  {
+                    "participant": "org:backend",
+                    "rights": ["read", "comment"],
+                    "grantedBy": "local",
+                    "at": 1796490000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "invites.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "invites": []
+              }
+            }
+          },
+          {
+            "operation": "participants.resolve",
+            "reply": {
+              "ok": true,
+              "output": {
+                "profiles": [
+                  {
+                    "participant": "local",
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Sam",
+                    "defaultName": "Sam",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "cobalt",
+                    "avatar": null,
+                    "initials": "SA",
+                    "updatedAt": null,
+                    "handle": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "orgs.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "enforced": true,
+                "orgs": [
+                  {
+                    "id": "acme",
+                    "name": "Acme",
+                    "isDefault": true,
+                    "createdBy": "local",
+                    "createdAt": 1796403600000,
+                    "members": 9
+                  },
+                  {
+                    "id": "backend",
+                    "name": "Backend",
+                    "isDefault": false,
+                    "createdBy": "local",
+                    "createdAt": 1796403600000,
+                    "members": 4
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     ]
   },
@@ -17152,6 +17244,7 @@
                 "fetchedAt": null,
                 "canApply": false,
                 "blocked": null,
+                "changed": [],
                 "commands": ["cd /home/pat/notrecode", "git fetch origin main", "git merge --ff-only origin/main", "pnpm install", "notre serve"],
                 "unavailable": null
               }
@@ -17278,6 +17371,7 @@
                 "fetchedAt": null,
                 "canApply": true,
                 "blocked": null,
+                "changed": [],
                 "commands": ["cd /home/pat/notrecode", "git fetch origin main", "git merge --ff-only origin/main", "pnpm install", "notre serve"],
                 "unavailable": null
               }
@@ -17355,6 +17449,7 @@
                 "fetchedAt": null,
                 "canApply": true,
                 "blocked": null,
+                "changed": [],
                 "commands": ["cd /home/pat/notrecode", "git fetch origin main", "git merge --ff-only origin/main", "pnpm install", "notre serve"],
                 "unavailable": null
               }
@@ -18287,6 +18382,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "ada"
                   }
                 ],
@@ -18295,7 +18391,8 @@
                 "joined": false,
                 "self": {
                   "participant": "ada",
-                  "session": "web-ada"
+                  "session": "web-ada",
+                  "presenting": false
                 }
               }
             }
@@ -18355,6 +18452,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "ada"
                   },
                   {
@@ -18376,6 +18474,7 @@
                     "activity": null,
                     "following": "ada",
                     "origin": null,
+                    "presenting": false,
                     "participant": "bea"
                   },
                   {
@@ -18394,6 +18493,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "cy"
                   },
                   {
@@ -18420,6 +18520,7 @@
                       "machine": "mac-1",
                       "owner": "you"
                     },
+                    "presenting": false,
                     "participant": "run:r1"
                   }
                 ],
@@ -18428,7 +18529,8 @@
                 "joined": false,
                 "self": {
                   "participant": "ada",
-                  "session": "web-ada"
+                  "session": "web-ada",
+                  "presenting": false
                 }
               }
             }
@@ -18493,6 +18595,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "ada"
                   },
                   {
@@ -18514,6 +18617,7 @@
                     "activity": null,
                     "following": "ada",
                     "origin": null,
+                    "presenting": false,
                     "participant": "bea"
                   },
                   {
@@ -18532,6 +18636,7 @@
                     "activity": null,
                     "following": null,
                     "origin": null,
+                    "presenting": false,
                     "participant": "cy"
                   },
                   {
@@ -18558,6 +18663,7 @@
                       "machine": "mac-1",
                       "owner": "you"
                     },
+                    "presenting": false,
                     "participant": "run:r1"
                   }
                 ],
@@ -18566,7 +18672,8 @@
                 "joined": false,
                 "self": {
                   "participant": "ada",
-                  "session": "web-ada"
+                  "session": "web-ada",
+                  "presenting": false
                 }
               }
             }
@@ -22539,19 +22646,19 @@
               "ok": true,
               "output": [
                 {
-                  "did": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                  "id": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
                   "name": "build-box",
                   "kind": "peer",
                   "online": null
                 },
                 {
-                  "did": null,
+                  "id": "fleet:mini",
                   "name": "mini",
                   "kind": "worker",
                   "online": true
                 },
                 {
-                  "did": null,
+                  "id": "fleet:old-mac",
                   "name": "old-mac",
                   "kind": "worker",
                   "online": false
@@ -22718,19 +22825,19 @@
               "ok": true,
               "output": [
                 {
-                  "did": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
+                  "id": "did:key:z6MkhqYWyttFkKKoCiFn718qpMzfEmnMrQKgtppHrFnw3dQP",
                   "name": "build-box",
                   "kind": "peer",
                   "online": null
                 },
                 {
-                  "did": null,
+                  "id": "fleet:mini",
                   "name": "mini",
                   "kind": "worker",
                   "online": true
                 },
                 {
-                  "did": null,
+                  "id": "fleet:old-mac",
                   "name": "old-mac",
                   "kind": "worker",
                   "online": false
@@ -27479,6 +27586,32 @@
                     ]
                   },
                   {
+                    "id": "choice-mark",
+                    "title": "Radio and checkbox rows",
+                    "group": "Forms",
+                    "source": "import { choiceMark } from '@notrecode/web-plugin/choice-mark'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/choice-mark", "@effect/ui-kit#RadioGroup", "@effect/ui-kit#Checkbox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "radio",
+                        "label": "One of several",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "checkbox",
+                        "label": "Several at once",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -27678,6 +27811,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tab-strip",
+                    "title": "Tab strip",
+                    "group": "Navigation",
+                    "source": "import { tabStrip } from '@notrecode/web-plugin/tab-strip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/tab-strip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "views",
+                        "label": "Views",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -30036,6 +30189,32 @@
                     ]
                   },
                   {
+                    "id": "choice-mark",
+                    "title": "Radio and checkbox rows",
+                    "group": "Forms",
+                    "source": "import { choiceMark } from '@notrecode/web-plugin/choice-mark'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/choice-mark", "@effect/ui-kit#RadioGroup", "@effect/ui-kit#Checkbox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "radio",
+                        "label": "One of several",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "checkbox",
+                        "label": "Several at once",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -30235,6 +30414,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tab-strip",
+                    "title": "Tab strip",
+                    "group": "Navigation",
+                    "source": "import { tabStrip } from '@notrecode/web-plugin/tab-strip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/tab-strip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "views",
+                        "label": "Views",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -32570,6 +32769,32 @@
                     ]
                   },
                   {
+                    "id": "choice-mark",
+                    "title": "Radio and checkbox rows",
+                    "group": "Forms",
+                    "source": "import { choiceMark } from '@notrecode/web-plugin/choice-mark'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/choice-mark", "@effect/ui-kit#RadioGroup", "@effect/ui-kit#Checkbox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "radio",
+                        "label": "One of several",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "checkbox",
+                        "label": "Several at once",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -32769,6 +32994,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tab-strip",
+                    "title": "Tab strip",
+                    "group": "Navigation",
+                    "source": "import { tabStrip } from '@notrecode/web-plugin/tab-strip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/tab-strip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "views",
+                        "label": "Views",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -36256,6 +36501,32 @@
                     ]
                   },
                   {
+                    "id": "choice-mark",
+                    "title": "Radio and checkbox rows",
+                    "group": "Forms",
+                    "source": "import { choiceMark } from '@notrecode/web-plugin/choice-mark'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/choice-mark", "@effect/ui-kit#RadioGroup", "@effect/ui-kit#Checkbox"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "radio",
+                        "label": "One of several",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "checkbox",
+                        "label": "Several at once",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "select-field",
                     "title": "Select field",
                     "group": "Forms",
@@ -36486,6 +36757,26 @@
                         "id": "start",
                         "label": "A column hanging from its start edge",
                         "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "tab-strip",
+                    "title": "Tab strip",
+                    "group": "Navigation",
+                    "source": "import { tabStrip } from '@notrecode/web-plugin/tab-strip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/tab-strip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "views",
+                        "label": "Views",
+                        "states": ["default", "selected"],
                         "code": ""
                       }
                     ]
@@ -39874,6 +40165,7 @@
                     },
                     "threads": [],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -39912,6 +40204,7 @@
                       }
                     ],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -39942,6 +40235,7 @@
                     "plan": null,
                     "threads": [],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": {
                       "action": "decide"
                     },
@@ -39983,6 +40277,7 @@
                         "at": 1796382000000
                       }
                     ],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40025,6 +40320,7 @@
                         "at": 1796310000000
                       }
                     ],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40064,6 +40360,7 @@
                         "at": 1796202000000
                       }
                     ],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40094,6 +40391,7 @@
                     "plan": null,
                     "threads": [],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40130,6 +40428,7 @@
                         "plan": null,
                         "threads": [],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": {
                           "action": "decide"
                         },
@@ -40171,6 +40470,7 @@
                         },
                         "threads": [],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40215,6 +40515,7 @@
                           }
                         ],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40260,6 +40561,7 @@
                             "at": 1796382000000
                           }
                         ],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40308,6 +40610,7 @@
                             "at": 1796310000000
                           }
                         ],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40347,6 +40650,7 @@
                             "at": 1796202000000
                           }
                         ],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40383,6 +40687,7 @@
                         "plan": null,
                         "threads": [],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40483,6 +40788,7 @@
                     },
                     "threads": [],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40521,6 +40827,7 @@
                       }
                     ],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40551,6 +40858,7 @@
                     "plan": null,
                     "threads": [],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": {
                       "action": "decide"
                     },
@@ -40592,6 +40900,7 @@
                         "at": 1796382000000
                       }
                     ],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40634,6 +40943,7 @@
                         "at": 1796310000000
                       }
                     ],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40673,6 +40983,7 @@
                         "at": 1796202000000
                       }
                     ],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40703,6 +41014,7 @@
                     "plan": null,
                     "threads": [],
                     "commits": [],
+                    "writtenAt": null,
                     "attention": null,
                     "questions": [],
                     "waitingQuestions": [],
@@ -40739,6 +41051,7 @@
                         "plan": null,
                         "threads": [],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": {
                           "action": "decide"
                         },
@@ -40780,6 +41093,7 @@
                         },
                         "threads": [],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40824,6 +41138,7 @@
                           }
                         ],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40869,6 +41184,7 @@
                             "at": 1796382000000
                           }
                         ],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40917,6 +41233,7 @@
                             "at": 1796310000000
                           }
                         ],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40956,6 +41273,7 @@
                             "at": 1796202000000
                           }
                         ],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],
@@ -40992,6 +41310,7 @@
                         "plan": null,
                         "threads": [],
                         "commits": [],
+                        "writtenAt": null,
                         "attention": null,
                         "questions": [],
                         "waitingQuestions": [],

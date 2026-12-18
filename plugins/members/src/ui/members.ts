@@ -2,7 +2,23 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Membership, membersAdd, membersInvite, membersRemove, membersUpdate, Org, orgsCreate, orgsGet, orgsList, Role } from '../contracts.ts'
+import {
+  Membership,
+  membersAdd,
+  membersInvite,
+  membersRemove,
+  membersUpdate,
+  Org,
+  orgsCreate,
+  orgsGet,
+  orgsList,
+  orgsRulesList,
+  orgsRulesRemove,
+  orgsRulesSet,
+  ProjectRule,
+  Role,
+  RuleRole,
+} from '../contracts.ts'
 import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -28,7 +44,17 @@ export const MembersMessage = UiSchema.TaggedEnum({
     org: Schema.String,
     members: Schema.Array(Membership),
     roles: Schema.Array(Role),
+    /** The selected organization's projects: what a project rule is offered for. */
+    projects: Schema.optionalKey(Schema.Array(Schema.String)),
   },
+  /** Project rules (D70): every rule the caller may see, read on its own so the roster never waits on it. */
+  RulesLoaded: { rules: Schema.Array(ProjectRule) },
+  TypedRuleProject: { value: Schema.String },
+  TypedRuleOrg: { value: Schema.String },
+  TypedRuleRole: { value: Schema.String },
+  ClickedAddRule: {},
+  ClickedRemoveRule: { org: Schema.String, project: Schema.String },
+  RulesChanged: {},
   SelectedOrg: { org: Schema.String },
   TypedParticipant: { value: Schema.String },
   TypedNewOrg: { value: Schema.String },
@@ -53,7 +79,15 @@ const loaded = (input: {
   readonly org: string
   readonly members: ReadonlyArray<Membership>
   readonly roles: ReadonlyArray<Role>
-}) => MembersMessage.Loaded({ ...input, orgs: [...input.orgs], members: [...input.members], roles: [...input.roles] })
+  readonly projects?: ReadonlyArray<string>
+}) =>
+  MembersMessage.Loaded({
+    ...input,
+    orgs: [...input.orgs],
+    members: [...input.members],
+    roles: [...input.roles],
+    ...(input.projects === undefined ? {} : { projects: [...input.projects] }),
+  })
 
 /** `orgs.list`, then `orgs.get` for the selected organization (the first one when none is named). */
 export class LoadMembers extends Command.Service<LoadMembers>()('members-island/LoadMembers', {
@@ -70,9 +104,18 @@ export class LoadMembers extends Command.Service<LoadMembers>()('members-island/
           Effect.flatMap(listed => {
             const selected = org !== '' ? org : (listed.orgs[0]?.id ?? '')
             if (selected === '') return Effect.succeed(loaded({ enforced: listed.enforced, orgs: listed.orgs, org: '', members: [], roles: [] }))
-            return client
-              .invoke(orgsGet, { org: selected })
-              .pipe(Effect.map(detail => loaded({ enforced: listed.enforced, orgs: listed.orgs, org: selected, members: detail.members, roles: detail.roles })))
+            return client.invoke(orgsGet, { org: selected }).pipe(
+              Effect.map(detail =>
+                loaded({
+                  enforced: listed.enforced,
+                  orgs: listed.orgs,
+                  org: selected,
+                  members: detail.members,
+                  roles: detail.roles,
+                  projects: detail.projects,
+                }),
+              ),
+            )
           }),
           Effect.match({ onSuccess: message => message, onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }),
         )
@@ -168,6 +211,64 @@ class InviteMember extends Command.Service<InviteMember>()('members-island/Invit
   )
 }
 
+/** `orgs.rules.list`: the project rules the caller may see. A refused read leaves the list empty; the roster says why. */
+export class LoadRules extends Command.Service<LoadRules>()('members-island/LoadRules', { args: {}, success: MembersMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(orgsRulesList, {}).pipe(
+          Effect.match({
+            onSuccess: listed => MembersMessage.RulesLoaded({ rules: [...listed.rules] }),
+            onFailure: () => MembersMessage.RulesLoaded({ rules: [] }),
+          }),
+        )
+    }),
+  )
+}
+
+/** `orgs.rules.set`: the Add button is the confirmation, beside the note that it applies to new threads only. */
+export class AddRule extends Command.Service<AddRule>()('members-island/AddRule', {
+  args: { org: Schema.String, project: Schema.String, role: RuleRole },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ org, project, role }: { readonly org: string; readonly project: string; readonly role: RuleRole }) =>
+        client
+          .invoke(orgsRulesSet, { org, project, role, confirm: true })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.RulesChanged(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+/** `orgs.rules.remove`: new threads stop being shared; threads it already shared keep their grants. */
+export class RemoveRule extends Command.Service<RemoveRule>()('members-island/RemoveRule', {
+  args: { org: Schema.String, project: Schema.String },
+  success: MembersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ org, project }: { readonly org: string; readonly project: string }) =>
+        client
+          .invoke(orgsRulesRemove, { org, project })
+          .pipe(Effect.match({ onSuccess: () => MembersMessage.RulesChanged(), onFailure: error => MembersMessage.Failed({ message: describeError(error) }) }))
+    }),
+  )
+}
+
+const ruleRoles: ReadonlyArray<{ readonly value: RuleRole; readonly label: string }> = [
+  { value: 'viewer', label: 'Can view' },
+  { value: 'commenter', label: 'Can comment' },
+]
+
+const ruleRoleOf = (value: string): RuleRole => (value === 'commenter' ? 'commenter' : 'viewer')
+
 const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
   field: css.class({
@@ -194,6 +295,7 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   form: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
   code: css.class({
     fontFamily: 'mono',
     fontSize: 'sm',
@@ -221,6 +323,11 @@ const MembersModel = Schema.Struct({
   busy: Schema.Boolean,
   /** Whether a roster read has ever answered: until it has, an empty `orgs` says nothing about membership. */
   loaded: Schema.Boolean,
+  projects: Schema.Array(Schema.String),
+  rules: Schema.Array(ProjectRule),
+  ruleProject: Schema.String,
+  ruleOrg: Schema.String,
+  ruleRole: Schema.String,
 })
 
 type MembersModel = typeof MembersModel.Type
@@ -292,6 +399,89 @@ const memberRow = MembersDef.fragment((h, model: MembersModel, member: Membershi
     ),
 )
 
+/** The team a new rule shares with: the model's pick while it still exists, else the first organization. */
+const chosenRuleOrg = (model: MembersModel) => (model.orgs.some(org => org.id === model.ruleOrg) ? model.ruleOrg : (model.orgs[0]?.id ?? ''))
+
+const orgName = (model: MembersModel, id: string) => model.orgs.find(org => org.id === id)?.name ?? id
+
+/**
+ * Project rules (multiplayer D70, D71): "share every new thread of this project with that team", as viewer or commenter.
+ * Only an owner or admin of the project's organization may add or remove one; the server says so when someone else tries.
+ */
+const rulesView = MembersDef.fragment((h, model: MembersModel) =>
+  h.div
+    .attr('data-members-rules', String(model.rules.length))
+    .class(styles.section)
+    .children(
+      h.h3.class(styles.heading).children('Project rules'),
+      h.p.class(settingsNote).children('Share every new thread of a project with a team. Applies to new threads only.'),
+      model.rules.length === 0
+        ? h.p.attr('data-members-rules-empty', '').class(settingsNote).children('No rules: new threads stay with their organization.')
+        : h.table.class(styles.table).children(
+            h.thead.children(
+              h.tr.children(
+                h.th.class(styles.th).children('Project'),
+                h.th.class(styles.th).children('Shared with'),
+                h.th.class(styles.th).children('As'),
+                h.th.children(),
+              ),
+            ),
+            h.tbody.children(
+              ...model.rules.map(rule =>
+                h.tr
+                  .key(`${rule.org}:${rule.project}`)
+                  .attr('data-members-rule', `${rule.org}:${rule.project}`)
+                  .children(
+                    h.td.class(styles.td).children(rule.project),
+                    h.td.class(styles.td).children(orgName(model, rule.org)),
+                    h.td.class(styles.td).children(rule.role === 'commenter' ? 'Can comment' : 'Can view'),
+                    h.td.class(styles.td).children(
+                      Button(h, {
+                        props: { type: 'button', disabled: model.busy },
+                        onPress: MembersMessage.ClickedRemoveRule({ org: rule.org, project: rule.project }),
+                      })
+                        .attr('data-members-action', 'remove-rule')
+                        .attr('aria-label', `Stop sharing new threads of ${rule.project} with ${orgName(model, rule.org)}`)
+                        .class(buttonClasses.danger)
+                        .children('Remove'),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+      h.div.class(styles.form).children(
+        h.input
+          .attr('type', 'text')
+          .attr('aria-label', 'Project')
+          .attr('placeholder', 'Project')
+          .attr('list', 'members-rule-projects')
+          .value(model.ruleProject)
+          .on('input', ({ value }) => MembersMessage.TypedRuleProject({ value }))
+          .class(styles.field),
+        h.datalist.attr('id', 'members-rule-projects').children(...model.projects.map(project => h.option.key(project).attr('value', project))),
+        SelectField(h, {
+          key: 'rule-org',
+          props: {
+            id: 'members-rule-org',
+            label: 'Team',
+            value: chosenRuleOrg(model),
+            options: model.orgs.map(org => ({ value: org.id, label: org.name === '' ? org.id : org.name })),
+          },
+          onEmit: ({ value }) => MembersMessage.TypedRuleOrg({ value }),
+        }),
+        SelectField(h, {
+          key: 'rule-role',
+          props: { id: 'members-rule-role', label: 'Rule role', value: ruleRoleOf(model.ruleRole), options: [...ruleRoles] },
+          onEmit: ({ value }) => MembersMessage.TypedRuleRole({ value }),
+        }),
+        Button(h, { props: { type: 'button', disabled: model.busy || model.ruleProject.trim() === '' }, onPress: MembersMessage.ClickedAddRule() })
+          .attr('data-members-action', 'add-rule')
+          .class(buttonClasses.secondarySm)
+          .children('Add rule'),
+      ),
+    ),
+)
+
 /** An organization exists: pick one, add a participant, invite, and manage the roster. */
 const orgView = MembersDef.fragment((h, model: MembersModel) =>
   h.div
@@ -349,6 +539,7 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
           .children('Create invitation'),
       ),
       model.code === '' ? [] : h.p.attr('data-members-code', model.code).class(styles.code).children(`Shown once: ${model.code}`),
+      rulesView(h, model),
     ),
 )
 
@@ -369,21 +560,38 @@ export const MembersNoDeps = MembersDef.make({
       error: '',
       busy: true,
       loaded: false,
+      projects: [],
+      rules: [],
+      ruleProject: '',
+      ruleOrg: '',
+      ruleRole: 'viewer',
     }).run(LoadMembers.make({ org: '' })),
   update: {
-    Loaded: ($, { enforced, orgs, org, members, roles }) =>
+    Loaded: ($, { enforced, orgs, org, members, roles, projects }) =>
       $.evolve({
         enforced,
         orgs,
         org,
         members,
         roles,
+        projects: projects ?? [],
         role: chosenRole(roles, $.model.role),
         inviteRole: chosenRole(roles, $.model.inviteRole),
         busy: false,
         error: '',
         loaded: true,
-      }),
+      }).run(...(orgs.length === 0 ? [] : [LoadRules.make()])),
+    RulesLoaded: ($, { rules }) => $.evolve({ rules }),
+    TypedRuleProject: ($, { value }) => $.evolve({ ruleProject: value }),
+    TypedRuleOrg: ($, { value }) => $.evolve({ ruleOrg: value }),
+    TypedRuleRole: ($, { value }) => $.evolve({ ruleRole: value }),
+    ClickedAddRule: $ =>
+      $.evolve({ busy: true, notice: '', error: '' }).run(
+        AddRule.make({ org: chosenRuleOrg($.model), project: $.model.ruleProject.trim(), role: ruleRoleOf($.model.ruleRole) }),
+      ),
+    ClickedRemoveRule: ($, { org, project }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemoveRule.make({ org, project })),
+    RulesChanged: $ =>
+      $.evolve({ busy: false, ruleProject: '', notice: 'Project rules saved: they apply to new threads only.', error: '' }).run(LoadRules.make()),
     SelectedOrg: ($, { org }) => $.evolve({ org, members: [], busy: true, code: '', error: '' }).run(LoadMembers.make({ org })),
     TypedParticipant: ($, { value }) => $.evolve({ participant: value }),
     TypedNewOrg: ($, { value }) => $.evolve({ newOrg: value }),
@@ -418,9 +626,19 @@ export const MembersNoDeps = MembersDef.make({
       ),
 })
 
-/** The section with the six kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
+/** The section with the nine kernel calls it makes: the island's component (`effect-ui/island-loaders.ts`). */
 export const Members = MembersNoDeps.pipe(
-  Component.provide([LoadMembers.layer, CreateOrg.layer, AddMember.layer, SetMemberRole.layer, RemoveMember.layer, InviteMember.layer]),
+  Component.provide([
+    LoadMembers.layer,
+    CreateOrg.layer,
+    AddMember.layer,
+    SetMemberRole.layer,
+    RemoveMember.layer,
+    InviteMember.layer,
+    LoadRules.layer,
+    AddRule.layer,
+    RemoveRule.layer,
+  ]),
 )
 
 /** What the section tells the shell: the one upward event an island has. */

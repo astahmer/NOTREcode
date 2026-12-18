@@ -129,8 +129,46 @@ export const ThreadGrant = Schema.Struct({
   at: Millis,
   /** When the grant stops standing (ms epoch). Absent or `null`: it stands until it is removed. */
   until: Schema.optionalKey(Schema.NullOr(Millis)),
+  /** `project-rule`: added once, when the thread was created in a project with a rule (`orgs.rules.set`); absent: given by a person. */
+  via: Schema.optionalKey(Schema.Literal('project-rule')),
 })
 export type ThreadGrant = typeof ThreadGrant.Type
+
+/** The most a project rule shares: reading, or reading and commenting. Never queue, steer, approve or manage. */
+export const RuleRole = Schema.Literals(['viewer', 'commenter'])
+export type RuleRole = typeof RuleRole.Type
+
+/** The rights each rule role grants on a new thread. */
+export const ruleRights = { viewer: ['read'], commenter: ['read', 'comment'] } as const satisfies Record<RuleRole, ReadonlyArray<Right>>
+
+/**
+ * A project rule (multiplayer D70): every thread created in `project` from now on is shared once with the members of
+ * `org` at `role`. Never retroactive: threads that exist when the rule is set keep their access.
+ */
+export const ProjectRule = Schema.Struct({
+  org: OrgId,
+  project: Schema.String,
+  role: RuleRole,
+  setBy: Schema.String,
+  setAt: Millis,
+})
+export type ProjectRule = typeof ProjectRule.Type
+
+/** Where one entry of a thread's access comes from (D72). */
+export const AccessSource = Schema.Literals(['owner', 'grant', 'invitation', 'organization', 'project-rule'])
+export type AccessSource = typeof AccessSource.Type
+
+export const AccessEntry = Schema.Struct({
+  /** A participant id, an invitation's `guest:<id>:*` pattern, or `org:<id>` for every member of an organization. */
+  subject: Schema.String,
+  rights: Schema.Array(Right),
+  source: AccessSource,
+  /** The organization an `organization` or `project-rule` entry reaches. */
+  org: Schema.optionalKey(OrgId),
+  /** That organization's name. */
+  name: Schema.optionalKey(Schema.String),
+})
+export type AccessEntry = typeof AccessEntry.Type
 
 /**
  * Who must approve an agent's workspace change in a turn someone other than the thread's sharer started (multiplayer
@@ -155,6 +193,10 @@ export const ThreadAccess = Schema.Struct({
   rights: Schema.Array(Right),
   /** False while no organization exists: everyone may do everything, as before membership existed. */
   enforced: Schema.Boolean,
+  /** Who has access and where it comes from: the owner, a direct grant, an invitation, the organization, a project rule. */
+  entries: Schema.optionalKey(Schema.Array(AccessEntry)),
+  /** Someone chose Keep private: the project rules of its project are not applied to it again. */
+  keptPrivate: Schema.optionalKey(Schema.Boolean),
 })
 export type ThreadAccess = typeof ThreadAccess.Type
 
@@ -184,7 +226,10 @@ export const orgsList = defineOperation({
   exposure: ['default'],
   description: 'Organizations the caller belongs to (all of them for an installation owner), with whether membership is enforced.',
   input: Schema.Struct({}),
-  output: Schema.Struct({ enforced: Schema.Boolean, orgs: Schema.Array(Org) }),
+  output: Schema.Struct({
+    enforced: Schema.Boolean,
+    orgs: Schema.Array(Schema.Struct({ ...Org.fields, members: Schema.optionalKey(Schema.Int.annotate({ description: 'How many members it has.' })) })),
+  }),
   error: MembersFailure,
 })
 
@@ -532,6 +577,59 @@ export const membersHire = defineOperation({
 
 const thread = Schema.NonEmptyString.annotate({ description: 'The thread id.' })
 
+const ruleProject = Schema.NonEmptyString.annotate({
+  description: 'The project (the `project` of its threads); it belongs to the organization whose admins set its rules.',
+})
+
+export const orgsRulesList = defineOperation({
+  id: 'orgs.rules.list',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'Project rules: which organization each project shares its new threads with, and at which role. The rules of projects of organizations the caller belongs to, and the rules that share with them (all of them for an installation owner).',
+  input: Schema.Struct({ project: Schema.optionalKey(ruleProject) }),
+  output: Schema.Struct({ rules: Schema.Array(ProjectRule) }),
+  error: MembersFailure,
+})
+
+export const orgsRulesSet = defineOperation({
+  id: 'orgs.rules.set',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Shares every new thread of a project with an organization: viewer (read) or commenter (read and comment), never more. Applies to new threads only, never to existing ones; each new thread can still be kept private. An owner or admin of the organization the project belongs to, never an agent. Runs only when the user asked; needs `confirm: true`.',
+  input: Schema.Struct({
+    org: OrgId.annotate({ description: 'The organization whose members get access (see orgs.list).' }),
+    project: ruleProject,
+    role: RuleRole.annotate({ description: '`viewer` reads; `commenter` reads and comments. Never more.' }),
+    confirm: Schema.Literal(true),
+  }),
+  output: ProjectRule,
+  error: MembersFailure,
+})
+
+export const orgsRulesRemove = defineOperation({
+  id: 'orgs.rules.remove',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Stops sharing new threads of a project with an organization. Threads already shared keep their access; unshare them one by one. Same callers as orgs.rules.set. Runs only when the user asked.',
+  input: Schema.Struct({ org: OrgId.annotate({ description: 'The organization the rule shares with.' }), project: ruleProject }),
+  output: Schema.Struct({ org: OrgId, project: Schema.String, removed: Schema.Boolean }),
+  error: MembersFailure,
+})
+
+export const threadsKeepPrivate = defineOperation({
+  id: 'threads.keepPrivate',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Keeps a thread private: removes the grants its project's rules added and makes it private, and remembers the choice so the rules are never applied to it again. The thread's creator, holders of `manage`, owners and admins, never an agent. Runs only when the user asked.",
+  input: Schema.Struct({ thread }),
+  output: ThreadAccess,
+  error: MembersFailure,
+})
+
 export const threadsAccess = defineOperation({
   id: 'threads.access',
   kind: 'query',
@@ -689,4 +787,8 @@ export const operations = [
   threadsRequest,
   threadsRequests,
   threadsDecide,
+  orgsRulesList,
+  orgsRulesSet,
+  orgsRulesRemove,
+  threadsKeepPrivate,
 ] as const
