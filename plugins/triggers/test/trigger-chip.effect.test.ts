@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
+import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
@@ -26,15 +27,21 @@ describe('a trigger id in a message', () => {
     for (const value of ['trg_ae18f58', 'trg_ae18f58e0', 'run_ae18f58e', 'ae18f58e', 'trg_AE18F58E']) assert.isFalse(draws(value), value)
   })
 
-  it.effect("draws the trigger's name and opens it in the Triggers panel", () =>
+  it.effect('keeps the id, names the trigger in its hover card and opens it in the Triggers panel', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggerChipNoDeps, {})
       s.resolve(ReadParams, Message.Params({ triggerId: 'trg_ae18f58e', code: false }))
       s.expectExact(Resolve.make({ triggerId: 'trg_ae18f58e' }))
       s.expect(Locator.tag('span')).toHaveText('trg_ae18f58e')
-      s.resolve(Resolve, Message.Resolved({ found: { name: 'nightly-review', enabled: true } }))
-      s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveText('⏱nightly-review')
-      s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveAttribute('data-trigger-state', 'on')
+      const nightly = { name: 'nightly-review', enabled: true, summary: 'cron 0 3 * * *', fires: 4, lastFiredAt: Date.UTC(2026, 11, 18, 3, 0) }
+      s.resolve(Resolve, Message.Resolved({ found: nightly }))
+      s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveText('⏱trg_ae18f58e')
+      s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveAttribute('data-ref-state', 'on')
+      s.childEmit(PreviewCard, 'trigger-card', PreviewCardEvents.RequestedOpen({ triggerId: null, reason: 'trigger-hover' }))
+      s.expectExact(Resolve.make({ triggerId: 'trg_ae18f58e' }))
+      s.resolve(Resolve, Message.Resolved({ found: nightly }))
+      s.expect(Locator.attr('data-trigger-chip-card', 'trg_ae18f58e')).toHaveText(/^nightly-reviewStateon/u)
+      s.expect(Locator.attr('data-ref-fact', 'Last')).toHaveText('Last2026-12-18 03:00')
       s.click(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).emitted(IslandEvents.OpenPanel({ kind: 'triggers', params: { triggerId: 'trg_ae18f58e' } }))
     }),
   )
