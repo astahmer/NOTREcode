@@ -7,6 +7,7 @@ import type { RowWatcher } from '../src/contracts.ts'
 import { typingBeat, typingLine } from '../src/ui-metadata.ts'
 import { firstBeat, nextBeat } from '../src/ui/typing-beat.ts'
 import { Configure, ResolveColors, TypingLineMessage, TypingLineNoDeps } from '../src/ui/typing-line.ts'
+import { typingSentence } from '../src/ui/typing-words.ts'
 
 /**
  * Who is typing, above the thread composer (plan §8.1): "Lee is typing…", "Lee and Bea are typing…", "3 people are
@@ -68,6 +69,17 @@ describe('the composer typing line', () => {
       s.expect(line).toBeAbsent()
     }),
   )
+})
+
+describe('the typing words', () => {
+  it('keeps a whole name when the first word would not tell the typists apart', () => {
+    // Guests are numbered, not named: "Guest 2" is not "Guest".
+    assert.strictEqual(typingSentence([typist('g2', 'Guest 2')], 1), 'Guest 2 is typing…')
+    assert.strictEqual(typingSentence([typist('g2', 'Guest 2'), typist('g3', 'Guest 3')], 2), 'Guest 2 and Guest 3 are typing…')
+    // Two people who share a first name are told apart by their whole names.
+    assert.strictEqual(typingSentence([lee, typist('lee-2', 'Lee Marvin')], 2), 'Lee Park and Lee Marvin are typing…')
+    assert.strictEqual(typingSentence([lee, bea], 2), 'Lee and Bea are typing…')
+  })
 })
 
 describe('the composer typing beat', () => {
