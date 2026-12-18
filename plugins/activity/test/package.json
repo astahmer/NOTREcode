@@ -13,7 +13,6 @@
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
-    "@notrecode/web-testing": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

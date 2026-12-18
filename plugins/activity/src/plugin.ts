@@ -2,8 +2,6 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CallerOwner } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { activityPanel } from './ui-metadata.ts'
 import { Clock, Effect, Option } from 'effect'
 import {
   type ActivityEntry,
@@ -165,7 +163,8 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
         }).pipe(Effect.withSpan('activity list', { attributes: { kinds: (input.kinds ?? configured).length } }))
 
       return [
-        contributeUi({ plugin: 'activity', entries: [activityPanel] }),
+        // No view of its own: the timeline is the Inbox's Activity section (`@notrecode/inbox`), so the reading is all
+        // this plugin contributes to the page (owner, 2026-12-18).
         contribute(activityList).impl({ name: 'fan-out', strength: 'default', run: list }),
       ]
     }),

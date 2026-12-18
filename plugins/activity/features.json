@@ -41,31 +41,6 @@
         },
         { "kind": "cli", "recording": "plugins/activity/artifacts/activity.txt" }
       ]
-    },
-    {
-      "id": "panel",
-      "title": "Activity panel",
-      "summary": "One timeline in the web UI: a row per entry, a tap that opens its detail and the command that digs in, and a filter bar for the window, the minimum level and the kinds that wraps on a phone. Each panel keeps its own filters.",
-      "surfaces": ["web"],
-      "operations": ["activity.list"],
-      "settings": ["activity.kinds", "activity.limit"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/activity/test/activity-ui.effect.test.ts",
-          "test": "scene: one row per entry, and a tap opens its detail and the command that digs in"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/activity/test/activity-ui.effect.test.ts",
-          "test": "two panels keep their own filters: changing one leaves the other’s alone"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "plugins/activity/artifacts/activity-01-panel-desktop.png",
-          "phone": "plugins/activity/artifacts/activity-01-panel-phone.png"
-        }
-      ]
     }
   ]
 }

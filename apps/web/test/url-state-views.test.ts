@@ -12,7 +12,6 @@ import { LoadPluginDetail, LoadPlugins, managerUrl, PluginManagerMessage, Plugin
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/observability/ui/traces'
 import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
-import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '@notrecode/activity/ui/activity'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -244,54 +243,6 @@ describe('a view writes the choice it owns to the URL', () => {
       reloaded.resolve(teamUrl.reading, Effect.runSync(teamUrl.read)).resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
       assert.strictEqual(reloaded.model.selected, other)
       globalThis.history.replaceState(null, '', '/')
-    }),
-  )
-
-  it.effect('the activity chips and the open entry, and Back restoring the ones before', () =>
-    Effect.gen(function* () {
-      const panel = yield* Story.make(ActivityNoDeps, {})
-      /** The save the view issued, run as the page's runtime runs it, then settled. */
-      const written = (values: Partial<typeof activityUrl.defaults>) => {
-        panel.expectHas(activityUrl.save(values))
-        Effect.runSync(activityUrl.write(values))
-        panel.resolve(activityUrl.writing, undefined)
-      }
-      panel.resolve(activityUrl.reading, activityUrl.defaults).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      panel.send(ActivityMessage.ClickedSince({ since: '2h' }))
-      written({ since: '2h' })
-      panel.expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      assert.include(search(), 'p.activity.since=2h')
-      panel.send(ActivityMessage.ClickedLevel({ level: 'error' }))
-      written({ level: 'error' })
-      panel.expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      panel.send(ActivityMessage.ToggledKind({ kind: 'run' }))
-      written({ kinds: ['run'] })
-      panel.expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      assert.include(search(), 'p.activity.kinds=run')
-      panel.send(ActivityMessage.ClickedEntry({ id: 'run:r1' }))
-      written({ entry: 'run:r1' })
-      assert.include(search(), 'p.activity.entry=run%3Ar1')
-
-      // Back: the address bar names the window and level before the kind chip, and the panel is those again.
-      globalThis.history.replaceState(null, '', '/?p.activity.since=2h&p.activity.level=error')
-      panel
-        .send(ActivityMessage.FilteredByUrl({ since: '2h', level: 'error', kinds: [], entry: '' }))
-        .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      assert.deepStrictEqual(panel.model.kindsFilter, [])
-      assert.strictEqual(panel.model.expanded, '')
-
-      // A reload boots on the URL it names: the window, the level, the kind set and the open entry.
-      globalThis.history.replaceState(null, '', '/?p.activity.since=7d&p.activity.level=warn&p.activity.kinds=run%2Chealth&p.activity.entry=run%3Ar1')
-      const reloaded = yield* Story.make(ActivityNoDeps, {})
-      reloaded.resolve(activityUrl.reading, Effect.runSync(activityUrl.read)).resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
-      assert.strictEqual(reloaded.model.since, '7d')
-      assert.strictEqual(reloaded.model.level, 'warn')
-      assert.deepStrictEqual(reloaded.model.kindsFilter, ['run', 'health'])
-      assert.strictEqual(reloaded.model.expanded, 'run:r1')
     }),
   )
 
