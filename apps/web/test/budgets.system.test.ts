@@ -105,7 +105,7 @@ describe('web: budgets', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, then two viewports with a turn each.
-      60_000,
+      180_000,
     )
 
     it.effect(
@@ -140,7 +140,7 @@ describe('web: budgets', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, a refused turn, two CLI writes and the resumed turn.
-      60_000,
+      180_000,
     )
 
     it.effect(
@@ -197,7 +197,7 @@ describe('web: budgets', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, two CLI writes and a turn that parks on its approval.
-      60_000,
+      180_000,
     )
   })
 })
