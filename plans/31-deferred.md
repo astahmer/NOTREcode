@@ -899,3 +899,11 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | WebMCP view relevance follows clicks, not only page actions and generations | DEFERRED | A panel opened by hand registers its tools at the next generation or page action; a shell `view` stream would make it immediate. | plans/26 (retired 2026-12-18) | 2026-11-25 |
 | Surface treatment for page actions                                          | DEFERRED | The 19 page actions (~2k tokens) are always registered; only a large plugin set of page actions would need it.                   | plans/26 (retired 2026-12-18) | 2026-11-25 |
 | Drive Chrome's built-in agent and the MCP-B extension in a test             | DEFERRED | The page channel test uses the same `getTools`/`executeTool` protocol; neither client is scriptable here yet.                    | plans/26 (retired 2026-12-18) | 2026-11-25 |
+
+## Web client sync engine (2026-12-18)
+
+| Item                                                                          | Status   | Why                                                                                                                                                                     |
+| ----------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TanStack DB as the client store                                               | DEFERRED | Second reactivity model beside Effect UI for three hot entities; revisit when a view joins entities client-side ([web-sync-engine](work/web-sync-engine.md))            |
+| Leader tab / SharedWorker owning the socket                                   | DEFERRED | Only if the cross-tab budget row stays red after S1–S5 ([web-sync-engine](work/web-sync-engine.md) S8)                                                                  |
+| One server-wide sync sequence (Linear `lastSyncId`) or a hybrid global column | DEFERRED | Per-scope counters behind an opaque cursor decided by council 2026-12-18; reopen when a view needs one order across scopes ([web-sync-engine](work/web-sync-engine.md)) |
