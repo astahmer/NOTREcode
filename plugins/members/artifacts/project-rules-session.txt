@@ -1,0 +1,60 @@
+$ notre orgs rules … / threads keep-private (one session: a confirmed rule, a new thread it shares, Keep private, removal)
+$ notre plugins enable members
+enabled members
+  <home>/config.json: plugins.builtin.members.enabled = true
+  generation 3 (no plugin changed)
+
+$ notre orgs create acme --name Acme
+organization acme created; you are its owner (the default organization)
+
+$ notre orgs projects add acme api
+project api is in acme
+
+$ notre orgs create backend --name Backend
+organization backend created; you are its owner
+
+$ notre members add backend bob --role member --name Bob
+bob is member in backend
+
+$ notre orgs rules set backend api --role commenter
+error: notre orgs rules set is destructive and needs a confirmation
+hint: Re-run with --yes once you are sure: `notre orgs rules set … --yes`.
+
+$ notre orgs rules set backend api --role commenter --yes
+new threads of api are shared with backend as commenter; existing threads are not touched
+
+$ notre orgs rules list
+PROJECT  SHARED WITH  AS         SET
+api      backend      commenter  local, <time>
+
+$ notre ops run threads.create --input '{"title":"Fix login","project":"api"}' --json
+{
+  "id": "<id>",
+  "title": "Fix login",
+  "project": "api",
+  "createdBy": {
+    "id": "local",
+    "kind": "human",
+    "installation": null
+  },
+  "createdAt": <ms>,
+  "updatedAt": <ms>,
+  "archivedAt": null,
+  "forkedFrom": null,
+  "importedFrom": null
+}
+
+$ notre threads access <id>
+<id>: shared in acme
+your rights: read, comment, queue, steer, approve, manage
+agent changes in other people’s turns ask: everyone
+  org:backend: read, comment (by local, via project rule)
+
+$ notre threads keep-private <id>
+<id> is private; project rules will not share it again
+your rights: read, comment, queue, steer, approve, manage
+agent changes in other people’s turns ask: everyone
+
+$ notre orgs rules remove backend api --yes
+removed: new threads of api are not shared with backend
+threads it already shared keep their grants
