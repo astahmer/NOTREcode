@@ -154,7 +154,13 @@ const listOf = (names: ReadonlyArray<string>) => {
 
 const styles = {
   wrap: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
-  mark: css.class({ cursor: 'pointer', _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '1px' } }),
+  // A 16 px face whose press area reaches 44 px on a phone or a touch screen (the avatar is `position: relative`).
+  mark: css.class({
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '1px' },
+    phone: { '&::after': { content: '""', position: 'absolute', inset: '-14px' } },
+    touch: { '&::after': { content: '""', position: 'absolute', inset: '-14px' } },
+  }),
   stale: css.class({ opacity: 0.5 }),
   extra: css.class({ marginLeft: 0.25, fontVariantNumeric: 'tabular-nums' }),
 }
