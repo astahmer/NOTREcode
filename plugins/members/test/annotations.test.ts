@@ -1,14 +1,22 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { annotationsPlugin } from '@notrecode/annotations'
-import { annotationsAdd, annotationsList, annotationsRemove, annotationsReveal, annotationsSend, annotationsUpdate } from '@notrecode/annotations/contracts'
+import {
+  annotationsAdd,
+  annotationsList,
+  annotationsRemove,
+  annotationsReveal,
+  annotationsSend,
+  annotationsUpdate,
+  annotationsWatch,
+} from '@notrecode/annotations/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsPlugin } from '@notrecode/threads'
 import { Effect } from 'effect'
 import { membersAdd, orgsCreate, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
 import { defaultOperationRights } from '../src/policy.ts'
-import { createThread, database, root } from './harness.ts'
+import { createThread, database, open, root } from './harness.ts'
 
 /**
  * Multiplayer M14 (D53): line comments are annotations, decided by role. Drafting, reading, editing and deleting one's
@@ -102,6 +110,22 @@ describe('line comments by role (multiplayer M14, D53)', () => {
         }
       }
     }).pipe(Effect.provide(database)),
+  )
+
+  // The timeline layer offers Annotate until its drafts watch is refused: the watch is what keeps a viewer from it.
+  it.effect('a commenter watches its drafts; a viewer’s drafts watch is refused', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* setUp
+      for (const person of commenters) {
+        const watch = yield* open(kernel.stream(annotationsWatch, { threadId: thread }), people[person])
+        assert.strictEqual((yield* watch.take)._tag, 'Drafts', `${person} watches its drafts`)
+      }
+      for (const person of viewers) {
+        const watch = yield* open(kernel.stream(annotationsWatch, { threadId: thread }), people[person])
+        const refused = yield* Effect.flip(watch.take)
+        assert.strictEqual(refused._tag, 'OperationDenied', `${person}: annotations.watch refused`)
+      }
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.effect('owner, member and a member invitation send drafts to the agent; a commenter and a viewer are refused and keep their drafts', () =>
