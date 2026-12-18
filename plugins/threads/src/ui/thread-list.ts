@@ -1530,7 +1530,9 @@ const styles = {
       '&[data-swiping][data-swipe-armed]::after': { backgroundColor: 'accent', color: 'accent-fg' },
     },
   }),
-  rowMain: css.class({ display: 'flex', alignItems: 'flex-start', minWidth: 0 }),
+  /** The row's own block holds the title's stretched press area (`select::after`): it ends here, so the subagent lines a
+   * plugin draws under it (`thread.row.children`) take their own clicks instead of opening this row. */
+  rowMain: css.class({ position: 'relative', display: 'flex', alignItems: 'flex-start', minWidth: 0 }),
   rowRegular: css.class({ paddingBlock: 0.25 }),
   /** The logo and the age, on the title's line: the quick actions take their place while the row is pointed at. */
   trail: css.class({
