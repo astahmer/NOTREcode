@@ -36,10 +36,14 @@ export const CommentAnchor = Schema.Struct({
   id: Schema.String,
   /**
    * The anchored words when the comment was made, on one line, cut to `maxExcerptLength`: the message's text, the call's
-   * tool and its main argument, or the line. Shown on top of the discussion and kept as it was after an edit.
+   * tool and its main argument, or the line. Shown on top of the discussion and kept as it was after an edit. A reader
+   * without `approve` on the thread reads a tool call's as the tool and `[redacted:arguments]` (D24).
    */
   excerpt: Schema.String,
-  /** A digest of the whole anchored content when the comment was made; `''` on a comment older than digests. */
+  /**
+   * A digest of the whole anchored content when the comment was made; `''` on a comment older than digests and on a
+   * tool call read by someone without `approve`.
+   */
   rev: Schema.String,
 })
 export type CommentAnchor = typeof CommentAnchor.Type

@@ -1,7 +1,7 @@
 import { ContentHash } from '@notrecode/kernel/hash'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { type Message, messagesList } from '@notrecode/threads/contracts'
+import { type Message, messagesList, redactedArguments } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type AnchorState,
@@ -28,6 +28,8 @@ const anchorPageSize = 500
 
 /** Files read at once to work out the state of a thread's line comments. */
 const fileReads = 4
+/** The read a line comment goes through: a caller whose grant lacks it never reads a line through a comment either. */
+const fileRead = 'fs.readText'
 /** The fields of a tool call's input that say what it did, first match first: its excerpt shows that one. */
 const callSubjects = ['path', 'file_path', 'command', 'pattern', 'url', 'query'] as const
 
@@ -135,15 +137,54 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
       ),
     )
 
-  /** One workspace file of the thread, read as the caller through `fs.readText`, so no file tool is imported here. */
+  /**
+   * One workspace file of the thread, read as the caller through `fs.readText`, so no file tool is imported here. A
+   * comment reads no further than its caller may read itself: `fs.readText` is in no `@guest` ceiling and the members
+   * guard does not decide it, so a caller whose grant lacks it (a guest, a device) gets no answer, nor does a call scoped
+   * to another thread, whose workspace `fs.readText` would read in place of this one's.
+   */
   const fileOf = (thread: string, path: string): Effect.Effect<FileRead, never, Kernel> =>
-    Effect.flatMap(Kernel, kernel =>
-      kernel.invokeEncoded('fs.readText', { path, thread }).pipe(
+    Effect.gen(function* () {
+      const grant = yield* CallerGrant
+      const scoped = (yield* CurrentInvocation).scope.thread
+      if ((grant !== undefined && !grant.has(fileRead)) || (scoped !== undefined && scoped !== thread)) return 'unknown'
+      const kernel = yield* Kernel
+
+      return yield* kernel.invokeEncoded(fileRead, { path, thread }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(FileText)),
         Effect.map((answer): FileRead => linesOf(answer.text)),
         Effect.catch(error => Effect.succeed<FileRead>(isFileGone(error) ? 'gone' : 'unknown')),
-      ),
-    )
+      )
+    })
+
+  /**
+   * Whether the caller reads the thread's tool calls whole (D24): without `approve` a call's arguments are markers on
+   * every read path, so a tool-call comment shows the tool and the marker, never the command or path its excerpt quotes.
+   * Without the members plugin nobody is redacted; an access that cannot be read redacts.
+   */
+  const readsCallsWhole = (thread: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const loaded = yield* kernel.operations
+      if (!loaded.some(operation => operation.id === 'threads.access')) return true
+
+      return yield* kernel.invokeEncoded('threads.access', { thread }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Access)),
+        Effect.map(access => access.rights.includes('approve')),
+        Effect.orElseSucceed(() => false),
+      )
+    })
+
+  /** The comments as this caller may read them: a tool-call anchor's excerpt and digest withheld from a non-approver. */
+  const shown = Effect.fn('comments shown')(function* (thread: string, comments: ReadonlyArray<Comment>) {
+    if (!comments.some(comment => comment.anchor.kind === 'toolCall') || (yield* readsCallsWhole(thread))) return comments
+
+    return comments.map(comment => {
+      if (comment.anchor.kind !== 'toolCall') return comment
+      const tool = comment.anchor.excerpt.split(' ', 1)[0] ?? ''
+      return { ...comment, anchor: { ...comment.anchor, excerpt: `${tool} ${redactedArguments}`, rev: '' } }
+    })
+  })
 
   /** The comments with their anchors' state now: each file a line comment is on is read once. */
   const withStates = Effect.fn('comments anchor states')(function* (thread: string, stored: ReadonlyArray<StoredComment>) {
@@ -154,7 +195,10 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     const read = yield* Effect.forEach(new Set(lines), path => Effect.map(fileOf(thread, path), text => [path, text] as const), { concurrency: fileReads })
     const files = new Map(read)
 
-    return stored.map((comment): Comment => ({ ...comment, anchorState: stateOf(comment.anchor, files) }))
+    return yield* shown(
+      thread,
+      stored.map((comment): Comment => ({ ...comment, anchorState: stateOf(comment.anchor, files) })),
+    )
   })
 
   const snapshot = (thread: string, may: boolean, keep: (comment: StoredComment) => boolean = () => true) =>
@@ -280,7 +324,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
 
     // A new discussion was just read, so it is current; a reply reads its discussion's anchor now.
     const fresh: ReadonlyArray<Comment> = [{ ...comment, anchorState: 'current' }]
-    const [added] = root === null ? fresh : yield* withStates(request.thread, [comment])
+    const [added] = root === null ? yield* shown(request.thread, fresh) : yield* withStates(request.thread, [comment])
     const unknown: Comment = { ...comment, anchorState: 'unknown' }
 
     return added ?? unknown

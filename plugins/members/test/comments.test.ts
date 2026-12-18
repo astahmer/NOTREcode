@@ -1,10 +1,13 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { commentsPlugin } from '@notrecode/comments'
-import { commentsAdd, commentsList, commentsResolve } from '@notrecode/comments/contracts'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { commentsAdd, commentsList, commentsResolve, commentsWatch } from '@notrecode/comments/contracts'
+import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { threadsPlugin } from '@notrecode/threads'
-import { Effect } from 'effect'
+import { messagesSend, redactedArguments } from '@notrecode/threads/contracts'
+import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
+import { Effect, FileSystem, Path } from 'effect'
 import { threadsAccess, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'
 import { createThread, database, root, send } from './harness.ts'
@@ -50,6 +53,65 @@ describe('the comment right (multiplayer M7, D5)', () => {
       assert.strictEqual(resolved._tag, 'OperationDenied')
       const stranger = yield* Effect.flip(kernel.invoke(commentsList, { thread }).pipe(withInvocation(as('guest:inv_x:1'))))
       assert.strictEqual(stranger._tag, 'OperationDenied', 'a guest of another invitation reads nothing')
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/** What an invitation's browser may call: the `@guest` family, which holds no file read (`fs.readText` is `@ui`). */
+const guestGrant = Effect.provideService(CallerGrant, new Set([commentsAdd.id, commentsList.id, commentsWatch.id, commentsResolve.id, 'messages.list']))
+
+const planted = 'sk-PLANTED-0123456789abcdef'
+
+/** A thread on a project folder whose `notes.txt` holds a secret on its first line, with the file tools on that folder. */
+const withProject = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const folder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-comments-' })
+  yield* fs.writeFileString(path.join(folder, 'notes.txt'), `token=${planted}\n`)
+  const kernel = yield* makeKernelWithBus([threadsPlugin, commentsPlugin(), makeMembersPlugin({ owners: ['root'] }), toolsCoreFsPlugin({ root: folder })])
+  const thread = yield* createThread(kernel, root, 'Review')
+  yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_c:*', rights: ['read', 'comment'] }).pipe(withInvocation(root))
+  yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'guest:inv_v:*', rights: ['read'] }).pipe(withInvocation(root))
+
+  return { kernel, thread: thread.id }
+})
+
+describe('what a comment quotes (multiplayer M13, D24)', () => {
+  it.effect('a guest commenter cannot quote a workspace file it may not open; the owner can, and the guest reads its state as unknown', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* withProject
+
+      const refused = yield* Effect.flip(
+        kernel.invoke(commentsAdd, { thread, path: 'notes.txt', line: 1, text: 'what is this?' }).pipe(withInvocation(commenter), guestGrant),
+      )
+      assert.strictEqual(refused._tag, 'CommentAnchorUnknown', 'comments.add never reads a file for a caller who cannot call fs.readText')
+      assert.notInclude(JSON.stringify(refused), planted)
+
+      const owned = yield* kernel.invoke(commentsAdd, { thread, path: 'notes.txt', line: 1, text: 'rotate this' }).pipe(withInvocation(root))
+      assert.strictEqual(owned.anchorState, 'current', 'the owner reads the file and quotes the line')
+      const read = yield* kernel.invoke(commentsList, { thread }).pipe(withInvocation(commenter), guestGrant)
+      assert.strictEqual(read.comments[0]?.anchorState, 'unknown', 'a guest is never told whether a file it cannot read changed')
+    }).pipe(Effect.scoped, Effect.provide([database, NodeServices.layer])),
+  )
+
+  it.effect('a tool-call comment shows its arguments only to approvers: a viewer reads the tool and the marker', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* setUp
+      yield* kernel
+        .invoke(messagesSend, {
+          thread,
+          parts: [{ _tag: 'ToolCall', callId: 'c1', tool: 'shell.run', input: { command: `curl -H "Authorization: Bearer ${planted}"` } }],
+        })
+        .pipe(withInvocation(as('agent')))
+      const owned = yield* kernel.invoke(commentsAdd, { thread, toolCall: 'c1', text: 'leaks a token' }).pipe(withInvocation(root))
+      assert.include(owned.anchor.excerpt, planted, 'the owner, who approves, reads the call whole')
+
+      const viewed = yield* kernel.invoke(commentsList, { thread, toolCall: 'c1' }).pipe(withInvocation(viewer))
+      assert.strictEqual(viewed.comments[0]?.anchor.excerpt, `shell.run ${redactedArguments}`)
+      assert.strictEqual(viewed.comments[0]?.anchor.rev, '', 'nor a digest of them')
+      assert.notInclude(JSON.stringify(viewed), planted)
+      const replied = yield* kernel.invoke(commentsAdd, { thread, toolCall: 'c1', text: 'agreed', replyTo: owned.id }).pipe(withInvocation(commenter))
+      assert.notInclude(JSON.stringify(replied), planted, 'a commenter’s reply answers with the marker too')
     }).pipe(Effect.provide(database)),
   )
 })
