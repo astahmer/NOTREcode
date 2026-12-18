@@ -26,10 +26,37 @@ const Redeemed = Schema.Struct({
   sessionId: Schema.optionalKey(Schema.String),
   participant: LoginParticipant,
   expiresAt: Schema.Int,
+  /** A guest session: the one thread it reaches, which a page opened on `/join` goes to. */
+  thread: Schema.optionalKey(Schema.String),
+})
+
+/**
+ * A named person's link opened in this browser first (HTTP 202): no session yet, the page waits for the sharer to let it
+ * in and polls with the request id, which stays in this tab.
+ */
+const GuestWaitingAnswer = Schema.Struct({
+  _tag: Schema.Literal('GuestWaiting'),
+  requestId: Schema.String,
+  matchCode: Schema.String,
+  sharer: Schema.String,
+  expiresAt: Schema.Int,
+  thread: Schema.String,
 })
 
 /** Why a sign-in failed. The server's own words and recovery path, or the one an unreachable server earns. */
 class LoginFailed extends Schema.TaggedError<LoginFailed>()('LoginFailed', { message: Schema.String, hint: Schema.String }) {}
+
+/** The link bound this browser and it waits for the sharer: the request is kept in this tab, and the page shows it. */
+export class LoginWaiting extends Schema.TaggedError<LoginWaiting>()('LoginWaiting', {
+  matchCode: Schema.String,
+  sharer: Schema.String,
+}) {}
+
+/** A signed-in browser, and for a guest the one thread its session reaches. */
+export interface SignedIn {
+  readonly session: StoredSession
+  readonly thread: string | undefined
+}
 
 const save = LoginStore.save
 
@@ -60,6 +87,9 @@ const KeptRequest = Schema.Struct({
   expiresAt: Schema.Int,
   approveCommand: Schema.optionalKey(Schema.String),
   otherHome: Schema.optionalKey(Schema.Boolean),
+  /** A guest join: who shared the link and lets this browser in, and the thread it opens on. */
+  sharer: Schema.optionalKey(Schema.String),
+  thread: Schema.optionalKey(Schema.String),
 })
 type KeptRequest = typeof KeptRequest.Type
 
@@ -70,10 +100,17 @@ export const AccessStatus = Schema.Union([
     expiresAt: Schema.Int,
     approveCommand: Schema.String,
     otherHome: Schema.Boolean,
+    sharer: Schema.optionalKey(Schema.String),
   }),
-  Schema.TaggedStruct('Approved', { token: Schema.String, sessionId: Schema.optionalKey(Schema.String), participant: LoginParticipant, expiresAt: Schema.Int }),
-  Schema.TaggedStruct('Denied', {}),
-  Schema.TaggedStruct('Expired', {}),
+  Schema.TaggedStruct('Approved', {
+    token: Schema.String,
+    sessionId: Schema.optionalKey(Schema.String),
+    participant: LoginParticipant,
+    expiresAt: Schema.Int,
+    thread: Schema.optionalKey(Schema.String),
+  }),
+  Schema.TaggedStruct('Denied', { sharer: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct('Expired', { sharer: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Used', {}),
 ])
 export type AccessStatus = typeof AccessStatus.Type
@@ -180,8 +217,11 @@ const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
 
-/** The server's answer: the session token and who it acts as. */
-const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<StoredSession, LoginFailed> {
+/**
+ * The server's answer: the session token and who it acts as. A named guest link's first browser gets no session yet: the
+ * request is kept in this tab and the sign-in fails with `LoginWaiting`, so the sign-in screen shows the wait.
+ */
+const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<SignedIn, LoginFailed | LoginWaiting> {
   const response = yield* Effect.tryPromise({
     try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.trim() }) }),
     catch: error =>
@@ -194,6 +234,13 @@ const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<S
     try: () => response.text(),
     catch: error => new LoginFailed({ message: `the sign-in answer could not be read (HTTP ${response.status}): ${reasonOf(error)}`, hint: freshLinkHint }),
   })
+  if (response.status === 202) {
+    const waiting = Schema.decodeUnknownOption(Schema.fromJsonString(GuestWaitingAnswer))(body)
+    if (Option.isNone(waiting)) return yield* Effect.fail(new LoginFailed({ message: 'the server answered a wait this page cannot read', hint: freshLinkHint }))
+    const { requestId, matchCode, sharer, expiresAt, thread } = waiting.value
+    yield* Effect.sync(() => rememberRequest({ requestId, matchCode, host: globalThis.location.host, expiresAt, sharer, thread }))
+    return yield* Effect.fail(new LoginWaiting({ matchCode, sharer }))
+  }
   if (!response.ok) {
     const server = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))(body)
     return yield* Option.match(server, {
@@ -210,7 +257,7 @@ const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<S
       : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
   yield* Effect.sync(() => save(session))
 
-  return session
+  return { session, thread: decoded.value.thread }
 })
 
 /**
