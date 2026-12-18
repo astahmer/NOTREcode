@@ -308,7 +308,11 @@ const pureCalls = [
 // 40 570 → 40 890 on 2026-12-18 for one icon per view on a rail: a rail's second icon of a view (also under an alias)
 // closes on restore and an open on a rail focuses the one there. Measured on the M4: main 40 5xx (passing), +the rail
 // dedupe 40 790 B gz, +the rail's own scroller for its views 40 831 B; ~60 B over that for the lander's next host.
-export const layoutBudgets = { eagerGzipBytes: 40_890 } as const
+// 40 890 → 41 200 on 2026-12-18 for views and project bubbles (views-and-projects VP8, B8): a right click opens a menu at
+// the pointer (`menuPoint`, `data-menu-point`), the rail takes a head and a column beside it (`railHead`, `railBeside`) and
+// skips a panel the host offers elsewhere (`offRail`). Measured on this host (Linux): main@origin 40 680 B gz, with the
+// branch 41 099 B gz (+419 B); ~100 B over that for the lander's next host.
+export const layoutBudgets = { eagerGzipBytes: 41_200 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
