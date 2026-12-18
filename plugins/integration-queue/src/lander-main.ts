@@ -182,6 +182,23 @@ const derivedOwned = Effect.fn('lander derived owned')(function* (gates: string)
   return LanderDerived.owned({ rcs, newTests: yield* readLines(yield* gateFile({ gates, name: 'tests.new' })) })
 })
 
+const triageSkip = Effect.fn('lander triage skip')(function* (gates: string) {
+  const fs = yield* FileSystem.FileSystem
+  const steps = yield* Effect.forEach(['typecheck', 'lint'], step =>
+    Effect.gen(function* () {
+      const rc = yield* gateFile({ gates, name: `${step}.rc` }).pipe(
+        Effect.flatMap(file => fs.readFileString(file)),
+        Effect.map(text => text.trim()),
+        Effect.orElseSucceed(() => undefined),
+      )
+
+      return { step, rc, killed: yield* fs.exists(yield* gateFile({ gates, name: `${step}.killed` })) }
+    }),
+  )
+
+  return LanderTriage.skipStep(steps)
+})
+
 const readStepLog = Effect.fn('lander step log read')(function* (input: { readonly gates: string; readonly step: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -361,6 +378,17 @@ const program = Effect.gen(function* () {
 
     return yield* new LanderRefused({ gate: 'derived', hint: 'A red step derived_fix does not own refuses the line: fix it.' })
   }
+  if (command === 'triage-skip') {
+    const step = yield* triageSkip(first)
+    if (step === undefined) return
+
+    return yield* Console.log(step)
+  }
+  if (command === 'host-death') {
+    if (LanderTriage.hostDeath(yield* readLog(yield* gateFile({ gates: second, name: `${first}.log` })))) return
+
+    return yield* new LanderRefused({ gate: first, hint: 'The step failed on its own: the host did not kill it.' })
+  }
   if (command === 'red-line') return yield* Console.log(yield* redLine({ gate: first, gates: second }))
   if (command === 'budget-slow') return yield* printLines(yield* budgetSlow({ results: first, maxSeconds: Number(second), gates: third, files: rest }))
   if (command === 'budget-full') {
@@ -392,7 +420,7 @@ const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, ran-files, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-skip, host-death, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

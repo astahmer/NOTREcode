@@ -538,13 +538,8 @@ flake_shadow() { # flake_shadow <gate> <first report> [<retry report>] → one l
 }
 
 triage_skip_step() { # → the first red step no repair clears (typecheck, lint), or nothing
-  local n
   [ "${LAND_TRIAGE_SKIP:-1}" = off ] && return 0
-  for n in typecheck lint; do
-    [ -f "$G/$n.killed" ] && continue
-    [ "$(cat "$G/$n.rc" 2>/dev/null)" != 0 ] && { echo "$n"; return 0; }
-  done
-  return 0
+  lander triage-skip "$G"
 }
 
 triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
@@ -771,9 +766,7 @@ derived_fix() { # regenerate, format, write the map's registry columns, commit w
 # worker, the tool reports `PlatformError: Unknown … signal: 'SIGKILL'`, and the gate used to file that as `gate=typecheck`
 # and refuse a line nobody could fix (five of nine refusals between 02:30 and 08:10 tonight). host_death reads that shape,
 # host_state says what the host looked like, and the gate retries the step once before naming the host instead of the line.
-host_death() { # host_death <step> → 0 when that step's log shows its child was killed rather than its code failing
-  grep -qE "signal: 'SIGKILL'|signal: 'SIGTERM'|PlatformError: Unknown|out of memory|Cannot allocate memory|^Killed$" "$G/$1.log" 2>/dev/null
-}
+host_death() { lander host-death "$1" "$G"; } # host_death <step> → 0 when that step's log shows its child was killed rather than its code failing
 host_state() {
   local mem=""
   [ -r /proc/meminfo ] && mem=$(awk '/^MemAvailable/{printf "%d GiB available", $2/1048576}' /proc/meminfo)

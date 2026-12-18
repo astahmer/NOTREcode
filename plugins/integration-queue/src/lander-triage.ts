@@ -5,6 +5,7 @@
  */
 
 const firstNoteColumns = 120
+const killedByHost = /signal: 'SIGKILL'|signal: 'SIGTERM'|PlatformError: Unknown|out of memory|Cannot allocate memory|^Killed$/mu
 
 export const LanderTriage = {
   newReds: (input: { readonly failing: ReadonlyArray<string>; readonly mainReds: ReadonlyArray<string> }) => {
@@ -51,4 +52,7 @@ export const LanderTriage = {
       .split('\n')
       .flatMap(line => (line.startsWith('RERAN ') ? [line.slice('RERAN '.length)] : []))
       .at(-1) ?? '',
+  skipStep: (steps: ReadonlyArray<{ readonly step: string; readonly rc: string | undefined; readonly killed: boolean }>) =>
+    steps.find(step => !step.killed && step.rc !== '0')?.step,
+  hostDeath: (log: string) => killedByHost.test(log),
 }

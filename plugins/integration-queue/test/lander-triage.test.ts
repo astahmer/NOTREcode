@@ -64,7 +64,21 @@ describe('LanderTriage', () => {
     )
   })
 
-  it.effect('answers land-git.sh from the command line: triage-new, triage-rerun and triage-verdict', () =>
+  it('skips the rerun for the first red static step a repair cannot clear, and not for a step the host killed', () => {
+    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: '0', killed: false }, { step: 'lint', rc: '1', killed: false }]), 'lint')
+    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: '2', killed: false }, { step: 'lint', rc: '1', killed: false }]), 'typecheck')
+    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: '2', killed: true }, { step: 'lint', rc: '0', killed: false }]), undefined)
+    assert.strictEqual(LanderTriage.skipStep([{ step: 'typecheck', rc: undefined, killed: false }]), 'typecheck')
+  })
+
+  it('reads a step log as killed by the host only when it shows a signal or memory exhaustion', () => {
+    assert.isTrue(LanderTriage.hostDeath("PlatformError: Unknown (signal: 'SIGKILL')\n"))
+    assert.isTrue(LanderTriage.hostDeath('building\nKilled\n'))
+    assert.isTrue(LanderTriage.hostDeath('FATAL ERROR: Cannot allocate memory\n'))
+    assert.isFalse(LanderTriage.hostDeath('src/a.ts(1,1): error TS2322\nKilled by a test\n'))
+  })
+
+  it.effect('answers land-git.sh from the command line: triage-new, triage-rerun, triage-verdict, triage-skip and host-death', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -99,6 +113,16 @@ describe('LanderTriage', () => {
         stdout: `tests: 1 already red on main\ntests: FLAKY 1 passed alone on cachyos (${flake}), recorded in flakes.txt\n`,
         code: 0,
       })
+
+      yield* fs.writeFileString(file('typecheck.rc'), '0\n')
+      yield* fs.writeFileString(file('lint.rc'), '1\n')
+      assert.deepStrictEqual(yield* lander(['triage-skip', root]), { stdout: 'lint\n', code: 0 })
+      yield* fs.writeFileString(file('lint.killed'), '')
+      assert.deepStrictEqual(yield* lander(['triage-skip', root]), { stdout: '', code: 0 })
+
+      yield* fs.writeFileString(file('typecheck.log'), "PlatformError: Unknown (signal: 'SIGKILL')\n")
+      assert.deepStrictEqual(yield* lander(['host-death', 'typecheck', root]), { stdout: '', code: 0 })
+      assert.deepStrictEqual(yield* lander(['host-death', 'lint', root]), { stdout: '', code: 1 })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

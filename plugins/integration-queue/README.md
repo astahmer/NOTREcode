@@ -325,6 +325,10 @@ triage-flakes <gates dir> <gate> <flakes> <time> <line branches>
                        append one flakes.txt row per `<gate>.flaky` id
 triage-verdict <gates dir> <gate> <strict 0|1>
                        print the notes of a gate triage passes; exit 1 when it does not pass
+triage-skip <gates dir>
+                       the first red static step (typecheck, lint) the host did not kill, or nothing: no test red reruns
+host-death <step> <gates dir>
+                       exit 0 when that step's log shows the host killed its child (a signal, memory exhausted), else 1
 derived-owned <gates dir>
                        exit 0 when the only red steps are the generated output derived_fix repairs, else 1
 red-line <gate> <gates dir>
