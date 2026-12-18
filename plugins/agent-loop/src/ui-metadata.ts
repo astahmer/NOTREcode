@@ -113,6 +113,20 @@ export const questionTimelineCard = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
 } satisfies UiContribution
 
+/**
+ * The thread's waiting questions above the composer, answered there (t3code's pending-input banner, dshfiles' form over
+ * the composer): asks that let the agent work on and ones a subagent passed up. Closest to the composer under the queue.
+ */
+export const questionDockItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.dock',
+  id: 'questions.dock',
+  rank: 450,
+  title: 'Questions',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
+} satisfies UiContribution
+
 export const askUserQuestionView = {
   _tag: 'ToolView',
   plugin: 'agent-loop',

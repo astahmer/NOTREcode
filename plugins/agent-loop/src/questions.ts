@@ -12,7 +12,15 @@ import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, thre
 import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schema, Scope, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { QuestionNotices } from './notification.ts'
-import { askToolView, askUserQuestionTimelineCard, askUserQuestionView, questionsCard, questionsPanel, questionTimelineCard } from './ui-metadata.ts'
+import {
+  askToolView,
+  askUserQuestionTimelineCard,
+  askUserQuestionView,
+  questionsCard,
+  questionDockItem,
+  questionsPanel,
+  questionTimelineCard,
+} from './ui-metadata.ts'
 import { SqlClient } from 'effect/sql'
 import {
   type AskAnswer,
@@ -1698,7 +1706,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contributeUi({
       plugin: 'agent-loop',
       part: 'questions',
-      entries: [questionsPanel, questionsCard, askToolView, askUserQuestionView, questionTimelineCard, askUserQuestionTimelineCard],
+      entries: [questionsPanel, questionsCard, askToolView, askUserQuestionView, questionTimelineCard, askUserQuestionTimelineCard, questionDockItem],
     }),
     whenLoaded(exposures),
   ]
