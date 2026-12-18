@@ -207,7 +207,19 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
         contributeUi({ plugin: 'branch-map', entries: [branchMapPanel, branchMapCard] }),
         contribute(branchMapRead).impl({ name: 'jj', strength: 'default', run: read }),
         contribute(branchMapCounts).impl({ name: 'jj', strength: 'default', run: counts }),
-        whenLoaded(exposeTools({ name: 'branch-map', entries: [branchMapExposure] })),
+        whenLoaded(
+          exposeTools({
+            name: 'branch-map',
+            entries: [
+              branchMapExposure,
+              {
+                _tag: 'Internal',
+                operation: branchMapCounts.id,
+                reason: "the Branch map context card's feed; branchMap.read is the exposed read with every branch's state",
+              },
+            ],
+          }),
+        ),
       ]
     }),
   })
