@@ -151,6 +151,17 @@ describe('a named link waits for its sharer', () => {
     }),
   )
 
+  scenario('an approval the browser never collects expires with the join and starts no session', (kernel, sql) =>
+    Effect.gen(function* () {
+      const waiting = yield* waitingOf(kernel, codeOf((yield* namedLink(kernel)).link))
+      yield* decide(kernel, waiting.matchCode, 'approve')
+      yield* TestClock.adjust('10 minutes')
+      assert.deepStrictEqual(yield* poll(kernel, waiting.requestId), { _tag: 'Expired', sharer: 'Sam' })
+      const sessions = yield* sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM web_sessions`
+      assert.strictEqual(sessions[0]?.count, 0, 'no session from a stale approval')
+    }),
+  )
+
   scenario('revoking the invitation ends a waiting browser too', kernel =>
     Effect.gen(function* () {
       const waiting = yield* waitingOf(kernel, codeOf((yield* namedLink(kernel)).link))

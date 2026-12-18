@@ -90,8 +90,8 @@ const joinOf = (row: JoinRow): GuestJoin => ({
 const joinStatusOf = (row: JoinRow, at: number): 'pending' | 'approved' | 'denied' | 'expired' | 'used' => {
   if (row.status === 'claimed') return 'used'
   if (row.status === 'denied') return 'denied'
-  if (row.status === 'approved') return 'approved'
-  return row.expires_at <= at ? 'expired' : 'pending'
+  if (row.expires_at <= at) return 'expired'
+  return row.status === 'approved' ? 'approved' : 'pending'
 }
 
 export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
@@ -166,7 +166,7 @@ export const makeGuestJoinStore = (sql: SqlClient.SqlClient) => {
   const claim = (input: { readonly requestHash: string; readonly at: number }) =>
     Effect.gen(function* () {
       const rows = yield* sql`UPDATE web_guest_joins SET status = 'claimed', claimed_at = ${input.at}
-        WHERE request_hash = ${input.requestHash} AND status = 'approved'
+        WHERE request_hash = ${input.requestHash} AND status = 'approved' AND expires_at > ${input.at}
         RETURNING ${columns}`
       const decoded = yield* getJoins(rows)
       const row = decoded[0]
