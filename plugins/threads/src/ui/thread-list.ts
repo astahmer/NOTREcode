@@ -683,7 +683,7 @@ const scopeName = (scope: { readonly filter: string; readonly project: string; r
   const stateWords = { 'needs-you': 'Needs you', working: 'Working', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Settled', archived: 'Archived' }
   const states = ListScope.states(scope.filter).map(state => stateWords[state])
   const projects = ListScope.projects(scope.project).map(project => (project === noProject ? 'No project' : ThreadRow.projectLabel(project)))
-  const sort = { recent: '', oldest: 'Oldest first', title: 'By title' }[scope.sort]
+  const sort = { recent: '', oldest: 'Oldest first', title: 'By title', 'title-desc': 'By title, Z to A' }[scope.sort]
   const group = { state: '', project: 'By project', host: 'By machine', none: 'Ungrouped' }[scope.group]
   const parts = [states.length === 0 ? 'All threads' : states.join(', '), projects.join(', '), sort, group].filter(part => part !== '')
   return parts.join(' · ')
@@ -1826,10 +1826,55 @@ const styles = {
       borderBottomWidth: 0,
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
-      paddingBottom: 1.5,
+      $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
     },
   }),
   subPopup: css.class({ minWidth: '200px', maxHeight: 'min(420px, var(--available-height))', overflowY: 'auto' }),
+  /** More states holds four short words: a narrow card, not one as wide as the projects (visual council 2). */
+  // The attribute raises it over the card's own 220 px, which a plain class tie loses to.
+  statesPopup: css.class({ '&[id]': { minWidth: '150px' } }),
+  /** A picked option keeps a tint while the pointer is elsewhere, so a combined filter reads at a glance (visual council 2). */
+  menuPick: css.class({ '&[data-checked]:not([data-highlighted])': { backgroundColor: 'bg-active' } }),
+  /** Sort's row: the order to pick, then the arrow that reverses it. */
+  sortRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, '& > :first-child': { flex: 1, minWidth: 0 } }),
+  sortFlip: css.class({ flex: 'none', justifyContent: 'center', width: '32px', paddingInline: 0, color: 'fg-muted', phone: { width: '44px' } }),
+  sortArrow: css.class({ transition: 'transform 120ms ease', '[data-ascending="true"] > &': { transform: 'rotate(180deg)' } }),
+  sheetHead: css.class({
+    display: 'none',
+    phone: {
+      display: 'grid',
+      gridTemplateColumns: '1fr auto 1fr',
+      alignItems: 'center',
+      position: 'relative',
+      paddingTop: 2,
+      paddingBottom: 1,
+      paddingInline: 1.25,
+    },
+  }),
+  sheetGrab: css.class({
+    position: 'absolute',
+    top: '6px',
+    left: '50%',
+    width: '36px',
+    height: '4px',
+    transform: 'translateX(-50%)',
+    borderRadius: 'full',
+    backgroundColor: 'border-strong',
+  }),
+  sheetTitle: css.class({ gridColumn: '2', fontSize: 'md', fontWeight: 'semibold' }),
+  sheetDone: css.class({
+    gridColumn: '3',
+    justifySelf: 'end',
+    minHeight: '44px',
+    paddingInline: 1,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    cursor: 'pointer',
+  }),
   menuValue: css.class({ flex: 'none', maxWidth: '45%', color: 'fg-subtle', fontSize: 'sm' }),
   menuChevron: css.class({ flex: 'none', color: 'fg-subtle' }),
   menuReset: css.class({
@@ -1874,7 +1919,7 @@ const styles = {
     fontSize: 'xs',
   }),
   /** A menu action that is not a pick (Save this view): quieter than the options around it. */
-  menuMuted: css.class({ color: 'fg-muted' }),
+  menuMuted: css.class({ color: 'fg-muted', '&[data-disabled]': { opacity: 0.55, cursor: 'default' } }),
   menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
@@ -3357,7 +3402,16 @@ const makeThreadList = (compact: boolean) =>
       } satisfies Record<ThreadFilter, string>
       const shownStates = ListScope.states(model.filter)
       const pickedProjects = ListScope.projects(model.project)
-      const sortWords = { recent: 'Newest', oldest: 'Oldest', title: 'Title' } satisfies Record<ThreadSort, string>
+      const sortWords = { recent: 'Activity', oldest: 'Activity', title: 'Title', 'title-desc': 'Title' } satisfies Record<ThreadSort, string>
+      // The direction Display's arrow beside Sort flips (visual council 2: Linear's ordering has one), named for its tip.
+      const sortDirections = {
+        recent: { flipped: 'oldest', ascending: false, words: 'Newest first' },
+        oldest: { flipped: 'recent', ascending: true, words: 'Oldest first' },
+        title: { flipped: 'title-desc', ascending: true, words: 'A to Z' },
+        'title-desc': { flipped: 'title', ascending: false, words: 'Z to A' },
+      } as const satisfies Record<ThreadSort, { readonly flipped: ThreadSort; readonly ascending: boolean; readonly words: string }>
+      const sortField = model.sort === 'title' || model.sort === 'title-desc' ? 'title' : 'recent'
+      const sortDirection = sortDirections[model.sort]
       const groupWords = { state: 'State', project: 'Project', host: 'Machine', none: 'None' } satisfies Record<ThreadGroup, string>
       const projectWords = (project: string) => (project === '' ? 'All' : project === noProject ? 'No project' : ThreadRow.projectLabel(project))
       /** One name, or the first and how many more: the button stays one short line. */
@@ -3392,10 +3446,10 @@ const makeThreadList = (compact: boolean) =>
           { value: 'settled', label: 'Settled', count: null },
           { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
         ]
+        // What the rows are ordered by; the arrow beside it says which way.
         const sorts = [
-          { value: 'recent', label: 'Newest first' },
-          { value: 'oldest', label: 'Oldest first' },
-          { value: 'title', label: 'By title' },
+          { value: 'recent', label: 'Last activity' },
+          { value: 'title', label: 'Title' },
         ] as const
         const groups = (['state', 'project', 'host', 'none'] as const).map(value => ({ value, label: groupWords[value] }))
         // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
@@ -3438,15 +3492,20 @@ const makeThreadList = (compact: boolean) =>
         // Saved views follow the presets and projects, which never move (round 2 council): the scope drawn now is saved,
         // or renamed and removed when it is one of them. Nothing to offer on the default scope with no view saved.
         const currentView = model.views.findIndex(view => ListViews.same(view, model))
-        const viewActions =
+        // On the default scope Save stays, greyed with why, so the section says what it is for (visual council 2).
+        const viewActions: ReadonlyArray<{ readonly value: string; readonly label: string; readonly disabled?: boolean; readonly tip?: string }> =
           currentView !== -1
             ? [
                 { value: 'saved:rename', label: 'Rename this view' },
                 { value: 'saved:remove', label: 'Remove this view' },
               ]
-            : ListViews.isDefault(model) || ListViews.full(model.views)
+            : ListViews.full(model.views)
               ? []
-              : [{ value: 'saved:save', label: 'Save this view' }]
+              : [
+                  ListViews.isDefault(model)
+                    ? { value: 'saved:save', label: 'Save current view', disabled: true, tip: 'Pick a state, a project or an order first' }
+                    : { value: 'saved:save', label: 'Save current view' },
+                ]
         // The states asked for daily stay in the menu; the finished and quiet ones sit one level down, named on the row
         // when one is ticked so the menu never hides what is shown.
         const daily = presets.filter(preset => preset.value === 'needs-you' || preset.value === 'working' || preset.value === 'unread')
@@ -3462,10 +3521,11 @@ const makeThreadList = (compact: boolean) =>
           ...recent.map(path => ({ value: `recent:${path}`, label: names.get(path)?.name ?? ThreadRow.projectLabel(path) })),
           { value: 'view:project', label: 'Project' },
           ...model.views.map((view, index) => ({ value: `saved:${index}`, label: view.name })),
-          ...viewActions,
+          ...viewActions.map(action => ({ value: action.value, label: action.label, disabled: action.disabled })),
         ]
         const displayItems = [
           { value: 'view:sort', label: 'Sort' },
+          { value: 'sort:flip', label: 'Reverse order' },
           { value: 'view:group', label: 'Group' },
           ...displays.flatMap(section => section.switches).map(display => ({ value: `display:${display.value}`, label: display.label })),
         ]
@@ -3479,7 +3539,9 @@ const makeThreadList = (compact: boolean) =>
           if (kind === 'recent') return ThreadListMessage.ChoseProject({ project: option })
           if (kind === 'filter' && option === 'all') return ThreadListMessage.ChoseFilter({ filter: '' })
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ToggledShow({ state: option })
-          if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
+          if (kind === 'sort' && option === 'flip') return ThreadListMessage.ChoseSort({ sort: sortDirection.flipped })
+          // The order picked again keeps its direction; another starts from its natural one (newest, A to Z).
+          if (kind === 'sort' && Schema.is(ThreadSort)(option)) return option === sortField ? undefined : ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
           if (kind === 'project')
             return option === allProjects ? ThreadListMessage.ChoseProject({ project: '' }) : ThreadListMessage.PickedProject({ project: option })
@@ -3518,7 +3580,7 @@ const makeThreadList = (compact: boolean) =>
             ? menu.radioItem({ element: h.div, value, closeOnClick })
             : menu.checkboxItem({ element: h.div, value, checked, closeOnClick })
           )
-            .class(styles.menuEntry)
+            .class(classes(styles.menuEntry, styles.menuPick))
             .attr('data-list-option', value)
             .attr('data-project-option', value.startsWith('project:') ? value.slice('project:'.length) : undefined)
             .attr('data-tip', project === '' ? undefined : project)
@@ -3569,7 +3631,7 @@ const makeThreadList = (compact: boolean) =>
                   ),
                 sub.positioner(h.div.class(styles.menuPositioner)).children(
                   sub
-                    .popup(h.div.class(classes(styles.menuPopup, styles.subPopup)))
+                    .popup(h.div.class(classes(styles.menuPopup, styles.subPopup, name === 'states' && styles.statesPopup)))
                     .attr('id', `thread-${name}-menu`)
                     .children(
                       ticked === undefined
@@ -3596,6 +3658,19 @@ const makeThreadList = (compact: boolean) =>
                 ),
               ),
           })
+        /**
+         * A phone's bottom sheet head: a grab bar, the sheet's name and Done (visual council 2: a sheet with no way out but
+         * tapping past it read as stuck). Desktop menus float beside the list and have none.
+         */
+        const sheetHead = (title: string, done: ThreadListMessage) =>
+          h.div.class(styles.sheetHead).children(
+            h.span.class(styles.sheetGrab).attr('aria-hidden', 'true'),
+            h.span.class(styles.sheetTitle).children(title),
+            Button(h, { props: { type: 'button' }, onPress: done })
+              .class(styles.sheetDone)
+              .attr('data-sheet-done', title)
+              .children('Done'),
+          )
         const filters = Menu(h, {
           key: 'list-filters',
           // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters (owner,
@@ -3635,6 +3710,7 @@ const makeThreadList = (compact: boolean) =>
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'View')
                   .children(
+                    sheetHead('View', ThreadListMessage.ToggledFilters({ open: false })),
                     h.div.class(styles.menuHead).children(
                       h.span.children('Show'),
                       // Only when there is something to clear: an always-there Reset was one more thing to read.
@@ -3702,7 +3778,7 @@ const makeThreadList = (compact: boolean) =>
                           ...model.views.map((view, index) =>
                             menu
                               .checkboxItem({ element: h.div, value: `saved:${index}`, checked: index === currentView, closeOnClick: true })
-                              .class(styles.menuEntry)
+                              .class(classes(styles.menuEntry, styles.menuPick))
                               .attr('data-list-option', `saved:${index}`)
                               .attr('data-tip', view.name)
                               .children(h.span.class(classes(styles.menuLabel, truncate)).children(view.name), check(menu, `saved:${index}`, 'checkbox')),
@@ -3713,6 +3789,7 @@ const makeThreadList = (compact: boolean) =>
                               .item({ element: h.div, value: action.value, closeOnClick: action.value === 'saved:rename' })
                               .class(classes(styles.menuEntry, styles.menuMuted))
                               .attr('data-list-option', action.value)
+                              .attr('data-tip', action.tip)
                               .children(h.span.class(classes(styles.menuLabel, truncate)).children(action.label)),
                           ),
                         ]),
@@ -3756,14 +3833,25 @@ const makeThreadList = (compact: boolean) =>
                   .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
                   .attr('aria-label', 'Display')
                   .children(
-                    submenu(
-                      menu,
-                      'sort',
-                      'Sort',
-                      sortWords[model.sort],
-                      sorts.map(each => ({ value: `sort:${each.value}`, label: each.label })),
-                      `sort:${model.sort}`,
-                      false,
+                    sheetHead('Display', ThreadListMessage.ToggledDisplayMenu({ open: false })),
+                    h.div.class(styles.sortRow).children(
+                      submenu(
+                        menu,
+                        'sort',
+                        'Sort',
+                        sortWords[model.sort],
+                        sorts.map(each => ({ value: `sort:${each.value}`, label: each.label })),
+                        `sort:${sortField}`,
+                        false,
+                      ),
+                      menu
+                        .item({ element: h.div, value: 'sort:flip', closeOnClick: false })
+                        .class(classes(styles.menuEntry, styles.sortFlip))
+                        .attr('data-list-option', 'sort:flip')
+                        .attr('data-ascending', sortDirection.ascending ? 'true' : 'false')
+                        .attr('aria-label', `${sortDirection.words}, reverse`)
+                        .attr('data-tip', sortDirection.words)
+                        .children(h.span.class(classes(iconMasks.arrowDown, styles.sortArrow)).attr('aria-hidden', 'true')),
                     ),
                     submenu(
                       menu,

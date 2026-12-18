@@ -597,6 +597,15 @@ describe('the View and Display menus', () => {
     }),
   )
 
+  // Visual council 2 (2026-12-18): a phone's sheets carry their name and Done, and a picked option keeps its mark.
+  it.effect('scene: each menu carries a sheet head with its name and Done', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-sheet-done', 'View'))).toHaveText('Done')
+      s.expect(Locator.inside(Locator.attr('id', 'thread-display-menu'), Locator.attr('data-sheet-done', 'Display'))).toHaveText('Done')
+    }),
+  )
+
   it.effect('scene: a project picked once sits in the View menu, one click to that project alone', () =>
     Effect.gen(function* () {
       globalThis.localStorage.removeItem('notrecode.thread-list.recent-projects')
@@ -633,7 +642,8 @@ describe('the thread list saved views', () => {
   it.effect('scene: Save this view keeps the scope under its name, Clear filters leaves it, and picking it brings the scope back', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
-      s.expect(Locator.attr('data-list-option', 'saved:save')).toBeAbsent()
+      // On the default scope Save stays in sight, greyed: there is nothing to keep yet (visual council 2).
+      s.expect(Locator.attr('data-list-option', 'saved:save')).toHaveAttribute('aria-disabled', 'true')
       listOption(s, 'filter:unread')
       listOption(s, 'sort:title')
       listOption(s, 'saved:save')
@@ -783,10 +793,16 @@ describe('the thread list No grouping mode', () => {
       s.expect(Locator.attr('data-host')).toBeAbsent()
       const ids = () => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
       assert.deepStrictEqual(ids(), ['a', 'b', 'c'], 'pinned stays in its sort place, as in the other groupings')
-      listOption(s, 'sort:oldest')
+      // Sort picks the order, the arrow beside it its direction (visual council 2, Linear's ordering).
+      s.expect(Locator.attr('data-list-option', 'sort:flip')).toHaveAttribute('data-tip', 'Newest first')
+      listOption(s, 'sort:flip')
       assert.deepStrictEqual(ids(), ['c', 'b', 'a'])
+      s.expect(Locator.attr('data-list-option', 'sort:flip')).toHaveAttribute('data-tip', 'Oldest first')
       listOption(s, 'sort:title')
       assert.deepStrictEqual(ids(), ['b', 'c', 'a'])
+      listOption(s, 'sort:flip')
+      assert.deepStrictEqual(ids(), ['a', 'c', 'b'])
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('data-sort', 'title-desc')
       globalThis.history.replaceState(null, '', '/')
     }),
   )

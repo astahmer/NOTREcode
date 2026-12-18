@@ -15,7 +15,7 @@ const picks: Stream.Stream<void> = Stream.callback<void>(queue => {
 })
 
 /** The thread list's order: newest first (the default), oldest first, or by title. */
-export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
+export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title', 'title-desc'])
 export type ThreadSort = typeof ThreadSort.Type
 
 /**
