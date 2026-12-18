@@ -492,6 +492,12 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 156. ✓ An agent on any harness (the native loop, Claude Code, Codex) can ask one or several questions in one call, each with single or multi choice options plus free text, and the timeline shows one inline form that answers the batch at once; answering reaches the waiting call and the questions store, from the web timeline, the CLI or MCP. missing: none.
 
+157. ◐ Views: several live workspaces side by side in the web shell, each with a name, a colour, its own projects, its own open tabs and its own layout, switched from tabs on a dark bar whose active tab joins a stripe of its colour (on a phone, a stripe and the drawer). Off on a fresh install; turning views off keeps the other views aside, unchanged, until they are turned on again. missing: the views switch per device, a review of the screens against their references.
+
+158. ◐ Project bubbles: All plus the view's projects choose the project of the panels that follow one (Threads, VCS history), whose own project dropdowns go away; global rail items stay in the rail's foot. Focusing a tab moves the bubble to that tab's project and reloads the side panel; clicking a bubble reloads only the side panel, and a ring marks the active tab's project. Off on a fresh install, independent of views, and chosen per layout. missing: Threads and VCS still also show in the rail's first column with bubbles on, the second column's app icons, a review of the screens against their references.
+
+159. ◐ Workspace presets: save, apply, export and import the whole screen (views on or off, each view's projects, colour, layout and project bubbles), next to today's layout presets that change only the current view. missing: an open page does not reload when a preset applied from the CLI keeps the same active view.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

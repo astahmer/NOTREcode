@@ -1,0 +1,98 @@
+# Views and project scope in the web shell (2026-12-17)
+
+Status: `DECIDED` (owner, 2026-12-16/17, after mockup rounds A → B9 and M1); nothing built.
+
+Two new shell concepts, each its own plugin and each off on a fresh install:
+
+1. **Views**: several live workspaces side by side, each with a name, a colour, its own projects, its own open tabs and its own dock layout. Switching view swaps the whole workspace (Arc Spaces).
+2. **Project scope**: project bubbles (All + the view's projects) choose the project of the panels that today carry their own project dropdown (Threads, VCS history), and the dropdowns go away.
+
+The mockups are on the Doop canvas `0_GiHd9ZvH` ("NOTREcode — Vues & Projets"): frames B4 (the owner's own view bar), B8 (desktop layout), B9 (juggling sequence), M1 (phone). Decisions taken on the canvas are also in its Memory.
+
+**Resume here:** V1–V6 merged on local branch `vp/integrate` (worktree `.claude/worktrees/vp-integrate`, head `48600b00`; nothing pushed). Typecheck clean, regen current; remaining reds are on origin/main too. Next (V7): rail per VP8 (Threads and VCS leave column 1 once scope is on; column 2 icons fall back to ⌘), the four VP1 combinations as one system test, the `replicate-best` council on the four screenshots in `apps/web/artifacts/views-and-projects/`, per-device views switch (VP3), a CLI-applied preset with the same active view does not reload an open page.
+
+## 1. Decisions
+
+| #   | Topic                    | Status    | Direction                                                                                                                                                                                                                                                                                                                         |
+| --- | ------------------------ | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VP1 | Two independent features | `DECIDED` | Views and project scope are separate plugins. Any combination works: neither (today's shell), views only, project scope only, both. Disabling either returns that part of the shell to today's behaviour (golden rule 1).                                                                                                          |
+| VP2 | Defaults                 | `DECIDED` | Both off on a fresh install: the shell looks like today until the person turns one on.                                                                                                                                                                                                                                            |
+| VP3 | A view wraps a layout    | `DECIDED` | A view is a live dock layout plus a name, a colour, a list of projects and its open tabs. With views off there is one implicit view, which is today's single layout. Views sit above layouts: the views switch is a shell setting (per installation, overridable per device), never a property of a layout.                     |
+| VP4 | Project scope is layout  | `DECIDED` | The bubble column and the project-apps column are layout areas, like the docks. A layout (and so a view, and a preset) includes them or not, so one view can have project scope and another not.                                                                                                                                 |
+| VP5 | Two levels of preset     | `DECIDED` | A **layout preset** (today's `docklayout.presets.*`) replaces the current view's layout only. A **workspace preset** (new) describes the whole screen: views on or off, the views (name, colour, projects), each view's layout and project scope. Applying a workspace preset with views off turns views off. Both export and import (golden rule 5). |
+| VP6 | Turning views off        | `DECIDED` | The current view's layout becomes the single layout; the other views are set aside, not deleted, and come back unchanged when views are turned on again; the switch can be undone (golden rule 17).                                                                                                                              |
+| VP7 | Plugins declare scope    | `DECIDED` | A panel kind or rail item declares, as data, whether it follows the project (`follows project`) or is global. Undeclared means global (golden rule 16). A panel that follows the project shows its own project dropdown when project scope is off in the current layout, and hides it and follows the bubble when it is on. Today: Threads (`plugins/threads/src/ui/project-picker.ts`) and VCS history (`plugins/workspace/src/ui/vcs-history.ts`). |
+| VP8 | Desktop layout (B8)      | `DECIDED` | View bar on top (B4): dark bar, active view tab filled with the view colour and joined to a stripe of that colour below. Column 1 (60 px): All + project bubbles on top, the global rail items in the foot (Usage, theme, links, plugins, settings, connection). Column 2 (60 px, tinted with the project colour, the project name on top): only the items that follow the project. Thread list 240 px, status bar unchanged. |
+| VP9 | Juggling tabs (B9)       | `DECIDED` | Focusing a tab moves the bubble to that tab's project and reloads the open side panel, so the lit bubble always names the current project. Clicking a bubble reloads only the open side panel; open tabs are never touched. A thread never changes project.                                                                         |
+| VP10 | The ring (B9)           | `DECIDED` | After a bubble click, the clicked bubble is filled (it drives the side panel) and the active tab's project keeps a ring in its colour; the side panel shows "Active tab: <project> · Back". The next tab change realigns everything.                                                                                              |
+| VP11 | Phone (M1)              | `DECIDED` | No view bar on the thread screen, only a 6 px stripe in the active view's colour. A project chip with its mini-bubble under the tabs opens the drawer. The drawer holds, top to bottom: the views as buttons, a scrolling row of bubbles, the project's apps (Threads, VCS) on its tint, the list, the global rows.             |
+| VP12 | All                     | `DECIDED` | All aggregates every project of the view: the side panel groups by project, each row and tab carries its project's colour dot, and a new thread asks for a project.                                                                                                                                                               |
+
+## 2. Model (to settle in V1)
+
+- `View`: `{ id, name, color, projects: ProjectId[], layout: LayoutDocument, projectScope: boolean }`; its open tabs are the panels in its layout.
+- `Workspace`: `{ views: { enabled: boolean, active: ViewId, list: View[], parked: View[] } }`; with views off, `list` holds one implicit view.
+- Active project: derived from the focused tab when it has a project; a bubble click sets a side-panel override cleared by the next tab change (VP9, VP10).
+- Panel kind and rail item metadata gain `project: 'follows' | 'global'` (default `global`).
+- Operations (every channel, golden rule 3): `views.list`, `views.create`, `views.update`, `views.switch`, `views.remove` (destructive opt-in), `views.enable`/`views.disable`; workspace presets under the existing presets family (`docklayout.presets.*` gains a `workspace` kind, or a sibling family; decide in V1).
+
+## 3. Chunks
+
+| #   | Chunk                                                                                                                         | State       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| V1  | Contracts: `View`, `Workspace`, the `project` scope field on panel kinds and rail items, operations, workspace preset shape    | not started |
+| V2  | `project-scope` plugin: bubble column, project-apps column, Threads and VCS follow the bubble, dropdowns hidden when on       | not started |
+| V3  | Juggling rules VP9/VP10 (focused tab → bubble → side panel, bubble click → side panel only, the ring and "Back")              | not started |
+| V4  | `views` plugin: view bar (B4), one layout per view, switch, create/rename/colour/remove, park and restore when turned off     | not started |
+| V5  | Workspace presets: save, apply (including views off), export, import, undo                                                    | not started |
+| V6  | Phone (M1): stripe, project chip, drawer with views, bubbles and apps                                                          | not started |
+| V7  | Proof: a test per combination of VP1 (four rows), two views kept independent, desktop and phone screenshots, any-plugin-off rows for both plugins | not started |
+
+## 4. Open
+
+1. Which other panels follow the project (Terminal, Checks, Board, Diff)? Global until a panel declares otherwise.
+2. What column 2 shows when All is active (proposed: "ALL" label, apps aggregate every project).
+3. The TUI's counterpart of views and bubbles.
+4. Where views and their colours are stored (per installation with a per-device override, VP3) and how a device without the views plugin reads a workspace that has views.
+
+## 5. References borrowed
+
+Arc Spaces (one colour and one workspace per space), Discord's server column (bubbles, pill, badges), Chrome tab groups (the active tab joined to a coloured band), VS Code Peacock (a coloured bar per workspace), VS Code multi-root (the focused editor chooses the project), Slack's workspace switcher (views in the phone drawer).
+
+## 6. Execution (2026-12-17)
+
+No jj repository in this checkout: each executor works in its own git worktree on a local branch `vp/<chunk>`; nothing is pushed. The lead merges the branches in order and runs the checks. Code map (facts the chunks rely on):
+
+- Panel kinds and slot items: `PanelKind` / `SlotItem` in `packages/runtime-contracts/src/ui.ts` (~803, ~875); the shell registry spreads every field (`plugins/docklayout/src/ui/sources.ts` 609-623), so a new field needs no shell edit.
+- Rail: `railBelowAdd` draws the `shell.rail-projects` region (`apps/web/src/web/shell/shell-view.ts` 187-200, 840-856); nobody fills it today. The phone drawer turns it into "Projects" rows (`sidebar.ts`).
+- Layout: `LayoutFields` in `plugins/docklayout/src/layout/schema.ts` 228-247; documents per device and presets in `plugins/docklayout/src/plugin.ts` (SQLite); shell store `apps/web/src/web/shell/layout-store.ts`.
+- Project filters today: the thread list's Combobox `projectPicker()` in `plugins/threads/src/ui/thread-list.ts` ~2326 (URL field `project`, `''` = all); VCS history's root `SelectField` in `plugins/workspace/src/ui/vcs-history.ts` ~1460 (follows the focused thread through `FocusedThread`). A project id is an absolute path (`KnownProject`, `projects.list`).
+- Page-level client state pattern: `packages/web-plugin/src/focused-thread.ts` (an `<html>` attribute plus a MutationObserver stream).
+- New built-in plugin template: `plugins/keep-awake`; register in `packages/runtime/distribution.json` (`packages` and `plugins.builtin`, `"enabled": false`), `apps/web/package.json`, `docs/catalog/<id>.md`, then `node --run regen`.
+
+### Waves
+
+| Wave | Chunks (parallel inside a wave)                              | Needs          | Owns (disjoint)                                                                                              |
+| ---- | ------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------ |
+| 1    | V1 contracts                                                  | —              | `packages/runtime-contracts/src/ui.ts`, `packages/web-plugin/src/scoped-project.ts`, `plugins/docklayout/src/layout/schema.ts`, the two `ui-metadata.ts` declarations, `plugins/views/{package.json,src/contracts.ts}` |
+| 2    | A: V2 + V3 `project-scope` · B: V4 `views`                    | V1             | A: `plugins/project-scope/**`, `plugins/threads/src/ui/thread-list.ts`, `plugins/workspace/src/ui/vcs-history.ts`. B: `plugins/views/**`, `apps/web/src/web/shell/**` (view bar region) |
+| 3    | C: V5 workspace presets · D: V6 phone                         | A, B           | C: `plugins/views/src/presets*`. D: `apps/web/src/web/shell/sidebar.ts`, the phone parts of both plugins     |
+| 4    | V7 proofs + a Claude design review of B8/B9/M1 against the screenshots | all    | tests and `apps/web/artifacts/` only                                                                         |
+
+Shared generated files (`distribution.json`, `apps/web/package.json`, `pnpm-lock.yaml`, `*.gen.ts`): each wave-2 branch edits its own entries; the lead resolves by rerunning `node --run regen` after the merge.
+
+### V1 decisions (settled here)
+
+1. `ProjectScope = Schema.Literals(['follows', 'global'])`; `project?: ProjectScope` on `PanelKind` and `SlotItem`; undeclared = global. Threads (`threads` kind) and VCS history (`vcsHistoryPanel`) declare `follows`.
+2. VP4: `projectScope?: boolean` on the layout (`LayoutFields`); absent = off. It travels with layout presets unchanged.
+3. The scoped project is page state, like the focused thread: `<html data-scoped-project>`; attribute absent = scope off (panels show their own dropdown), `''` = All, else a project path. `ScopedProject` service in `packages/web-plugin/src/scoped-project.ts` (`current`, `changes`, `switches`). Only the `project-scope` island writes it.
+4. Views storage: per installation, in the `views` plugin's own table, served by `views.*` operations; the shell keeps loading its layout through `docklayout.get/set`, and the views plugin maps the device's document to the active view with `around` contributions on those operations, so docklayout learns nothing about views (architecture rule 2).
+5. Workspace presets are `views.presets.{list,get,save,apply,remove,export,import}` (a sibling family; layout presets stay in docklayout). `remove` and `views.remove` take `confirm: true` with no default; without it they return a preview (golden rule 17).
+
+### Done per chunk
+
+- V1: decode tests for the new fields and the views contracts; `pnpm exec vitest run --project unit apps/web/test/ui-metadata-contract.test.ts plugins/docklayout/test` green; `node --run typecheck` clean.
+- V2/V3: an island test per follower (dropdown shown with no attribute, hidden and following with it); a test of VP9/VP10 (tab focus moves the bubble; bubble click leaves tabs untouched; the ring); `shell-regions.effect.test.ts` updated; plugin off → today's shell.
+- V4: two views keep independent layouts (two instances, change one); switch, park on disable, restore on enable, undo; authz refusal test per operation.
+- V5: apply with views off turns views off; export → import round trip.
+- V6/V7: desktop and phone screenshots (`NOTRECODE_SCREENSHOTS=1`); the four VP1 combinations; each plugin off boots.
