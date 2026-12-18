@@ -5,7 +5,8 @@ import type { Invite } from '../src/contracts.ts'
  * Share in the thread header (`plugins/invites/src/ui/share.ts`), opened, in Docs' order (Invite by name, General access,
  * people with a role and Needs approval, Copy link at the foot): an owner with no invitation yet, the read still in flight (no button yet), a refused read (no Share, as the page draws for
  * a person who may not manage), and a thread shared with a member, a commenter guest who joined and a link nobody used
- * yet, on a desktop and on a phone.
+ * yet, on a desktop and on a phone. The waiting scenes add a browser that opened Ana's link and waits for Sam with its two
+ * words (multiplayer D66), beside a joined guest named with the browser on its device (D69).
  */
 
 const at = 1_796_490_000_000
@@ -78,6 +79,42 @@ const reads = (state: {
   { operation: 'participants.resolve', reply: { ok: true as const, output: { profiles: state.profiles } } },
 ]
 
+/** Ana's link opened in one browser, which waits for Sam; Lee joined earlier from Safari on his iPhone. */
+const waiting = {
+  profiles: [profile('local', 'Sam')],
+  access: access([{ participant: 'guest:inv_lee:*', rights: ['read', 'comment'] }]),
+  invites: [
+    invite('inv_lee', {
+      name: 'Lee',
+      uses: 1,
+      status: 'joined',
+      joined: [{ participant: 'guest:inv_lee:1', name: 'Lee', at: at - 3_600_000, device: 'Safari on iPhone' }],
+    }),
+    invite('inv_ana', { name: 'Ana' }),
+  ],
+}
+
+const pending = {
+  operation: 'invites.pending',
+  reply: {
+    ok: true as const,
+    output: {
+      thread: 't1',
+      pending: [
+        {
+          id: 'jr_ana',
+          invite: 'inv_ana',
+          name: 'Ana',
+          matchCode: 'amber-otter',
+          device: 'Chrome on Android',
+          createdAt: at - 60_000,
+          expiresAt: at + 540_000,
+        },
+      ],
+    },
+  },
+}
+
 export default defineScenes({
   plugin: 'invites',
   scenes: [
@@ -104,5 +141,13 @@ export default defineScenes({
       fixtures: reads(shared),
     },
     { id: 'invites-phone', label: 'The same Share sheet on a phone', state: 'phone', viewport: 'phone', fixtures: reads(shared) },
+    {
+      id: 'invites-waiting',
+      label: 'A browser waits on Ana’s link with two words, beside a joined guest named with the browser on its device',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [...reads(waiting), pending],
+    },
+    { id: 'invites-waiting-phone', label: 'The same waiting row on a phone', state: 'phone', viewport: 'phone', fixtures: [...reads(waiting), pending] },
   ],
 })

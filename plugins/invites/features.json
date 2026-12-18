@@ -17,7 +17,7 @@
         {
           "kind": "unit",
           "file": "plugins/invites/test/invites.test.ts",
-          "test": "a viewer reads but cannot send; a member sends, and only an approving member invite may approve"
+          "test": "a viewer reads but cannot send; an approved named member sends; no guest ever approves (D69)"
         },
         {
           "kind": "unit",
@@ -258,6 +258,85 @@
         "web": {
           "scenes": ["invites-populated", "invites-phone"],
           "screenshots": ["apps/web/artifacts/multiplayer-share/desktop-01-share.png", "apps/web/artifacts/multiplayer-share/phone-01-share.png"],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "guest-join",
+      "title": "An outsider signs in with a code: a named link waits for the sharer, or a six-character code on /join",
+      "summary": "A named person's link is single-use and binds to the first browser that opens it, which reads \"Waiting for <sharer> to let you in\" with two words; Share's People with access (and a notification) list \"Ana is waiting · amber-otter\" with Approve and Deny, as do `notre invites pending` and `notre invites approve <code>`. Approve signs that browser in with the invitation's role on that thread only; Deny or ten silent minutes says so on the page, and a second browser reads \"This link was already used — ask <sharer> for a new one\". In person, Share shows a six-character code (32 symbols, 15 minutes, single use, stored hashed) with the QR of <origin>/join, where the guest types it with no separate approval; five wrong codes or a burst is rate limited. A link for anyone is View or Comment only, Prompt agents needs a named approved guest, and no link ever approves. A joined guest's row names the browser on its device and when it joined.",
+      "surfaces": ["web", "server"],
+      "operations": ["invites.pending", "invites.approve", "invites.deny", "invites.code"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "the first browser waits with two words; Share lists it; a second browser is told the link was used"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "approve starts the session with the invitation’s role on that thread only; the guest scope is unchanged"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "deny reaches the page; the same code cannot be approved afterwards"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "the in-person code signs in on /join with no separate approval, once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "a link for anyone is View or Comment; no invitation approves"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/guest-join.test.ts",
+          "test": "threads.share refuses queue for a link for anyone and approve or manage for any guest"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a browser waiting on a named link shows as \"Ana is waiting · amber-otter\" with Approve and Deny"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "a pending person shows a six-character code with the QR of /join and the warning; a joined guest names the browser"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/invites/test/share.effect.test.ts",
+          "test": "the link for anyone offers View or Comment only; Prompt agents is refused (D65)"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/invites/test/guest-join.system.test.ts",
+          "test": "Sam approves the browser Ana opened his link in; she comments; a second browser on that link is refused; Bo joins with a code on /join"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/guest-join/desktop-03-waiting-row.webp",
+          "phone": "plugins/invites/artifacts/guest-join/phone-02-waiting.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["invites-waiting", "invites-waiting-phone"],
+          "screenshots": [
+            "plugins/invites/artifacts/guest-join/desktop-01-invited.webp",
+            "plugins/invites/artifacts/guest-join/phone-02-waiting.webp",
+            "plugins/invites/artifacts/guest-join/desktop-03-waiting-row.webp",
+            "plugins/invites/artifacts/guest-join/phone-04-commented.webp",
+            "plugins/invites/artifacts/guest-join/phone-05-used.webp",
+            "plugins/invites/artifacts/guest-join/desktop-06-code.webp",
+            "plugins/invites/artifacts/guest-join/phone-07-joined.webp"
+          ],
           "recordings": []
         }
       }
