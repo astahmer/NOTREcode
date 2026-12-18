@@ -47,6 +47,7 @@ const GuestWaitingAnswer = Schema.Struct({
 class LoginFailed extends Schema.TaggedError<LoginFailed>()('LoginFailed', { message: Schema.String, hint: Schema.String }) {}
 
 /** The link bound this browser and it waits for the sharer: the request is kept in this tab, and the page shows it. */
+// audit-justified error-hint: not a failure: the sign-in waits for the sharer to approve this browser; the page shows the match code, no command to suggest
 export class LoginWaiting extends Schema.TaggedError<LoginWaiting>()('LoginWaiting', {
   matchCode: Schema.String,
   sharer: Schema.String,

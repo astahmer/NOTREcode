@@ -263,6 +263,7 @@ export const webLogin = defineOperation({
  * answers this instead of a token. The browser keeps the request id (it polls `web.requestStatus` with it), the sharer
  * compares the two-word match code and approves or denies. The /web/login route answers it with HTTP 202.
  */
+// audit-justified error-hint: not a failure: the redeem answers it while the sharer has not let the browser in yet; the page shows the match code and waits, no command to suggest
 export class GuestWaiting extends Schema.TaggedError<GuestWaiting>()('GuestWaiting', {
   requestId: Schema.String,
   matchCode: Schema.String,
