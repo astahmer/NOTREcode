@@ -8,7 +8,7 @@ import { readingMarks, toolReadingMarks } from '../src/ui-metadata.ts'
 import { Configure, ReadingMarksMessage, ReadingMarksNoDeps, ResolveColors } from '../src/ui/reading-marks.ts'
 
 /**
- * Reading marks in the timeline (M17, D54): each other person's reading place (their `thread` focus on a message) is a
+ * Reading marks in the timeline (M19, D54): each other person's reading place (their `thread` focus on a message) is a
  * 16 px avatar at the right of that message's row, and an agent's is on the tool call it runs (its `tool` focus, from
  * `presence.whereabouts`). Marks are places, not cursors: no caret, no selection. Every row reads the one
  * `presence.changed` stream the header chip follows; the server already masks the focus of a person who hides where
@@ -31,6 +31,7 @@ const watcher = (over: Partial<Watcher> & Pick<Watcher, 'participant'>): Watcher
   activity: null,
   following: null,
   origin: null,
+  presenting: false,
   ...over,
 })
 

@@ -261,6 +261,7 @@ const typingLease = (row: TypingRow): LeaseRow => ({
   following: null,
   host: null,
   owner: null,
+  presenting: 0,
   since: row.since,
   seen_at: row.since,
 })
