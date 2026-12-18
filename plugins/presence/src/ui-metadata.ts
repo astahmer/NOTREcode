@@ -156,3 +156,18 @@ export const presentBar = {
   before: ['core:rail'],
   source: { _tag: 'Island', module: '@notrecode/presence/ui/present-bar' },
 } satisfies UiContribution
+
+/**
+ * "← Back to where I was" (M22): for 10 s after a follow stops, a small chip floating at the top of the thread view the
+ * follow left the page on opens the follower's own place again. In the conversation's row under the header beside
+ * Present's bar (`thread.rail`, before the rail), so it never sits over the composer; it has no height there and floats.
+ */
+export const backChip = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'thread.rail',
+  id: 'presence.back-chip',
+  title: 'Back to where I was',
+  before: ['core:rail'],
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/back-chip' },
+} satisfies UiContribution

@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
+    "./ui/back-chip": "./src/ui/back-chip.ts",
     "./ui/here-now": "./src/ui/here-now.ts",
     "./ui/present-bar": "./src/ui/present-bar.ts",
     "./ui/reading-marks": "./src/ui/reading-marks.ts",

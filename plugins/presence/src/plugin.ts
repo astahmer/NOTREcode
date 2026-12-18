@@ -36,6 +36,7 @@ import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
 import {
+  backChip,
   hereNow,
   hereNowChip,
   presentBar,
@@ -1006,7 +1007,19 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         ? [
             contributeUi({
               plugin: 'presence',
-              entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks, presentCommand, hereNowChip, presentBar],
+              entries: [
+                watchingChip,
+                rowAvatars,
+                hereNow,
+                typingLine,
+                typingBeat,
+                readingMarks,
+                toolReadingMarks,
+                presentCommand,
+                hereNowChip,
+                presentBar,
+                backChip,
+              ],
             }),
           ]
         : []
