@@ -187,7 +187,7 @@ describe('the watching chip', () => {
     s.expect(Locator.attr('data-part', 'presence-visibility')).toBeAbsent()
     s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
     s.expect(Locator.attr('id', 'presence-share-where')).toHaveAttribute('aria-checked', 'false')
-    s.fire(Locator.attr('id', 'presence-share-where'), 'change')
+    s.click(Locator.attr('id', 'presence-share-where'))
     s.expectHas(SetVisibility.make({ where: false }))
     s.resolve(SetVisibility, WatchingMessage.VisibilitySet({ shareWhere: false }))
     s.expect(Locator.attr('id', 'presence-share-where')).toHaveAttribute('aria-checked', 'true')

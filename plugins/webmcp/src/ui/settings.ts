@@ -2,6 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { Context, Effect, Layer, Schema } from 'effect'
 import { polyfillKey } from '../contracts.ts'
 
@@ -79,9 +80,6 @@ export class FlipSwitch extends Command.Service<FlipSwitch>()('webmcp-settings/F
 
 const styles = {
   // A settings row keeps its geometry (DESIGN.md, "Panels" rule 7): 44 px and the same label order as every other row.
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, minHeight: '44px', cursor: 'pointer' }),
-  switch: css.class({ width: '20px', height: '20px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
-  text: css.class({ minWidth: 0 }),
   note: css.class({ margin: 0, marginTop: 1, color: 'fg-muted', fontSize: 'sm' }),
 }
 
@@ -110,18 +108,15 @@ const Definition = Html.component({ name: 'WebMcpSettings', model: Model, messag
   view: (h, model) => {
     const note = noteOf(model)
     return h.div.attr('data-webmcp-settings', model.on ? 'on' : 'off').children(
-      h.label.class(styles.row).children(
-        h.input
-          .attr('id', 'webmcp-polyfill')
-          .attr('type', 'checkbox')
-          .attr('role', 'switch')
-          .attr('aria-checked', model.on ? 'true' : 'false')
-          .checked(model.on)
-          .disabled(model.builtIn)
-          .on('change', () => WebMcpSettingsMessage.Toggled())
-          .class(styles.switch),
-        h.span.class(styles.text).children(label),
-      ),
+      switchControl(h, {
+        id: 'webmcp-polyfill',
+        label,
+        checked: model.on,
+        onToggle: WebMcpSettingsMessage.Toggled(),
+        disabled: model.builtIn,
+        showLabel: true,
+        labelAfter: true,
+      }),
       ...(note === null ? [] : [h.p.attr('id', 'webmcp-polyfill-note').class(styles.note).children(note)]),
     )
   },

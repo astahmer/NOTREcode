@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Identity } from '@notrecode/web-plugin/identity'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
 import {
   presenceChanged,
@@ -398,8 +399,6 @@ const styles = {
   meta: css.class({ color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
   verbOn: css.class({ color: 'fg' }),
   visibility: css.class({ borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', marginTop: 0.5 }),
-  switchLabel: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '44px', width: '100%', cursor: 'pointer' }),
-  switchInput: css.class({ margin: 0 }),
   followedBy: css.class({
     marginRight: 0.75,
     maxWidth: '220px',
@@ -608,17 +607,14 @@ export const WatchingNoDeps = WatchingDef.make({
               .attr('data-part', 'presence-visibility')
               .class(classes(styles.row, styles.visibility))
               .children(
-                h.label.class(styles.switchLabel).children(
-                  h.input
-                    .attr('type', 'checkbox')
-                    .attr('id', 'presence-share-where')
-                    .attr('role', 'switch')
-                    .attr('aria-checked', model.shareWhere ? 'false' : 'true')
-                    .attr('checked', model.shareWhere ? undefined : 'true')
-                    .class(styles.switchInput)
-                    .on('change', WatchingMessage.ToggledVisibility()),
-                  h.span.children('Hide where I am'),
-                ),
+                switchControl(h, {
+                  id: 'presence-share-where',
+                  label: 'Hide where I am',
+                  checked: !model.shareWhere,
+                  onToggle: WatchingMessage.ToggledVisibility(),
+                  showLabel: true,
+                  labelAfter: true,
+                }),
               ),
           ]
     const list = h.div.class(styles.list).children(

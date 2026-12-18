@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { Context, Effect, Layer, Schema } from 'effect'
 import { pushList, pushPublicKey, pushSubscribe, pushUnsubscribe } from '../web-push/contracts.ts'
 
@@ -178,9 +179,6 @@ const statusLineOf = (model: PushSettingsModel): string => {
 const styles = {
   // The Settings row keeps its geometry (DESIGN.md, "Panels" rule 7): 44 px, the status line first, then the switch.
   status: css.class({ margin: 0, marginBottom: 1, color: 'fg-muted', fontSize: 'sm' }),
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, minHeight: '44px', cursor: 'pointer' }),
-  switch: css.class({ width: '20px', height: '20px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
-  text: css.class({ minWidth: 0 }),
   note: css.class({ margin: 0, marginTop: 1, color: 'fg-muted', fontSize: 'sm' }),
 }
 
@@ -196,18 +194,15 @@ const Definition = Html.component({ name: 'PushSettings', model: Model, message:
     const on = model.subscribed
     return h.div.attr('data-push-settings', on ? 'on' : 'off').children(
       h.p.attr('id', 'push-status').attr('role', 'status').class(styles.status).children(statusLineOf(model)),
-      h.label.class(styles.row).children(
-        h.input
-          .attr('id', 'push-toggle')
-          .attr('type', 'checkbox')
-          .attr('role', 'switch')
-          .attr('aria-checked', on ? 'true' : 'false')
-          .checked(on)
-          .disabled(!model.supported || model.busy || model.permission === 'denied')
-          .on('change', () => PushSettingsMessage.Toggled())
-          .class(styles.switch),
-        h.span.class(styles.text).children('Push notifications on this device'),
-      ),
+      switchControl(h, {
+        id: 'push-toggle',
+        label: 'Push notifications on this device',
+        checked: on,
+        onToggle: PushSettingsMessage.Toggled(),
+        disabled: !model.supported || model.busy || model.permission === 'denied',
+        showLabel: true,
+        labelAfter: true,
+      }),
       ...(model.error === null ? [] : [h.p.attr('id', 'push-error').attr('role', 'alert').class(styles.note).children(model.error)]),
       ...(model.notice === null ? [] : [h.p.attr('id', 'push-notice').class(styles.note).children(model.notice)]),
     )

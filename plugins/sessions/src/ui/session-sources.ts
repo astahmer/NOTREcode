@@ -8,6 +8,7 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
@@ -121,39 +122,6 @@ const styles = {
   name: css.class({ fontSize: 'md', fontWeight: 'medium' }),
   facts: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   heading: css.class({ margin: 0, marginBottom: 1, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
-  switchTarget: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 'none',
-    minWidth: '32px',
-    minHeight: '32px',
-    padding: 0,
-    border: 0,
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'md' },
-    phone: { minWidth: '44px', minHeight: '44px' },
-  }),
-  track: css.class({
-    position: 'relative',
-    width: '32px',
-    height: '18px',
-    borderRadius: 'full',
-    backgroundColor: 'border-strong',
-    '&::after': {
-      content: '""',
-      position: 'absolute',
-      top: '2px',
-      left: '2px',
-      width: '14px',
-      height: '14px',
-      borderRadius: 'round',
-      backgroundColor: 'bg-raised',
-      boxShadow: 'control',
-    },
-    '[aria-checked="true"] > &': { backgroundColor: 'accent', '&::after': { transform: 'translateX(14px)' } },
-  }),
 }
 
 const SessionSourcesModel = Schema.Struct({
@@ -183,16 +151,14 @@ const sourceRow = SessionSourcesDef.fragment((h, model: typeof SessionSourcesMod
             .class(buttonClasses.secondarySm)
             .children(model.busy === status.source ? 'Indexing…' : 'Index')
         : [],
-      h.button
-        .attr('type', 'button')
-        .attr('role', 'switch')
-        .attr('data-source-switch', status.source)
-        .attr('aria-checked', String(status.enabled))
-        .attr('aria-label', sourceNames[status.source])
-        .attr('disabled', model.busy === null ? undefined : '')
-        .class(styles.switchTarget)
-        .on('click', () => SessionSourcesMessage.Toggled({ source: status.source, enabled: !status.enabled }))
-        .children(h.span.class(styles.track).attr('aria-hidden', 'true')),
+      switchControl(h, {
+        id: `source-switch-${status.source}`,
+        label: sourceNames[status.source],
+        checked: status.enabled,
+        onToggle: SessionSourcesMessage.Toggled({ source: status.source, enabled: !status.enabled }),
+        disabled: model.busy !== null,
+        showLabel: false,
+      }).attr('data-source-switch', status.source),
     ),
 )
 
