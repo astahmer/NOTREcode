@@ -457,10 +457,21 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
        * its text so a working-copy edit elsewhere in the file keeps the rest dated, and the captured file's write time for
        * asks captured outside the checkout. A file without asks costs nothing.
        */
+      /** When the captured asks file was last written, in ms: the only history a backend outside the checkout keeps. */
+      const capturedWriteTime = (file: string) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const info = yield* Effect.option(fs.stat(file))
+
+          return Option.getOrNull(Option.flatMap(info, each => each.mtime))?.getTime() ?? null
+        })
+
       const writtenTimes = (input: {
         readonly root: string
         readonly sources: ReadonlyArray<{ readonly path: string; readonly text: string }>
         readonly files: ReadonlyArray<WorkFile>
+        /** The captured asks file and its last write, which dates every ask inside it. */
+        readonly captured: { readonly path: string | null; readonly at: number | null }
       }) =>
         Effect.gen(function* () {
           const path = yield* Path.Path
@@ -474,7 +485,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const lines = source.text.split('\n')
               if (path.isAbsolute(source.path)) {
                 const modified = Option.getOrNull(Option.flatMap(yield* Effect.option(fs.stat(source.path)), info => info.mtime))
-                return modified === null ? new Map<number, number>() : new Map(lines.map((_, index) => [index + 1, modified.getTime()] as const))
+                const at = (input.captured.path === source.path ? input.captured.at : null) ?? modified?.getTime() ?? null
+                return at === null ? new Map<number, number>() : new Map(lines.map((_, index) => [index + 1, at] as const))
               }
               const key = `${head}\u0000${source.text}`
               const cacheKey = `${input.root}\u0000${source.path}`
@@ -483,7 +495,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const times = yield* WorkstreamRepo.lineTimes({ root: input.root, revision: head, path: source.path })
               const dated = new Map(
                 lines.flatMap((line, index) => {
-                  const at = times.get(line)
+                  const at = times.get(WorkstreamRepo.lineKeyOf(line))
                   return at === undefined ? [] : [[index + 1, at] as const]
                 }),
               )
@@ -941,11 +953,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const sources = yield* askSources(input.root)
           const files = workFiles(sources)
+          const captured = yield* capturedPath(input.root)
+          // The captured file lives outside the checkout, so trunk never annotates it: its own last write dates its asks.
+          const capturedAt = captured === null ? null : yield* capturedWriteTime(captured)
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
           // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
           // to the full read inside it, so the board never reads less than it did.
           const revisions = input.jj ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.since }) : []
-          const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files }) : undefined
+          const written = input.jj ? yield* writtenTimes({ root: input.root, sources, files, captured: { path: captured, at: capturedAt } }) : undefined
 
           return {
             error: null,

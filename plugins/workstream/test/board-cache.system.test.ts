@@ -164,6 +164,7 @@ describe('the board reads its trunk revisions incrementally', () => {
         yield* scratch.board([boardItem(1), '- [ ] Show a time on every row ^aaaa0001 state:landed seen:#1 owner:agent'])
         yield* scratch.jjAt('2026-11-20T10:00:00Z', 'commit', '-m', 'docs: capture an ask')
         yield* scratch.jj('bookmark', 'set', 'main', '-r', '@-')
+        yield* scratch.board([boardItem(1), '- [ ] Show a time on every row ^aaaa0001 state:answered seen:#1 owner:agent'])
         const database = SqlitePlatform.node({ filename: scratch.database })
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([workstreamPlugin()])

@@ -117,4 +117,24 @@ describe('workstream ask rows', () => {
       assert.notStrictEqual(questionBoardOf(asks, { now, viewer: 'person' }).rows[0]?.age, '', 'every row shows when it last moved')
     }),
   )
+  it.effect('dates an ask by the latest of its commit, its thread and its line, and by the capture time when it has none', () =>
+    Effect.sync(() => {
+      const now = Date.UTC(2026, 11, 18, 12)
+      const day = 86_400_000
+      const asks = askRowsOf([
+        row({
+          id: 'ak000004',
+          text: 'An ask its commit dates',
+          stage: 'built',
+          stageText: 'Built',
+          mark: 'waiting',
+          state: 'built',
+          writtenAt: now - 9 * day,
+          threads: [{ id: 't-4', title: 'Older thread', at: now - 7 * day }],
+          commits: [{ id: '940b0ff3', onTrunk: true, at: now - 2 * day }],
+        }),
+      ])
+      assert.strictEqual(asks[0]?.updatedAt, now - 2 * day, 'the commit that built it moved it most recently')
+    }),
+  )
 })

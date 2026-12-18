@@ -607,14 +607,16 @@ const titleOf = (model: QuestionsModel, threadId: string | null): string =>
 
 /**
  * A row's age, the right-hand column ("40m"), and what it counts in its tip: how long an open question has waited, when
- * an answered one was answered, as the card's column does.
+ * an answered one was answered, as the card's column does. Every row shows one: a backend that kept no time says so.
  */
 const ageOf = (row: QuestionRow, expanded: boolean): { readonly text: string; readonly tip: string; readonly waiting: boolean } | null => {
   // An open answered row says when on its own answer line ("You answered · now"), never twice.
-  if (row.age === '' || (expanded && row.answer !== null)) return null
-  if (row.answer !== null) return { text: row.age, tip: `answered ${row.age}`, waiting: false }
+  if (expanded && row.answer !== null) return null
+  const age = row.age === '' ? 'no date' : row.age
+  if (row.answer !== null) return { text: age, tip: row.age === '' ? 'no date kept for this row' : `answered ${row.age}`, waiting: false }
   const waiting = row.source === 'question' && row.status === 'open'
-  return { text: row.age, tip: waiting ? `waiting ${row.age}` : row.age, waiting }
+  if (row.age === '') return { text: age, tip: 'no date kept for this row', waiting }
+  return { text: age, tip: waiting ? `waiting ${row.age}` : row.age, waiting }
 }
 
 /** The answer's own words, as the quote under the question reads them: the choices, then what was typed. */

@@ -247,8 +247,11 @@ const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (
   return output.trim()
 })
 
+/** A line's `^id` when it has one, so a line whose state changed since the revision still finds its time; else its text. */
+const lineKeyOf = (line: string) => line.split(/\s+/u).find(word => word.length > 1 && word.startsWith('^')) ?? line
+
 /**
- * When each line of a work file was last written at `revision`, in ms, keyed by the line's text: what dates an ask that
+ * When each line of a work file was last written at `revision`, in ms, keyed by `lineKeyOf`: what dates an ask that
  * names no commit, thread or stall. A file the revision does not hold reads as empty.
  */
 const lineTimes = Effect.fn('workstream line times read')(function* (input: { readonly root: string; readonly revision: string; readonly path: string }) {
@@ -259,8 +262,8 @@ const lineTimes = Effect.fn('workstream line times read')(function* (input: { re
   const times = new Map<string, number>()
   for (const line of output.split('\n')) {
     const [seconds = '', ...content] = line.split(fieldSeparator)
-    const text = content.join(fieldSeparator)
-    if (content.length > 0 && !times.has(text)) times.set(text, Number(seconds) * 1000)
+    const key = lineKeyOf(content.join(fieldSeparator))
+    if (content.length > 0 && !times.has(key)) times.set(key, Number(seconds) * 1000)
   }
 
   return times
@@ -375,6 +378,7 @@ export const WorkstreamRepo = {
   boardRevisions,
   boardBounded,
   boardTrunkHead,
+  lineKeyOf,
   lineTimes,
   workCommits,
   workDiffs,

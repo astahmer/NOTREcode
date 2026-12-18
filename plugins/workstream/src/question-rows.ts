@@ -29,6 +29,20 @@ const closed: ReadonlySet<string> = new Set(['closed', 'declined'])
 
 const workKinds: ReadonlySet<string> = new Set(['change', 'commit', 'revset', 'pr'])
 
+/**
+ * When an ask last moved, in ms: the latest of the stall that holds it, the commits that name it, its threads and the
+ * trunk commit that last wrote its line (`writtenAt`), then `capturedAt` for a backend that keeps no history. Null when
+ * none of them knows, which the list then says instead of hiding the column.
+ */
+const movedAtOf = (row: BoardRow, capturedAt: number | null = null): number | null =>
+  Math.max(
+    row.stalled?.since ?? 0,
+    ...row.commits.map(commit => commit.at ?? 0),
+    ...row.threads.map(thread => thread.at ?? 0),
+    row.writtenAt ?? 0,
+    capturedAt ?? 0,
+  ) || null
+
 /** One ask as a row of the list: its stage, its words, and the work it names as links by explicit id. */
 const askRowOf = (row: BoardRow): QuestionRow => {
   const status = statusOf(row.state)
@@ -64,7 +78,7 @@ const askRowOf = (row: BoardRow): QuestionRow => {
     links,
     askedAt: row.threads[0]?.at ?? null,
     answeredAt: null,
-    updatedAt: row.stalled?.since ?? row.writtenAt,
+    updatedAt: movedAtOf(row),
     expiresAt: null,
     needsPerson: row.attention !== null,
     followUp: true,
