@@ -196,6 +196,43 @@ describe('project rules', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('removing a rule keeps the grants it already gave, and stops sharing the threads that come after', () =>
+    Effect.gen(function* () {
+      const kernel = yield* teams
+      yield* kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'commenter', confirm: true }).pipe(withInvocation(root))
+      yield* TestClock.adjust(1_000)
+      const shared = yield* kernel.invoke(threadsCreate, { title: 'Shared', project: 'api' }).pipe(withInvocation(alice))
+      yield* kernel.invoke(orgsRulesRemove, { org: 'backend', project: 'api' }).pipe(withInvocation(root))
+      // Nothing retroactive either way: the thread the rule shared stays shared until someone takes it back by hand.
+      const kept = yield* kernel.invoke(threadsAccess, { thread: shared.id }).pipe(withInvocation(bob))
+      assert.deepStrictEqual(kept.rights, ['read', 'comment'])
+      yield* TestClock.adjust(1_000)
+      const after = yield* kernel.invoke(threadsCreate, { title: 'After', project: 'api' }).pipe(withInvocation(alice))
+      assert.lengthOf((yield* kernel.invoke(threadsAccess, { thread: after.id }).pipe(withInvocation(alice))).grants, 0)
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(messagesList, { thread: after.id }).pipe(withInvocation(bob)))))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a team grant never reaches a guest, even one named like a member of the team', () =>
+    Effect.gen(function* () {
+      const kernel = yield* teams
+      const guest = { ...bob, participant: { id: 'guest:inv_a:1', kind: 'human' as const } }
+      // Whether or not an owner can list a guest session in a team, the team's grant never expands to it.
+      yield* Effect.exit(kernel.invoke(membersAdd, { org: 'backend', participant: 'guest:inv_a:1', role: 'member' }).pipe(withInvocation(root)))
+      yield* kernel.invoke(orgsRulesSet, { org: 'backend', project: 'api', role: 'commenter', confirm: true }).pipe(withInvocation(root))
+      yield* TestClock.adjust(1_000)
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Team only', project: 'api' }).pipe(withInvocation(alice))
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(guest)))))
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(send(kernel, thread.id, guest, 'let me in'))))
+      const listed = yield* Effect.exit(kernel.invoke(threadsList, {}).pipe(withInvocation(guest)))
+      if (Exit.isSuccess(listed))
+        assert.notInclude(
+          listed.value.threads.map(each => each.id),
+          thread.id,
+        )
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('with no organization a thread in a project creates no membership table', () =>
     Effect.gen(function* () {
       const kernel = yield* membersKernel()
