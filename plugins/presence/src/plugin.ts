@@ -21,6 +21,7 @@ import {
   presenceOverview,
   type PresenceView,
   presenceSetVisibility,
+  presenceTyping,
   presenceVisibility,
   presenceWatch,
   presenceWhereabouts,
@@ -31,7 +32,7 @@ import {
   type Whereabouts,
 } from './contracts.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
-import { type LeaseRow, type LeaseStore, makeLeaseStore } from './store.ts'
+import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
 import { rowAvatars, watchingChip } from './ui-metadata.ts'
 
 /**
@@ -192,6 +193,11 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Internal',
+      operation: presenceTyping.id,
+      reason: 'keystrokes: the thread composer sends it as its person types; an agent is never typing and a terminal has no composer',
+    },
+    {
+      _tag: 'Internal',
       operation: presenceWhereabouts.id,
       reason: 'subscription: the web follow mode tracks it; presence.list names where each watcher of a thread is as a unary read',
     },
@@ -223,6 +229,23 @@ const leaseWatcher = (row: LeaseRow, options: { readonly now: number; readonly s
     origin: null,
   }
 }
+
+/** A typist with no fresh lease, as the row's face reads it: it is on the thread, typing, since its first keystroke. */
+const typingLease = (row: TypingRow): LeaseRow => ({
+  participant: row.participant,
+  session: 'typing',
+  kind: row.kind,
+  via: 'other',
+  name: null,
+  run_id: null,
+  focus_panel: null,
+  focus_anchor: null,
+  following: null,
+  host: null,
+  owner: null,
+  since: row.since,
+  seen_at: row.since,
+})
 
 /** A run's state as presence words it: what a person reading the header needs, nothing about other states. */
 const activityOf = (state: string): Watcher['activity'] => (state === 'waitingApproval' ? 'waiting-approval' : state === 'running' ? 'running' : null)
@@ -615,6 +638,28 @@ const makePresence = (options: {
       return { thread, left }
     })
 
+  /**
+   * The caller types in a thread's composer, or stopped (a send): one short-lived row, renewed by each keystroke the
+   * composer reports and lapsing `typingMillis` after the last. Only a start or a stop announces; a renewal is quiet.
+   * An agent is never typing (plan §8.1): its words arrive as its turn, so its call records nothing.
+   */
+  const typing = (input: typeof presenceTyping.input.Type) =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(input.thread)
+      yield* guard(thread)
+      const participant = (yield* CurrentInvocation).participant
+      const kind = kindOf(participant)
+      const answer = { thread, typingMillis: settings.typingMillis }
+      if (kind === 'agent') return { ...answer, typing: false }
+      const now = yield* Clock.currentTimeMillis
+      const changed = input.typing
+        ? yield* store.startTyping({ thread, participant: participant.id, kind, now, until: now + settings.typingMillis })
+        : yield* store.stopTyping({ thread, participant: participant.id, now })
+      if (changed) yield* announce(thread)
+
+      return { ...answer, typing: input.typing }
+    })
+
   /** The caller's "hide where I am" preference, server-side so it holds across tabs and devices. */
   const visibility = () =>
     Effect.gen(function* () {
@@ -747,11 +792,13 @@ const makePresence = (options: {
    * Who else is on each thread, for the thread list's rows (M11): the fresh leases of every thread the caller can read,
    * one face per participant, the most recently seen first. Hiding where one is hides one from every row (the thread is
    * the place); the caller is left out, as the header leaves it out. Agents that heartbeat are named by their agent (D47).
+   * Whoever types in a thread's composer is on its row too, first among its faces and marked `typing`, lease or not;
+   * `lapse` is how long until the first of those flags runs out, so a follower re-reads then.
    */
-  const overviewNow = Effect.gen(function* () {
+  const overviewRead = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const caller = (yield* CurrentInvocation).participant.id
-    const rows = yield* store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases })
+    const [rows, typed] = yield* Effect.all([store.everywhere({ now, freshAfter: now - settings.staleAfterMillis, limit: overviewLeases }), store.typists(now)])
     const byThread = new Map<string, Map<string, LeaseRow>>()
     for (const row of rows) {
       if (row.participant === caller) continue
@@ -759,36 +806,73 @@ const makePresence = (options: {
       if (!people.has(row.participant)) people.set(row.participant, row)
       byThread.set(row.thread, people)
     }
+    const typistsOf = new Map<string, Map<string, TypingRow>>()
+    for (const row of typed) {
+      if (row.participant === caller || row.kind === 'agent') continue
+      const typists = typistsOf.get(row.thread) ?? new Map<string, TypingRow>()
+      typists.set(row.participant, row)
+      typistsOf.set(row.thread, typists)
+      const people = byThread.get(row.thread) ?? new Map<string, LeaseRow>()
+      if (!people.has(row.participant)) people.set(row.participant, typingLease(row))
+      byThread.set(row.thread, people)
+    }
     const candidates = [...byThread.entries()].slice(0, overviewThreads)
     const allowed = yield* Effect.forEach(candidates, ([thread]) => onRows(thread), { concurrency: 8 })
     const shown = candidates
       .filter((_, index) => allowed[index] === true)
-      .map(([thread, people]) => ({ thread, watching: people.size, rows: [...people.values()].slice(0, rowFaces) }))
+      .map(([thread, people]) => {
+        const typists = typistsOf.get(thread) ?? new Map<string, TypingRow>()
+        const everyone = [...people.values()]
+        const first = [...everyone.filter(row => typists.has(row.participant)), ...everyone.filter(row => !typists.has(row.participant))]
+        return { thread, watching: people.size, typists, rows: first.slice(0, rowFaces) }
+      })
     const faces = shown.flatMap(entry => entry.rows.map(row => leaseWatcher(row, { now, staleAfterMillis: settings.staleAfterMillis })))
     const named = new Map((yield* withNames(yield* withAgents(faces), [])).watchers.map(watcher => [watcher.participant, watcher] as const))
-    const faceOfRow = (row: LeaseRow): RowWatcher => {
+    const faceOfRow = (row: LeaseRow, typing: boolean): RowWatcher => {
       const watcher = named.get(row.participant)
-      return { participant: row.participant, kind: row.kind, name: watcher?.name ?? row.name, agent: watcher?.agent ?? null }
+      const face = { participant: row.participant, kind: row.kind, name: watcher?.name ?? row.name, agent: watcher?.agent ?? null }
+      return typing ? { ...face, typing } : face
     }
+    const untils = shown.flatMap(entry => [...entry.typists.values()].map(row => row.until))
 
-    return { threads: shown.map(entry => ({ thread: entry.thread, watching: entry.watching, watchers: entry.rows.map(faceOfRow) })) } satisfies PresenceOverview
+    return {
+      overview: {
+        threads: shown.map(entry => ({
+          thread: entry.thread,
+          watching: entry.watching,
+          watchers: entry.rows.map(row => faceOfRow(row, entry.typists.has(row.participant))),
+          ...(entry.typists.size === 0 ? {} : { typing: entry.typists.size }),
+        })),
+      } satisfies PresenceOverview,
+      lapse: untils.length === 0 ? null : Math.max(0, Math.min(...untils) - now),
+    }
   })
 
   /**
-   * Re-read on every presence notice (a join, leave, move or visibility change anywhere), and every heartbeat interval
-   * so a lease that went quiet leaves its row without anyone reading that thread; only a changed overview is sent.
+   * Re-read on every presence notice (a join, leave, move, visibility change or typing start and stop anywhere), and
+   * every heartbeat interval so a lease that went quiet leaves its row without anyone reading that thread; only a
+   * changed overview is sent. While someone types, one more read waits for the first flag to lapse, so the dot goes a
+   * few seconds after the last keystroke; the next notice or tick replaces that wait.
    */
   const overview = () =>
     Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
-        const reads = Stream.merge(notices, Stream.tick(Duration.millis(settings.heartbeatMillis))).pipe(Stream.mapEffect(() => overviewNow))
+        const untilLapse = (read: Effect.Success<typeof overviewRead>): Stream.Stream<PresenceOverview, Effect.Error<typeof overviewRead>, Effect.Services<typeof overviewRead>> =>
+          Stream.concat(
+            Stream.succeed(read.overview),
+            read.lapse === null ? Stream.empty : Stream.unwrap(Effect.map(Effect.andThen(Effect.sleep(Duration.millis(read.lapse)), overviewRead), untilLapse)),
+          )
+        const reads = Stream.merge(notices, Stream.tick(Duration.millis(settings.heartbeatMillis)))
 
-        return Stream.concat(Stream.fromEffect(overviewNow), reads).pipe(Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)))
+        return Stream.concat(Stream.succeed(undefined), reads).pipe(
+          Stream.switchMap(() => Stream.unwrap(Effect.map(overviewRead, untilLapse))),
+          Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+        )
       }),
     )
 
-  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview }
+  return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview, typing }
 }
 
 /** Presence leases, the avatars in the thread header and on the thread list's rows, and the bus notices for live followers. */
@@ -815,6 +899,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
         contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant) }),
         contribute(presenceOverview).impl({ name: 'sqlite', strength: 'default', run: () => presence.overview() }),
+        contribute(presenceTyping).impl({ name: 'sqlite', strength: 'default', run: presence.typing }),
         whenLoaded(exposures),
         ...ui,
       ]

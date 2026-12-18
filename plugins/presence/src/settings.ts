@@ -41,6 +41,14 @@ export const PresenceOptions = Schema.Struct({
   maxWatchers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
     description: 'Watchers one answer lists at most; `watching` still counts every participant. Default 50.',
   }),
+  /**
+   * How long one keystroke keeps a person "typing" in a thread's composer: the composer renews it while keys are pressed,
+   * and a send ends it at once. Default 5 000.
+   */
+  typingMillis: Schema.optionalKey(Millis(1_000, 60_000)).annotate({
+    description:
+      'How long one keystroke keeps a person "typing" in a thread\'s composer: the composer renews it while keys are pressed, and a send ends it at once. Default 5 000.',
+  }),
   /** Contribute the "N watching" chip to the thread header and the avatars to thread rows. Default true. */
   panel: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Contribute the "N watching" chip to the thread header and the avatars to thread rows. Default true.',
@@ -56,6 +64,7 @@ export interface PresenceSettings {
   readonly sweepEveryMillis: number
   readonly includeRuns: boolean
   readonly maxWatchers: number
+  readonly typingMillis: number
   readonly panel: boolean
 }
 
@@ -71,6 +80,7 @@ export const settingsOf = (options: PresenceOptions): PresenceSettings => {
     sweepEveryMillis: options.sweepEveryMillis ?? 60_000,
     includeRuns: options.includeRuns ?? true,
     maxWatchers: options.maxWatchers ?? 50,
+    typingMillis: options.typingMillis ?? 5_000,
     panel: options.panel ?? true,
   }
 }
