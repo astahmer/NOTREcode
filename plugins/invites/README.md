@@ -73,6 +73,9 @@ not enforced, so the manage right would allow everyone: there only the installat
 invites. With `members` not loaded the call fails `members-off` and points at `notre plugins enable members` **before**
 sharing anything or minting a credential.
 
+`invites.list` without a thread lists every live invitation for the installation owner and only the caller's own for
+anyone else; Settings › Multiplayer reads it that way.
+
 `invites.audit` is `@admin` (it is the read that names who acted), with the same owner-or-manage decision. Every
 operation has a denial test: a token without the right, a member viewer, and a guest.
 

@@ -1,0 +1,32 @@
+{
+  "name": "@notrecode/multiplayer",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./plugin": "./src/plugin.ts",
+    "./summary": "./src/summary.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/settings": "./src/ui/settings.ts",
+    "./ui/header-chip": "./src/ui/header-chip.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "happy-dom": "catalog:"
+  },
+  "notrecode": {
+    "id": "multiplayer"
+  }
+}

@@ -8,7 +8,7 @@ import { messagesList, threadsCreate, threadsGet, threadsList } from '@notrecode
 import { webPublicOrigin } from '@notrecode/web-auth'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { invitesAudit, invitesCreate, invitesLink, invitesReset } from '../src/index.ts'
+import { invitesAudit, invitesCreate, invitesLink, invitesList, invitesReset } from '../src/index.ts'
 import {
   alice,
   as,
@@ -235,6 +235,36 @@ describe('invites: who may', () => {
       }
       const guest = as(`guest:${created.invite.id}:1`)
       assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(guest))).id, thread.id)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('without a thread the owner lists every live invitation, a member only their own, a guest nothing', () =>
+    Effect.gen(function* () {
+      const kernel = yield* invitesKernel()
+      yield* shareWithOrg(kernel)
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'mac', role: 'member' }).pipe(withInvocation(root))
+      const mine = yield* createThread(kernel, root, 'Owner thread')
+      const theirs = yield* createThread(kernel, mac, 'Mac thread')
+      const kept = yield* createInvite(kernel, root, { thread: mine.id, name: 'Bea' })
+      const gone = yield* createInvite(kernel, root, { thread: mine.id, name: 'Old' })
+      yield* revokeInvite(kernel, root, gone.invite.id)
+      const macs = yield* createInvite(kernel, mac, { thread: theirs.id, name: 'Kim' })
+
+      const everyone = yield* kernel.invoke(invitesList, {}).pipe(withInvocation(root))
+      assert.isNull(everyone.thread)
+      assert.sameMembers(
+        everyone.invites.map(row => row.id),
+        [kept.invite.id, macs.invite.id],
+        'every live invitation, never a revoked one',
+      )
+      const own = yield* kernel.invoke(invitesList, {}).pipe(withInvocation(mac))
+      assert.deepStrictEqual(
+        own.invites.map(row => row.id),
+        [macs.invite.id],
+        'a member lists only what they created',
+      )
+      const refused = yield* Effect.exit(kernel.invoke(invitesList, {}).pipe(withInvocation(as(`guest:${kept.invite.id}:1`))))
+      assert.strictEqual(reasonOf(failureText(refused)), 'forbidden')
     }).pipe(Effect.provide(database)),
   )
 

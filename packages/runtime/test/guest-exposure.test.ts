@@ -159,4 +159,15 @@ describe('@guest exposure', () => {
     assert.includeMembers([...expand(['@default'])], rules)
     for (const operation of rules) assert.notInclude(guest, operation)
   })
+
+  it('files the multiplayer inventory and its revokes on @ui only, never on a guest', () => {
+    // Settings › Multiplayer and the header reach chip: what is exposed and the way to take it back are the owner's and
+    // each sharer's, so a guest reads none of it and revokes nothing.
+    const multiplayer = ['multiplayer.status', 'multiplayer.exposure', 'multiplayer.revoke', 'multiplayer.revokeAll', 'multiplayer.summary']
+    assert.includeMembers([...expand(['@ui'])], multiplayer)
+    for (const operation of multiplayer) {
+      assert.notInclude(guest, operation)
+      assert.notInclude(expand(['@default']), operation)
+    }
+  })
 })

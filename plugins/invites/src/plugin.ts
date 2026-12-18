@@ -268,6 +268,8 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: invitesList.id,
       title: 'Who an invitation let join',
+      // The thread stays the first positional now that it is optional (omitted: every live invitation you may see).
+      cli: { positional: ['thread'] },
       render: {
         _tag: 'Table',
         rows: 'invites',
@@ -280,7 +282,7 @@ const exposures = exposeTools({
         ],
         // What is empty, where, then the one command that fills it — never a count of nothing beside the wrong next step
         // (the audit read "no invitation." and "0 invitation(s) · revoke one with …" on the same screen).
-        empty: 'no invitations on thread {thread}\nnext: notre invites create <thread> --role member --target person',
+        empty: 'no invitations on [[thread {thread}]]{thread|missing:any thread}\nnext: notre invites create <thread> --role member --target person',
         // The count and the revoke hint belong to a table with rows in it: `unless:0` drops the line when there are none.
         after: ['[[{@count|unless:0} invitation(s) · revoke one with `notre invites revoke <id> --yes`]]'],
       },
@@ -743,10 +745,27 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           }
         })
 
+      /**
+       * Without a thread: the installation owner reads every live invitation, anyone else the ones they made (each made
+       * it holding manage on its thread). A guest is refused, as on one thread.
+       */
+      const liveRows = Effect.gen(function* () {
+        const invocation = yield* CurrentInvocation
+        if (invocation.participant.id.startsWith('guest:')) return yield* forbiddenGuest()
+        const kernel = yield* Kernel
+        const output = yield* kernel
+          .invokeEncoded('members.me', {})
+          .pipe(Effect.catch(error => (isUnknownOperation(error) ? Effect.fail(membersOff()) : Effect.fail(storage(messageOf(error))))))
+        const me = decodeMe(output)
+        if (Option.isNone(me)) return yield* storage('members.me returned an unexpected answer')
+        return yield* store.listLive(me.value.installationOwner ? {} : { createdBy: invocation.participant.id })
+      })
+
       const list = (input: typeof invitesList.input.Type) =>
         Effect.gen(function* () {
-          yield* requireManage(input.thread)
-          const rows = yield* store.listByThread(input.thread)
+          const thread = input.thread
+          if (thread !== undefined) yield* requireManage(thread)
+          const rows = thread === undefined ? yield* liveRows : yield* store.listByThread(thread)
           const invites = yield* Effect.forEach(
             rows,
             row =>
@@ -758,7 +777,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
             { concurrency: 4 },
           )
 
-          return { thread: input.thread, invites }
+          return { thread: thread ?? null, invites }
         })
 
       const unshareFailure = (error: unknown, row: StoredInvite) => {

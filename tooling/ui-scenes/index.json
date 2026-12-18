@@ -15071,6 +15071,432 @@
     ]
   },
   {
+    "plugin": "multiplayer",
+    "file": "plugins/multiplayer/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "multiplayer-empty",
+        "label": "Nothing is shared: the options, and an empty Active exposure",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "plugins": {
+                  "shareLinks": false,
+                  "invites": true,
+                  "members": true,
+                  "tunnel": false
+                },
+                "options": [
+                  {
+                    "key": "share-links.publicPages",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "share-links.defaultExpiryDays",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "invites.ttlSeconds",
+                    "plugin": "invites",
+                    "value": 86400,
+                    "available": true
+                  },
+                  {
+                    "key": "invites.maxUses",
+                    "plugin": "invites",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultVisibility",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultApprovals",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  }
+                ],
+                "counts": {
+                  "publicPages": 0,
+                  "invitations": 0,
+                  "guests": 0,
+                  "grants": 0,
+                  "rules": 0,
+                  "tunnel": 0
+                },
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "rows": [],
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-loading",
+        "label": "What is shared is still being read",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "multiplayer-error",
+        "label": "Multiplayer refused the read: a guest, or the plugin is off",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": false,
+              "error": "MultiplayerFailure: a guest cannot see what is shared"
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": false,
+              "error": "MultiplayerFailure: a guest cannot see what is shared"
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-populated",
+        "label": "The owner sees an invitation, its guest and a project rule; public pages are off",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "plugins": {
+                  "shareLinks": false,
+                  "invites": true,
+                  "members": true,
+                  "tunnel": false
+                },
+                "options": [
+                  {
+                    "key": "share-links.publicPages",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "share-links.defaultExpiryDays",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "invites.ttlSeconds",
+                    "plugin": "invites",
+                    "value": 86400,
+                    "available": true
+                  },
+                  {
+                    "key": "invites.maxUses",
+                    "plugin": "invites",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultVisibility",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultApprovals",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  }
+                ],
+                "counts": {
+                  "publicPages": 0,
+                  "invitations": 1,
+                  "guests": 1,
+                  "grants": 0,
+                  "rules": 1,
+                  "tunnel": 0
+                },
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "rows": [
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "lastOpenedAt": null,
+                    "kind": "invitation",
+                    "id": "inv_bea"
+                  },
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": 1796486400000,
+                    "kind": "guest",
+                    "id": "guest:inv_bea:1"
+                  },
+                  {
+                    "thread": null,
+                    "title": null,
+                    "org": "acme",
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Organization acme",
+                    "role": "member",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": null,
+                    "kind": "rule",
+                    "id": "p_app"
+                  }
+                ],
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-populated-chip",
+        "label": "The thread header’s reach chip for a thread with one guest",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "multiplayer.summary",
+            "reply": {
+              "ok": true,
+              "output": {
+                "thread": "t1",
+                "line": "1 guest",
+                "detail": "Links open on https://box.tail1234.ts.net",
+                "reach": "shared",
+                "counts": {
+                  "people": 0,
+                  "guests": 1,
+                  "invitations": 1,
+                  "publicPages": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "multiplayer-phone",
+        "label": "Active exposure on a phone: each row a card",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "multiplayer.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "plugins": {
+                  "shareLinks": false,
+                  "invites": true,
+                  "members": true,
+                  "tunnel": false
+                },
+                "options": [
+                  {
+                    "key": "share-links.publicPages",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "share-links.defaultExpiryDays",
+                    "plugin": "share-links",
+                    "value": null,
+                    "available": false
+                  },
+                  {
+                    "key": "invites.ttlSeconds",
+                    "plugin": "invites",
+                    "value": 86400,
+                    "available": true
+                  },
+                  {
+                    "key": "invites.maxUses",
+                    "plugin": "invites",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultVisibility",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  },
+                  {
+                    "key": "members.defaultApprovals",
+                    "plugin": "members",
+                    "value": null,
+                    "available": true
+                  }
+                ],
+                "counts": {
+                  "publicPages": 0,
+                  "invitations": 1,
+                  "guests": 1,
+                  "grants": 0,
+                  "rules": 1,
+                  "tunnel": 0
+                },
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          },
+          {
+            "operation": "multiplayer.exposure",
+            "reply": {
+              "ok": true,
+              "output": {
+                "admin": true,
+                "rows": [
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": 1796576400000,
+                    "lastOpenedAt": null,
+                    "kind": "invitation",
+                    "id": "inv_bea"
+                  },
+                  {
+                    "thread": "t1",
+                    "title": "Release notes",
+                    "org": null,
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Bea",
+                    "role": "commenter",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": 1796486400000,
+                    "kind": "guest",
+                    "id": "guest:inv_bea:1"
+                  },
+                  {
+                    "thread": null,
+                    "title": null,
+                    "org": "acme",
+                    "sharedBy": "local",
+                    "sharedByName": "Sam",
+                    "audience": "Organization acme",
+                    "role": "member",
+                    "createdAt": 1796482800000,
+                    "expiresAt": null,
+                    "lastOpenedAt": null,
+                    "kind": "rule",
+                    "id": "p_app"
+                  }
+                ],
+                "unavailable": [
+                  {
+                    "source": "share-links",
+                    "reason": "share-links is off"
+                  }
+                ],
+                "publicOrigin": "https://box.tail1234.ts.net"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "notification-routing",
     "file": "plugins/notification-routing/ui/scenes.ts",
     "scenes": [

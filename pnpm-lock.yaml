@@ -992,6 +992,9 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../plugins/models
+      '@notrecode/multiplayer':
+        specifier: workspace:*
+        version: link:../../plugins/multiplayer
       '@notrecode/notification-routing':
         specifier: workspace:*
         version: link:../../plugins/notification-routing
@@ -1527,6 +1530,36 @@ importers:
         specifier: workspace:*
         version: link:../../runtime-contracts
 
+  packages/outside-sync:
+    dependencies:
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  packages/outside-sync/test:
+    devDependencies:
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/outside-sync':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
   packages/plugin-host:
     dependencies:
       '@effect/platform-node':
@@ -1848,36 +1881,6 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../../plugins/storage-sqlite
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-
-  packages/outside-sync:
-    dependencies:
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../storage
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-
-  packages/outside-sync/test:
-    devDependencies:
-      '@effect/sql-sqlite-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../../storage
-      '@notrecode/outside-sync':
-        specifier: workspace:*
-        version: link:..
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -6324,6 +6327,67 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
+  plugins/multiplayer:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
+
+  plugins/multiplayer/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=4adf15785383d4a65954a7dbb924693386c0b13802b1793dbf6264b84c9c2e61)(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/multiplayer':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
+
   plugins/notification-os:
     dependencies:
       '@notrecode/host':
@@ -10071,6 +10135,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/outside-sync':
+        specifier: workspace:*
+        version: link:../../packages/outside-sync
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -10080,9 +10147,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/outside-sync':
-        specifier: workspace:*
-        version: link:../../packages/outside-sync
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -10102,6 +10166,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/outside-sync':
+        specifier: workspace:*
+        version: link:../../packages/outside-sync
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -10111,9 +10178,6 @@ importers:
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
-      '@notrecode/outside-sync':
-        specifier: workspace:*
-        version: link:../../packages/outside-sync
       '@notrecode/workstream':
         specifier: workspace:*
         version: link:../workstream

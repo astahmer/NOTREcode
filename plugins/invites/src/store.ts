@@ -215,6 +215,22 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       }),
     )
 
+  /**
+   * The invitations not revoked yet, of every thread, newest first: everyone's, or one creator's. Bounded: Settings ›
+   * Multiplayer lists what is live, and an installation with more than 500 live invitations reads the newest.
+   */
+  const listLive = (options: { readonly createdBy?: string | undefined }) =>
+    run(
+      Effect.gen(function* () {
+        const rows =
+          options.createdBy === undefined
+            ? yield* sql`SELECT ${sql.literal(columns)} FROM invites WHERE revoked_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 500`
+            : yield* sql`SELECT ${sql.literal(columns)} FROM invites WHERE revoked_at IS NULL AND created_by = ${options.createdBy} ORDER BY created_at DESC, id DESC LIMIT 500`
+        const decoded = yield* decodeRawInvites(rows)
+        return yield* Effect.forEach(decoded, toStored)
+      }),
+    )
+
   /** The link an invitation keeps (D43); null for a row made before links were kept. */
   const linkOf = (id: string) =>
     run(Effect.flatMap(sql`SELECT link FROM invites WHERE id = ${id}`, rows => Effect.map(decodeLinks(rows), decoded => decoded[0]?.link ?? null)))
@@ -241,5 +257,5 @@ export const makeInviteStore = Effect.fn('invites store open')(function* (sql: S
       ),
     )
 
-  return { create, byId, linkOf, listByThread, livePeople, revoke, event, events }
+  return { create, byId, linkOf, listByThread, livePeople, listLive, revoke, event, events }
 })

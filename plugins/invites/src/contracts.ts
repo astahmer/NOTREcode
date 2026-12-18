@@ -160,9 +160,11 @@ export const invitesList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The invitations of one thread, newest first, with their status and who signed in through each (its numbered guest and profile name). Never a code, a token or an address. Needs manage on the thread or the installation owner; read-only.',
-  input: Schema.Struct({ thread: ThreadRef }),
-  output: Schema.Struct({ thread: Schema.String, invites: Schema.Array(Invite) }),
+    'The invitations of one thread, newest first, with their status and who signed in through each (its numbered guest and profile name). Never a code, a token or an address. Needs manage on the thread or the installation owner; read-only. Without a thread: the live invitations of every thread, the installation owner’s view holding everyone’s and anyone else’s only their own (Settings › Multiplayer reads this).',
+  input: Schema.Struct({
+    thread: Schema.optionalKey(ThreadRef).annotate({ description: 'The thread. Omitted: the live invitations of every thread you may see.' }),
+  }),
+  output: Schema.Struct({ thread: Schema.NullOr(Schema.String), invites: Schema.Array(Invite) }),
   error: InviteFailure,
 })
 

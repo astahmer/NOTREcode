@@ -1,0 +1,200 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { Effect } from 'effect'
+import type { ExposureInventory, ExposureRow, MultiplayerStatus } from '../src/contracts.ts'
+import SettingsIsland, {
+  AskRevoke,
+  AskRevokeAll,
+  LoadMultiplayer,
+  MultiplayerMessage,
+  MultiplayerSettingsNoDeps,
+  RunRevoke,
+  RunRevokeAll,
+  SetPublicPages,
+  WriteOption,
+} from '../src/ui/settings.ts'
+import { settingsSection } from '../src/ui-metadata.ts'
+
+/**
+ * Settings › Multiplayer: the sharing options of share-links, invites and members in one place, each written to the
+ * plugin that owns it, and Active exposure with a Revoke each and a Revoke all, both asked first.
+ */
+
+const now = 1_796_490_000_000
+const hour = 3_600_000
+
+const row = (over: Partial<ExposureRow> & Pick<ExposureRow, 'kind' | 'id'>): ExposureRow => ({
+  thread: 't1',
+  title: 'Release notes',
+  org: null,
+  sharedBy: 'local',
+  sharedByName: 'Ada',
+  audience: 'Anyone with the link',
+  role: 'view',
+  createdAt: now - 2 * hour,
+  expiresAt: now + 24 * hour,
+  lastOpenedAt: null,
+  ...over,
+})
+
+const invitation = row({ kind: 'invitation', id: 'inv_1', audience: 'Bea', role: 'commenter' })
+const guest = row({ kind: 'guest', id: 'guest:inv_1:1', audience: 'Bea', role: 'commenter', lastOpenedAt: now - hour, expiresAt: null })
+const rule = row({ kind: 'rule', id: 'p_app', thread: null, title: null, org: 'acme', audience: 'Organization acme', role: 'member', expiresAt: null })
+
+const options = (values: Partial<Record<string, string | number | null>>, off: ReadonlyArray<string> = []) =>
+  [
+    'share-links.publicPages',
+    'share-links.defaultExpiryDays',
+    'invites.ttlSeconds',
+    'invites.maxUses',
+    'members.defaultVisibility',
+    'members.defaultApprovals',
+  ].map(key => ({ key, plugin: key.slice(0, key.indexOf('.')), value: values[key] ?? null, available: !off.includes(key) }))
+
+const status = (over: Partial<MultiplayerStatus> = {}): MultiplayerStatus => ({
+  admin: true,
+  plugins: { shareLinks: false, invites: true, members: true, tunnel: false },
+  options: options({ 'invites.ttlSeconds': 3600 }, ['share-links.publicPages', 'share-links.defaultExpiryDays']),
+  counts: { publicPages: 0, invitations: 1, guests: 1, grants: 0, rules: 1, tunnel: 0 },
+  unavailable: [],
+  publicOrigin: null,
+  ...over,
+})
+
+const inventory = (over: Partial<ExposureInventory> = {}): ExposureInventory => ({
+  admin: true,
+  rows: [invitation, guest, rule],
+  unavailable: [{ source: 'share-links', reason: 'share-links is off' }],
+  publicOrigin: 'https://box.tail1234.ts.net',
+  ...over,
+})
+
+const loaded = (s: { readonly over?: Partial<MultiplayerStatus>; readonly inv?: Partial<ExposureInventory> } = {}) =>
+  MultiplayerMessage.Loaded({ status: status(s.over), inventory: inventory(s.inv), now })
+
+const exposureRow = Locator.attr('data-exposure-row')
+
+describe('Settings › Multiplayer', () => {
+  it('is a settings section whose island is this module', () => {
+    assert.deepStrictEqual([settingsSection._tag, settingsSection.source.module], ['SettingsSection', '@notrecode/multiplayer/ui/settings'])
+    assert.strictEqual(SettingsIsland.events, IslandEvents)
+  })
+
+  it.effect('shows each sharing option with its owning plugin, and writes a pick to that plugin’s key', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.expect(Locator.attr('data-multiplayer-reading')).toExist()
+      s.resolve(LoadMultiplayer, loaded())
+      s.expect(Locator.attr('data-multiplayer-option')).toHaveCount(7)
+      s.expect(Locator.attr('data-multiplayer-option', 'invites.ttlSeconds')).toHaveText(/Owned by invites/)
+      s.expect(Locator.attr('data-multiplayer-option', 'share-links.publicPages')).toHaveText(/It is off/)
+
+      s.childEmit(SelectField, 'option-invites.maxUses', SelectFieldEvents.Changed({ value: '3' }))
+      s.expectHas(WriteOption.make({ key: 'invites.maxUses', value: 3 }))
+      s.resolve(WriteOption, MultiplayerMessage.Changed({ notice: 'Saved invites.maxUses.' }))
+      s.expect(Locator.attr('data-multiplayer-notice')).toHaveText('Saved invites.maxUses.')
+      s.resolve(LoadMultiplayer, loaded())
+
+      // Default unsets the key, so the owning plugin's own default applies again.
+      s.childEmit(SelectField, 'option-members.defaultVisibility', SelectFieldEvents.Changed({ value: 'private' }))
+      s.expectHas(WriteOption.make({ key: 'members.defaultVisibility', value: 'private' }))
+      s.resolve(WriteOption, MultiplayerMessage.Changed({ notice: 'Saved members.defaultVisibility.' }))
+      s.resolve(LoadMultiplayer, loaded())
+      s.childEmit(SelectField, 'option-invites.ttlSeconds', SelectFieldEvents.Changed({ value: '' }))
+      s.expectHas(WriteOption.make({ key: 'invites.ttlSeconds', value: null }))
+      s.resolve(WriteOption, MultiplayerMessage.Failed({ message: 'Could not save invites.ttlSeconds (refused).' }))
+      s.expect(Locator.attr('data-multiplayer-error')).toHaveText('Could not save invites.ttlSeconds (refused).')
+    }),
+  )
+
+  it.effect('turns public pages on through plugins.enable', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded())
+      s.expect(Locator.attr('id', 'multiplayer-public-pages')).toHaveAttribute('aria-checked', 'false')
+      s.click(Locator.attr('id', 'multiplayer-public-pages'))
+      s.expectHas(SetPublicPages.make({ on: true }))
+      s.resolve(SetPublicPages, MultiplayerMessage.Changed({ notice: 'Public pages are on.' }))
+      s.resolve(LoadMultiplayer, loaded({ over: { plugins: { shareLinks: true, invites: true, members: true, tunnel: false } } }))
+      s.expect(Locator.attr('id', 'multiplayer-public-pages')).toHaveAttribute('aria-checked', 'true')
+    }),
+  )
+
+  it.effect('a member reads the options but cannot change them, and sees only what they shared', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded({ over: { admin: false }, inv: { admin: false, rows: [invitation] } }))
+      s.expect(Locator.attr('data-multiplayer-readonly')).toHaveText('Only the installation owner changes these.')
+      s.expect(Locator.attr('id', 'multiplayer-public-pages')).toHaveAttribute('disabled', '')
+      s.expect(Locator.attr('data-multiplayer-settings')).toHaveText(/What you shared/)
+      s.expect(exposureRow).toHaveCount(1)
+    }),
+  )
+
+  it.effect('lists the active exposure with thread, sharer, audience, role and dates, and what could not be checked', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded())
+      s.expect(exposureRow).toHaveCount(3)
+      s.expect(Locator.attr('data-exposure-id', 'inv_1')).toHaveText(/Invitation.*Release notes.*Ada.*Bea.*commenter.*2h ago.*in 1d/)
+      s.expect(Locator.attr('data-exposure-id', 'guest:inv_1:1')).toHaveText(/Guest.*never.*1h ago/)
+      s.expect(Locator.attr('data-exposure-id', 'p_app')).toHaveText(/Project rule.*Organization acme/)
+      s.expect(Locator.attr('data-exposure-revoke', 'rule/p_app')).toHaveText('Remove')
+      s.expect(Locator.attr('data-multiplayer-unavailable', 'share-links')).toHaveText('Not checked: share-links (share-links is off).')
+      s.expect(Locator.attr('data-multiplayer-origin')).toHaveText('Links open on https://box.tail1234.ts.net.')
+    }),
+  )
+
+  it.effect('Revoke asks first, then revokes the row through multiplayer.revoke and reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded())
+      const target = { kind: 'invitation' as const, id: 'inv_1', thread: 't1', org: null, label: 'invitation on “Release notes”' }
+      s.click(Locator.attr('data-exposure-revoke', 'invitation/inv_1'))
+      s.expectHas(AskRevoke.make({ target }))
+      s.resolve(AskRevoke, MultiplayerMessage.Cancelled())
+      s.expectNone()
+      s.click(Locator.attr('data-exposure-revoke', 'invitation/inv_1'))
+      s.resolve(AskRevoke, MultiplayerMessage.RevokeConfirmed({ target }))
+      s.expectHas(RunRevoke.make({ target }))
+      s.resolve(RunRevoke, MultiplayerMessage.Changed({ notice: 'Revoked invitation on “Release notes”.' }))
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [rule] } }))
+      s.expect(exposureRow).toHaveCount(1)
+      s.expect(Locator.attr('data-multiplayer-notice')).toHaveText('Revoked invitation on “Release notes”.')
+    }),
+  )
+
+  it.effect('Revoke all asks with the count (rules stay), revokes everything for the owner, and is off when nothing is left', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded())
+      s.expect(Locator.attr('data-multiplayer-revoke-all')).toHaveAttribute('data-multiplayer-revoke-all', '2')
+      s.click(Locator.attr('data-multiplayer-revoke-all'))
+      s.expectHas(AskRevokeAll.make({ scope: 'everything', count: 2 }))
+      s.resolve(AskRevokeAll, MultiplayerMessage.RevokeAllConfirmed({ scope: 'everything' }))
+      s.expectHas(RunRevokeAll.make({ scope: 'everything' }))
+      s.resolve(RunRevokeAll, MultiplayerMessage.Changed({ notice: 'Revoked 2.' }))
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [rule] } }))
+      s.expect(Locator.attr('data-multiplayer-revoke-all')).toHaveAttribute('disabled', '')
+
+      // A member's Revoke all is their own.
+      const member = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      member.resolve(LoadMultiplayer, loaded({ over: { admin: false }, inv: { admin: false, rows: [invitation] } }))
+      member.click(Locator.attr('data-multiplayer-revoke-all'))
+      member.expectHas(AskRevokeAll.make({ scope: 'mine', count: 1 }))
+      member.resolve(AskRevokeAll, MultiplayerMessage.Cancelled())
+    }),
+  )
+
+  it.effect('says nothing is shared when nothing is', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MultiplayerSettingsNoDeps, {})
+      s.resolve(LoadMultiplayer, loaded({ inv: { rows: [], unavailable: [], publicOrigin: null } }))
+      s.expect(Locator.attr('data-exposure-empty')).toHaveText('Nothing is shared right now.')
+    }),
+  )
+})
