@@ -3,14 +3,15 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { letGuestIn, openThreads, platform, servedBundle, setupLeft, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
- * Multiplayer M5 on the real app (research/multiplayer-web-2026-12-06.md): the phone approval from an invitation to
- * everyone's receipt. One real `notre serve`, the owner's page at 1280 px and a member invitation's page (named Bea, allowed
- * to approve) at 390 px on one thread whose run parks on a write. Bea approves on her phone; both pages then read
- * "Approved by Bea" where the buttons were, and the owner never pressed anything.
+ * Multiplayer M5 on the real app (research/multiplayer-web-2026-12-06.md): the phone approval to everyone's receipt. One
+ * real `notre serve`, the owner's page at 1280 px and, at 390 px, a member invitation's page (named Bea) and Lee, shared
+ * the thread by name with approve, on one thread whose run parks on a write. A link never answers an approval (D69): Bea,
+ * let in after the owner compared her two words, reads the call with no buttons. Lee approves on his phone; the pages then
+ * read "Approved by Lee" where the buttons were, and the owner never pressed anything.
  * The second case is D22 and M6: a link's viewer reads the parked call redacted while the owner reads it bound to its
  * directory and approves it.
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-approval-{phone-01-asked,phone-02-approved,desktop-02-receipt,phone-03-viewer-redacted,desktop-03-bound}.png`,
@@ -173,7 +174,6 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
 interface InviteAsk {
   readonly target: 'person' | 'anyone'
   readonly role?: 'viewer' | 'commenter' | 'member'
-  readonly approve?: boolean
   readonly name?: string
 }
 
@@ -318,6 +318,9 @@ const multiplayerSession = (invite: InviteAsk) =>
       Effect.gen(function* () {
         const guest = yield* open(phone, label)
         yield* Effect.promise(() => guest.goto(invitation.link))
+        // A named link binds to this browser, which waits for the owner to compare the two words and let it in (D66).
+        if (invite.target === 'person')
+          yield* letGuestIn(guest, code => callOk({ url: serve.url, token: ownerToken, operation: 'invites.approve', body: { code } }))
         yield* connected(guest)
         yield* openThread(guest, phone, title, thread.id)
 
@@ -372,39 +375,55 @@ const multiplayerSession = (invite: InviteAsk) =>
         body => Schema.decodeUnknownSync(Schema.fromJsonString(InboxKinds))(body).items.map(item => item.kind),
       )
 
-    return { outside, shoot, pageErrors, ownerParked, guestOnPhone, receipt, noSidewaysScroll, receivedBy, share, personOn, needsActionOf }
+    /** A person names themself, as their own token. */
+    const nameAs = (person: keyof typeof people, name: string) =>
+      callOk({ url: serve.url, token: people[person], operation: 'participants.set', body: { name } })
+
+    /** Opens the shared thread on a page already signed in. */
+    const threadOn = (page: Page, viewport: Viewport) => openThread(page, viewport, title, thread.id)
+
+    return { outside, shoot, pageErrors, ownerParked, guestOnPhone, receipt, noSidewaysScroll, receivedBy, share, personOn, needsActionOf, nameAs, threadOn }
   })
 
 describe('web: multiplayer approval receipt', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a member guest approves on a phone and everyone reads Approved by her name',
+      'a link never answers an approval; Lee, shared with approve by name, approves on a phone and everyone reads Approved by his name',
       () =>
         Effect.gen(function* () {
-          const session = yield* multiplayerSession({ role: 'member', approve: true, target: 'person', name: 'Bea' })
+          const session = yield* multiplayerSession({ role: 'member', target: 'person', name: 'Bea' })
+          yield* session.share('lee', ['read', 'queue', 'approve'])
+          yield* session.nameAs('lee', 'Lee')
           const owner = yield* session.ownerParked
+          const phone = viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true }
 
-          // Bea opens her invitation on a phone and lands on the thread with the call waiting for her.
+          // Bea, a member by link, reads the call waiting with no answer to give: Approve is never a link's (D69).
           const bea = yield* session.guestOnPhone('bea phone')
-          const approve = bea.locator('#approve')
+          yield* Effect.promise(() => bea.locator('#approval-waiting').waitFor({ state: 'visible', timeout: 30_000 }))
+          assert.strictEqual(yield* Effect.promise(() => bea.locator('#approve, #reject').count()), 0, 'a link has no answers')
+
+          // Lee, shared the thread by name with approve, opens it on a phone with the call waiting for him.
+          const lee = yield* session.personOn('lee', phone)
+          yield* session.threadOn(lee, phone)
+          const approve = lee.locator('#approve')
           yield* Effect.promise(() => approve.waitFor({ state: 'visible', timeout: 30_000 }))
           const box = yield* Effect.promise(() => approve.boundingBox())
           assert.isAtLeast(box?.height ?? 0, 44, 'Approve is a 44 px target on a phone')
-          yield* session.shoot(bea, 'multiplayer-approval-phone-01-asked.png')
+          yield* session.shoot(lee, 'multiplayer-approval-phone-01-asked.png')
 
-          // She approves: her page and the owner's read who answered, in place of the buttons.
+          // He approves: every page reads who answered, in place of the buttons.
           yield* Effect.promise(() => approve.click())
-          for (const page of [bea, owner]) {
-            yield* session.receipt(page, 'Bea')
+          for (const page of [lee, bea, owner]) {
+            yield* session.receipt(page, 'Lee')
             assert.strictEqual(yield* Effect.promise(() => page.locator('#approve, #reject').count()), 0, 'the buttons are gone for everyone')
           }
-          assert.notInclude(yield* Effect.promise(() => owner.locator('#run-decided').innerText()), 'guest:', 'the receipt names Bea, never her id')
-          yield* session.shoot(bea, 'multiplayer-approval-phone-02-approved.png')
+          assert.notInclude(yield* Effect.promise(() => owner.locator('#run-decided').innerText()), 'lee-', 'the receipt names Lee, never his token')
+          yield* session.shoot(lee, 'multiplayer-approval-phone-02-approved.png')
           yield* session.shoot(owner, 'multiplayer-approval-desktop-02-receipt.png')
-          yield* session.noSidewaysScroll(bea)
+          yield* session.noSidewaysScroll(lee)
           assert.deepStrictEqual(session.pageErrors, [], 'no page errors on any page')
         }).pipe(Effect.scoped),
-      // A whole web build, a real `notre serve`, two Chromium contexts and a scripted turn parking on its approval.
+      // A whole web build, a real `notre serve`, three Chromium contexts and a scripted turn parking on its approval.
       240_000,
     )
 

@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openThreads, platform, servedBundle, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
+import { letGuestIn, openThreads, platform, servedBundle, stopSupervisorOnClose, type Viewport } from '@notrecode/web-testing'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -237,6 +237,8 @@ describe('web: Share reaches a friend outside this computer', () => {
           assert.strictEqual(local.status, 204, 'a tunnelled request is never handed the owner’s page credential')
           const bea = yield* open(phone, funnel)
           yield* Effect.promise(() => bea.goto(throughTunnel))
+          // The named link binds to Bea's browser, which waits for Sam to compare the two words and let it in.
+          yield* letGuestIn(bea, code => owner('invites.approve', { code }))
           yield* connected(bea)
           yield* Effect.promise(() => bea.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
           yield* Effect.promise(() =>

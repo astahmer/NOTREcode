@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { desktop, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-plugin/testing'
+import { desktop, letGuestIn, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
@@ -72,6 +72,8 @@ describe('web: people’s comments on a message', () => {
 
           const lee = yield* open(phone, 'lee phone')
           yield* Effect.promise(() => lee.goto(invitation.link))
+          // The named link binds to Lee's browser, which waits for Sam to compare the two words and let it in.
+          yield* letGuestIn(lee, code => owner('invites.approve', { code }))
           yield* connected(lee)
           yield* openThread(lee, phone, title, thread)
 

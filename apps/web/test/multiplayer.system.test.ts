@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { bothViewports, desktop, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
+import { bothViewports, desktop, letGuestIn, openThreads, phone, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
 import type { SerializedTurn } from '@notrecode/models/settings'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
@@ -111,6 +111,8 @@ describe('web: multiplayer presence and follow', () => {
           // The viewer reads the thread: its tab heartbeats the message under its top edge.
           const viewer = yield* open(desktop, 'viewer')
           yield* Effect.promise(() => viewer.goto(invitation.link))
+          // The named link binds to this browser, which waits for the owner to compare the two words and let it in.
+          yield* letGuestIn(viewer, code => call('owner', 'invites.approve', { code }))
           yield* connected(viewer)
           yield* openThread(viewer, desktop, title, thread.id)
           yield* Effect.promise(() => viewer.locator('#messages [data-message-id]').first().waitFor({ state: 'attached', timeout: 30_000 }))
