@@ -78,6 +78,7 @@ export const pluginIslands = {
   '@notrecode/inspect/ui/inspect-panel': () => import('@notrecode/inspect/ui/inspect-panel'),
   '@notrecode/inspect/ui/inspector': () => import('@notrecode/inspect/ui/inspector'),
   '@notrecode/instructions/ui/instructions': () => import('@notrecode/instructions/ui/instructions'),
+  '@notrecode/integration-queue/ui/land-chip': () => import('@notrecode/integration-queue/ui/land-chip'),
   '@notrecode/integration-queue/ui/landing': () => import('@notrecode/integration-queue/ui/landing'),
   '@notrecode/integration-queue/ui/queue': () => import('@notrecode/integration-queue/ui/queue'),
   '@notrecode/invites/ui/share': () => import('@notrecode/invites/ui/share'),

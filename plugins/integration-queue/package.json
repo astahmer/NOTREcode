@@ -12,7 +12,8 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/queue": "./src/ui/queue.ts",
     "./tui/queue": "./src/tui/queue.ts",
-    "./ui/landing": "./src/ui/landing.ts"
+    "./ui/landing": "./src/ui/landing.ts",
+    "./ui/land-chip": "./src/ui/land-chip.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

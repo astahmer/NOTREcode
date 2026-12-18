@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import type { LandingHistoryRow, LandingQueueEntry, LandingStatus, LandingVerdict } from './contracts.ts'
+import type { LandingEntry, LandingHistoryRow, LandingQueueEntry, LandingStatus, LandingVerdict } from './contracts.ts'
 
 /**
  * The fleet landing queue's two files as data, decoded once: `land-queue.txt` (one `<id12> <bookmark>` line, top first)
@@ -288,9 +288,35 @@ const historyRows = (input: { readonly ledger: string; readonly limit: number; r
   return { rows: settled.toReversed().slice(0, input.limit), total: settled.length }
 }
 
+/**
+ * `landing.entry`: what became of the attempt ledger event `n` belongs to, the number `landq.sh enqueue` prints and an
+ * agent writes as `land:1702`. The attempt is that bookmark's events from `n` on, up to its first verdict; still open,
+ * it stands at its last event. Null when the ledger holds no event `n`.
+ */
+const entryOf = (input: { readonly ledger: string; readonly n: number }): LandingEntry | null => {
+  const events = parseLedger(input.ledger)
+  const named = events.find(event => event.n === input.n)
+  if (named === undefined) return null
+  const attempt = events.filter(event => event.bookmark === named.bookmark && (event.n ?? -1) >= input.n)
+  const settled = attempt.find(event => isVerdict(event.state))
+  const now = settled ?? attempt.at(-1) ?? named
+  const verdict =
+    settled === undefined
+      ? null
+      : (historyRows({ ledger: input.ledger, limit: Number.MAX_SAFE_INTEGER, bookmark: named.bookmark }).rows.find(row => row.n === settled.n) ?? null)
+  return {
+    n: input.n,
+    bookmark: named.bookmark,
+    status: now.state,
+    at: now.at,
+    by: owners(events.filter(event => (event.n ?? -1) <= input.n)).get(named.bookmark) ?? null,
+    verdict,
+  }
+}
+
 /** The file one write leaves: the same lines, no trailing spaces, one newline after the last. */
 const serializeQueue = (lines: ReadonlyArray<FleetLine>): string =>
   lines.length === 0 ? '' : `${lines.map(line => `${line.id} ${line.bookmark}`).join('\n')}\n`
 
 /** The fleet queue's files as one boundary: the shell scripts own their shape, and this is the only reader of it. */
-export const LandingQueueFiles = { parseQueue, parseLedger, queueEntries, historyRows, serializeQueue }
+export const LandingQueueFiles = { parseQueue, parseLedger, queueEntries, historyRows, entryOf, serializeQueue }

@@ -1,5 +1,15 @@
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
-import { landingDrop, landingEnqueue, landingFleetSetup, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from './contracts.ts'
+import {
+  landingDrop,
+  landingEnqueue,
+  landingEntry,
+  landingFleetSetup,
+  landingHistory,
+  landingLog,
+  landingQueue,
+  landingReorder,
+  landingRequeue,
+} from './contracts.ts'
 
 /**
  * What `landing.*` offers each channel, as data: the agent tool, the MCP tool, the generated `notre landing …` command and
@@ -39,6 +49,7 @@ const historyLines = {
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
+  { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] } },
   { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },

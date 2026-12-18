@@ -223,6 +223,7 @@ integrations.watch
 kit.catalog
 landing.drop
 landing.enqueue
+landing.entry
 landing.fleetSetup
 landing.history
 landing.log

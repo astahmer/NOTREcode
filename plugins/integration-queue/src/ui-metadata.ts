@@ -81,4 +81,18 @@ export const landingCard = {
 } satisfies UiContribution
 
 /** Every UI entry this plugin contributes: its one Landing queue panel and the thread's Landing card. */
-export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel, landingCard, dismissLandingCommand] })
+/**
+ * A landing a message names as `land:1702` (owner 2026-12-18; GitHub's `#123`): a bare number is any count, so only the
+ * typed `land:` form is a chip. It opens the Landing queue; its hover card says how the attempt ended.
+ */
+export const landChip = {
+  _tag: 'SlotItem',
+  plugin: 'integration-queue',
+  slot: 'markdown.inline:land',
+  id: 'integration-queue.land',
+  title: 'Landing',
+  when: [{ param: 'value', matches: '^[1-9][0-9]{0,6}$' }],
+  source: { _tag: 'Island', module: '@notrecode/integration-queue/ui/land-chip' },
+} satisfies UiContribution
+
+export const queueUi = contributeUi({ plugin: 'integration-queue', entries: [queuePanel, landingCard, dismissLandingCommand, landChip] })

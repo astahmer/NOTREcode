@@ -266,6 +266,19 @@ const LandingHistory = Schema.Struct({
 })
 type LandingHistory = typeof LandingHistory.Type
 
+/** `landing.entry`: one ledger number (`land:1702`) and what became of its attempt. */
+const LandingEntry = Schema.Struct({
+  n: Schema.Int,
+  bookmark: Schema.String,
+  /** The attempt's verdict when it settled, else the last state the ledger gave it. */
+  status: LandingStatus,
+  at: Schema.String,
+  /** Who queued it (`by=` on its queued line), null when the line names nobody. */
+  by: Schema.NullOr(Schema.String),
+  verdict: Schema.NullOr(LandingHistoryRow),
+})
+export type LandingEntry = typeof LandingEntry.Type
+
 /** The queue files are not pointed at, or one of them is gone: the plugin's fleet view is off until they are. */
 export class LandingQueueUnavailable extends Schema.TaggedError<LandingQueueUnavailable>()('LandingQueueUnavailable', {
   message: Schema.String,
@@ -540,6 +553,16 @@ export const landingHistory = defineOperation({
   error: LandingError,
 })
 
+export const landingEntry = defineOperation({
+  id: 'landing.entry',
+  kind: 'query',
+  description:
+    'One landing by its ledger number (the number `landq.sh enqueue` prints, written `land:1702` in messages): its fleet bookmark, who queued it, its state now and, once settled, its verdict with gate time, commit and first failing test. Null when the ledger holds no such number. Read-only.',
+  input: Schema.Struct({ n: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).annotate({ description: 'The ledger number.' }) }),
+  output: Schema.NullOr(LandingEntry),
+  error: LandingError,
+})
+
 export const landingEnqueue = defineOperation({
   id: 'landing.enqueue',
   kind: 'mutation',
@@ -661,6 +684,7 @@ export const operations = [
   integrationsDismiss,
   landingQueue,
   landingHistory,
+  landingEntry,
   landingEnqueue,
   landingReorder,
   landingDrop,

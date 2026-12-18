@@ -6,6 +6,7 @@ import {
   LandingNotFound,
   landingDrop,
   landingEnqueue,
+  landingEntry,
   landingFleetSetup,
   landingHistory,
   landingLog,
@@ -277,6 +278,16 @@ export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribut
         const landed = fleet.repo === undefined ? [] : yield* landedElsewhere({ spawner: deps.spawner, repo: fleet.repo, rows: page.rows })
 
         return { rows: page.rows, total: page.total, landed }
+      }),
+  }),
+  contribute(landingEntry).impl({
+    name: 'fleet-ledger',
+    run: input =>
+      Effect.gen(function* () {
+        const fleet = yield* fleetOf(deps)
+        const ledger = yield* readFile(deps, fleet.ledger, 'ledger')
+
+        return LandingQueueFiles.entryOf({ ledger, n: input.n })
       }),
   }),
   contribute(landingEnqueue).impl({ name: 'ledger', run: input => enqueueLine(deps, input) }),
