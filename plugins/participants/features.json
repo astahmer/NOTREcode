@@ -115,6 +115,11 @@
           "test": "scene: a chosen picture is read, then written; Remove clears it"
         },
         {
+          "kind": "unit",
+          "file": "plugins/participants/test/shrink-picture.test.ts",
+          "test": "stops at the first encoding that fits, trying quality before size"
+        },
+        {
           "kind": "scene",
           "file": "plugins/participants/test/profile-ui.effect.test.ts",
           "test": "scene: People lists the others, and a nickname is set and cleared on their row"

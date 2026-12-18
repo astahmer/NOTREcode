@@ -1,5 +1,5 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html, HtmlFiles } from '@effect/ui/html'
+import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -8,6 +8,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
 import {
   AvatarColor,
   AvatarInput,
@@ -20,6 +21,7 @@ import {
   Profile,
   type ProfileKind,
 } from '../contracts.ts'
+import { PictureUnreadable, ShrinkPicture } from './shrink-picture.ts'
 
 /**
  * Settings › You: how you appear to the people and agents sharing your threads, and what you call them. The top
@@ -138,7 +140,11 @@ export class SaveNickname extends Command.Service<SaveNickname>()('profile-setti
 
 const isMediaType = Schema.is(AvatarMediaType)
 
-/** The picked image as the base64 `participants.set` takes; the server sniffs the bytes and checks the size again. */
+/**
+ * The picked image as the base64 `participants.set` takes. A photo over the server's limit is shrunk here first (a
+ * 256 px square, re-encoded until it fits: `shrink-picture.ts`) instead of being refused; the server sniffs the bytes
+ * and checks the size again.
+ */
 export class ReadPicture extends Command.Service<ReadPicture>()('profile-settings/ReadPicture', {
   args: { file: Schema.instanceOf(File) },
   success: ProfileMessage,
@@ -146,15 +152,25 @@ export class ReadPicture extends Command.Service<ReadPicture>()('profile-setting
 }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ file }: { readonly file: File }) =>
-      HtmlFiles.readAsDataUrl(file).pipe(
-        Effect.map(url => {
-          const [head = '', base64 = ''] = url.split(',', 2)
-          const mediaType = head.replace(/^data:/u, '').replace(/;base64$/u, '')
-          return isMediaType(mediaType)
+      ShrinkPicture.of(file).pipe(
+        Effect.flatMap(blob =>
+          Effect.map(
+            Effect.tryPromise({
+              try: () => blob.arrayBuffer(),
+              catch: cause => new PictureUnreadable({ message: `the image could not be read: ${String(cause)}`, hint: 'Pick it again.' }),
+            }),
+            buffer => ({
+              mediaType: blob.type,
+              base64: Base64.encode(new Uint8Array(buffer)),
+            }),
+          ),
+        ),
+        Effect.map(({ mediaType, base64 }) =>
+          isMediaType(mediaType)
             ? ProfileMessage.PictureRead({ avatar: { mediaType, base64 } })
-            : ProfileMessage.SaveRefused({ message: 'Pick a PNG, JPEG or WebP image.' })
-        }),
-        Effect.orElseSucceed(() => ProfileMessage.SaveRefused({ message: 'The image could not be read: pick it again.' })),
+            : ProfileMessage.SaveRefused({ message: 'Pick a PNG, JPEG or WebP image.' }),
+        ),
+        Effect.orElseSucceed(() => ProfileMessage.SaveRefused({ message: 'The image could not be read: pick another one.' })),
       ),
     ),
   )
