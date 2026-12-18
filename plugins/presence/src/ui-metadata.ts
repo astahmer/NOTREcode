@@ -72,3 +72,26 @@ export const typingBeat = {
   requires: ['presence.typing'],
   source: { _tag: 'Island', module: '@notrecode/presence/ui/typing-beat' },
 } satisfies UiContribution
+
+/**
+ * Where each other person reads (M19, D54): a 16 px avatar at the right of the message row they read, from the
+ * `presence.changed` stream the header chip follows. A reading place, not a cursor; a press follows them.
+ */
+export const readingMarks = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'timeline.message.meta',
+  id: 'presence.reading-marks',
+  title: 'Who is reading here',
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/reading-marks' },
+} satisfies UiContribution
+
+/** Where an agent works (M19): its square on the tool call it runs, when `presence.whereabouts` names one. */
+export const toolReadingMarks = {
+  _tag: 'SlotItem',
+  plugin: 'presence',
+  slot: 'timeline.tool.meta',
+  id: 'presence.tool-reading-marks',
+  title: 'Which agent works here',
+  source: { _tag: 'Island', module: '@notrecode/presence/ui/reading-marks' },
+} satisfies UiContribution

@@ -461,7 +461,8 @@ export const WatchingNoDeps = WatchingDef.make({
             const client = yield* KernelClient
             const thread = yield* threadOf
 
-            return client.stream(presenceChanged, { thread })
+            // Replayed, so the timeline's reading marks share this one server stream instead of opening their own (M17).
+            return client.stream(presenceChanged, { thread }, { replay: true })
           }),
         ).pipe(
           Stream.map(view => WatchingMessage.Changed({ view })),

@@ -35,7 +35,7 @@ import {
 import { Here } from './here.ts'
 import { PresenceOptions, type PresenceSettings, settingsOf } from './settings.ts'
 import { type LeaseRow, type LeaseStore, makeLeaseStore, type TypingRow } from './store.ts'
-import { hereNow, rowAvatars, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
+import { hereNow, readingMarks, rowAvatars, toolReadingMarks, typingBeat, typingLine, watchingChip } from './ui-metadata.ts'
 
 /**
  * Presence leases over SQLite. Nothing happens at setup but resolving the bus: the table is created by the first
@@ -935,7 +935,10 @@ const makePresence = (options: {
   return { list, watch, leave, changed, threadOf, visibility, setVisibility, whereabouts, overview, here, typing }
 }
 
-/** Presence leases, the avatars in the thread header and on the thread list's rows, and the bus notices for live followers. */
+/**
+ * Presence leases, the avatars in the thread header, on the thread list's rows and in the timeline's margin, and the bus
+ * notices for live followers.
+ */
 export const makePresencePlugin = (options: PresenceOptions = {}) =>
   definePlugin({
     id: 'presence',
@@ -948,7 +951,9 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
       const bus = yield* EventBus
       const presence = makePresence({ settings, store, bus, lastSweep: yield* Ref.make(Number.NEGATIVE_INFINITY) })
 
-      const ui = settings.panel ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat] })] : []
+      const ui = settings.panel
+        ? [contributeUi({ plugin: 'presence', entries: [watchingChip, rowAvatars, hereNow, typingLine, typingBeat, readingMarks, toolReadingMarks] })]
+        : []
 
       return [
         contribute(presenceWatch).impl({ name: 'sqlite', strength: 'default', run: presence.watch }),
