@@ -14,6 +14,7 @@ import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
 import { ThreadRegions } from '@notrecode/threads/web/thread-regions'
+import { threadListPanel } from '@notrecode/threads/ui-metadata'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -254,6 +255,15 @@ describe('the shell’s regions as slots', () => {
       )
 
       const registry = shellRegistry()
+      // The thread list as its plugin declares it: it follows the project, so column 2 offers it while scope is on.
+      registry.registerKind({
+        id: threadListPanel.id,
+        title: threadListPanel.title,
+        plugin: threadListPanel.plugin,
+        multiple: false,
+        project: threadListPanel.project,
+        body: () => import('@notrecode/threads/ui/thread-list').then(module => module.default),
+      })
       registry.registerSlotItem({
         slot: 'shell.rail-projects',
         id: projectBubbles.id,
@@ -266,7 +276,26 @@ describe('the shell’s regions as slots', () => {
         plugin: projectApps.plugin,
         body: () => import('@notrecode/project-scope/ui/apps').then(module => module.default),
       })
+      // The apps column lists the page's views (`pagePanels`, the page's registry), registered as `ui.contributions` would.
+      const scene = yield* SceneKernel.make({ scene: 'project-apps', fixtures: [] })
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          PluginUi.registerContributions({
+            registry: pageRegistry,
+            entries: [threadListPanel],
+            invoke: scene.client.invoke,
+            icons: name => (isMask(name) ? iconMasks[name] : undefined),
+          }),
+        ),
+        dispose => Effect.sync(dispose),
+      )
       const on = yield* bootShell({ registry })
+      /** The left rail's first column's items, by kind. */
+      const railKinds = () =>
+        [...on.element.querySelectorAll('[data-wb-rail="left"] [data-wb-rail-item]')].map(item => {
+          const panel = on.model().panels.layout.panels[item.getAttribute('data-wb-rail-item') ?? '']
+          return panel?.kind
+        })
       yield* appeared(on.element, '#thread-title')
       on.root.send(ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['threads', 'project-scope'] }))
       yield* until(on.element, () => on.element.querySelector('[data-ui-region="shell.rail-project-apps"]') !== null)
@@ -274,15 +303,28 @@ describe('the shell’s regions as slots', () => {
       const rail = on.element.querySelector('[data-wb-rail="left"]')
       assert.strictEqual(rail?.nextElementSibling, region, 'the column sits right after the rail, before the list')
       assert.isNull(on.element.querySelector('[data-project-apps]'), 'a layout that keeps scope off draws no second column')
+      assert.include(railKinds(), threadListPanel.id, 'with scope off Threads keeps its place on the rail')
 
       for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
       yield* appeared(on.element, '[data-ui-item="project-scope.apps"] [data-project-apps=""] [data-part="apps-name"]', 'All')
       assert.strictEqual(on.element.querySelector('[data-project-apps]')?.getAttribute('data-placement'), 'rail')
       assert.isNull(on.element.querySelector('[data-rail-projects] [data-project-apps]'), 'the apps are no longer stacked under the bubbles')
+      // A view that follows the project leaves column 1 for column 2; it stays open in the layout, only off the rail.
+      assert.notInclude(railKinds(), threadListPanel.id, 'with scope on Threads is column 2’s, not the rail’s')
+      // Column 2 draws each view under its kind's own icon, as the rail did, never a generic mark.
+      yield* appeared(on.element, `[data-project-app="${threadListPanel.id}"]`)
+      const glyph = on.element.querySelector(`[data-project-app="${threadListPanel.id}"] [aria-hidden="true"]`)
+      assert.include(glyph?.className ?? '', iconMasks.threads, 'Threads wears its own icon in column 2')
+      assert.notInclude(glyph?.className ?? '', iconMasks.command)
+      assert.isTrue(
+        Object.values(on.model().panels.layout.panels).some(panel => panel.kind === threadListPanel.id),
+        'the thread list stays open in the layout',
+      )
       conform(on.element)
 
       for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
       yield* until(on.element, () => on.element.querySelector('[data-project-apps]') === null)
+      assert.include(railKinds(), threadListPanel.id, 'scope off brings Threads back to the rail')
     }).pipe(Effect.scoped),
   )
 

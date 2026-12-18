@@ -48,8 +48,31 @@ const drawnIds = <Item extends SlotOrderable & { readonly hiddenByDefault?: bool
   prefs: RegionLayout[string] | undefined,
 ) => arranged(resolveSlot(items).ordered, prefs).map(item => item.id)
 
+/** Whether a region draws at least one item once `web.regions` applied (a plugin off or its item hidden draws none). */
+const fills = (registry: Pick<ShellRegistry, 'slotItems'>, model: Pick<ShellModel, 'regionLayout'>, name: string) =>
+  drawnIds(registry.slotItems(name), model.regionLayout[name]).length > 0
+
+/**
+ * Whether the page scopes a project (views-and-projects VP4): the layout shown turns project scope on and the projects
+ * column (`shell.rail-projects`) draws, so with its plugin off or its item hidden no view follows a scoped project. The
+ * shell writes it on the page as `data-layout-project-scope`.
+ */
+const scopesProject = (registry: Pick<ShellRegistry, 'slotItems'>, model: Pick<ShellModel, 'panels' | 'regionLayout'>) =>
+  model.panels.layout.projectScope === true && fills(registry, model, ShellRegions.railProjects)
+
+/**
+ * Whether the rail's first column leaves a panel to the project's apps (VP8): while the page scopes a project and the
+ * apps column (`shell.rail-project-apps`) draws, a panel whose kind declares `project: 'follows'` is that column's. Read
+ * from the kind's declaration alone, so no kind is named here; the panel stays open, and scope off brings it back.
+ */
+const offRail = (registry: Pick<ShellRegistry, 'slotItems' | 'kind'>, model: Pick<ShellModel, 'panels' | 'regionLayout'>, panel: Panel) =>
+  registry.kind(panel.kind)?.project === 'follows' && scopesProject(registry, model) && fills(registry, model, ShellRegions.railProjectApps)
+
 export class Regions {
   static readonly drawnIds = drawnIds
+  static readonly fills = fills
+  static readonly scopesProject = scopesProject
+  static readonly offRail = offRail
 }
 
 /** The regions, by the name a plugin says in `contributeUi`: `shell.<part>`. */

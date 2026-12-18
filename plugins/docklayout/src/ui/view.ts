@@ -1114,6 +1114,12 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly unavailable?: (panel: Panel) => string | undefined
   /**
+   * Whether the host offers an open panel in a column of its own instead of the rail (views-and-projects VP8: a view
+   * that follows the scoped project sits in the project's apps column): the rail skips it while the panel stays open, so
+   * the next draw that answers `false` brings its rail item back.
+   */
+  readonly offRail?: (panel: Panel) => boolean
+  /**
    * Whether the page's plugin UI has registered its panel kinds yet (`ShellModel.pluginsLoaded`): before it has, a kind
    * the registry does not know is still loading, not gone (owner round D8 item 4). Default true: a host whose registry is
    * final draws the missing-panel message at once.
@@ -2238,10 +2244,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
     }
 
-    /** A panel the rail draws: open, and not one the host says cannot open. */
+    /** A panel the rail draws: open, not one the host says cannot open, nor one it offers elsewhere. */
     const drawable = (id: string): Panel | undefined => {
       const panel = model.layout.panels[id]
-      return panel === undefined || inputs.unavailable?.(panel) !== undefined ? undefined : panel
+      return panel === undefined || inputs.unavailable?.(panel) !== undefined || inputs.offRail?.(panel) === true ? undefined : panel
     }
 
     const membersOf = (side: 'left' | 'right', folder: RailFolder): ReadonlyArray<Panel> => {

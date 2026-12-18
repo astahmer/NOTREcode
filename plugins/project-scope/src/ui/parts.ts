@@ -27,7 +27,7 @@ const readProjects = Effect.gen(function* () {
 /** Why a read failed, in words a tip can show. */
 const failureText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-/** A view that follows the project: what its button opens and shows. */
+/** A view that follows the project: what its button opens and shows (`icon`: the kind's mask class, as `pagePanels` lists it). */
 export const FollowingView = Schema.Struct({ kind: Schema.String, title: Schema.String, icon: Schema.optionalKey(Schema.String) })
 export type FollowingView = typeof FollowingView.Type
 

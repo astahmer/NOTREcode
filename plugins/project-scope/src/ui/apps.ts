@@ -185,7 +185,9 @@ export const AppsNoDeps = AppsDef.make({
         .attr('data-tip-side', 'right')
         .class(compact ? styles.app : classes(styles.app, styles.drawerApp))
         .on('click', AppsMessage.ClickedView({ kind: view.kind }))
-        .children(h.span.class(classes(styles.glyph, view.icon ?? iconMasks.command)).attr('aria-hidden', 'true'), ...(compact ? [] : [view.title])),
+        // The kind's own icon (its registration resolved the declared name to a mask); a kind that declares none wears the
+        // generic view mark Organize rail gives it.
+        .children(h.span.class(classes(styles.glyph, view.icon ?? iconMasks.panel)).attr('aria-hidden', 'true'), ...(compact ? [] : [view.title])),
     )
     const activeTab =
       ring === null

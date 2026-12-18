@@ -189,7 +189,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   }
 
   /** Whether a plugin fills a region now (an item not hidden by `web.regions`): a region nothing fills is not drawn. */
-  const fills = (model: ShellModel, name: ShellRegions[keyof ShellRegions]) => Regions.drawnIds(registry.slotItems(name), model.regionLayout[name]).length > 0
+  const fills = (model: ShellModel, name: ShellRegions[keyof ShellRegions]) => Regions.fills(registry, model, name)
 
   /**
    * The projects under the rail's + (`shell.rail-projects`, Discord's server column): a hairline, then the slot's items.
@@ -849,6 +849,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),
+                // VP8: while the page scopes a project, a view that follows it sits in the project's apps column, not here.
+                offRail: panel => Regions.offRail(registry, model, panel),
                 folderIcons: RailFolderIcons.all,
                 // A thread whose turn runs rings its tab's icon, from the run its panel already follows.
                 busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,

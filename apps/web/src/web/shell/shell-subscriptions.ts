@@ -26,7 +26,7 @@ import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
-import { Regions, ShellRegions } from './regions.ts'
+import { Regions } from './regions.ts'
 import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
@@ -467,8 +467,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     // opens in, which has no thread to read its project from. The project-scope plugin reads both; nothing else does.
     // With no project column drawn (its plugin off, its item hidden) or the layout keeping scope off, no view follows a
     // scoped project: the shell clears what the column last wrote, so each view shows its own picker again (VP4, VP7).
-    const projectColumn = Regions.drawnIds(options.registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length > 0
-    if (model.panels.layout.projectScope === true && projectColumn) document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
+    if (Regions.scopesProject(options.registry, model)) document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
     else {
       document.documentElement.removeAttribute(layoutProjectScopeAttribute)
       document.documentElement.removeAttribute(scopedProjectAttribute)

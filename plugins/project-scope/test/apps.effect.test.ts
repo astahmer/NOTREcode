@@ -8,6 +8,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { scopedProjectAttribute, scopedTabProjectAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect } from 'effect'
 import { projectScopePlugin } from '../src/index.ts'
@@ -33,12 +34,16 @@ afterEach(() => page({}))
 
 const app = { path: '/home/me/app', name: 'app', position: null }
 const lib = { path: '/home/me/lib', name: 'lib', position: null }
+// As the page lists them (`pagePanels`): each kind's icon is the mask class its registration resolved.
 const views = [
-  { kind: 'threads', title: 'Threads', icon: 'threads' },
-  { kind: 'vcs-history', title: 'VCS', icon: 'graph' },
+  { kind: 'threads', title: 'Threads', icon: iconMasks.threads },
+  { kind: 'vcs-history', title: 'VCS', icon: iconMasks.graph },
 ]
 
 const column = Locator.attr('data-project-apps')
+
+/** A class attribute that holds `mask` (an icon's mask: several atomic class names, letters and digits only). */
+const wears = (mask: string) => new RegExp(`(^| )${mask}( |$)`)
 
 const mountedApps = (options: Parameters<typeof page>[0] & { readonly compact: boolean }) =>
   Effect.gen(function* () {
@@ -92,6 +97,21 @@ describe('the project’s apps', () => {
       // With All the column says so.
       s.subscription('scope', AppsMessage.ScopeChanged({ project: '' }))
       s.expect(Locator.attr('data-part', 'apps-name')).toHaveText('All')
+    }),
+  )
+
+  it.effect('draws each view under its kind’s own icon, named by its title, and an undeclared one under the generic view mark', () =>
+    Effect.gen(function* () {
+      const s = yield* mountedApps({ compact: true, scoped: app.path, tab: app.path })
+      const glyph = (kind: string) => Locator.inside(Locator.attr('data-project-app', kind), Locator.attr('aria-hidden', 'true'))
+      s.expect(glyph('threads')).toHaveAttribute('class', wears(iconMasks.threads))
+      s.expect(glyph('vcs-history')).toHaveAttribute('class', wears(iconMasks.graph))
+      s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('aria-label', 'Threads')
+      s.expect(Locator.attr('data-project-app', 'threads')).toHaveAttribute('data-tip', 'Threads')
+      // A kind that declares no icon wears the mark a view without one wears elsewhere (Organize rail), not a keyboard key.
+      s.subscription('registry', AppsMessage.RegistryChanged())
+      s.resolve(LoadAppsViews, AppsMessage.LoadedViews({ views: [{ kind: 'notes', title: 'Notes' }] }))
+      s.expect(glyph('notes')).toHaveAttribute('class', wears(iconMasks.panel))
     }),
   )
 
