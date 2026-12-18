@@ -9,6 +9,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
+import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -276,6 +277,22 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           return settled._tag === 'Success'
         })
 
+      /**
+       * A queued wake is sent by agent.queue, which starts the turn on the runtime the thread's last turn ran on: a thread
+       * a CLI runtime serves (Claude Code, Codex…: `agent.external.<runtime>`) runs there and needs no route of the loop's.
+       */
+      const servedExternally = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const turnKinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
+          const latest = yield* Effect.forEach(turnKinds, kind => kernel.invoke(runsList, { kind, threadId, limit: 8 }), { concurrency: 'unbounded' })
+          const last = latest
+            .flatMap(runs => runs.filter(run => !run.runId.startsWith('wake-')).slice(0, 1))
+            .reduce<(typeof latest)[number][number] | undefined>((found, run) => (found !== undefined && found.updatedAt >= run.updatedAt ? found : run), undefined)
+
+          return last !== undefined && last.kind.startsWith('agent.external.')
+        }).pipe(Effect.orElseSucceed(() => false))
+
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -305,10 +322,13 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   }),
               ),
             )
+            if (wake.queue && (yield* servedExternally(wake.threadId))) continue
             if (wake.agent === undefined && wake.model === undefined && !(yield* threadNamesARoute(wake.threadId)))
               return yield* new InvalidTrigger({
                 message: `the wake names no agent or model, and thread ${wake.threadId} has none to run on`,
-                hint: `Name one on the wake (\`agent\` or \`model\`, e.g. "model": "<provider/model>"), or pick a model in that thread's composer first.`,
+                hint: wake.queue
+                  ? "A queued wake runs on the thread's own route: pick a model in that thread's composer first."
+                  : `Name one on the wake (\`agent\` or \`model\`, e.g. "model": "<provider/model>"), or pick a model in that thread's composer first.`,
               })
           }
         })

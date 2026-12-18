@@ -4,12 +4,14 @@ import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@n
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
-import { runsGet } from '@notrecode/runs'
+import { runsGet, runsStart } from '@notrecode/runs'
+import { runKind } from '@notrecode/runs/authoring'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { human } from '@notrecode/kernel-test/invocation'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { expandWake, type Fire, triggersFire, triggersList, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
@@ -21,6 +23,22 @@ const echo = (request: ModelRequest) => {
   const last = request.messages.findLast(message => message.role === 'user')
   return { text: [`awake: ${last?.role === 'user' ? last.content : ''}`] }
 }
+
+/** A CLI runtime's turn kind (`agent.external.<runtime>`, as agent-runtimes registers Claude Code's): its threads carry no loop route. */
+const externalTurns = definePlugin({
+  id: 'fixture-external-turns',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'agent.external.fixture',
+      description: 'A turn an external CLI runtime ran.',
+      input: Schema.Struct({}),
+      output: Schema.Struct({}),
+      startOperation: agentRun.id,
+      run: () => Effect.succeed({}),
+    }),
+  ),
+})
 
 const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
   const extra = [
@@ -55,7 +73,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     project: null,
     pluginLoad: 'off',
     builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'config'].includes(entry.id)), ...extra]),
-    plugins: [triggersPlugin({ reconcileInterval: '1 minute' })],
+    plugins: [triggersPlugin({ reconcileInterval: '1 minute' }), externalTurns],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), Effect.provideService(CurrentInvocation, alice))
@@ -208,6 +226,34 @@ describe('wake', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect("an agent's landing wake on a thread an external runtime serves queues there with no route, agent or model", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+      const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+      yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+      yield* fs.writeFileString(fleet.queue, 'abcdef123456 l-test\n')
+      yield* fs.writeFileString(fleet.ledger, '')
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          // Incident 2026-12-18: a Claude Code child had no route, so the no-model wake was refused for that, and a named model for queueing.
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const child = agent('claude-code', { scope: { thread: thread.id } })
+          const woken = yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target: 'l-test' }).pipe(withInvocation(child))
+          assert.isTrue(woken.trigger.once)
+          const native = yield* kernel.invoke(threadsCreate, { title: 'no route' })
+          const refused = yield* Effect.flip(kernel.invoke(wakeMe, { threadId: native.id, on: 'landing', target: 'l-test' }).pipe(withInvocation(child)))
+          assert.include(refused.message, 'has none to run on')
+          assert.notInclude(refused.hint, '`model`', 'a queued wake cannot name a model, so the hint must not ask for one')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect("a person's wake on a thread with no route fills it from Use for new threads", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -309,7 +355,8 @@ describe('wake', () => {
       return expanded._tag === 'Spec' ? { source: expanded.spec.source, once: expanded.spec.once } : { invalid: expanded.message }
     }
     assert.deepStrictEqual(spec({ on: 'landing', target: ' ' }), { invalid: 'wake on landing needs a target: a fleet bookmark' })
-    assert.deepStrictEqual(spec({ on: 'landing', target: 'l-test', agent: 'other' }), { invalid: 'a queued verdict uses the thread’s agent' })
+    assert.deepStrictEqual(spec({ on: 'landing', target: 'l-test', agent: 'other' }), { invalid: 'a queued verdict runs on the thread’s own agent and route' })
+    assert.deepStrictEqual(spec({ on: 'landing', target: 'l-test', model: 'scripted/default' }), { invalid: 'a queued verdict runs on the thread’s own agent and route' })
     assert.deepStrictEqual(spec({ on: 'timer', target: '30m' }), { source: { type: 'timer', config: { after: '30m' } }, once: true })
     assert.deepStrictEqual(spec({ on: 'timer', every: '1h' }), { source: { type: 'timer', config: { every: '1h' } }, once: undefined })
     assert.deepStrictEqual(spec({ on: 'pr', target: 'astahmer/notrecode#12', event: 'merged' }), {

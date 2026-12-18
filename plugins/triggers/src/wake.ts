@@ -35,7 +35,8 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
         return target === '' ? need('a cron expression') : source('cron', { expression: target })
       case 'landing':
         if (target === '') return need('a fleet bookmark')
-        if (input.agent !== undefined) return invalid('a queued verdict uses the thread’s agent', 'Omit agent to queue the verdict.')
+        if (input.agent !== undefined || input.model !== undefined)
+          return invalid('a queued verdict runs on the thread’s own agent and route', 'Omit agent and model to queue the verdict.')
         return source('landing', { bookmark: target, every: input.every ?? '30s' }, true)
       case 'run':
         return target === ''
