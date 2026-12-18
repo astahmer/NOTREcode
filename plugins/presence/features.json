@@ -224,6 +224,45 @@
           "test": "rejects a call without a thread outside a thread, with a recovery hint"
         }
       ]
+    },
+    {
+      "id": "reading-marks",
+      "title": "See where each person reads, in the timeline",
+      "summary": "Each other person's reading place (their thread focus on a message) is a 16 px avatar at the right of that message's row, and an agent's square sits on the tool call it runs (its tool focus, from presence.whereabouts). Three marks then +N, \"Bea is reading here\" on hover, a press follows. Places, not cursors (D54): no caret, no selection. Every row reads the one presence.changed stream the header chip follows; a hidden person has no mark, a stale one is dimmed, never your own.",
+      "surfaces": ["web"],
+      "operations": ["presence.changed", "presence.whereabouts", "presence.setVisibility"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/reading-marks.effect.test.ts",
+          "test": "draws another person's mark on the message they read, named on hover, and a press follows them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/reading-marks.effect.test.ts",
+          "test": "moves with the reader: the mark leaves the message they scrolled away from and lands on the next"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/reading-marks.effect.test.ts",
+          "test": "draws no mark for the reader, nor for a person who hides where they are, and dims a stale one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/reading-marks.effect.test.ts",
+          "test": "stacks several readers of one message, three faces and +N past three"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/presence/test/reading-marks.effect.test.ts",
+          "test": "draws an agent's square on the tool call it runs, from where it works, and a press follows the run"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/presence/test/reading-marks.system.test.ts",
+          "test": "the owner sees the teammate's mark on the message she reads, named on hover, follows it, and loses it when she hides, at 1280 and 390 px"
+        }
+      ]
     }
   ]
 }

@@ -75,6 +75,12 @@ A `SlotItem` in `thread.row.badges` (`rowAvatars` in `src/ui-metadata.ts`), sour
 
 The rows list leases only: a person or agent that heartbeats (an open thread header), not the runs `presence.list` reads from `runs.list`. A person who chose "Hide where I am" is on no row at all, since where they are is the thread itself (§8.2.3); turning it back on announces every thread they hold a lease in, so the rows redraw at once.
 
+## UI: reading marks in the timeline (M17)
+
+Where each other person reads is drawn where they read it (D54, `PROPOSED`): their `thread` focus (the message under the top of their timeline) is a 16 px `Avatar` (`size.mark`) at the right of that message's row, a circle with their initial in their profile colour; an agent's square sits on the tool call it runs, from its `tool` focus on `presence.whereabouts`. Three marks then "+N"; hover names "Bea is reading here" ("was reading" when stale, "is working here" for an agent); a press runs `page.presence.follow` (the mark is a `data-follow-control`, so the press does not end the follow it starts). Marks are places, not cursors: no caret, no selection, and the header popover keeps "Bea · message 12".
+
+Two `SlotItem`s, `readingMarks` in `timeline.message.meta` and `toolReadingMarks` in `timeline.tool.meta` (`src/ui-metadata.ts`), source the island `@notrecode/presence/ui/reading-marks` (`src/ui/reading-marks.ts`). Every row follows the one `presence.changed` stream of its thread the header chip opens: both ask it with `replay`, so the transport shares one server stream per page and a row drawn late takes the last view. A tool row also follows `presence.whereabouts` for each agent run on the thread (none on message rows). The reader comes from the page's client (`participant.id`) and is never drawn; a person who hides where they are has a null focus from the server and so no mark; a stale watcher's mark is dimmed. A hidden tab follows nothing; a row nobody reads draws nothing and keeps its meta hidden until hover, while a row with a mark keeps it in view (`data-meta-pinned`, `data-meta-end` puts it at the row's right end).
+
 ## Where an agent comes from (owner round 41)
 
 An agent is not just a name: its avatars' hover card, the "Following <agent>" tag (the shell's follow frame and the replay scrubber) and every row of the people list read `notrecode · on mac-1 · mine` — the agent, the machine that runs it, and the person whose installation it works for. That is `Watcher.origin`, answered by every presence view.
@@ -96,6 +102,8 @@ Browser proof: [`apps/web/test/presence.system.test.ts`](../../apps/web/test/pre
 
 Row presence (M11): [`test/rows.system.test.ts`](test/rows.system.test.ts) (the teammate reads a thread the owner shared; the owner's list, at 1280 and 390 px, shows her circle on that row and on no other, and lets her go once she closes her page; screenshots [`rows-desktop-01-mate-here.webp`](artifacts/rows-desktop-01-mate-here.webp), [`rows-phone-01-mate-here.webp`](artifacts/rows-phone-01-mate-here.webp)).
 
+Reading marks (M17): `test/reading-marks.effect.test.ts` (7: the slot items; a person's mark on the message they read, its tip, colour and follow; it moves with the reader; none for the reader or a hidden person, a stale one dimmed; three faces then +N; an agent's square on the tool call it runs and gone with its run; a hidden tab follows nothing). [`test/reading-marks.system.test.ts`](test/reading-marks.system.test.ts) (1280 and 390 px: the mark, its tip and 16 px size, follow, gone once she hides) is written but not yet run: Playwright does not run on the machine that built it.
+
 ## Open items
 
 1. A members revocation does not publish on `presence.changes`, so a `presence.changed` follower that lost access ends at the next presence change, not at once.
@@ -111,3 +119,4 @@ Row presence (M11): [`test/rows.system.test.ts`](test/rows.system.test.ts) (the 
 3. Owner round 41: `Watcher.origin` (machine + owner, `you` for the reader's own), recorded per lease (`host`, `owner` columns, migration 005) and read from a run's own record; the chip names an agent `notrecode · on mac-1 · mine` in its hover card, its people list and the follow tag. `presence.test.ts` (2) and `watching.effect.test.ts` prove it.
 4. 2026-12-13 (composition wave 2e): the chip is a typed Effect UI island (`src/ui/watching.ts`) declared in `src/ui-metadata.ts`; the raw `ui/watching.js` module, its `serveUiFolder` serving and the docklayout dependency are gone.
 5. 2026-12-18 (multiplayer M11): `presence.overview` and the row avatars on `thread.row.badges`; the avatar look moves to `src/ui/avatar.ts`, shared with the header; turning "Hide where I am" on or off announces the person's threads.
+6. 2026-12-18 (multiplayer M17, D54 proposed): reading marks in the timeline (`src/ui/reading-marks.ts` on `timeline.message.meta` and `timeline.tool.meta`); the header chip now asks `presence.changed` with `replay` so it and the marks share one stream; the timeline passes message-meta emits to the page (`onEmit`).
