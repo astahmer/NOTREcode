@@ -847,7 +847,9 @@ const styles = {
     _groupHover: { opacity: 1 },
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
-    '[data-turn="user"] > &': { justifyContent: 'flex-end' },
+    // A slot item that belongs at the row's right end (a reading mark, `data-meta-end`) goes last, at the right on either side.
+    '[data-turn="user"] > &': { justifyContent: 'flex-end', '& > :has([data-meta-end])': { marginLeft: 0 } },
+    '& > :has([data-meta-end])': { order: 1, marginLeft: 'auto' },
     // Every message's row keeps its own line under the message, shown or not: a row hung in the gap below (dshfiles'
     // zero-height tail) lay over the next message's first line whenever that line reached the row's edge (owner
     // 2026-12-14, after 2026-12-12's two narrower hangs), and hovering must never move the rows under the pointer.
@@ -2149,6 +2151,8 @@ export const Timeline = TimelineDef.make({
               },
               key: `message-meta:${item.key}`,
               inline: true,
+              // A meta item may run a page command, as a tool row's does: a reading mark follows its reader.
+              onEmit: openedPanel,
             })
       const copyButton = h.button
         .attr('type', 'button')
