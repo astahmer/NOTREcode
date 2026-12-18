@@ -152,7 +152,7 @@ export const ShareMessage = UiSchema.TaggedEnum({
   },
   /** The waiting browsers, read again every three seconds while the sheet is open. */
   WaitingLoaded: { waiting: Schema.Array(JoinRequest) },
-  /** A waiting row's Approve or Deny, by its two words (`invites.approve` / `invites.deny`). */
+  /** A waiting row's Approve or Deny, by the request's id, which two waiting browsers never share (`invites.approve` / `invites.deny`). */
   ClickedDecide: { code: Schema.String, label: Schema.String, decision: Schema.Literals(['approve', 'deny']) },
   /** A pending person's Show code: a six-character code to type on /join, and the QR of that page (D68). */
   ClickedShowCode: { id: Schema.String },
@@ -1064,14 +1064,14 @@ const sheetView = (h: Html.H<ShareMessage>, model: Model, access: typeof ThreadA
                     .class(buttonClasses.primarySm)
                     .attr('data-share', 'approve')
                     .disabled(model.busy)
-                    .on('click', ShareMessage.ClickedDecide({ code: join.matchCode, label: name, decision: 'approve' }))
+                    .on('click', ShareMessage.ClickedDecide({ code: join.id, label: name, decision: 'approve' }))
                     .children('Approve'),
                   h.button
                     .attr('type', 'button')
                     .class(buttonClasses.secondarySm)
                     .attr('data-share', 'deny')
                     .disabled(model.busy)
-                    .on('click', ShareMessage.ClickedDecide({ code: join.matchCode, label: name, decision: 'deny' }))
+                    .on('click', ShareMessage.ClickedDecide({ code: join.id, label: name, decision: 'deny' }))
                     .children('Deny'),
                 ),
               )

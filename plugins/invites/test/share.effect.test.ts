@@ -446,7 +446,7 @@ describe('Share', () => {
       const row = Locator.attr('data-share-waiting', 'amber-otter')
       s.expect(row).toHaveText(/Ana is waiting\s*amber-otter · Safari on iPhone\s*Approve\s*Deny/)
       s.click(Locator.inside(row, Locator.attr('data-share', 'approve')))
-      s.expectHas(DecideJoin.make({ code: 'amber-otter', label: 'Ana', decision: 'approve' }))
+      s.expectHas(DecideJoin.make({ code: 'req_1', label: 'Ana', decision: 'approve' }))
       s.resolve(DecideJoin, ShareMessage.Changed({ notice: 'Ana is in.' }))
       s.resolve(LoadShare, shared)
       s.expect(row).toBeAbsent()
@@ -454,7 +454,7 @@ describe('Share', () => {
 
       const again = yield* openSheetWith(waiting)
       again.click(Locator.inside(row, Locator.attr('data-share', 'deny')))
-      again.expectHas(DecideJoin.make({ code: 'amber-otter', label: 'Ana', decision: 'deny' }))
+      again.expectHas(DecideJoin.make({ code: 'req_1', label: 'Ana', decision: 'deny' }))
       again.resolve(DecideJoin, ShareMessage.Changed({ notice: 'Ana was not let in.' }))
       again.resolve(LoadShare, shared)
     }),
