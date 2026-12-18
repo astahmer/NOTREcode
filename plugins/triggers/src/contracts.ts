@@ -319,9 +319,10 @@ export const triggersHistory = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun.',
+    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun. `threadId` keeps the fires of the triggers that wake that thread.',
   input: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
+    threadId: Schema.optionalKey(Schema.String.annotate({ description: 'Keep the fires of the triggers that wake this thread.' })),
     outcomes: Schema.optionalKey(Schema.Array(FireOutcome)),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
   }),

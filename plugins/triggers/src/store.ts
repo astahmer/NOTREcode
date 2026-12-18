@@ -373,12 +373,18 @@ export const makeStore = Effect.gen(function* () {
         ),
       ),
 
-    history: (filter: { readonly id?: string | undefined; readonly outcomes?: ReadonlyArray<string> | undefined; readonly limit: number }) =>
+    history: (filter: {
+      readonly id?: string | undefined
+      readonly threadId?: string | undefined
+      readonly outcomes?: ReadonlyArray<string> | undefined
+      readonly limit: number
+    }) =>
       query('history')(
         Effect.map(
           Effect.flatMap(
             sql`SELECT * FROM trigger_fires WHERE ${sql.and([
               ...(filter.id === undefined ? [] : [sql`trigger_id = ${filter.id}`]),
+              ...(filter.threadId === undefined ? [] : [sql`trigger_id IN (SELECT id FROM triggers WHERE wake_thread = ${filter.threadId})`]),
               ...(filter.outcomes === undefined ? [] : [sql.in('outcome', filter.outcomes)]),
             ])} ORDER BY at DESC, rowid DESC LIMIT ${filter.limit}`,
             decodeFires,

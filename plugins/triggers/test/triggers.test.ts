@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsGet, runsStart, runsWatch } from '@notrecode/runs'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Queue, Ref, Schedule, type Schema, Stream } from 'effect'
 import {
   hmacHex,
@@ -287,6 +288,38 @@ describe('triggers', () => {
         listed.map(entry => [entry.id, entry.fires]),
         [[trigger.id, 2]],
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('history by thread: only the fires of the triggers that wake that thread', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const wake = (title: string) =>
+        Effect.gen(function* () {
+          const thread = yield* kernel.invoke(threadsCreate, { title })
+          const trigger = yield* as(
+            kernel.invoke(triggersCreate, {
+              name: `wake ${title}`,
+              source: { type: 'timer', config: { every: '1h' } },
+              action: { _tag: 'Wake', threadId: thread.id },
+            }),
+          )
+
+          return { thread, trigger }
+        })
+      const mine = yield* wake('mine')
+      const theirs = yield* wake('theirs')
+      const unrelated = yield* as(kernel.invoke(triggersCreate, { name: 'record', source: { type: 'timer', config: { every: '1h' } }, action: recordAction() }))
+      for (const id of [mine.trigger.id, theirs.trigger.id, unrelated.id]) yield* kernel.invoke(triggersFire, { id, dryRun: true })
+
+      const fires = yield* kernel.invoke(triggersHistory, { threadId: mine.thread.id })
+      assert.deepStrictEqual(
+        fires.map(fire => [fire.triggerId, fire.outcome]),
+        [[mine.trigger.id, 'dryRun']],
+      )
+      assert.strictEqual((yield* kernel.invoke(triggersHistory, {})).length, 3)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
