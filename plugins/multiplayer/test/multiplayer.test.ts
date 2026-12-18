@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { OperationDenied } from '@notrecode/kernel/errors'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -171,7 +172,7 @@ const fixtures = (world: World) => {
               if (kind === 'mutation') world.calls.push(`${id} ${JSON.stringify(input)}`)
               return run(input)
             },
-            catch: error => error,
+            catch: error => new OperationDenied({ operationId: id, reason: error instanceof Error ? error.message : String(error), by: 'fixture' }),
           }),
       }),
     }
