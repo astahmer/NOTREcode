@@ -381,7 +381,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   DismissedBatch: {},
   Refresh: {},
   Failed: { message: Schema.String },
-  ToggledRowMenu: { threadId: Schema.String },
+  /** `at`: a right click's pointer, which the menu opens at; absent (or 0, 0 from the context-menu key) under the row's `⋯`. */
+  ToggledRowMenu: { threadId: Schema.String, at: Schema.optionalKey(Schema.Struct({ x: Schema.Number, y: Schema.Number })) },
   /** `focusBack`: closed by Escape, so the focus goes back to the row's ⋯. */
   ClosedRowMenu: { focusBack: Schema.Boolean },
   /** The row menu's Snooze › or More › submenu opened, or closed. */
@@ -1782,6 +1783,8 @@ const ThreadListDef = Html.component({
     activity: Schema.Array(ThreadActivity),
     opened: Schema.String,
     menu: Schema.String,
+    /** Where a right click opened the row menu (client px), for the thread it names; `null`, or another thread, under the row's `⋯`. */
+    menuPoint: Schema.NullOr(Schema.Struct({ threadId: Schema.String, x: Schema.Number, y: Schema.Number })),
     /** The row menu's open submenu, `''` when none. */
     submenu: Schema.Literals(['', 'snooze', 'more']),
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
@@ -1875,6 +1878,7 @@ const makeThreadList = (compact: boolean) =>
         activity: [],
         opened: '',
         menu: '',
+        menuPoint: null,
         submenu: '',
         renaming: null,
         toast: null,
@@ -2355,7 +2359,12 @@ const makeThreadList = (compact: boolean) =>
         return step.refresh ? next.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.viewProjects))) : next
       },
       Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, slowMore: false, menu: '', renaming: null, error: message }),
-      ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
+      ToggledRowMenu: ($, { threadId, at }) => {
+        const menu = $.model.menu === threadId ? '' : threadId
+        // A right click opens it at the pointer; the context-menu key reports no pointer (0, 0): under the row's `⋯`.
+        const menuPoint = menu === '' || at === undefined || (at.x === 0 && at.y === 0) ? null : { threadId, x: at.x, y: at.y }
+        return $.evolve({ menu, menuPoint, submenu: '', renaming: null })
+      },
       // The kit gives the focus back to an active trigger as it closes, but the row's ⋯ stops being one in the render that
       // closes the menu: Escape puts the caret back on that ⋯ here. A press elsewhere leaves the focus where it went.
       ClosedRowMenu: ($, { focusBack }) => {
@@ -2563,6 +2572,9 @@ const makeThreadList = (compact: boolean) =>
        * element that handles it, so the row's own control, its items and the row itself each answer Escape themselves;
        * a handler on the row alone would only see a key pressed on the row's own background.
        */
+      /** Where a right click opened the row menu, while it is open for that thread; `null` when it hangs off the row's `⋯`. */
+      const menuPoint = model.menuPoint !== null && model.menuPoint.threadId === model.menu ? model.menuPoint : null
+      const rowMenuPoint = (threadId: string) => (menuPoint !== null && menuPoint.threadId === threadId ? `${menuPoint.x},${menuPoint.y}` : undefined)
       const closesOnEscape = (threadId: string, key: string) =>
         key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu({ focusBack: true }) : undefined
 
@@ -2916,6 +2928,8 @@ const makeThreadList = (compact: boolean) =>
             open: plan !== null,
             id: 'thread-row-menu',
             triggerId: plan === null ? null : `row-actions-${model.menu}`,
+            // A right click opens it where the pointer is, as a desktop context menu does; the ⋯ and the keyboard, under the ⋯.
+            ...(menuPoint === null ? {} : { anchor: { x: menuPoint.x, y: menuPoint.y, width: 0, height: 0 } }),
             items:
               plan === null
                 ? []
@@ -3185,9 +3199,13 @@ const makeThreadList = (compact: boolean) =>
           .on('keydown', ({ key }) => closesOnEscape(thread.id, key), { preventDefault: true })
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
-          .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
-            preventDefault: true,
-          })
+          // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the row's `⋯`.
+          .attr('data-menu-point', rowMenuPoint(thread.id))
+          .on(
+            'contextmenu',
+            ({ x, y }) => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id, at: { x, y } })),
+            { preventDefault: true },
+          )
           .children(
             h.div.class(styles.rowMain).children(
               // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and

@@ -39,7 +39,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
 describe("a tab's menu lists the plugins' entries", () => {
   it.effect('a contributed entry is drawn under its title and runs its page command with its filled input', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: null })
       s.expect(Locator.attr('data-tab-menu-item', 'plugin:thread-notify/subscriptions'))
         .toHaveText('Subscriptions…')
         .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'plugin:thread-notify/subscriptions' }))
@@ -50,7 +50,7 @@ describe("a tab's menu lists the plugins' entries", () => {
   // Owner 2026-12-12: the row's @ icon already says mention; "@Mention thread" read as a double @.
   it.effect("a thread's mention row says Mention thread once, its icon carrying the @", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: null })
       s.expect(Locator.attr('data-tab-menu-item', 'mention')).toHaveText('Mention thread')
     }),
   )
@@ -58,7 +58,7 @@ describe("a tab's menu lists the plugins' entries", () => {
   it.effect('a tab that is not a thread lists the entries that need no thread', () =>
     Effect.gen(function* () {
       const share = { ...subscriptions, value: 'plugin:share/tab', label: 'Share view', command: 'page.share.view', input: { panel: 'p1' } }
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [share] }), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [share] }), submenu: '', header: false, point: null })
       s.expect(Locator.attr('data-tab-menu-item', 'plugin:thread-notify/subscriptions'))
         .toBeAbsent()
         .expect(Locator.attr('data-tab-menu-item', 'plugin:share/tab'))
@@ -72,7 +72,12 @@ describe("a tab's menu lists the plugins' entries", () => {
 describe("a tab's menu offers Open another in a tab", () => {
   it.effect('for a view that may open twice, running page.tab.layout openCopy on the tab', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [], copiable: true }), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, {
+        facts: facts({ threadId: '', pluginEntries: [], copiable: true }),
+        submenu: '',
+        header: false,
+        point: null,
+      })
       s.expect(Locator.attr('data-tab-menu-item', 'layout:openCopy'))
         .toHaveText('Open another in a tab')
         .childEmit(Menu, 'tab-menu', MenuEvents.Picked({ value: 'layout:openCopy' }))
@@ -82,7 +87,7 @@ describe("a tab's menu offers Open another in a tab", () => {
 
   it.effect('never for a thread, which keeps one tab', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: null })
       s.expect(Locator.attr('data-tab-menu-item', 'layout:openCopy')).toBeAbsent()
     }),
   )
@@ -96,7 +101,12 @@ describe("a tab's menu offers Open another in a tab", () => {
 describe("a rail item's menu offers Collapse and Hide from rail", () => {
   it.effect('Collapse folds its sidebar through page.sidebar.collapse; Hide from rail runs page.rail.hide', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pluginEntries: [], place: 'right' }), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, {
+        facts: facts({ threadId: '', pluginEntries: [], place: 'right' }),
+        submenu: '',
+        header: false,
+        point: null,
+      })
       s.expect(Locator.attr('data-tab-menu-item', 'pin'))
         .toBeAbsent()
         .expect(Locator.attr('data-tab-menu-item', 'close'))

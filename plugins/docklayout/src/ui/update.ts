@@ -542,6 +542,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       gesture: idleGesture,
       phone: false,
       menu: null,
+      menuPoint: null,
       restored: false,
       revision: 0,
       saved: 0,
@@ -1173,15 +1174,18 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       },
       ToggledMenu: message => {
         const next = model.menu === message.menu ? null : message.menu
+        const at = message.at
+        // A right click opens the menu at the pointer; the context-menu key reports no pointer (0, 0): on its control.
+        const menuPoint = next === null || at === undefined || (at.x === 0 && at.y === 0) ? null : { menu: next, x: at.x, y: at.y }
+        const opened = { ...model, menu: next, menuPoint, presetName: '' }
         // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
-        if (next?.startsWith('menu:') === true || next === layoutsMenu)
-          return step({ ...model, menu: next, presetName: '', presetForm: null }, [LoadPresets.make()])
+        if (next?.startsWith('menu:') === true || next === layoutsMenu) return step({ ...opened, presetForm: null }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
-          return step({ ...model, menu: next, presetName: '', menuText })
+          return step({ ...opened, menuText })
         }
-        return step({ ...model, menu: next, presetName: '' })
+        return step(opened)
       },
       LoadedPresets: message => step({ ...model, presets: message.presets }),
       TypedPresetName: message => step({ ...model, presetName: message.value }),

@@ -1450,6 +1450,24 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      */
     const keyedBody = (panel: Panel): Out => h.div.key(panel.id).class(styles.slot).children(panelBody(panel))
 
+    /**
+     * A right click's menu: it opens at the pointer (`menuPoint`), as a desktop context menu does; the context-menu key's
+     * `contextmenu` reports 0, 0 and leaves it on its control.
+     */
+    const rightClicked =
+      (menu: string | null) =>
+      (click: { readonly x: number; readonly y: number }): M =>
+        wrap(LayoutMessage.ToggledMenu({ menu, at: { x: click.x, y: click.y } }))
+    /** Where a right click opened the menu this control shows open; `null` when it hangs off the control. */
+    const pointOf = (open: boolean): { readonly x: number; readonly y: number } | null => {
+      const point = model.menuPoint
+      return open && point !== null && point.menu === model.menu ? point : null
+    }
+    /** The same point as `x,y`, readable as state on the control (`data-menu-point`). */
+    const openedAt = (open: boolean): string | undefined => {
+      const point = pointOf(open)
+      return point === null ? undefined : `${point.x},${point.y}`
+    }
     /** A tab's own menu (`tab:<panel>`): the host draws it against the tab (`wb-tab-<panel>`), from `model.menu`. */
     const tabMenu = (panel: Panel) => wrap(LayoutMessage.ToggledMenu({ menu: `tab:${panel.id}` }))
     /** Whether the tab's own menu is open (`tab:<panel>`, or `tab:<panel>|<anchor>` when the host anchors it elsewhere). */
@@ -1507,7 +1525,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           )
           .on('dblclick', wrap(LayoutMessage.KeptTab({ panel: panel.id })))
           // A right click opens the tab's own menu (DSH's), not the browser's.
-          .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
+          .attr('data-menu-point', openedAt(tabMenuOpen(panel)))
+          .on('contextmenu', rightClicked(`tab:${panel.id}`), { preventDefault: true })
           .on(
             'keydown',
             key => {
@@ -1956,9 +1975,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const header = h.div
         .class(styles.header)
         // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
-        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
-        // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
-        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
+        .attr('data-menu-point', openedAt(model.menu === `menu:${group.id}`))
+        .on('contextmenu', rightClicked(`menu:${group.id}`), { preventDefault: true })
       return h.section
         .key(group.id)
         .class(styles.group)
@@ -2215,7 +2233,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .attr('aria-haspopup', 'menu')
         .attr('aria-expanded', String(tabMenuOpen(panel)))
-        .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
+        .attr('data-menu-point', openedAt(tabMenuOpen(panel)))
+        .on('contextmenu', rightClicked(`tab:${panel.id}`), { preventDefault: true })
         .on(
           'keydown',
           key => {
@@ -2303,6 +2322,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly trigger: string
       readonly side: 'left' | 'right'
       readonly open: boolean
+      /** Where a right click opened it: it hangs there instead of beside its control. */
+      readonly point: { readonly x: number; readonly y: number } | null
       readonly contents: (inputs: RailPopoverInputs<M, Hosted<R> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
     }): Out => {
       const popovers = loadedPopovers(model)
@@ -2368,7 +2389,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-tip-side', side === 'left' ? 'right' : 'left')
         .on('click', toggle)
         .on('dblclick', wrap(LayoutMessage.RenamingFolder({ folder: folder.id })))
-        .on('contextmenu', () => toggle, { preventDefault: true })
+        .attr('data-menu-point', openedAt(open))
+        .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
         .on(
           'keydown',
           key => {
@@ -2399,6 +2421,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             trigger: `wb-folder-${folder.id}`,
             side,
             open,
+            point: pointOf(open),
             contents: (lent, popovers) => popovers.folderContents(lent, { side, group, folder, members, fallback, collapsed }),
           }),
         )
@@ -2434,6 +2457,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           trigger: `wb-rail-add-button-${side}`,
           side,
           open,
+          point: pointOf(open),
           contents: (lent, popovers) => popovers.addContents(lent, { side, end: tabs.length, onRail, tabs }),
         }),
       )
@@ -2524,7 +2548,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('data-wb-dock-header', side)
             // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
             // own menu and × hide the view from the rail).
-            .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: menuKey })), { preventDefault: true })
+            .attr('data-menu-point', openedAt(model.menu === menuKey))
+            .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
             .children(
               h.span
                 .class(styles.dockHandle, grabHandle)
@@ -2649,7 +2674,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-rail', side)
         // A right click on the rail's free space (or its +, or its foot) opens the rail's list, hidden views first (VS Code's
         // activity-bar checklist, JetBrains' More tool windows); an empty dock's rail has no list, only no browser menu.
-        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: group === undefined ? null : `add:${side}` })), { preventDefault: true })
+        .attr('data-menu-point', openedAt(model.menu === `add:${side}`))
+        .on('contextmenu', rightClicked(group === undefined ? null : `add:${side}`), { preventDefault: true })
         // A foot launcher dropped anywhere on the rail above its foot lifts it to the top section (the foot takes its own).
         .dropTarget({ accepts: [Rails.launcherDrag], dropEffect: 'move' })
         .on('drop', launcherDrop(side, 'top'))
@@ -2848,7 +2874,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                     // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
                                     .attr('tabindex', shown ? '0' : '-1')
                                     .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
-                                    .on('contextmenu', () => switchMenu(panel), { preventDefault: true })
+                                    .attr('data-menu-point', openedAt(tabMenuOpen(panel)))
+                                    .on('contextmenu', rightClicked(`tab:${panel.id}|${switchId(panel)}`), { preventDefault: true })
                                     .on(
                                       'keydown',
                                       key => {

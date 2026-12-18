@@ -76,6 +76,11 @@ export const LayoutModel = Schema.Struct({
    * bar's layout chip).
    */
   menu: Schema.NullOr(Schema.String),
+  /**
+   * Where a right click opened `menu` (client px): the menu opens at the pointer, as a desktop context menu does. `null`,
+   * or naming another menu, when a click, the keyboard or a long press opened it: it then hangs off its control.
+   */
+  menuPoint: Schema.NullOr(Schema.Struct({ menu: Schema.String, x: Schema.Number, y: Schema.Number })),
   /** `false` until the saved layout was read (or there was none): nothing is saved before that. */
   restored: Schema.Boolean,
   /** Bumped by every change worth saving; the save subscription debounces on it. */
@@ -232,7 +237,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   GestureCancelled: {},
   Pressed: { command: KeyCommand },
   ChoseGroupAction: { group: Schema.String, action: GroupAction },
-  ToggledMenu: { menu: Schema.NullOr(Schema.String) },
+  /** `at`: the right click's pointer, which the menu opens at; absent (or 0, 0 from the context-menu key) on its control. */
+  ToggledMenu: { menu: Schema.NullOr(Schema.String), at: Schema.optionalKey(Schema.Struct(point)) },
   MovedFloating: { group: Schema.String, rect: Rect },
   ChangedViewport: { phone: Schema.Boolean },
   ChangedKinds: { version: Schema.Int },

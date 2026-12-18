@@ -603,6 +603,8 @@ interface RailPopoverShown<M, R> {
   readonly trigger: string
   readonly side: 'left' | 'right'
   readonly open: boolean
+  /** Where a right click opened it (client px): it hangs at the pointer instead of beside its control. */
+  readonly point: { readonly x: number; readonly y: number } | null
   readonly contents: ReadonlyArray<LayoutChild<M, R>>
 }
 
@@ -618,7 +620,7 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
       open: shown.open,
       id: shown.id,
       triggerId: shown.trigger,
-      anchor: shown.trigger,
+      anchor: shown.point === null ? shown.trigger : { x: shown.point.x, y: shown.point.y, width: 0, height: 0 },
       side: shown.side === 'left' ? 'inline-end' : 'inline-start',
       align: 'start',
       sideOffset: 4,
