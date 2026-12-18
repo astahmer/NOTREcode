@@ -709,11 +709,25 @@ const sectionOf = (row: QuestionRow): { readonly id: string; readonly title: str
       ? { id: 'asked', title: 'You asked' }
       : { id: 'waiting', title: 'Waiting' }
 
+const answeredAtOf = (row: QuestionRow) => row.answeredAt ?? row.updatedAt ?? row.askedAt ?? 0
+
+/** The Answered tab reads as a log: newest answer first, under Today, Yesterday, Previous 7 days, then each date. */
+const answeredDaysOf = (rows: ReadonlyArray<QuestionRow>, now: number) => {
+  const days = new Map<string, Array<QuestionRow>>()
+  for (const row of rows.toSorted((left, right) => answeredAtOf(right) - answeredAtOf(left))) {
+    const title = TextKit.dayGroup({ at: answeredAtOf(row), now })
+    days.set(title, [...(days.get(title) ?? []), row])
+  }
+  return [...days].map(([title, members]) => ({ id: `answered:${title}`, title, rows: members }))
+}
+
 const sectionsOf = (
   rows: ReadonlyArray<QuestionRow>,
   status: Group,
+  now: number,
 ): ReadonlyArray<{ readonly id: string; readonly title: string; readonly rows: ReadonlyArray<QuestionRow> }> => {
-  if (status !== 'open') return [{ id: status, title: status === 'answered' ? 'Answered' : 'History', rows }]
+  if (status === 'answered') return answeredDaysOf(rows, now)
+  if (status !== 'open') return [{ id: status, title: 'History', rows }]
   const order = ['needs', 'asked', 'waiting']
   return order.flatMap(id => {
     const members = rows.filter(row => sectionOf(row).id === id)
@@ -1056,7 +1070,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
         .attr('data-questions-list', '')
         .onMount(NavigateListRows({ row: '[data-question-row]' }))
         .children(
-          ...sectionsOf(shown, model.url.status).map((section, index) => {
+          ...sectionsOf(shown, model.url.status, model.now).map((section, index) => {
             const fresh = section.rows.filter(isNew)
             const earlier = section.rows.filter(row => !isNew(row))
             // The Open tab's first header also says what others answered while the viewer was away ("1 new · 1 answered").
@@ -1078,8 +1092,8 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     foldButton(
                       section.id,
                       ...glyphView(
-                        section.id === 'answered' ? 'check' : 'ring',
-                        section.id === 'answered' ? `${styles.groupMarkDone} ${iconMasks.check}` : styles.groupMark,
+                        model.url.status === 'answered' ? 'check' : 'ring',
+                        model.url.status === 'answered' ? `${styles.groupMarkDone} ${iconMasks.check}` : styles.groupMark,
                       ),
                       section.title,
                       h.span.class(styles.groupCount).children(String(section.rows.length)),

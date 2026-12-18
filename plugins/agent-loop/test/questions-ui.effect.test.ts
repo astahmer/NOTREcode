@@ -225,7 +225,7 @@ describe('the card and the panel agree on what is new', () => {
       answered.expect(Locator.inside(Locator.attr('data-question-row', 'q:ans00001'), Locator.attr('data-question-new', 'false'))).toExist()
       answered.expect(Locator.attr('data-questions-new', 'answered')).toBeAbsent()
       // Its header carries the card's check for done, never a filled dot (a dot only means new).
-      answered.expect(Locator.inside(Locator.attr('data-questions-group-head', 'answered'), Locator.attr('data-questions-mark', 'check'))).toExist()
+      answered.expect(Locator.inside(Locator.attr('data-questions-group'), Locator.attr('data-questions-mark', 'check'))).toExist()
       // The reader answered it: "You answered", never their own participant name, said once in the open row: under the
       // quote, not again on the meta line.
       answered.expect(Locator.attr('data-question-answered-by')).toHaveText(/^You answered·/u)
@@ -439,6 +439,53 @@ describe('Questions panel', () => {
         .toHaveText('coder·waiting 1m')
         .expect(Locator.inside(Locator.attr('data-question-row', 'q:here0001'), Locator.attr('data-question-age')))
         .toHaveText('waiting 1m')
+    }),
+  )
+
+  // Owner 2026-12-18: the Answered tab was one undated heap; it reads as a log grouped by the day each answer was given.
+  it.effect('scene: the Answered tab groups answers by day: Today, Yesterday, Previous 7 days, then the date', () =>
+    Effect.gen(function* () {
+      const now = new Date(2026, 11, 18, 16, 0).getTime()
+      const answeredOn = (id: string, at: number) =>
+        row({
+          id,
+          text: `Question ${id}`,
+          status: 'answered',
+          detail: '',
+          mark: 'done',
+          answer: { kind: 'text', text: 'yes', selected: [], custom: 'yes', by: 'alice', at, messageId: null },
+          askedAt: at - 60_000,
+          answeredAt: at,
+          updatedAt: at,
+        })
+      const days = questionBoardOf(
+        [
+          answeredOn('q:week0001', new Date(2026, 11, 15, 9, 0).getTime()),
+          answeredOn('q:today001', new Date(2026, 11, 18, 9, 0).getTime()),
+          answeredOn('q:old00001', new Date(2026, 11, 8, 9, 0).getTime()),
+          answeredOn('q:yday0001', new Date(2026, 11, 17, 22, 0).getTime()),
+        ],
+        { now, viewer: 'person:alice' },
+      )
+      const s = yield* HtmlScene.make(Questions, {})
+      s.resolve(questionsUrl.reading, { ...questionsUrl.defaults, status: 'answered' })
+        .resolve(ReadOpening, QuestionsMessage.Opened({ thread: '', item: '' }))
+        .resolve(questionsUrl.writing, undefined)
+        .resolve(LoadBoard, QuestionsMessage.Loaded({ board: days, now }))
+        .expectMount(NavigateListRows({ row: '[data-question-row]' }))
+        .resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: null }] }))
+      const heads = [
+        { title: 'Today', id: 'q:today001' },
+        { title: 'Yesterday', id: 'q:yday0001' },
+        { title: 'Previous 7 days', id: 'q:week0001' },
+        { title: 'Dec 8', id: 'q:old00001' },
+      ]
+      s.expect(Locator.attr('data-questions-group-head')).toHaveCount(heads.length)
+      for (const { title, id } of heads)
+        s.expect(Locator.attr('data-questions-group-head', `answered:${title}`))
+          .toHaveText(new RegExp(`^${title}1$`, 'u'))
+          .expect(Locator.inside(Locator.attr('data-questions-group', `answered:${title}`), Locator.attr('data-question-row', id)))
+          .toExist()
     }),
   )
 

@@ -94,6 +94,16 @@ export class TextKit {
     return (date.getFullYear() === today.getFullYear() ? monthDay() : monthDayYear()).format(date)
   }
 
+  /**
+   * The heading of a list grouped by day, as ChatGPT's and Claude's history read: `Today`, `Yesterday`, `Previous 7 days`
+   * for the five days before, else the date as `day` writes it, in the reader's own day.
+   */
+  static readonly dayGroup = (options: { readonly at: number; readonly now: number }): string => {
+    const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0)
+    const daysBack = Math.round((midnight(options.now) - midnight(options.at)) / 86_400_000)
+    return daysBack >= 2 && daysBack <= 6 ? 'Previous 7 days' : TextKit.day(options)
+  }
+
   /** An age within the last day (`now`, `5m`, `3h`), the date past it (`Nov 27`): a row that never says `3d`. */
   static readonly recent = (options: { readonly now: number; readonly at: number | null | undefined }): string =>
     missing(options.at) || options.now - options.at < 86_400_000
