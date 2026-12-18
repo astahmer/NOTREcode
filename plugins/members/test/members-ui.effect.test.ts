@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { CreateOrg, LoadMembers, MembersMessage, MembersNoDeps } from '../src/ui/members.ts'
+import { AddRule, CreateOrg, LoadMembers, LoadRules, MembersMessage, MembersNoDeps, RemoveRule } from '../src/ui/members.ts'
 import Island, { Members } from '../src/ui/members.ts'
 import { membersSettingsSection } from '../src/ui-metadata.ts'
 
@@ -85,6 +85,50 @@ describe('Settings › Members is the members plugin’s own Settings section', 
       second.resolve(LoadMembers, MembersMessage.Loaded({ enforced: false, orgs: [], org: '', members: [], roles: [] }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('data-members-empty', '')).toBeAbsent()
       second.expect(Locator.attr('data-members-empty', '')).toExist().expect(HtmlLocator.role('alert')).toBeAbsent()
+    }),
+  )
+})
+
+describe('Settings › Members › Project rules', () => {
+  const acme = { id: 'acme', name: 'Acme', isDefault: true, createdBy: 'root', createdAt: 1 }
+  const backend = { id: 'backend', name: 'Backend', isDefault: false, createdBy: 'root', createdAt: 2 }
+  const rule = { org: 'backend', project: 'api', role: 'commenter' as const, setBy: 'root', setAt: 3 }
+
+  it.effect('scene: lists the rules, adds one for new threads only, and removes one', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme, backend], org: 'acme', members: [], roles: [], projects: ['api'] }))
+      s.expectExact(LoadRules.make())
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-rules-empty', '')).toExist()
+      s.expect(Locator.attr('data-members-rules', '0')).toHaveText(/Applies to new threads only\./)
+
+      s.type(Locator.attr('aria-label', 'Project'), 'api')
+      s.click(Locator.attr('data-members-action', 'add-rule'))
+      // The team defaults to the first organization; the role to the least, Can view.
+      s.expectExact(AddRule.make({ org: 'acme', project: 'api', role: 'viewer' }))
+      s.resolve(AddRule, MembersMessage.RulesChanged())
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [rule] }))
+
+      s.expect(Locator.attr('data-members-rule', 'backend:api')).toHaveText(/api.*Backend.*Can comment/)
+      s.click(Locator.attr('data-members-action', 'remove-rule'))
+      s.expectExact(RemoveRule.make({ org: 'backend', project: 'api' }))
+      s.resolve(RemoveRule, MembersMessage.RulesChanged())
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.expect(Locator.attr('data-members-rule', 'backend:api')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a refused rule says why and keeps the form', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(LoadMembers, MembersMessage.Loaded({ enforced: true, orgs: [acme], org: 'acme', members: [], roles: [] }))
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+      s.type(Locator.attr('aria-label', 'Project'), 'api')
+      s.click(Locator.attr('data-members-action', 'add-rule'))
+      s.resolve(AddRule, MembersMessage.Failed({ message: 'MembersFailure: alice is not an owner or admin of acme' }))
+      s.expect(HtmlLocator.role('alert')).toHaveText('MembersFailure: alice is not an owner or admin of acme')
+      s.expect(Locator.attr('data-members-action', 'add-rule')).toExist()
     }),
   )
 })
