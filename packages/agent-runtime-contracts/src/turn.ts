@@ -15,6 +15,11 @@ export const ExternalProcessResult = Schema.Struct({
   /** The account the final attempt ran as, and the accounts that failed before it (quota or sign-in). */
   account: Schema.optionalKey(Schema.NullOr(Schema.String)),
   failedAccounts: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Set when the final attempt was itself refused before any output (quota or sign-in) and no account was left to try:
+   * the turn ends on that refusal, and `quota` lets the runtime start a strict follow-up once a reset is due.
+   */
+  refusal: Schema.optionalKey(Schema.Literals(['quota', 'auth'])),
   /** `local`, or the worker the CLI ran on when the lease named one (`ExternalAccountLease.host`). */
   ranOn: Schema.optionalKey(Schema.String),
   /** Set when a remote turn hit its limit and the worker killed it: the limit that killed it, in milliseconds. */

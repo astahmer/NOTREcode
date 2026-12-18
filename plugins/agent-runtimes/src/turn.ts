@@ -272,6 +272,11 @@ export interface TurnDeps {
   readonly auth: 'cli' | 'oidc'
   /** Park a turn with no usable account as a durable wait for sign-in instead of failing. */
   readonly waitForSignIn: boolean
+  /**
+   * Called once a drive settles a turn on a quota refusal no account was left to answer, before the turn fails: the
+   * runtime decides there whether a strict follow-up waits for the reset (`quotaResume`).
+   */
+  readonly quotaSpent: (spent: { readonly runId: string; readonly threadId: string }) => Effect.Effect<void, never, Kernel>
   /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
@@ -1619,9 +1624,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
-          return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount] }
+          return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
         failed.push(ranAccount)
-        refused = { ...result, account: ranAccount, failedAccounts: failed }
+        refused = { ...result, account: ranAccount, failedAccounts: failed, refusal }
         yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': refusal })
       }
     })
@@ -1827,6 +1832,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const outcome = settled.value.result
     const storedSession = settled.value.sessionId
     const reportedFailure = settled.value.failure
+    if (outcome.refusal === 'quota' && scope.mode === 'forward')
+      yield* deps.quotaSpent({ runId, threadId: input.threadId }).pipe(Effect.provideService(Kernel, kernel))
 
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed

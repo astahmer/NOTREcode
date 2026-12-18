@@ -30,7 +30,14 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
   const remoteLimit = config.remoteTurnTimeoutMs === undefined ? {} : { remoteTurnTimeoutMs: config.remoteTurnTimeoutMs }
   const stallLimit = config.remoteStallMs === undefined ? {} : { remoteStallMs: config.remoteStallMs }
   const keeperLimit = config.keeperAttachTimeoutMs === undefined ? {} : { keeperAttachTimeoutMs: config.keeperAttachTimeoutMs }
-  const turnOptions = { globalInstructions: config.globalInstructions, waitForSignIn: config.waitForSignIn, ...remoteLimit, ...stallLimit, ...keeperLimit }
+  const turnOptions = {
+    globalInstructions: config.globalInstructions,
+    waitForSignIn: config.waitForSignIn,
+    quotaResume: config.quotaResume,
+    ...remoteLimit,
+    ...stallLimit,
+    ...keeperLimit,
+  }
   // Warm sessions are Claude Code's alone (one CLI that reads many turns on its stdin).
   const idleLimit = config.claudeIdleMs === undefined ? {} : { claudeIdleMs: config.claudeIdleMs }
   const pinLimit = config.claudeBackgroundPinMs === undefined ? {} : { claudeBackgroundPinMs: config.claudeBackgroundPinMs }

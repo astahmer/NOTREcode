@@ -22,6 +22,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'no auth setting bills the subscription',
     )
@@ -36,6 +37,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'an explicit cli stays explicit',
     )
@@ -50,6 +52,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'the MCP gateway turns off',
     )
@@ -64,6 +67,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: true,
         claudeNonessentialTraffic: false,
         waitForSignIn: false,
+        quotaResume: false,
       },
       "a person's global instructions can be left out",
     )
@@ -78,6 +82,7 @@ describe('the agent-runtimes entry', () => {
         claudePruneTools: false,
         claudeNonessentialTraffic: true,
         waitForSignIn: false,
+        quotaResume: false,
       },
       'each Claude Code token-diet default has its opt-out',
     )

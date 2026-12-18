@@ -77,6 +77,11 @@ export const ExternalRuntimeOptions = Schema.Struct({
    * failing, and resume the same turn once an account is signed in. Off by default.
    */
   waitForSignIn: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With an account plugin loaded: after a turn fails because every account refused it for quota before any output, start
+   * one follow-up turn in strict quota mode that parks until the earliest reset, then runs the same input. Off by default.
+   */
+  quotaResume: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
 
