@@ -22,6 +22,7 @@ import {
 import { Avatar } from './avatar.ts'
 import { PageReads } from './page-reads.ts'
 import { BarPress, PresentPage, type PresentBarState } from './present.ts'
+import { LeftPerson, RecentlyLeft } from './recently-left.ts'
 
 const { agentToneOf, fillOf, initials, isAgent, isPersonColor, labelOf } = Avatar
 
@@ -76,6 +77,9 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   Collapsed: { key: Schema.String },
   /** A press on this thread's bar (`present-bar.ts`), or on the header's chip once it shrank. */
   PressedBar: { press: BarPress },
+  /** Recently left (M22): who left lately, as the page remembers them, and the time. */
+  LeftChanged: { left: Schema.Array(LeftPerson), now: Schema.Number },
+  LeftTicked: { now: Schema.Number },
 })
 export type WatchingMessage = typeof WatchingMessage.Type
 
@@ -290,6 +294,9 @@ const WatchingModel = Schema.Struct({
   takeOver: Schema.Boolean,
   /** The banner (`presenter`, `viewer:<participant>`) that shrank from the bar to the header's chip; `''`: none. */
   collapsed: Schema.String,
+  /** Recently left (M22): the page's memory, and the clock its "left 4m ago" reads. */
+  left: Schema.Array(LeftPerson),
+  now: Schema.Number,
 })
 type WatchingModel = typeof WatchingModel.Type
 
@@ -510,6 +517,8 @@ const styles = {
   rows: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
   row: css.class({ display: 'flex', gap: 1, alignItems: 'center', minHeight: '44px' }),
   rowStale: css.class({ opacity: 0.6 }),
+  /** Recently left (M22): dimmer than away, and no press. */
+  rowLeft: css.class({ paddingInline: 0.75, fontSize: 'sm', opacity: 0.4 }),
   /** A row is the button that follows its watcher: no button chrome, the whole width (Notion's avatar → jump). */
   follow: css.class({
     width: '100%',
@@ -595,6 +604,14 @@ const paintOf = (watcher: Watcher, color: string | undefined, followed: boolean)
   return classes(fillOf(watcher, color), followed && styles.followed, followed && ring)
 }
 
+/** Who left this thread lately (M22), to list dimmed under the people here: never one listed here again, never counted. */
+const leftHere = (model: WatchingModel) => {
+  const view = model.view
+  if (view === null) return []
+  const here = new Set(view.watchers.map(watcher => watcher.participant))
+  return RecentlyLeft.shownAt(model.left, model.now).filter(person => person.thread === view.thread && !here.has(person.participant))
+}
+
 const WatchingDef = Html.component({ name: 'Watching', model: WatchingModel, message: WatchingMessage, events: IslandEvents })
 
 /** After a view lands, a face not asked for yet asks once for its colour (the cursors' and the frame's). */
@@ -628,6 +645,8 @@ export const WatchingNoDeps = WatchingDef.make({
       asking: null,
       takeOver: false,
       collapsed: '',
+      left: [],
+      now: 0,
     }).run(Watch.make({ session, delayMillis: 0, following }))
   },
   update: {
@@ -739,6 +758,8 @@ export const WatchingNoDeps = WatchingDef.make({
     },
     // The reading marks (M19) move with the reader about 700 ms after a scroll rests; a hidden tab tells nothing.
     PlaceSettled: $ => ($.model.hidden ? $ : $.run(Announce.make({ session: $.model.session, following: $.model.following }))),
+    LeftChanged: ($, { left, now }) => $.evolve({ left, now }),
+    LeftTicked: ($, { now }) => $.evolve({ now }),
   },
   subscriptions: ({ model }) => {
     const spot = spotOf(model)
@@ -789,6 +810,9 @@ export const WatchingNoDeps = WatchingDef.make({
           ),
         ),
       !model.hidden && Subscription.make('place-settles', PageReads.placeSettles.pipe(Stream.map(() => WatchingMessage.PlaceSettled()))),
+      // Recently left (M22): the page's memory, and a coarse clock only while a "left 4m ago" is drawn.
+      Subscription.make('presence-left', RecentlyLeft.changes.pipe(Stream.map(({ left, now }) => WatchingMessage.LeftChanged({ left, now })))),
+      leftHere(model).length > 0 && Subscription.make('presence-left-tick', RecentlyLeft.ticks.pipe(Stream.map(now => WatchingMessage.LeftTicked({ now })))),
     ]
   },
   view: (h, model) => {
@@ -935,6 +959,28 @@ export const WatchingNoDeps = WatchingDef.make({
                 .children(followed(watcher) ? 'Following' : 'Follow'),
             ),
         )
+    // Recently left (M22): their face and "left 4m ago", dimmed; nothing to press, they are gone.
+    const leftRow = (person: LeftPerson) => {
+      const look = { participant: person.participant, kind: 'human' as const, name: person.name, agent: null }
+      return h.li
+        .key(`left:${person.participant}`)
+        .attr('data-part', 'presence-left')
+        .attr('data-left', person.participant)
+        .class(classes(styles.row, styles.rowLeft))
+        .children(
+          h.span
+            .attr('aria-hidden', 'true')
+            .attr('data-color', model.colors[person.participant] ?? '')
+            .attr('data-shape', 'circle')
+            .class(classes(styles.avatar, styles.size.header, fillOf(look, model.colors[person.participant])))
+            .children(initials(look)),
+          h.span.class(styles.name).children(labelOf(look)),
+          h.span
+            .attr('data-part', 'presence-left-time')
+            .class(styles.meta)
+            .children(RecentlyLeft.ago(model.now - person.at)),
+        )
+    }
     // "Hide where I am" is the caller's own server-side preference, so it holds across tabs and devices; the avatar stays,
     // only the place goes (P1).
     const visibilityRow =
@@ -975,7 +1021,7 @@ export const WatchingNoDeps = WatchingDef.make({
         .attr('aria-label', 'Watching this thread')
         .class(styles.rows)
         // A guest can follow a presentation but not present (the server refuses it too).
-        .children(...others.map(row), ...(self.startsWith('guest:') ? [] : [presentRow]), ...visibilityRow),
+        .children(...others.map(row), ...leftHere(model).map(leftRow), ...(self.startsWith('guest:') ? [] : [presentRow]), ...visibilityRow),
     )
     // Figma tells the person followed; so does the header, beside the avatars. Any of a person's tabs may be the one
     // following: read every session, then name each person once.
