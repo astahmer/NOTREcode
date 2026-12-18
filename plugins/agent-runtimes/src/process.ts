@@ -656,6 +656,8 @@ export const runExternalProcess = <E>(
         Effect.gen(function* () {
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
           for (const line of spool.lines) yield* keptLine({ ...line, replay: line.seq <= spool.acked })
+          // A turn whose result line is spooled is whole: its CLI only still waited for the input a dead server never closed.
+          if (spool.exit === null && resultLine !== undefined && (yield* Ref.get(sawResult))) return { exitCode: 0, signal: null }
           if (spool.exit === null) return { exitCode: null, signal: `${deliveryUncertain}: the keeper ended before its CLI did, so the turn may be cut short` }
           yield* Ref.update(stderr, lines => [...lines, ...(spool.exit?.stderr ?? '').split('\n').filter(each => each !== '')].slice(-stderrLines))
 
