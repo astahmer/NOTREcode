@@ -336,30 +336,6 @@ const styles = {
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.25 }),
   choiceRow: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', phone: { gap: 1 } }),
   choiceLabel: css.class({ flex: 'none', width: '4.5rem', fontSize: 'sm', fontWeight: 'medium', color: 'fg', phone: { width: '100%' } }),
-  segmented: css.class({
-    display: 'inline-flex',
-    flexWrap: 'wrap',
-    gap: 0.25,
-    padding: 0.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-  }),
-  segment: css.class({
-    border: 0,
-    paddingBlock: 0.5,
-    paddingInline: 1.25,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', boxShadow: 'control' },
-    phone: { minHeight: '44px' },
-  }),
   amountRow: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap', phone: { alignItems: 'stretch' } }),
   saveSlot: css.class({ display: 'flex', alignSelf: 'flex-end', phone: { alignSelf: 'stretch' } }),
   /** A primary that waits for the sentence: it keeps its shape and reads as unavailable, never as a smaller button. */
@@ -631,23 +607,16 @@ const budgetForm = BudgetsDef.fragment((h, model: BudgetsModel) => {
   }) =>
     h.div.class(styles.choiceRow).children(
       h.span.class(styles.choiceLabel).children(options.label),
-      h.div
-        .attr('id', options.id)
-        .attr('role', 'group')
-        .attr('aria-label', options.label)
-        .class(styles.segmented)
-        .children(
-          ...options.values.map(value =>
-            h.button
-              .key(value.value)
-              .attr('type', 'button')
-              .attr('aria-pressed', String(value.value === options.value))
-              .attr('data-choice', `${options.field}-${value.value}`)
-              .class(styles.segment)
-              .on('click', () => BudgetsMessage.Drafted({ field: options.field, value: value.value }))
-              .children(value.label),
-          ),
-        ),
+      h.div.attr('id', options.id).children(
+        PanelParts.segmented(h, {
+          label: options.label,
+          value: options.value,
+          options: options.values,
+          marker: `data-choice-${options.field}`,
+          choice: true,
+          onPick: value => BudgetsMessage.Drafted({ field: options.field, value }),
+        }),
+      ),
     )
   const formDraft = formDraftOf(model.draft)
   const problem = BudgetForm.problemOf(formDraft)

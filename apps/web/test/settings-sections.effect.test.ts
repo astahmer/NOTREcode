@@ -98,9 +98,9 @@ describe('web: Settings sections island', () => {
         .toHaveAttribute('aria-selected', 'false')
         .expect(row('usage'))
         .toHaveText('Usage')
-        .expect(Locator.attr('id', 'settings-origin-all'))
+        .expect(Locator.attr('data-settings-origin-filter', 'all'))
         .toHaveAttribute('aria-pressed', 'true')
-        .expect(Locator.attr('id', 'settings-origin-harness'))
+        .expect(Locator.attr('data-settings-origin-filter', 'harness'))
         .toHaveText('NOTREcode2')
         .expect(Locator.attr('id', 'settings-section-back'))
         .toBeAbsent()
@@ -133,9 +133,9 @@ describe('web: Settings sections island', () => {
   it.effect('the All / NOTREcode / Plugins switch reports the origin, and a narrowed list that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.click(Locator.attr('id', 'settings-origin-plugins')).emitted(SettingsSectionsEvents.ChoseOrigin({ origin: 'plugins' }))
+      s.click(Locator.attr('data-settings-origin-filter', 'plugins')).emitted(SettingsSectionsEvents.ChoseOrigin({ origin: 'plugins' }))
       s.subscription('facts', SettingsSectionsMessage.Received({ facts: facts({ groups: [], origin: 'plugins', selected: '' }) }))
-      s.expect(Locator.attr('id', 'settings-origin-plugins'))
+      s.expect(Locator.attr('data-settings-origin-filter', 'plugins'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('id', 'settings-sections-empty'))
         .toHaveText('No section matches.')

@@ -8,6 +8,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Redacted, Schema } from 'effect'
 import { accountsAdd, accountsEnable, accountsLogin, accountsRemove } from '../contracts.ts'
@@ -323,30 +324,6 @@ const styles = {
     fontSize: 'md',
     phone: { minHeight: '44px' },
   }),
-  segments: css.class({
-    display: 'grid',
-    gridAutoColumns: 'minmax(0, 1fr)',
-    gridAutoFlow: 'column',
-    padding: 0.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-  }),
-  segment: css.class({
-    minHeight: '32px',
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'sm',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-checked="true"]': { backgroundColor: 'bg-muted', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
   fold: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -588,24 +565,17 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
       const modes =
         kind === null || !keyProviders.has(kind)
           ? null
-          : h.div
-              .class(styles.segments)
-              .attr('role', 'radiogroup')
-              .attr('aria-label', 'Connect with')
-              .attr('data-add-modes', '')
-              .children(
-                ...(['subscription', 'key'] as const).map(mode =>
-                  h.button
-                    .key(mode)
-                    .attr('type', 'button')
-                    .attr('role', 'radio')
-                    .attr('aria-checked', String(model.mode === mode))
-                    .attr('data-add-mode', mode)
-                    .class(styles.segment)
-                    .on('click', AddAccountMessage.PickedMode({ mode }))
-                    .children(mode === 'subscription' ? `${AccountParts.kindLabels[kind]} account` : 'API key'),
-                ),
-              )
+          : PanelParts.segmented(h, {
+              label: 'Connect with',
+              value: model.mode,
+              options: [
+                { value: 'subscription', label: `${AccountParts.kindLabels[kind]} account` },
+                { value: 'key', label: 'API key' },
+              ],
+              marker: 'data-add-mode',
+              choice: true,
+              onPick: mode => AddAccountMessage.PickedMode({ mode }),
+            })
       const subscription = (cli: CliKind) => [
         fold({ name: 'more', label: 'More options', open: model.moreOpen, onToggle: AddAccountMessage.ToggledMore() }),
         model.moreOpen

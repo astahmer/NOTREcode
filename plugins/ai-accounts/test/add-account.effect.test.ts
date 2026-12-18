@@ -112,7 +112,7 @@ describe('add-account dialog', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-add-provider', 'deepseek'))
-        .expect(Locator.attr('data-add-modes', ''))
+        .expect(Locator.attr('data-add-mode', 'subscription'))
         .toBeAbsent()
         .click(Locator.attr('data-add-verify', ''))
         .expect(Locator.attr('data-add-error', ''))

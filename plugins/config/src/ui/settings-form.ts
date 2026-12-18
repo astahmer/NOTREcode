@@ -6,6 +6,7 @@ import { Effect, Option, Record, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@notrecode/plugin-manager/contracts'
 import { PluginVersions } from '@notrecode/plugin-manager/plugin-versions'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SettingsFormProps } from '@notrecode/web-plugin/settings-form'
 import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { classes, inlineError, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
@@ -613,42 +614,7 @@ const styles = {
   offRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingLeft: 3 }),
   // The column's gap already parts the topics (DSH's General): a heading adds no space of its own above it.
   topicTitle: css.class({ margin: 0, paddingBottom: 0.5, fontSize: 'lg', fontWeight: 'semibold' }),
-  // Appearance's scheme: one compact segmented control (Light | Dark | System), as macOS's Appearance and Linear's
-  // Interface row draw three choices that are one decision (owner round 41: three cards the size of the themes' cards).
-  segments: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.25,
-    marginBlock: 1.5,
-    padding: 0.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    backgroundColor: 'bg-raised',
-  }),
-  segment: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0.5,
-    minHeight: '28px',
-    paddingBlock: 0.25,
-    paddingInline: 1.5,
-    borderWidth: 0,
-    borderRadius: 'xs',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    phone: { minHeight: '44px' },
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
-    // The chosen scheme: the raised surface's own white, as VS Code's and Linear's segmented controls lift the chosen one.
-    '&[aria-checked="true"]': { backgroundColor: 'bg', color: 'fg', boxShadow: 'raised' },
-  }),
-  segmentIcon: css.class({ width: '14px', height: '14px' }),
+  mode: css.class({ marginBlock: 1.5 }),
   // The theme list and its preview pane: the list scrolls on the left, one theme at a size worth looking at on the right
   // (Raycast's theme store, VS Code's theme picker beside its preview). A phone stacks the pane above the list.
   picker: css.class({
@@ -1070,22 +1036,17 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
     .attr('data-modified', String(setting.modified))
     .children(
       h.div
-        .class(styles.segments)
-        .attr('role', 'radiogroup')
-        .attr('aria-label', 'Appearance')
+        .class(styles.mode)
         .attr('id', fieldId(info.key, ['mode']))
         .children(
-          themeModes.map(entry =>
-            h.button
-              .key(entry.mode)
-              .attr('type', 'button')
-              .attr('role', 'radio')
-              .attr('aria-checked', String(chosen === entry.mode))
-              .attr('data-theme-mode', entry.mode)
-              .class(styles.segment)
-              .on('click', () => ConfigMessage.ChoseTheme({ mode: entry.mode }))
-              .children(h.span.class(classes(entry.icon, styles.segmentIcon)).attr('aria-hidden', 'true'), entry.label),
-          ),
+          PanelParts.segmented(h, {
+            label: 'Appearance',
+            value: chosen,
+            options: themeModes.map(entry => ({ value: entry.mode, label: entry.label, icon: entry.icon })),
+            marker: 'data-theme-mode',
+            choice: true,
+            onPick: mode => ConfigMessage.ChoseTheme({ mode }),
+          }),
         ),
       missing
         ? h.div

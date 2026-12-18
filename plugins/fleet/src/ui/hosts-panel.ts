@@ -6,6 +6,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Clock, Duration, Effect, Option, Schema } from 'effect'
 import { FleetHost, fleetCandidates, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet } from '../contracts.ts'
 
@@ -318,7 +319,6 @@ const resourcesOf = (host: FleetHost) =>
     .filter(Boolean)
     .join(' · ')
 
-const touchTarget = { minHeight: '44px' } as const
 const mono = { fontFamily: 'mono', fontSize: 'xs' } as const
 // Lucide's copy and check, filled by the text colour: GitHub's and Tailscale's icon in the command's corner.
 const copyIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E")`
@@ -424,23 +424,6 @@ const styles = {
   }),
   field: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
   label: css.class({ minWidth: '72px', color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
-  segmented: css.class({ display: 'inline-flex', gap: 0.25, padding: 0.25, borderRadius: 'md', backgroundColor: 'bg-muted' }),
-  segment: css.class({
-    minHeight: '28px',
-    minWidth: '44px',
-    paddingInline: 1.25,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    cursor: 'pointer',
-    '&[aria-checked="true"]': { backgroundColor: 'bg-raised', color: 'fg', $raw: { boxShadow: '0 0 0 1px var(--notre-color-border)' } },
-    phone: touchTarget,
-    touch: touchTarget,
-  }),
   input: css.class({
     flex: '1 1 240px',
     boxSizing: 'border-box',
@@ -670,22 +653,14 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Auto weight'),
-            h.div
-              .attr('role', 'radiogroup')
-              .attr('aria-label', `Auto weight of ${host.id}`)
-              .class(styles.segmented)
-              .children(
-                ...weights.map(weight =>
-                  h.button
-                    .attr('type', 'button')
-                    .attr('role', 'radio')
-                    .attr('aria-checked', host.weight === weight ? 'true' : 'false')
-                    .attr('data-fleet-weight', String(weight))
-                    .on('click', HostsMessage.Weighted({ host: host.id, weight }))
-                    .class(styles.segment)
-                    .children(`×${weight}`),
-                ),
-              ),
+            PanelParts.segmented(h, {
+              label: `Auto weight of ${host.id}`,
+              value: String(host.weight),
+              options: weights.map(weight => ({ value: String(weight), label: `×${weight}` })),
+              marker: 'data-fleet-weight',
+              choice: true,
+              onPick: picked => HostsMessage.Weighted({ host: host.id, weight: weights.find(weight => String(weight) === picked) ?? host.weight }),
+            }),
           ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Pause'),

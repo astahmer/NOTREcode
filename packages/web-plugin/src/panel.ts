@@ -229,6 +229,8 @@ export const panelClasses = {
     minHeight: '32px',
   }),
   segment,
+  segmentIcon: css.class({ width: '14px', height: '14px', flex: 'none' }),
+  segmentCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   /** A labelled checkbox: the whole row is the target, the box is the preset's (`input[type="checkbox"]`). */
   check: css.class({
     display: 'inline-flex',
@@ -492,13 +494,16 @@ interface ErrorOptions<M> {
   readonly action?: { readonly label: string; readonly onPress: M } | undefined
 }
 
-interface SegmentedOptions<M> {
+interface SegmentedOptions<M, V extends string> {
   readonly label: string
   readonly value: string
-  readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>
-  readonly onPick: (value: string) => M
+  /** `count`: how many rows the segment holds, drawn after its label (All 47 · Plugins 38); `icon`: an icon mask drawn before it. */
+  readonly options: ReadonlyArray<{ readonly value: V; readonly label: string; readonly count?: number; readonly icon?: string }>
+  readonly onPick: (value: V) => M
   /** The attribute each segment carries its value in (`data-activity-since`), for tests and the URL readers. */
   readonly marker?: string
+  /** A form's one-of choice (Light · Dark · System) rather than a list filter: a radiogroup whose picked segment is checked. */
+  readonly choice?: boolean
 }
 
 /**
@@ -590,9 +595,9 @@ export class PanelParts {
         ),
       )
 
-  static readonly segmented = <M>(h: Html.H<M>, options: SegmentedOptions<M>) =>
+  static readonly segmented = <M, V extends string = string>(h: Html.H<M>, options: SegmentedOptions<M, V>) =>
     h.div
-      .attr('role', 'group')
+      .attr('role', options.choice === true ? 'radiogroup' : 'group')
       .attr('aria-label', options.label)
       .class(panelClasses.segmented)
       .children(
@@ -600,11 +605,16 @@ export class PanelParts {
           h.button
             .key(option.value === '' ? '(all)' : option.value)
             .attr('type', 'button')
-            .attr('aria-pressed', String(option.value === options.value))
+            .attr('role', options.choice === true ? 'radio' : undefined)
+            .attr(options.choice === true ? 'aria-checked' : 'aria-pressed', String(option.value === options.value))
             .attr(options.marker ?? 'data-segment', option.value)
             .class(panelClasses.segment)
             .on('click', options.onPick(option.value))
-            .children(option.label),
+            .children(
+              option.icon !== undefined && h.span.class(`${option.icon} ${panelClasses.segmentIcon}`).attr('aria-hidden', 'true'),
+              option.label,
+              option.count !== undefined && h.span.class(panelClasses.segmentCount).children(String(option.count)),
+            ),
         ),
       )
 }

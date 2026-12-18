@@ -59,8 +59,12 @@ describe('web: budgets', () => {
               yield* Effect.promise(() => page.locator('[data-budgets-empty] button').click())
               yield* seeAttached(page, '#budget-form')
               // The form is three segmented questions and the amount; the name waits behind its toggle (aac76a00296a).
-              for (const choice of ['scope-installation', 'metric-tokens', 'window-day'])
-                yield* Effect.promise(() => page.locator(`#budget-form [data-choice="${choice}"]`).click())
+              for (const [field, value] of [
+                ['scope', 'installation'],
+                ['metric', 'tokens'],
+                ['window', 'day'],
+              ])
+                yield* Effect.promise(() => page.locator(`#budget-form [data-choice-${field}="${value}"]`).click())
               yield* fill(page, '#budget-limit', '100000')
               yield* Effect.promise(() => page.locator('#budget-name-toggle').click())
               yield* fill(page, '#budget-name', 'web-tokens')
