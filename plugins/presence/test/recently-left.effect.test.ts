@@ -189,12 +189,12 @@ describe('recently left: Here now', () => {
     }),
   )
 
-  it.effect('keeps the section while only those who left are listed', () =>
+  it.effect('keeps the section while only those who left are listed, with no count', () =>
     Effect.gen(function* () {
       const s = yield* sidebar(overviewOf(), [left('bea', 'Bea Rivers', 't1', 0)], minute)
       s.expect(Locator.attr('data-here-now', 'shown')).toHaveCount(1)
       s.expect(time('bea')).toHaveText('left 1m ago')
-      s.expect(Locator.attr('data-part', 'here-count')).toHaveText('0')
+      s.expect(Locator.attr('data-part', 'here-count')).toBeAbsent()
     }),
   )
 })

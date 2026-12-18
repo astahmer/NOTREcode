@@ -255,6 +255,7 @@ const styles = {
   sheetBody: css.class({ gap: 0, paddingInline: 1, paddingBlock: 1 }),
   /** Recently left (M22): the row's look, dimmed, and no press. */
   left: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, minHeight: '30px', paddingInline: 1.25, fontSize: 'sm', opacity: 0.4 }),
+  leftTime: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
 }
 
 const Def = Html.component({ name: 'PresenceHereNow', model: Model, message: HereNowMessage, events: IslandEvents })
@@ -467,9 +468,12 @@ const leftRow = Def.fragment((h, model: Model, person: LeftPerson) =>
         .class(classes(styles.name, truncate))
         .attr('data-part', 'here-name')
         .children(person.name ?? person.participant),
+      h.span.class(classes(styles.detail, truncate)).children(person.title),
+      // The when outlasts the where in a narrow sidebar: the title gives way first.
       h.span
-        .class(classes(styles.detail, truncate))
-        .children(person.title, ' · ', h.span.attr('data-part', 'here-left-time').children(RecentlyLeft.ago(model.now - person.at))),
+        .class(styles.leftTime)
+        .attr('data-part', 'here-left-time')
+        .children(RecentlyLeft.ago(model.now - person.at)),
     ),
 )
 
@@ -682,7 +686,8 @@ export const HereNowNoDeps = Def.make({
           .children(
             h.span.class(classes(iconMasks.chevron, styles.chevron, model.collapsed ? false : styles.chevronOpen)).attr('aria-hidden', 'true'),
             h.span.class(classes(styles.label, truncate)).children('Here now'),
-            h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
+            // Nobody here but who left: no "0" beside them.
+            total > 0 && h.span.class(styles.count).attr('data-part', 'here-count').children(String(total)),
           ),
         !model.collapsed && listOf(h, model),
       )
