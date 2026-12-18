@@ -1,0 +1,56 @@
+import { assert, describe } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { messagesList, messagesSend } from '@notrecode/threads/contracts'
+import { Effect } from 'effect'
+import { live, messagesOf, spawns, threadWith, withSession } from './harness.ts'
+
+type ListRead = { readonly thread: string; readonly cursor: number | undefined }
+
+/** Every `messages.list` read the kernel serves, in order: the real store answers them, this only watches. */
+const listReads = (reads: Array<ListRead>) =>
+  definePlugin({
+    id: 'test-messages-list-reads',
+    version: '1.0.0',
+    operations: [messagesList],
+    setup: Effect.succeed([
+      contribute(messagesList).observe({
+        name: 'messages-list-reads',
+        tap: event => Effect.sync(() => (event._tag === 'Started' ? reads.push({ thread: event.input.thread, cursor: event.input.cursor }) : undefined)),
+      }),
+    ]),
+  })
+
+describe.concurrent('a turn reads its prompt from where the agent left off', () => {
+  const reads: Array<ListRead> = []
+  live(
+    'the second turn loads the messages past what the first one answered, not the thread from its start',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('first')
+            const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.strictEqual(first.state, 'completed')
+            const firstPrompt = (yield* messagesOf(threadId))[0]?.seq ?? 0
+            const second = yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'second' }] })
+
+            reads.length = 0
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.strictEqual(run.state, 'completed')
+
+            const ranged = reads.filter(read => read.thread === threadId && read.cursor !== undefined)
+            assert.isTrue(
+              ranged.some(read => (read.cursor ?? 0) >= firstPrompt && (read.cursor ?? 0) < second.seq),
+              `a read starts past the answered prompt (seq ${String(firstPrompt)}) and below the new one (seq ${String(second.seq)}): ${JSON.stringify(reads)}`,
+            )
+          }),
+        { plugins: [listReads(reads)] },
+      ),
+    spawns(2),
+  )
+})

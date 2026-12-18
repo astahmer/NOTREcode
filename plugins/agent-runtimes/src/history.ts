@@ -155,18 +155,32 @@ const isNoticeOnly = (message: Message): boolean =>
  * decides whether there is anything to run) and the journaled body apply the same rules.
  */
 export class ExternalThreadHistory {
-  static readonly messages = (threadId: string) =>
+  /** Visits the thread's messages past `after` (all of them without it) a page at a time, holding no more than one page. */
+  static readonly each = (input: { readonly threadId: string; readonly after?: number; readonly visit: (message: Message) => void }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const all: Array<Message> = []
-      let cursor: number | undefined
+      let cursor = input.after
       while (true) {
-        const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread: threadId, limit: Page } : { thread: threadId, limit: Page, cursor })
-        all.push(...page.messages)
-        if (page.next === null) return all
+        const page = yield* kernel.invoke(
+          messagesList,
+          cursor === undefined ? { thread: input.threadId, limit: Page } : { thread: input.threadId, limit: Page, cursor },
+        )
+        for (const message of page.messages) input.visit(message)
+        if (page.next === null) return
         cursor = page.next
       }
     })
+
+  /** The thread's messages past `after`, or all of them without it. */
+  static readonly since = (input: { readonly threadId: string; readonly after?: number }) =>
+    Effect.gen(function* () {
+      const all: Array<Message> = []
+      yield* ExternalThreadHistory.each({ ...input, visit: message => all.push(message) })
+
+      return all
+    })
+
+  static readonly messages = (threadId: string) => ExternalThreadHistory.since({ threadId })
 
   /**
    * Highest seq the agent answered: everything after it is input this turn has not answered. A turn that failed on its

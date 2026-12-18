@@ -376,7 +376,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * the session's alias keeps the turn's messages, its usage and its next marker on the model that really answered.
      */
     const runModel = (asked === undefined ? (input.sessionModel ?? deps.model) : Option.getOrUndefined(cli)) ?? null
-    const history = yield* ExternalThreadHistory.messages(input.threadId)
+    // Only what the prompt reads: a turn's closures outlive it in a warm session's registration, and a whole thread held
+    // there per turn grew the serve by hundreds of MB.
+    const history = yield* ExternalThreadHistory.since({ threadId: input.threadId, after: input.after })
     const range = { after: input.after, through: input.through, agent: input.agent }
     const prompt = ExternalThreadHistory.promptOf(history, range)
     /** The pictures this CLI receives itself; a text-only CLI is told about each one in the prompt instead. */
@@ -728,15 +730,19 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const agentId = /agentId: ([\w-]+)/u.exec(JSON.stringify(output) ?? '')?.[1]
       if (agentId !== undefined) launchByAgent.set(agentId, callId)
     }
-    for (const message of history)
-      for (const part of message.parts) {
-        if (part._tag === 'ToolCall') noteCall(part.callId, part.tool, part.input)
-        if (part._tag === 'ToolResult') noteResult(part.callId, part.output)
-        if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
-          const data = SubagentThreads.decode(part.data)
-          if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+    yield* ExternalThreadHistory.each({
+      threadId: input.threadId,
+      visit: message => {
+        for (const part of message.parts) {
+          if (part._tag === 'ToolCall') noteCall(part.callId, part.tool, part.input)
+          if (part._tag === 'ToolResult') noteResult(part.callId, part.output)
+          if (part._tag === 'Extension' && part.kind === subagentThreadPartKind) {
+            const data = SubagentThreads.decode(part.data)
+            if (data !== undefined) subagentThreads.set(data.parent, data.threadId)
+          }
         }
-      }
+      },
+    })
     /** The call that launched the subagent an event belongs to: itself, or the launch a `SendMessage` resumes. */
     const launchOf = (parent: string) => {
       const call = toolInputs.get(parent)
@@ -1462,7 +1468,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A fresh session on a thread the agent already worked in is told what it continues.
         const continuation =
           resumable === null && input.freshCause !== 'never-resumes'
-            ? ExternalThreadHistory.continuationOf(history, {
+            ? ExternalThreadHistory.continuationOf(yield* ExternalThreadHistory.messages(input.threadId), {
                 after: input.after,
                 agent: input.agent,
                 threadId: input.threadId,
