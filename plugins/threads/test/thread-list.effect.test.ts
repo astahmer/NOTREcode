@@ -1568,6 +1568,21 @@ describe('the thread list archives a selection', () => {
     }),
   )
 
+  // Owner, 2026-12-18: pressing Select threads made the button vanish, so the toolbar jumped and the way out moved.
+  it.effect('scene: Select threads stays in the toolbar, pressed, and a second press leaves the mode', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3), thread('b', 2)])
+      const start = Locator.attr('id', 'thread-select-start')
+      s.expect(start).toHaveAttribute('aria-pressed', 'false')
+      s.click(start)
+      s.expect(start).toHaveAttribute('aria-pressed', 'true')
+      s.expect(count).toHaveText('Select threads to archive')
+      s.click(start)
+      s.expect(start).toHaveAttribute('aria-pressed', 'false')
+      s.expect(count).toBeAbsent()
+    }),
+  )
+
   it.effect('scene: archives selected threads, keeps the refused row and undoes only the one that succeeded', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])

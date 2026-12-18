@@ -1803,6 +1803,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
+    '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', borderColor: 'accent', color: 'accent-ink' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
     phone: { height: '44px' },
   }),
@@ -3885,13 +3886,15 @@ const makeThreadList = (compact: boolean) =>
             ),
         })
         const selectable = !ListScope.onlyArchived(model.filter) && model.threads.length > 0
-        // Bulk select is a mode, not a way of showing the list: its own button, left from the selection bar's Done.
+        // Bulk select is a mode, not a way of showing the list: its own button, pressed while the mode is on and staying
+        // put so a second press leaves it (owner, 2026-12-18: it vanished and the toolbar jumped), as the bar's Done does.
         const select =
-          selectable && !model.selecting
+          selectable || model.selecting
             ? Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
                 .attr('id', 'thread-select-start')
                 .attr('aria-label', 'Select threads')
-                .attr('data-tip', 'Select threads')
+                .attr('aria-pressed', model.selecting ? 'true' : 'false')
+                .attr('data-tip', model.selecting ? 'Stop selecting' : 'Select threads')
                 .class(classes(styles.headButton, styles.headIcon))
                 .children(h.span.class(iconMasks.listChecks).attr('aria-hidden', 'true'))
             : null
