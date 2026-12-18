@@ -208,7 +208,7 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
             yield* options.requireHuman({
               participant: who.participant,
               action: `keep thread ${input.thread} private`,
-              hint: `Ask the user to press Keep private, or to run \`notre threads keepPrivate ${input.thread}\` themselves.`,
+              hint: `Ask the user to press Keep private, or to run \`notre threads keep-private ${input.thread}\` themselves.`,
             })
             const facts = yield* options.access.factsOf(input.thread)
             if (facts === undefined) return yield* failure('not-found', `no thread ${input.thread}`, 'List threads with `notre threads list`.')
