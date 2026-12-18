@@ -2812,6 +2812,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         h.section
           .class(styles.root)
           .attr('data-wb-root', '')
+          .attr('data-wb-opens', String(model.opens))
           .attr('data-phone', '')
           .attr('data-wb-saved', String(model.saved >= model.revision))
           .attr('aria-label', 'Panels')
@@ -2962,6 +2963,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       h.section
         .class(styles.root, styles.zenRoot)
         .attr('data-wb-root', '')
+        .attr('data-wb-opens', String(model.opens))
         .attr('data-wb-zen', '')
         .attr('data-wb-saved', String(model.saved >= model.revision))
         .attr('aria-label', 'Panels')
@@ -3038,6 +3040,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       h.section
         .class(styles.root)
         .attr('data-wb-root', '')
+        .attr('data-wb-opens', String(model.opens))
         .attr('data-gesture', model.gesture.value)
         .attr('data-copy', copying() ? '' : undefined)
         .attr('data-wb-saved', String(model.saved >= model.revision))
