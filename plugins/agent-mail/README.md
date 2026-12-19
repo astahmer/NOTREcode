@@ -92,24 +92,30 @@ tree.
 ## Loop guard and rate limit
 
 1. **Depth.** A reply is one hop deeper than what it answers; a message sent from a turn that read a message is one hop
-   deeper than that message (the turn's run id is the tool call's correlation id). Past `maxDepth` (default 6) the send
-   is refused (`MailRefused` `loop`) and recorded as a `refused` row, so the history shows where the loop stopped. This
-   is the triggers rule (depth from correlation, refuse beyond a maximum) applied to conversations: mail chains are not
-   trigger fires, so it lives here rather than in `triggers.*`.
-2. **Rate.** At most `rateLimit.max` messages from one sender to one address per `rateLimit.perSeconds` (default 20 per
+   deeper than that message (the turn's run id is the tool call's correlation id), and the row keeps that message as its
+   `parent`. The guard walks the parents and counts the parties (a sender's thread, else its id). Two parties, such as an
+   orchestrator and its child settling one decision, may go on to `maxPairDepth` (default 24); a chain across three or
+   more parties, or a depth a peer carried from hops this installation never saw, stops past `maxDepth` (default 6).
+   Past its limit the send is refused (`MailRefused` `loop`) and recorded as a `refused` row, so the history shows where
+   the loop stopped. This is the triggers rule (depth from correlation, refuse beyond a maximum) applied to
+   conversations: mail chains are not trigger fires, so it lives here rather than in `triggers.*`.
+2. **Repeats.** A sender whose message has the same words (case and spacing aside) as one it already sent in the same
+   chain is refused `loop` at any depth: two agents bouncing the same answer add nothing new.
+3. **Rate.** At most `rateLimit.max` messages from one sender to one address per `rateLimit.perSeconds` (default 20 per
    hour; refusals do not count). The shape is triggers' `RateLimit`.
-3. **Answers.** One mail takes at most `maxAnswers` answers (default 3; refusals and failed pushes do not count), so a
+4. **Answers.** One mail takes at most `maxAnswers` answers (default 3; refusals and failed pushes do not count), so a
    peer cannot flood the mailbox thread it answers into. A further answer is refused `notAllowed` and recorded as a
    `refused` row, with the fix in the hint.
 
 ## Configuration (`plugins.builtin.agent-mail.config`)
 
-| Key            | Default                         | Meaning                                                    |
-| -------------- | ------------------------------- | ---------------------------------------------------------- |
-| `maxDepth`     | 6                               | Hops per conversation before a send is refused as a loop.  |
-| `rateLimit`    | `{ max: 20, perSeconds: 3600 }` | Messages per sender → address per window.                  |
-| `followMillis` | 600000                          | How long a woken recipient is followed for the read state. |
-| `maxAnswers`   | 3                               | Answers one mail takes before a further one is refused.    |
+| Key            | Default                         | Meaning                                                                |
+| -------------- | ------------------------------- | ---------------------------------------------------------------------- |
+| `maxDepth`     | 6                               | Hops across three or more parties before a send is refused as a loop.  |
+| `maxPairDepth` | 24                              | Hops between two parties, each saying something new, before a refusal. |
+| `rateLimit`    | `{ max: 20, perSeconds: 3600 }` | Messages per sender → address per window.                              |
+| `followMillis` | 600000                          | How long a woken recipient is followed for the read state.             |
+| `maxAnswers`   | 3                               | Answers one mail takes before a further one is refused.                |
 
 On by default (like delegation): it costs a migration and nothing else until someone sends; a message spends tokens only
 by waking a turn, which an agent or person asked for.
@@ -138,8 +144,10 @@ by waking a turn, which an agent or person asked for.
 1. Two scripted agents: alpha asks beta (`agent:beta`), beta replies with `replyTo`; the question goes
    queued → delivered → read → answered with ordered stamps, the reply is read through the steer event and wakes alpha,
    who reports `beta answered: 4`; beta's inbox holds the question only.
-2. Ping-pong: both agents always reply; with `maxDepth: 4` hops 1–4 go through and hop 5 is `refused` (`loop: 5 hops
-   exceed 4`). Fails (times out) with the guard removed.
+2. Loop guard: beta answering `4` every time is refused at hop 4 as a repeat of its own mail; two agents saying
+   something new each time go past `maxDepth: 4` to `maxPairDepth: 8` and hop 9 is refused (`loop: 9 hops between two
+   parties exceed 8`); a cycle alpha → beta → gamma → alpha stops past `maxDepth: 4` (`loop: 5 hops across 4 parties`).
+   Each fails without the pair and repeat rules (refused at 5, or at 7).
 3. Rate limit (third message refused, recorded), an unknown agent refused with a hint, the panel listed in
    `ui.contributions`.
 4. Federation: alice on A messages B's shared agent; the loop runs on B over A's mailbox thread, the mail is read and

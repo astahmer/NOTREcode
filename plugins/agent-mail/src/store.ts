@@ -52,6 +52,11 @@ const migrations: ReadonlyArray<Migration> = [
       Effect.all([sql`ALTER TABLE agent_mail ADD COLUMN reply_thread TEXT`, sql`ALTER TABLE agent_mail ADD COLUMN reply_mail TEXT`], { discard: true }),
     ),
   },
+  {
+    // The mail this one follows (the one it answers, or the one that woke the turn that sent it): the loop guard walks it.
+    id: '004-agent-mail-parent',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE agent_mail ADD COLUMN parent TEXT`)),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -129,6 +134,8 @@ export interface NewMail {
   readonly agent: string | null
   readonly body: string
   readonly replyTo: string | null
+  /** The mail this one follows: the one it answers, or the one that woke the turn that sent it. */
+  readonly parent: string | null
   /** Where a peer's answer goes, when this mail came from a peer that named a reply address. */
   readonly reply?: Mail['reply'] | null
   readonly depth: number
@@ -172,9 +179,9 @@ export const makeStore = Effect.gen(function* () {
     )
 
   const insert = (mail: NewMail) =>
-    sql`INSERT INTO agent_mail (id, from_id, from_kind, from_thread, to_address, to_kind, agent, body, reply_to, depth, state, reason, created_at, reply_thread, reply_mail)
+    sql`INSERT INTO agent_mail (id, from_id, from_kind, from_thread, to_address, to_kind, agent, body, reply_to, depth, state, reason, created_at, reply_thread, reply_mail, parent)
       VALUES (${mail.id}, ${mail.from.id}, ${mail.from.kind}, ${mail.fromThread}, ${mail.to}, ${mail.toKind}, ${mail.agent}, ${mail.body},
-        ${mail.replyTo}, ${mail.depth}, ${mail.state}, ${mail.reason}, ${mail.at}, ${mail.reply?.thread ?? null}, ${mail.reply?.mail ?? null})`.pipe(
+        ${mail.replyTo}, ${mail.depth}, ${mail.state}, ${mail.reason}, ${mail.at}, ${mail.reply?.thread ?? null}, ${mail.reply?.mail ?? null}, ${mail.parent})`.pipe(
       Effect.mapError(storage('record mail')),
       Effect.andThen(publish(mail.id)),
     )
@@ -251,11 +258,25 @@ export const makeStore = Effect.gen(function* () {
       Effect.mapError(storage('count answers')),
     )
 
-  /** The deepest mail a turn read (or is about to read): mail sent from that turn is one hop deeper. */
-  const depthOfRun = (runId: string) =>
+  /** The deepest mail a turn read (or is about to read): mail sent from that turn follows it, one hop deeper. */
+  const ofRun = (runId: string) =>
     Effect.flatMap(sql`SELECT * FROM agent_mail WHERE run_id = ${runId} AND state != 'refused' ORDER BY depth DESC LIMIT 1`, decodeRows).pipe(
-      Effect.map(rows => rows[0]?.depth ?? 0),
+      Effect.map(rows => Option.map(Option.fromUndefinedOr(rows[0]), toMail)),
       Effect.mapError(storage('read mail')),
+    )
+
+  /** A mail and the mails it follows, nearest first, at most `limit` of them. */
+  const chain = (input: { readonly id: string; readonly limit: number }) =>
+    Effect.flatMap(
+      sql`WITH RECURSIVE chain(id, parent, step) AS (
+          SELECT id, parent, 0 FROM agent_mail WHERE id = ${input.id}
+          UNION ALL SELECT agent_mail.id, agent_mail.parent, chain.step + 1 FROM agent_mail JOIN chain ON agent_mail.id = chain.parent WHERE chain.step + 1 < ${input.limit}
+        )
+        SELECT agent_mail.* FROM chain JOIN agent_mail ON agent_mail.id = chain.id ORDER BY chain.step`,
+      decodeRows,
+    ).pipe(
+      Effect.map(rows => rows.map(toMail)),
+      Effect.mapError(storage('read mail chain')),
     )
 
   const list = (filter: MailFilter) => {
@@ -295,7 +316,8 @@ export const makeStore = Effect.gen(function* () {
     receipt,
     sentSince,
     answersTo,
-    depthOfRun,
+    ofRun,
+    chain,
     list,
     mailbox,
     saveMailbox,

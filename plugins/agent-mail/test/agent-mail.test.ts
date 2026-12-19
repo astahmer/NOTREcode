@@ -31,14 +31,16 @@ const toolOutput = (request: ModelRequest) => {
 const mailIn = (text: string) => /Message (\S+) from (\S+)/u.exec(text)?.slice(1) ?? []
 
 /**
- * One stateless script for both agents. ALPHA asks beta a question by message, ends its turn, and reports the answer
- * when it arrives. BETA answers every message with a reply. With `pingPong`, both keep replying to whatever they get,
- * so only the loop guard stops them.
+ * One stateless script for every agent. ALPHA asks beta a question by message, ends its turn, and reports the answer
+ * when it arrives. BETA answers every message with a reply. With `pingPong`, they keep messaging whatever they get, so
+ * only the loop guard stops them: `repeat` answers the same words every time, `fresh` answers with something new each
+ * time, `cycle` passes each mail on around alpha → beta → gamma → alpha.
  */
 const router =
-  (options: { readonly pingPong: boolean }) =>
+  (options: { readonly pingPong: false | 'repeat' | 'fresh' | 'cycle' }) =>
   (request: ModelRequest): ScriptedTurn => {
     const alpha = request.system?.includes('ALPHA') === true
+    const gamma = request.system?.includes('GAMMA') === true
     if (lastIsTool(request)) return { text: [toolOutput(request).includes('MailRefused') ? 'stopping: the conversation is looping' : 'sent; ending my turn'] }
     const text = lastUser(request)
     const [id, from] = mailIn(text)
@@ -48,7 +50,10 @@ const router =
     }
     if (text.includes('FYI')) return { text: ['noted'] }
     if (alpha && !options.pingPong) return { text: [`beta answered: ${text.split('\n')[2] ?? ''}`] }
-    return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body: alpha ? 'ping' : '4' } }] }
+    if (options.pingPong === 'cycle')
+      return { toolCalls: [{ name: 'agents_send', params: { to: alpha ? 'agent:beta' : gamma ? 'agent:alpha' : 'agent:gamma', body: `about ${id}` } }] }
+    const body = options.pingPong === 'fresh' ? `about ${id}` : alpha ? 'ping' : '4'
+    return { toolCalls: [{ name: 'agents_send', params: { replyTo: id, body } }] }
   }
 
 /**
@@ -82,7 +87,7 @@ const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
 
 const session = <A, E>(
   options: {
-    readonly pingPong: boolean
+    readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
     readonly mail?: AgentMailOptions
     readonly budgets?: BudgetsOptions
     readonly calls?: { count: number }
@@ -126,6 +131,7 @@ const session = <A, E>(
             agents: [
               { id: 'alpha', model: 'scripted/default', systemPrompt: 'ALPHA: ask beta, report its answer.', tools: ['agents.send', 'agents.read'] },
               { id: 'beta', model: 'scripted/default', systemPrompt: 'BETA: answer every message.', tools: ['agents.send'] },
+              { id: 'gamma', model: 'scripted/default', systemPrompt: 'GAMMA: pass every message on.', tools: ['agents.send'] },
             ],
           }),
         ],
@@ -170,6 +176,28 @@ const agentSays = (thread: string, prefix: string) =>
   )
 
 const stamps = (mail: Mail) => [mail.createdAt > 0, mail.deliveredAt !== null, mail.readAt !== null, mail.answeredAt !== null]
+
+/** Alpha starts talking to beta in a new thread; the first refused mail, and every mail's (depth, sent or refused). */
+const talkUntilRefused = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'ping pong' })
+  yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Start talking to beta.' }] })
+  // Subscribed before the first message: the refusal may come from a later turn than the one started here.
+  const refused = yield* Effect.forkChild(
+    kernel.stream(agentsMailWatch, {}).pipe(
+      Stream.filter(mail => mail.state === 'refused'),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+    { startImmediately: true },
+  )
+  yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha' })
+  const refusal = yield* Fiber.join(refused)
+  const everything = yield* kernel.invoke(agentsRead, { box: 'all', limit: 50 })
+  const hops = everything.toSorted((a, b) => a.depth - b.depth).map(mail => [mail.depth, mail.state === 'refused' ? 'refused' : 'sent'])
+
+  return { refusal, hops }
+})
 
 describe('agent mail', () => {
   it.live(
@@ -257,40 +285,57 @@ describe('agent mail', () => {
   )
 
   it.live(
-    'the loop guard stops two agents replying to each other forever, and records the refusal',
+    'the loop guard stops two agents answering each other with nothing new, and records the refusal',
     () =>
       session(
-        { pingPong: true, mail: { maxDepth: 4 } },
+        { pingPong: 'repeat' },
         Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(threadsCreate, { title: 'ping pong' })
-          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Start talking to beta.' }] })
-          // Subscribed before the first message: the refusal may come from a later turn than the one started here.
-          const refused = yield* Effect.forkChild(
-            kernel.stream(agentsMailWatch, {}).pipe(
-              Stream.filter(mail => mail.state === 'refused'),
-              Stream.runHead,
-              Effect.map(Option.getOrThrow),
-            ),
-            { startImmediately: true },
-          )
-          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'alpha' })
-          const refusal = yield* Fiber.join(refused)
-          assert.strictEqual(refusal.depth, 5)
-          assert.match(refusal.reason ?? '', /^loop: 5 hops exceed 4/u)
+          const loop = yield* talkUntilRefused
+          assert.match(loop.refusal.reason ?? '', /^loop: repeats mail \S+ with nothing new/u)
+          assert.deepStrictEqual(loop.hops, [
+            [1, 'sent'],
+            [2, 'sent'],
+            [3, 'sent'],
+            [4, 'refused'],
+          ])
+        }),
+      ),
+    15_000,
+  )
 
-          const everything = yield* kernel.invoke(agentsRead, { box: 'all', limit: 50 })
+  it.live(
+    'two agents saying something new each time talk past maxDepth, up to maxPairDepth',
+    () =>
+      session(
+        { pingPong: 'fresh', mail: { maxDepth: 4, maxPairDepth: 8 } },
+        Effect.gen(function* () {
+          const loop = yield* talkUntilRefused
+          assert.match(loop.refusal.reason ?? '', /^loop: 9 hops between two parties exceed 8/u)
           assert.deepStrictEqual(
-            everything.map(mail => [mail.depth, mail.state === 'refused' ? 'refused' : 'sent']).toSorted(),
-            [
-              [1, 'sent'],
-              [2, 'sent'],
-              [3, 'sent'],
-              [4, 'sent'],
-              [5, 'refused'],
-            ],
-            'four hops went through, the fifth was refused',
+            loop.hops,
+            [1, 2, 3, 4, 5, 6, 7, 8].map(depth => [depth, 'sent']).concat([[9, 'refused']]),
+            'a long two-party conversation is not a loop until maxPairDepth',
           )
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'a cycle across three agents stops at maxDepth even when each mail says something new',
+    () =>
+      session(
+        { pingPong: 'cycle', mail: { maxDepth: 4, maxPairDepth: 8 } },
+        Effect.gen(function* () {
+          const loop = yield* talkUntilRefused
+          assert.match(loop.refusal.reason ?? '', /^loop: 5 hops across 4 parties exceed 4/u)
+          assert.deepStrictEqual(loop.hops, [
+            [1, 'sent'],
+            [2, 'sent'],
+            [3, 'sent'],
+            [4, 'sent'],
+            [5, 'refused'],
+          ])
         }),
       ),
     15_000,

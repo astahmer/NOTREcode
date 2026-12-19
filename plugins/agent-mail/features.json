@@ -32,15 +32,25 @@
     {
       "id": "guards",
       "title": "A mailbox pair cannot talk forever, flood or forge a reply address",
-      "summary": "The loop guard stops two agents answering each other after `agent-mail.maxDepth` hops and records the refusal; `agent-mail.rateLimit` refuses a sender over its budget; one mail takes at most `agent-mail.maxAnswers` answers, a fourth is refused and recorded; and a local message cannot carry a reply address, so a peer's reply channel is refused with a hint naming the fix.",
+      "summary": "The loop guard refuses a sender repeating its own words in one conversation, stops a chain across three or more agents after `agent-mail.maxDepth` hops and two agents after `agent-mail.maxPairDepth`, and records the refusal; `agent-mail.rateLimit` refuses a sender over its budget; one mail takes at most `agent-mail.maxAnswers` answers, a fourth is refused and recorded; and a local message cannot carry a reply address, so a peer's reply channel is refused with a hint naming the fix.",
       "surfaces": ["agent"],
       "operations": ["agents.send"],
-      "settings": ["agent-mail.maxDepth", "agent-mail.rateLimit", "agent-mail.maxAnswers"],
+      "settings": ["agent-mail.maxDepth", "agent-mail.maxPairDepth", "agent-mail.rateLimit", "agent-mail.maxAnswers"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/agent-mail/test/agent-mail.test.ts",
-          "test": "the loop guard stops two agents replying to each other forever, and records the refusal"
+          "test": "the loop guard stops two agents answering each other with nothing new, and records the refusal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "two agents saying something new each time talk past maxDepth, up to maxPairDepth"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-mail/test/agent-mail.test.ts",
+          "test": "a cycle across three agents stops at maxDepth even when each mail says something new"
         },
         {
           "kind": "unit",
