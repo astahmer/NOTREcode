@@ -432,6 +432,12 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
 const statTile = (h: Html.H<UsageMsg>, label: string, value: string) =>
   h.div.class(styles.tile).children(h.span.class(styles.tileLabel).children(label), h.span.class(styles.tileValue).attr('data-tip', value).children(value))
 
+/** `agent 12 · human 3`, busiest caller kind first; the en dash for an operation nobody called. */
+const callersOf = (row: OperationRow) => {
+  const entries = Object.entries(row.callers).sort((left, right) => right[1] - left[1])
+  return entries.length === 0 ? '–' : entries.map(([caller, calls]) => `${caller} ${UsageFormat.count(calls)}`).join(' · ')
+}
+
 /** Tools: every operation agents and the page called in the window, from the trace store, busiest first. */
 const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyArray<OperationRow>) => {
   const calls = operations.reduce((total, row) => total + row.calls, 0)
@@ -467,6 +473,7 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
                     ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
                     // The meter's column has no words to sort by: it draws the share of the busiest operation.
                     head(h, ''),
+                    head(h, 'Callers'),
                     ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
                   ),
                 ),
@@ -484,6 +491,7 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
                           .children(
                             h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / largest) * 100}%` })),
                           ),
+                        h.td.class(styles.td, UsageParts.partStyles.muted).children(callersOf(row)),
                         num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
                         num(h, UsageFormat.duration(row.p50Ms)),
                         num(h, UsageFormat.duration(row.p95Ms)),

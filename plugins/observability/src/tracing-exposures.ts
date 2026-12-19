@@ -51,18 +51,36 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'CALLS', value: '{calls}' },
         { label: 'FAIL', value: '{failures|unless:0}' },
         { label: 'RATE', value: '{failureRate|fixed:3}' },
-        { label: 'P50 MS', value: '{p50Ms|fixed:1}' },
-        { label: 'P95 MS', value: '{p95Ms|fixed:1}' },
+        { label: 'P50 MS', value: '{p50Ms|fixed:1|default:-}' },
+        { label: 'P95 MS', value: '{p95Ms|fixed:1|default:-}' },
         { label: 'OUT', value: '{bytesOut|bytes|default:-}' },
         { label: 'OUT P50', value: '{p50Bytes|bytes|default:-}' },
         { label: 'OUT P95', value: '{p95Bytes|bytes|default:-}' },
       ],
       empty: 'no stored spans; turn tracing on with `notre plugins enable tracing`, then run something.',
-      after: [{ status: '[[{@count|unless:0} operation(s) totalled; --since, --plugin and --limit narrow the same rows]]' }],
+      after: [
+        { status: '[[{@count|unless:0} operation(s) totalled; --since, --plugin and --limit narrow the same rows]]' },
+        { status: '[[{idle|count|unless:0} declared operation(s) never called in the window]]' },
+      ],
     },
   },
 
-  { _tag: 'Tool', operation: 'analytics.skills' },
+  {
+    _tag: 'Tool',
+    operation: 'analytics.skills',
+    cli: {},
+    render: {
+      _tag: 'Table',
+      rows: 'skills',
+      columns: [
+        { label: 'SKILL', value: '{skill}' },
+        { label: 'LOADS', value: '{loads}' },
+        { label: 'BY AGENTS', value: '{byAgents}' },
+        { label: 'LAST', value: '{lastLoadedAt|ago|default:-}' },
+      ],
+      empty: 'no skill load recorded in this window; loads are counted while the tracing plugin is on.',
+    },
+  },
 
   {
     _tag: 'Tool',

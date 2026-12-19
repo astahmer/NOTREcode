@@ -18,6 +18,8 @@ import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
 
 const services = () => Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ filename: ':memory:' }))
 
+const hour = 3_600_000
+
 let sequence = 0
 
 /** One span as the store receives it: an operation call that took `durationMs`, started at an epoch millisecond. */
@@ -46,10 +48,10 @@ const spanOf = (options: {
 }
 
 /** Spans written through the store's exporter, flushed when its scope closes: the same path a traced process uses. */
-const seeded = (spans: ReadonlyArray<FinishedSpan>) =>
+const seeded = (spans: ReadonlyArray<FinishedSpan>, options: { readonly maxSpans?: number } = {}) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const store = yield* makeTraceStore()
+      const store = yield* makeTraceStore(options)
       for (const span of spans) store.exporter.export(span)
     }),
   )
@@ -85,6 +87,7 @@ describe('analytics.operations', () => {
           calls: 10,
           failures: 2,
           failureRate: 0.2,
+          callers: { unknown: 10 },
           p50Ms: 5,
           p95Ms: 10,
           bytesOut: 5_500,
@@ -98,6 +101,7 @@ describe('analytics.operations', () => {
           calls: 4,
           failures: 0,
           failureRate: 0,
+          callers: { unknown: 4 },
           p50Ms: 2,
           p95Ms: 2,
           bytesOut: null,
@@ -110,6 +114,7 @@ describe('analytics.operations', () => {
           calls: 1,
           failures: 0,
           failureRate: 0,
+          callers: { unknown: 1 },
           p50Ms: 3,
           p95Ms: 3,
           bytesOut: null,
@@ -125,7 +130,10 @@ describe('analytics.operations', () => {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       yield* seeded([
-        ...Array.from({ length: 10 }, (_, index) => spanOf({ operation: 'chat.invoke', startedAt: now - 60_000 + (index + 1) * 1_000, durationMs: index + 1 })),
+        // The totals are hourly, so the chat calls sit three hours back and the cutoff two hours back.
+        ...Array.from({ length: 10 }, (_, index) =>
+          spanOf({ operation: 'chat.invoke', startedAt: now - 3 * hour + (index + 1) * 1_000, durationMs: index + 1 }),
+        ),
         ...Array.from({ length: 4 }, (_, index) => spanOf({ operation: 'usage.record', startedAt: now - 40_000 + (index + 1) * 1_000, durationMs: 2 })),
         spanOf({ operation: 'gone.operation', startedAt: now - 30_000, durationMs: 3 }),
       ])
@@ -141,7 +149,7 @@ describe('analytics.operations', () => {
         ['chat.invoke', 'usage.record'],
       )
       // Only the calls that started after the cutoff: the ten chat calls are older than it.
-      const windowed = yield* kernel.invoke(analyticsOperations, { since: now - 45_000 })
+      const windowed = yield* kernel.invoke(analyticsOperations, { since: now - 2 * hour })
       assert.deepStrictEqual(
         windowed.operations.map(row => [row.operationId, row.calls]),
         [
@@ -149,8 +157,8 @@ describe('analytics.operations', () => {
           ['gone.operation', 1],
         ],
       )
-      // `until` ends the window: only the chat calls started before the cutoff.
-      const bounded = yield* kernel.invoke(analyticsOperations, { since: now - 60_000, until: now - 45_000 })
+      // `until` ends the window: only the chat calls started before the cutoff two hours back.
+      const bounded = yield* kernel.invoke(analyticsOperations, { since: now - 4 * hour, until: now - 2 * hour })
       assert.deepStrictEqual(
         bounded.operations.map(row => [row.operationId, row.calls]),
         [['chat.invoke', 10]],
@@ -170,6 +178,29 @@ describe('analytics.operations', () => {
       const chat = operations.find(row => row.operationId === 'chat.invoke')
       // `"answer to: héllo"`: 18 characters, 19 bytes, because é takes two.
       assert.deepStrictEqual([chat?.bytesOut, chat?.p50Bytes, chat?.p95Bytes], [19, 19, 19])
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('counts calls per caller after their spans are gone, and names the declared operations nobody called', () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const called = (participant: string, startedAt: number) => {
+        const span = spanOf({ operation: 'chat.invoke', startedAt, durationMs: 1 })
+        return { ...span, attributes: new Map([...span.attributes, ['participant.kind', participant]]) }
+      }
+      // Three calls, two by an agent and one by a person, in a store that keeps a single span.
+      yield* seeded([called('agent', now - 3 * hour), called('agent', now - 2 * hour), called('human', now - 1_000)], { maxSpans: 1 })
+      const kernel = yield* reader()
+      const answer = yield* kernel.invoke(analyticsOperations, {})
+      const chat = answer.operations.find(row => row.operationId === 'chat.invoke')
+      assert.deepStrictEqual([chat?.calls, chat?.callers], [3, { agent: 2, human: 1 }])
+      assert.strictEqual(answer.countedSince, Math.floor((now - 3 * hour) / hour) * hour)
+      // `usage.record` is declared by the loaded usage plugin and never ran: idle, named with its plugin.
+      assert.deepInclude(answer.idle, { operationId: 'usage.record', plugin: 'usage' })
+      assert.notDeepInclude(answer.idle, { operationId: 'chat.invoke', plugin: 'chat' })
+      // A window after the agent's calls keeps only the person's.
+      const recent = yield* kernel.invoke(analyticsOperations, { since: now - hour })
+      assert.deepStrictEqual(recent.operations.find(row => row.operationId === 'chat.invoke')?.callers, { human: 1 })
     }).pipe(Effect.provide(services())),
   )
 })

@@ -239,15 +239,23 @@ export const OperationRow = Schema.Struct({
   plugin: Schema.NullOr(Schema.String),
   calls: Schema.Number,
   failures: Schema.Number,
-  p50Ms: Schema.Number,
-  p95Ms: Schema.Number,
+  /** Calls per caller kind (`agent`, `human`, `service`…); empty for an operation nobody called in the window. */
+  callers: Schema.Record(Schema.String, Schema.Number),
+  /** `null` once the window's spans are gone: the hourly totals keep counts, not durations. */
+  p50Ms: Schema.NullOr(Schema.Number),
+  p95Ms: Schema.NullOr(Schema.Number),
   /** Absent from a server that does not measure answers yet; `null` when none of the window's calls was measured. */
   bytesOut: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   p50Bytes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   p95Bytes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 })
 export type OperationRow = typeof OperationRow.Type
-const decodeOperations = Schema.decodeUnknownEffect(Schema.Struct({ operations: Schema.Array(OperationRow) }))
+const decodeOperations = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    operations: Schema.Array(OperationRow),
+    idle: Schema.Array(Schema.Struct({ operationId: Schema.String, plugin: Schema.NullOr(Schema.String) })),
+  }),
+)
 
 /** One row of the cache hit card: `usage.report`'s group for a model, an account or a harness (participant). */
 const UsageCacheRow = Schema.Struct({
@@ -498,7 +506,16 @@ export class LoadTools extends Command.Service<LoadTools>()('usage/LoadTools', {
           const answer = yield* client.invokeById('analytics.operations', { since: window.from, until: window.to, limit: 100 })
           const decoded = yield* decodeOperations(answer)
 
-          return UsageMessage.LoadedTools({ key, operations: decoded.operations })
+          const idle = decoded.idle.map(row => ({
+            operationId: row.operationId,
+            plugin: row.plugin,
+            calls: 0,
+            failures: 0,
+            callers: {},
+            p50Ms: null,
+            p95Ms: null,
+          }))
+          return UsageMessage.LoadedTools({ key, operations: [...decoded.operations, ...idle] })
         }).pipe(
           Effect.catch(error =>
             Effect.succeed(
