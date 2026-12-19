@@ -2665,6 +2665,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const settled = next.model.find.open
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
+      // Playback has no page cache. Even a no-op invalidation would emit an unrecorded InvalidatedMessages.
+      if (model.replay) return settled
       // The thread changed: the pages this tab (or another view of it) holds are from before this event, so the next read
       // of any of them asks the server. Nothing else drops them, which is why a render or a seek never reads them again.
       return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId })] }
