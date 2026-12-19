@@ -52,6 +52,8 @@ const pastShown = 8
 const firesRead = 50
 
 const viewByThread = new Map<string, View>()
+/** The last read of each thread's automations: a card drawn again (expanded, the thread reopened) shows them before it reads. */
+const readByThread = new Map<string, Pick<typeof Model.Type, 'triggers' | 'fires' | 'now'>>()
 
 const load = (client: KernelClient['Service'], threadId: string) =>
   Effect.gen(function* () {
@@ -243,10 +245,18 @@ export const AutomationsCardNoDeps = Def.make({
     $.set({ threadId: '', triggers: [], fires: [], now: 0, error: '', view: 'active', hover: hoverIntent.idle, canHover: false }).run(StartAutomations.make()),
   update: {
     Started: ($, { threadId }) => {
-      const next = $.evolve({ threadId, view: viewByThread.get(threadId) ?? 'active' })
+      const read = readByThread.get(threadId)
+      const next = $.evolve({
+        threadId,
+        view: viewByThread.get(threadId) ?? 'active',
+        ...(read === undefined ? {} : { triggers: read.triggers, fires: read.fires, now: read.now }),
+      })
       return threadId === '' ? next : next.run(LoadAutomations.make({ threadId }))
     },
-    Loaded: ($, { triggers, fires, now }) => $.evolve({ triggers, fires, now, error: '' }),
+    Loaded: ($, { triggers, fires, now }) => {
+      if ($.model.threadId !== '') readByThread.set($.model.threadId, { triggers, fires, now })
+      return $.evolve({ triggers, fires, now, error: '' })
+    },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => ($.model.threadId === '' ? $ : $.run(LoadAutomations.make({ threadId: $.model.threadId }))),
     SelectedView: ($, { view }) => {

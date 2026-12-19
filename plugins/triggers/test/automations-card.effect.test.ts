@@ -154,6 +154,22 @@ describe('the Automations card body', () => {
     }),
   )
 
+  it.effect('a card drawn again shows the thread’s last read before it reads again; a new thread waits for its own', () =>
+    Effect.gen(function* () {
+      yield* loaded('remount')
+      const again = yield* HtmlScene.make(AutomationsCardNoDeps, {})
+      again.expectHas(StartAutomations.make()).resolve(StartAutomations, AutomationsCardMessage.Started({ threadId: 'remount' }))
+      again.expectHas(LoadAutomations.make({ threadId: 'remount' }))
+      assert.deepStrictEqual(rows(again.root, 'data-automation'), ['ci', 'digest'])
+      again.resolve(LoadAutomations, AutomationsCardMessage.Loaded({ triggers: [digest, old, ci], fires, now }))
+      const fresh = yield* HtmlScene.make(AutomationsCardNoDeps, {})
+      fresh.expectHas(StartAutomations.make()).resolve(StartAutomations, AutomationsCardMessage.Started({ threadId: 'never-read' }))
+      fresh.expectHas(LoadAutomations.make({ threadId: 'never-read' }))
+      assert.deepStrictEqual(rows(fresh.root, 'data-automation'), [])
+      fresh.resolve(LoadAutomations, AutomationsCardMessage.Loaded({ triggers: [], fires: [], now }))
+    }),
+  )
+
   it.effect('resting on a row opens its hover card, and Escape closes it; a device without hover never opens one', () =>
     Effect.gen(function* () {
       const s = yield* loaded('hover')

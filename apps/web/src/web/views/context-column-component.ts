@@ -1576,7 +1576,24 @@ const bodyView = (
   const shown = listed.slice(0, rowsShown)
   const besideOf = (label: string) => card.actions.filter(action => action.beside === label)
   const footer = footerActions(card).filter(action => action.head !== true)
-  // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows.
+  const generic = () => [
+    ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label) })),
+    card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
+    ...rowsView(h, {
+      card,
+      tab,
+      tabs,
+      more: listed.length - shown.length,
+      rows:
+        shown.length !== 0 &&
+        h.ul
+          .class(styles.rows)
+          .attr('data-list', '')
+          .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
+    }),
+  ]
+  // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows, and
+  // those rows (the data its count comes from) while the body's chunk loads.
   const contributed = slotItems(h, {
     slot: `context.card:${card.id}`,
     params: { threadId: options.threadId, card: card.id },
@@ -1586,6 +1603,7 @@ const bodyView = (
       if (event._tag === 'RunCommand') return ContextColumnMessage.PressedRow({ command: event.command, input: event.input })
       return undefined
     },
+    pending: () => h.div.attr('data-part', 'context-card-pending').children(...generic()),
   })
   return h.div
     .class(styles.body)
@@ -1598,22 +1616,7 @@ const bodyView = (
               .attr('data-part', 'context-card-contributed')
               .children(...contributed),
           ]
-        : [
-            ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label) })),
-            card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
-            ...rowsView(h, {
-              card,
-              tab,
-              tabs,
-              more: listed.length - shown.length,
-              rows:
-                shown.length !== 0 &&
-                h.ul
-                  .class(styles.rows)
-                  .attr('data-list', '')
-                  .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
-            }),
-          ]),
+        : generic()),
       // A card whose actions the phone sheet pins in its footer does not draw them a second time.
       !(footer.length === 0 || options.pinned === card.id) &&
         h.div
