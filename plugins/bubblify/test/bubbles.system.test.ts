@@ -146,7 +146,7 @@ describe('web: project bubbles', () => {
           yield* shot(wide, 'project-bubbles-desktop-02-project.png')
           // VP21: a view that can be filtered by project, opened now, opens on the chosen one (Secrets reads its config layer).
           yield* runPageCommand({ page: wide, command: 'page.panel.open', input: { kind: 'secrets' } })
-          yield* seeAttached(wide, `[data-secrets-project="${project}"]`)
+          yield* seeAttached(wide, '[data-select-field="secrets-project"]:has-text("app")')
           yield* shot(wide, 'project-bubbles-desktop-03-opens-filtered.png')
           // Back to All, as the phone shows it (VP12).
           yield* Effect.promise(() => wide.locator('[data-project-bubble=""]').click())
@@ -180,7 +180,7 @@ describe('web: project bubbles', () => {
           yield* seeAttached(small, `[data-scope-chip="${other}"]`)
           yield* Effect.promise(() => small.keyboard.press('Escape'))
           yield* runPageCommand({ page: small, command: 'page.panel.open', input: { kind: 'secrets' } })
-          yield* seeVisible(small, `[data-secrets-project="${other}"]`)
+          yield* seeVisible(small, '[data-select-field="secrets-project"]:has-text("lib")')
           yield* shot(small, 'project-bubbles-phone-03-opens-filtered.png')
           assert.deepStrictEqual(pageErrors, [])
         }),

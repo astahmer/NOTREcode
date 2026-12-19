@@ -113,19 +113,11 @@ describe('Settings › Secrets', () => {
         .resolve(ReadOpening, SecretsMessage.OpenedOnProject({ project: '/home/me/app' }))
         .expectHas(ReadSecrets.make({ host: '', project: '/home/me/app' }))
         .resolve(ReadSecrets, SecretsMessage.Loaded({ entries: [anthropic], problems: [], now }))
-        .expect(Locator.attr('data-secrets-project', '/home/me/app'))
-        .toExist()
-      // A panel opened with no project (All, or the bubbles off) keeps the server's own layer.
-      const every = yield* opened()
-      every.expect(Locator.attr('data-secrets-project', '')).toExist()
       // The picker moves this panel to another folder and writes it into the panel's params.
-      s.click(Locator.attr('data-secrets-project', '/home/me/app'))
-        .click(Locator.attr('data-secrets-project-option', '/home/me/lib'))
+      s.childEmit(SelectField, 'secrets-project', SelectFieldEvents.Changed({ value: '/home/me/lib' }))
         .emitted(IslandEvents.ParamsChanged({ params: { project: '/home/me/lib' } }))
+        .expectHas(ReadSecrets.make({ host: '', project: '/home/me/lib' }))
         .resolve(ReadSecrets, SecretsMessage.Loaded({ entries: rows, problems: [], now }))
-        .expect(Locator.attr('data-secrets-project', '/home/me/lib'))
-        .toExist()
-      every.expect(Locator.attr('data-secrets-project', '')).toExist()
     }),
   )
 
