@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { leftoversPlugin } from '@notrecode/leftovers'
-import { leftoversInspect, leftoversLand, leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { leftoversInspect, leftoversLand, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
 import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { threadsMark } from '@notrecode/threads/facts'
@@ -96,6 +96,30 @@ describe.concurrent('leftovers kind workspace', () => {
         assert.isFalse(yield* fs.exists(archived.workspace.path))
         assert.isFalse(yield* fs.exists(purged.workspace.path))
         assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0 })).items, [])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'an archived thread’s copy that holds unlanded work counts it, so it is never safe and its removal preview blocks it',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith()
+        const fs = yield* FileSystem.FileSystem
+
+        const archived = yield* archivedWorkspace(kernel, root, 'holds work')
+        yield* fs.writeFileString(`${archived.workspace.path}/work.txt`, 'work\n')
+        yield* jj.text(['describe', '-m', 'unlanded work'], { cwd: archived.workspace.path })
+
+        const id = `workspace:${archived.thread.id}`
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'], olderThanDays: 0, refresh: true })
+        assert.deepStrictEqual(
+          listed.items.map(item => [item.id, item.commits]),
+          [[id, 1]],
+        )
+        const preview = yield* kernel.invoke(leftoversPreview, { action: 'remove', ids: [id], olderThanDays: 0 })
+        assert.deepStrictEqual(preview.counts, { will: 0, blocked: 1, skipped: 0 })
       }).pipe(Effect.provide(services)),
     30_000,
   )

@@ -84,6 +84,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
               ownerGone: true,
               project: workspace.project,
               path: workspace.path,
+              commits: yield* unlandedOf(workspace),
             }
           const archivedAt = thread.value.archivedAt
           if (archivedAt === null || archivedAt > cutoff) return undefined
@@ -100,6 +101,7 @@ const scan = (deps: Deps) => (criteria: Criteria) =>
             ownerGone: true,
             project: workspace.project,
             path: workspace.path,
+            commits: yield* unlandedOf(workspace),
           }
         }),
       { concurrency: 4 },
