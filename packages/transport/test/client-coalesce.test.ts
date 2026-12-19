@@ -6,7 +6,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Layer, PubSub, Queue, Ref, Schema, Stream } from 'effect'
-import { connect } from '../src/client.ts'
+import { type ConnectOptions, connect } from '../src/client.ts'
 import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
 
 class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.String }) {}
@@ -34,39 +34,31 @@ const tokens = new Map([['alice-token', alice]])
 const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.writeElsewhere', 'coalesce.writeRead', 'coalesce.feed']
 
 /** Counts every run the server makes; reads wait on `release` so the test decides when they answer. */
-const start = Effect.gen(function* () {
-  const reads = yield* Ref.make(0)
-  const writes = yield* Ref.make(0)
-  const feeds = yield* Ref.make(0)
-  const readStarted = yield* Queue.unbounded<string>()
-  const feedStarted = yield* Queue.unbounded<string>()
-  const feedEnded = yield* Queue.unbounded<string>()
-  const release = yield* Deferred.make<void>()
-  const bus = yield* PubSub.unbounded<number>()
-  const plugin = definePlugin({
-    id: 'coalesce',
-    version: '1.0.0',
-    operations: [read, write, writeElsewhere, writeRead, feed],
-    setup: Effect.succeed([
-      contribute(read).impl({
-        name: 'impl',
-        run: input =>
-          Ref.update(reads, count => count + 1).pipe(
-            Effect.andThen(Queue.offer(readStarted, input.key)),
-            Effect.andThen(Deferred.await(release)),
-            Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
-          ),
-      }),
-      contribute(write).impl({
-        name: 'impl',
-        run: input =>
-          Effect.as(
-            Ref.update(writes, count => count + 1),
-            `wrote ${input.key}`,
-          ),
-      }),
-      ...[writeElsewhere, writeRead].map(operation =>
-        contribute(operation).impl({
+const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
+  Effect.gen(function* () {
+    const reads = yield* Ref.make(0)
+    const writes = yield* Ref.make(0)
+    const feeds = yield* Ref.make(0)
+    const readStarted = yield* Queue.unbounded<string>()
+    const feedStarted = yield* Queue.unbounded<string>()
+    const feedEnded = yield* Queue.unbounded<string>()
+    const release = yield* Deferred.make<void>()
+    const bus = yield* PubSub.unbounded<number>()
+    const plugin = definePlugin({
+      id: 'coalesce',
+      version: '1.0.0',
+      operations: [read, write, writeElsewhere, writeRead, feed],
+      setup: Effect.succeed([
+        contribute(read).impl({
+          name: 'impl',
+          run: input =>
+            Ref.update(reads, count => count + 1).pipe(
+              Effect.andThen(Queue.offer(readStarted, input.key)),
+              Effect.andThen(Deferred.await(release)),
+              Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
+            ),
+        }),
+        contribute(write).impl({
           name: 'impl',
           run: input =>
             Effect.as(
@@ -74,29 +66,40 @@ const start = Effect.gen(function* () {
               `wrote ${input.key}`,
             ),
         }),
-      ),
-      contribute(feed).impl({
-        name: 'impl',
-        run: input =>
-          Stream.unwrap(
-            Effect.gen(function* () {
-              const live = yield* PubSub.subscribe(bus)
-              yield* Ref.update(feeds, count => count + 1)
-              yield* Queue.offer(feedStarted, input.key)
+        ...[writeElsewhere, writeRead].map(operation =>
+          contribute(operation).impl({
+            name: 'impl',
+            run: input =>
+              Effect.as(
+                Ref.update(writes, count => count + 1),
+                `wrote ${input.key}`,
+              ),
+          }),
+        ),
+        contribute(feed).impl({
+          name: 'impl',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const live = yield* PubSub.subscribe(bus)
+                yield* Ref.update(feeds, count => count + 1)
+                yield* Queue.offer(feedStarted, input.key)
 
-              // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
-              return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
-            }),
-          ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
-      }),
-    ]),
+                // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
+                return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
+              }),
+            ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
+        }),
+      ]),
+    })
+    const kernel = yield* makeKernel([plugin])
+    const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
+    const client = yield* connect(server.wsUrl, { ...connectOptions, token: 'alice-token' })
+
+    return { client, kernel, plugin, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
   })
-  const kernel = yield* makeKernel([plugin])
-  const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
-  const client = yield* connect(server.wsUrl, { token: 'alice-token' })
 
-  return { client, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
-})
+const start = startWith({})
 
 describe('the client merges identical calls in flight', () => {
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor), { excludeTestServices: true })(it => {
@@ -382,6 +385,31 @@ describe('the client merges identical calls in flight', () => {
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'a write that can change the page sends the next view to the server')
         yield* t.client.invokeById('coalesce.read', { key: 'a' }, { readOnly: true, maxAge: 0 })
         assert.strictEqual(yield* Ref.get(t.reads), 4, 'a max age of 0 takes nothing kept')
+      }),
+    )
+
+    it.effect('a catalog is read once per kernel generation by every view, and again after a reload or a write', () =>
+      Effect.gen(function* () {
+        const t = yield* startWith({ catalogs: ['coalesce.*'] })
+        yield* Deferred.succeed(t.release, undefined)
+        for (const _view of [1, 2, 3]) assert.strictEqual(yield* t.client.invoke(read, { key: 'a' }), 'value of a')
+        assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'four views one after another read the catalog once, by id unvouched included')
+        yield* t.client.invoke(read, { key: 'b' })
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'another input is another catalog')
+
+        const reloaded = yield* t.kernel.reload([t.plugin])
+        yield* t.client.generations.pipe(
+          Stream.filter(generation => generation.id === reloaded.id),
+          Stream.runHead,
+        )
+        yield* t.client.invoke(read, { key: 'a' })
+        yield* t.client.invoke(read, { key: 'a' })
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'a new generation reads the catalog again, once')
+
+        yield* t.client.invoke(write, { key: 'a' })
+        yield* t.client.invoke(read, { key: 'a' })
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that may change it reads it again')
       }),
     )
   })

@@ -197,6 +197,13 @@ export interface ConnectOptions {
    * reconnects, so `status` reads `reconnecting`. Default: off.
    */
   readonly heartbeat?: { readonly interval: Duration.Input; readonly timeout: Duration.Input }
+  /**
+   * Reads whose answer only a new kernel generation changes (operation ids or `prefix.*`: `ui.contributions`,
+   * `plugins.list`…): every view reads each input once per generation, and again after a reload, a reconnect to another
+   * server, or a write this client sends that can change it. Naming one vouches it is a read, as `readOnly` does for a
+   * call by id.
+   */
+  readonly catalogs?: ReadonlyArray<string>
 }
 
 type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
@@ -717,7 +724,8 @@ export const connect = Effect.fn('client connect')(function* (
   const feeds = new Map<string, Shared>()
   // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
   // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
-  const answers = new Map<string, { readonly value: Schema.Json; at: number }>()
+  // `generation` is the kernel generation a catalog's answer was asked in (`ConnectOptions.catalogs`).
+  const answers = new Map<string, { readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
   // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh.
   let writes = 0
   // A write's guesses per read, oldest first, drawn over that read's last answer until the write fails or, once it
@@ -731,9 +739,9 @@ export const connect = Effect.fn('client connect')(function* (
     else overlays.set(key, kept)
     PubSub.publishUnsafe(changed, key)
   }
-  const remember = (key: string, value: Schema.Json, at: number) => {
+  const remember = (key: string, value: Schema.Json, at: number, generation?: GenerationInfo) => {
     answers.delete(key)
-    answers.set(key, { value, at })
+    answers.set(key, { value, at, generation })
     const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
     if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
     keepOverlays(key, patch => !patch.settled)
@@ -747,16 +755,24 @@ export const connect = Effect.fn('client connect')(function* (
     for (const [key, answer] of answers) if (affected(key)) answer.at = Number.NEGATIVE_INFINITY
   }
 
-  // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge`.
+  const catalogs = options.catalogs ?? []
+  const isCatalog = (operation: string) => catalogs.some(pattern => matches(operation, pattern))
+
+  // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge` (a
+  // catalog: while read in the current generation).
   const read = (options: {
+    readonly operation: string
     readonly key: string
     readonly run: Effect.Effect<unknown, SharedError>
     readonly maxAge: number | undefined
     readonly keep: boolean
   }) =>
     Effect.gen(function* () {
-      const kept = options.maxAge === undefined ? undefined : answers.get(options.key)
-      if (kept !== undefined && (yield* Clock.currentTimeMillis) - kept.at < (options.maxAge ?? 0)) return kept.value
+      // `setGeneration` keeps the same object while the generation holds, so identity says whether it changed.
+      const catalogIn = isCatalog(options.operation) ? yield* SubscriptionRef.get(generation) : undefined
+      const kept = answers.get(options.key)
+      const maxAge = catalogIn !== undefined && kept?.generation === catalogIn ? Number.POSITIVE_INFINITY : options.maxAge
+      if (kept !== undefined && maxAge !== undefined && (yield* Clock.currentTimeMillis) - kept.at < maxAge) return kept.value
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
       const writesBefore = writes
       const answer = Option.getOrNull(
@@ -767,7 +783,7 @@ export const connect = Effect.fn('client connect')(function* (
       // the assertion only names that fact for a call whose contract cannot.
       const value = answer as Schema.Json
       const answeredAt = writes === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
-      if (options.keep || options.maxAge !== undefined) remember(options.key, value, answeredAt)
+      if (options.keep || options.maxAge !== undefined || catalogIn !== undefined) remember(options.key, value, answeredAt, catalogIn)
 
       return value
     })
@@ -848,7 +864,7 @@ export const connect = Effect.fn('client connect')(function* (
       if (operation.kind !== 'query') invalidate(operation.invalidates)
       const output =
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
-          ? yield* read({ key: sharingKey(operation.id, encoded), run, maxAge: requestOptions?.maxAge, keep: false })
+          ? yield* read({ operation: operation.id, key: sharingKey(operation.id, encoded), run, maxAge: requestOptions?.maxAge, keep: false })
           : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure, contractsMatch(operation))))
@@ -856,16 +872,17 @@ export const connect = Effect.fn('client connect')(function* (
   // Without a contract the kind is unknown: treated as a write and never shared, unless the caller vouches it is a read.
   const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
     Effect.suspend(() => {
+      const readOnly = requestOptions?.readOnly === true || isCatalog(operation)
       const run = call({
         operation,
         input,
         options: requestOptions,
-        repeatable: requestOptions?.readOnly === true,
+        repeatable: readOnly,
         check: () => Effect.void,
       })
-      if (requestOptions?.readOnly !== true) invalidate(requestOptions?.invalidates)
-      if (requestOptions?.readOnly !== true || requestOptions.correlationId !== undefined || requestOptions.pin !== undefined) return run
-      return read({ key: sharingKey(operation, input), run, maxAge: requestOptions.maxAge, keep: requestOptions.remember === true })
+      if (!readOnly) invalidate(requestOptions?.invalidates)
+      if (!readOnly || requestOptions?.correlationId !== undefined || requestOptions?.pin !== undefined) return run
+      return read({ operation, key: sharingKey(operation, input), run, maxAge: requestOptions?.maxAge, keep: requestOptions?.remember === true })
     })
 
   const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))?.value
