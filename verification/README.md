@@ -49,7 +49,9 @@ node --run test:remote -- typecheck
 `fork_point(@ | main@origin)` must run; a full-run answer sends the whole unit project, an empty one sends only the
 typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the worker with the most `slots`, beside the
 shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
-default 2), whichever machine sent them; the next run waits for a free slot. When no worker is configured, none answers
+default 2), whichever machine sent them; the next run waits for a free slot. A host paused on this installation's
+fleet (`notre fleet pause <host>`) takes no run until it is resumed or its pause ends: `"host": "<fleet host id>"`
+names it when the worker's `name` differs, and the run prints each worker it skipped. When no worker is configured, none answers
 or none takes the job, a `unit` or `typecheck` run refuses by default and names the workers it tried and how to retry;
 `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` explicitly opts into running that unit batch or typecheck on
 this machine instead. The worker keeps each run under

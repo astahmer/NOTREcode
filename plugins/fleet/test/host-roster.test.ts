@@ -246,3 +246,34 @@ describe('fleet host roster', () => {
     10_000,
   )
 })
+
+describe('the paused hosts a roster file holds', () => {
+  const now = 1_800_000_000_000
+  const change = { name: undefined, weight: undefined, note: undefined, pauseMinutes: undefined, resume: undefined }
+
+  it.live('names the hosts still paused, until resumed or with their end, and drops a pause that ran out', () =>
+    live(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'fleet-roster-paused-' }), 'fleet', 'hosts.json')
+        const roster = yield* HostRoster.make({ file })
+        yield* roster.set('emi-fixe', { ...change, pauseMinutes: 0 }, now)
+        yield* roster.set('cachyos', { ...change, pauseMinutes: 30 }, now)
+        yield* roster.set('m1-perso', { ...change, pauseMinutes: 5 }, now - 10 * 60_000)
+
+        assert.deepEqual(
+          HostRoster.pausedIn({ text: yield* fs.readFileString(file), now }).map(host => ({ id: host.id, until: host.until })),
+          [
+            { id: 'emi-fixe', until: null },
+            { id: 'cachyos', until: now + 30 * 60_000 },
+          ],
+        )
+      }),
+    ),
+  )
+
+  it('reads an unreadable roster as no pause', () => {
+    assert.deepEqual(HostRoster.pausedIn({ text: 'not json', now }), [])
+  })
+})

@@ -148,4 +148,17 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
   }
 })
 
-export const HostRoster = { make, policyAt }
+/** The hosts a roster file holds paused at `now`, by id and name, for a reader outside the coordinator (test:remote). */
+const pausedIn = (input: {
+  readonly text: string
+  readonly now: number
+}): ReadonlyArray<{ readonly id: string; readonly name: string; readonly until: number | null }> =>
+  Option.match(decodeHostsFile(input.text), {
+    onNone: () => [],
+    onSome: roster =>
+      roster.hosts.flatMap(record =>
+        record.pause !== null && policyAt(record, input.now).paused ? [{ id: record.id, name: record.name, until: record.pause.until }] : [],
+      ),
+  })
+
+export const HostRoster = { make, policyAt, pausedIn }
