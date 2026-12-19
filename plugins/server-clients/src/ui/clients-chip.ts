@@ -1,33 +1,30 @@
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Link } from '@notrecode/web-plugin/link'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
-import { waitUntilVisible } from '@notrecode/web-plugin/visibility'
-import { Clock, Duration, Effect, Schema } from 'effect'
-import { type ClientSession, clientsRename, ClientsView, serverClients } from '../contracts.ts'
+import { Duration, Effect, Schema } from 'effect'
+import { type ClientSession, clientsRename, ClientsView } from '../contracts.ts'
+import { followClients } from './follow-clients.ts'
 import { age, type HeldThread, plural, refusalOf, threadsOf } from './session-words.ts'
 
 /**
  * "2 remote clients · 1 turn running" in the status bar (`statusbar.items`): who else is connected to this
  * installation's server right now and how many agent turns it runs. A process that serves no server, or a caller whose
  * token may not reach `server.clients`, draws nothing (a denial is not an error in the status bar) and stops asking;
- * otherwise it asks on a timer. A press opens, above the bar, who is connected, from where and what each runs, with a
+ * otherwise it follows `server.activity`, which sends nothing while nothing changes. A press opens, above the bar, who is connected, from where and what each runs, with a
  * way into each thread and to the Clients panel; the row of this page renames it in place (`clients.rename`).
  */
 
-/** How often the chip asks while a session could connect: one in-memory query on the server, no per-call cost. */
-const pollMillis = 3_000
-/** While nothing remote is connected and no turn runs, the chip is hidden and asks less often. */
-const idlePollMillis = 10_000
-/** Any failure but a denial: asking again slowly beats going quiet on a server that was restarting. */
+/** Any failure but a denial: following again slowly beats going quiet on a server that was restarting. */
 const retryMillis = 15_000
 
 export const ClientsChipMessage = UiSchema.TaggedEnum({
   Seen: { view: ClientsView, now: Schema.Number },
   Failed: { denied: Schema.Boolean },
+  Retried: {},
   /** The kit's popover asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
   ListOpened: {},
   Closed: {},
@@ -42,26 +39,19 @@ export const ClientsChipMessage = UiSchema.TaggedEnum({
   RenameFailed: { message: Schema.String },
 })
 
-/** One ask of `server.clients` after `delayMillis`: the answer, or whether the token was refused. */
-export class PollClients extends Command.Service<PollClients>()('server-clients-chip/Poll', {
-  args: { delayMillis: Schema.Number },
+/** The wait after a failed follow, before the chip follows `server.activity` again. */
+export class RetryLater extends Command.Service<RetryLater>()('server-clients-chip/RetryLater', {
+  args: {},
   success: ClientsChipMessage,
   mode: 'switch',
 }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ delayMillis }: { readonly delayMillis: number }) =>
-        Effect.sleep(Duration.millis(delayMillis)).pipe(
-          Effect.andThen(waitUntilVisible),
-          Effect.andThen(client.invoke(serverClients, {})),
-          Effect.flatMap(view => Effect.map(Clock.currentTimeMillis, now => ClientsChipMessage.Seen({ view, now }))),
-          Effect.match({ onSuccess: seen => seen, onFailure: error => ClientsChipMessage.Failed({ denied: isNotExposed(error) }) }),
-        )
-    }),
-  )
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.sleep(Duration.millis(retryMillis)).pipe(Effect.as(ClientsChipMessage.Retried()))))
 }
+
+const activity = followClients<typeof ClientsChipMessage.Type>({
+  seen: ClientsChipMessage.Seen,
+  failed: error => ClientsChipMessage.Failed({ denied: isNotExposed(error) }),
+})
 
 /** `clients.rename` for this page's own session: the answer's name, or the refusal in the server's words. */
 export class RenameSelf extends Command.Service<RenameSelf>()('server-clients-chip/Rename', {
@@ -243,8 +233,10 @@ const ClientsChipModel = Schema.Struct({
   view: Schema.NullOr(ClientsView),
   /** When that answer arrived, so an age reads the same on every draw. */
   now: Schema.Number,
-  /** This process serves no server, or the caller's token may not ask: hidden for good, no timer running. */
+  /** This process serves no server, or the caller's token may not ask: hidden for good, following nothing. */
   blocked: Schema.Boolean,
+  /** False between a failed follow and its retry. */
+  following: Schema.Boolean,
   open: Schema.Boolean,
   /** What the name field of this page's row holds while it is renamed; null while it is not. */
   renaming: Schema.NullOr(Schema.String),
@@ -269,18 +261,18 @@ const closed = (model: ClientsChipModel): ClientsChipModel => ({ ...model, open:
 const ClientsChipDef = Html.component({ name: 'ServerClientsChip', model: ClientsChipModel, message: ClientsChipMessage, events: IslandEvents })
 
 export const ClientsChipNoDeps = ClientsChipDef.make({
-  init: $ => $.set({ view: null, now: 0, blocked: false, open: false, renaming: null, renameError: '' }).run(PollClients.make({ delayMillis: 0 })),
+  init: $ => $.set({ view: null, now: 0, blocked: false, following: true, open: false, renaming: null, renameError: '' }),
+  subscriptions: ({ model }) => [!model.blocked && model.following && Subscription.make('activity', activity)],
   update: {
     Seen: ($, { view, now }) => {
       if (!view.serving) return $.set({ ...closed($.model), view: null, now, blocked: true })
-      // Nothing remote and nothing running is not news in the status bar: the chip hides and keeps asking.
+      // Nothing remote and nothing running is not news in the status bar: the chip hides and keeps following.
       const visible = view.remote > 0 || view.activeTurns > 0
-      return $.evolve({ view: visible ? view : null, now }).run(PollClients.make({ delayMillis: visible ? pollMillis : idlePollMillis }))
+      return $.evolve({ view: visible ? view : null, now })
     },
     Failed: ($, { denied }) =>
-      denied
-        ? $.set({ ...closed($.model), view: null, blocked: true })
-        : $.set({ ...closed($.model), view: null }).run(PollClients.make({ delayMillis: retryMillis })),
+      denied ? $.set({ ...closed($.model), view: null, blocked: true }) : $.set({ ...closed($.model), view: null, following: false }).run(RetryLater.make()),
+    Retried: $ => $.evolve({ following: true }),
     ListOpened: $ => $.evolve({ open: true }),
     Closed: $ => $.set(closed($.model)),
     ThreadOpened: ($, { threadId, intent }) =>
@@ -467,6 +459,6 @@ export const ClientsChipNoDeps = ClientsChipDef.make({
   },
 })
 
-export const ClientsChip = ClientsChipNoDeps.pipe(Component.provide([PollClients.layer, RenameSelf.layer]))
+export const ClientsChip = ClientsChipNoDeps.pipe(Component.provide([RetryLater.layer, RenameSelf.layer]))
 
 export default { component: ClientsChip, events: IslandEvents } satisfies IslandModule

@@ -77,14 +77,16 @@ only when drawn:
 1. `src/ui/clients-chip.ts` (`@notrecode/server-clients/ui/clients-chip`, `statusbar.items`): `<remote> remote · <activeTurns> running` while a remote session is
    connected or an agent turn runs; a click lists every session (who, what client, where, since, the calls in flight).
    It renders nothing for a process that serves no server or a token without `@admin` — a denial is not an error in the
-   status bar — and stops asking in those cases. Otherwise it asks `server.clients` on a timer (`pollMillis`, 3 s).
+   status bar — and stops asking in those cases. Otherwise it follows `server.activity`, which sends nothing while no
+   session or call opens or closes, so an idle page asks nothing; a failed follow starts again after 15 s.
 2. `src/ui/clients-panel.ts` (`@notrecode/server-clients/ui/clients-panel`, `PanelKind` `server-clients.clients`, "Clients"): one row per device, after GitHub's Sessions,
    Google's "Your devices" and Tailscale's Machines. A device is the sessions sharing a participant, a client, a
    platform and a host (or address), so a browser's reconnects and a CLI's one-shot calls fold into one row. "Connected
    now" comes first (a live dot, "This browser", since when, the threads it holds open by title, running a turn or
    watching); "Seen before" follows newest first ("last seen 3m ago · 48 sessions · 52 calls"). A disclosure lists the
    sessions a row folds; an address outside loopback, a private range or the tailnet reads in the warning colour.
-   `server.history` is read on open, on Refresh and when a live session closes; two instances keep their own
+   The live list follows `server.activity` (no timer); `server.history` is read on open, on Refresh and when a live
+   session closes; two instances keep their own
    disclosures. A denied token gets the recovery line
    `Add "@admin" to server.expose for this token, or run notre server clients on the server.` instead of an empty list.
 3. Phone: rows stack, every control is a 44 px target, nothing scrolls sideways at 390 px; the disclosures, Refresh and

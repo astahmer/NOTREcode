@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -6,22 +6,20 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
-import { waitUntilVisible } from '@notrecode/web-plugin/visibility'
-import { Clock, Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Schema } from 'effect'
 import { type ClientSession, clientsDisconnect, clientsRevoke, ClientsView, HistorySession, serverClients, serverHistory } from '../contracts.ts'
+import { followClients } from './follow-clients.ts'
 import { age, plural, refusalOf, threadsOf } from './session-words.ts'
 
 /**
  * The Clients panel (`server-clients.clients`): one row per device that spoke to this installation's server, the way
  * GitHub's Sessions, Google's "Your devices" and Tailscale's Machines list them. Devices connected now come first, with
  * what each one does in the threads it holds open; devices seen before follow, newest first, each session folded into
- * the row's count until the row is expanded. It asks `server.clients` on a timer, re-reads `server.history` when a
- * session closes, and stops asking when the caller may not reach it or this process serves no server, saying how to
+ * the row's count until the row is expanded. It follows `server.activity` (nothing while nothing changes), re-reads
+ * `server.history` when a session closes, and stops asking when the caller may not reach it or this process serves no server, saying how to
  * recover. A live row disconnects its sessions or revokes the credential behind it, after a confirm (Host's End process).
  */
 
-/** One in-memory query on the server per tick. */
-const pollMillis = 5_000
 /** The most `server.history` answers: enough to fold a day of a reconnecting browser into its device. */
 const historyLimit = 200
 /** Sessions an expanded device lists, newest first. */
@@ -45,9 +43,14 @@ type ClientsPanelMessage = typeof ClientsPanelMessage.Type
 
 const failureOf = (error: unknown) => (isNotExposed(error) ? denied : describeError(error))
 
-/** One ask of `server.clients` after `delayMillis`, shared by the first load, each poll and each refresh. */
+const activity = followClients<ClientsPanelMessage>({
+  seen: ClientsPanelMessage.Seen,
+  failed: error => ClientsPanelMessage.Failed({ message: failureOf(error) }),
+})
+
+/** One ask of `server.clients`: a person's refresh, and the read after their action. */
 export class LoadLive extends Command.Service<LoadLive>()('server-clients-panel/LoadLive', {
-  args: { delayMillis: Schema.Number },
+  args: {},
   success: ClientsPanelMessage,
   mode: 'switch',
 }) {
@@ -55,10 +58,8 @@ export class LoadLive extends Command.Service<LoadLive>()('server-clients-panel/
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ delayMillis }: { readonly delayMillis: number }) =>
-        Effect.sleep(Duration.millis(delayMillis)).pipe(
-          Effect.andThen(waitUntilVisible),
-          Effect.andThen(client.invoke(serverClients, {})),
+      return () =>
+        client.invoke(serverClients, {}).pipe(
           Effect.flatMap(view => Effect.map(Clock.currentTimeMillis, now => ClientsPanelMessage.Seen({ view, now }))),
           Effect.match({ onSuccess: seen => seen, onFailure: error => ClientsPanelMessage.Failed({ message: failureOf(error) }) }),
         )
@@ -396,7 +397,9 @@ const liveIds = (view: ClientsView | null) => new Set(view === null ? [] : view.
 const ClientsPanelDef = Html.component({ name: 'ServerClientsPanel', model: ClientsPanelModel, message: ClientsPanelMessage, events: IslandEvents })
 
 export const ClientsPanelNoDeps = ClientsPanelDef.make({
-  init: $ => $.set(started).run(LoadLive.make({ delayMillis: 0 }), LoadHistory.make(), MarkNewDevicesRead.make()),
+  init: $ => $.set(started).run(LoadHistory.make(), MarkNewDevicesRead.make()),
+  // A refused or failed follow shows its error; Refresh clears it, which follows again.
+  subscriptions: ({ model }) => [model.error === null && Subscription.make('activity', activity)],
   update: {
     Seen: ($, { view, now }) => {
       // A session that closed since the last answer left a history row: read it so the device's count follows.
@@ -404,18 +407,18 @@ export const ClientsPanelNoDeps = ClientsPanelDef.make({
       const after = liveIds(view)
       const closed = $.model.live !== null && [...before].some(id => !after.has(id))
       const next = $.evolve({ live: view, now, error: null })
-      return next.run(...(view.serving ? [LoadLive.make({ delayMillis: pollMillis })] : []), ...(closed ? [LoadHistory.make()] : []))
+      return closed ? next.run(LoadHistory.make()) : next
     },
     HistorySeen: ($, { sessions }) => $.evolve({ history: sessions, error: null }),
     Failed: ($, { message }) => $.evolve({ error: message }),
-    Refreshed: $ => $.evolve({ error: null }).run(LoadLive.make({ delayMillis: 0 }), LoadHistory.make()),
+    Refreshed: $ => $.evolve({ error: null }).run(LoadLive.make(), LoadHistory.make()),
     Toggled: ($, { device }) =>
       $.evolve({ expanded: $.model.expanded.includes(device) ? $.model.expanded.filter(key => key !== device) : [...$.model.expanded, device] }),
     DisconnectClicked: ($, { sessions }) => ($.model.busy ? $ : $.evolve({ busy: true, notice: null }).run(Disconnect.make({ sessions }))),
     RevokeClicked: ($, { device }) => $.evolve({ confirming: device, notice: null }),
     RevokeCancelled: $ => $.evolve({ confirming: null }),
     RevokeConfirmed: ($, { session, self }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(Revoke.make({ session, self }))),
-    Acted: ($, { notice }) => $.evolve({ busy: false, confirming: null, notice }).run(LoadLive.make({ delayMillis: 0 }), LoadHistory.make()),
+    Acted: ($, { notice }) => $.evolve({ busy: false, confirming: null, notice }).run(LoadLive.make(), LoadHistory.make()),
     Noted: $ => $,
   },
   view: (h, model) => {
