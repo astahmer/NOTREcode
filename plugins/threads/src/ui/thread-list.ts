@@ -206,10 +206,17 @@ const hoverCapable = Stream.callback<ThreadListMessage>(queue =>
 const openThreads = (shell: { readonly activeThreadId: string; readonly openThreadIds: ReadonlyArray<string> }) =>
   [...new Set([shell.activeThreadId, ...shell.openThreadIds])].filter(thread => thread !== '')
 
-/** Every thread's counts, read again when the project, the open threads, the page or a turn changes (`[project, open, version]`). */
+/** How long a restarted counts or facts read waits before it asks the server, so a burst of key changes costs one read. */
+const burstDebounce = '250 millis'
+
+/**
+ * Every thread's counts, read again when the project, the open threads, a thread joining, leaving or archived, or a turn
+ * changes (`[project, open, version]`), after the same short wait as the facts.
+ */
 const readCounts = (input: readonly [string, string, string]) =>
   Stream.fromEffect(
     Effect.gen(function* () {
+      yield* Effect.sleep(burstDebounce)
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const open = input[1] === '' ? [] : input[1].split(',')
       const counts = yield* KernelClient.use(client =>
@@ -238,9 +245,6 @@ const readKnownProjects = (_version: number) =>
 /** The most rows one `threads.facts` call takes (its input's max length). */
 const factsBatch = 100
 
-/** How long a restarted facts read waits before it asks the server, so a burst of key changes costs one read. */
-const factsDebounce = '250 millis'
-
 /**
  * The facts of every loaded row, read again when the pages or a turn change (`version`), in calls of `factsBatch`: a row
  * past the first hundred without facts drew under Idle and outside its parent. A subscription rather than a Command: a
@@ -250,7 +254,7 @@ const factsDebounce = '250 millis'
 const readFacts = (input: readonly [string, number]) =>
   Stream.fromEffect(
     Effect.gen(function* () {
-      yield* Effect.sleep(factsDebounce)
+      yield* Effect.sleep(burstDebounce)
       if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
       const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
       const found = yield* Effect.forEach(Array.chunksOf(input[0].split(','), factsBatch), threads =>
@@ -2200,11 +2204,7 @@ const makeThreadList = (compact: boolean) =>
       ...$.model.expandedParents
         .filter(parent => $.model.childPages[parent] === undefined && drawnRows($.model).has(parent))
         .map(parent => Subscription.make(`children:${parent}`, parent, () => Stream.fromEffect(readChildPage({ parent, limit: $.model.subagentsShown })))),
-      Subscription.make(
-        'counts',
-        [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
-        readCounts,
-      ),
+      Subscription.make('counts', [$.model.project, openThreads($.model).join(','), `${$.model.factsVersion}:${$.model.listVersion}`] as const, readCounts),
       // Sorted ids: a message moves a thread to the top of the list, and the facts of the same rows are the same facts.
       Subscription.make('facts', [wantedFacts($.model), $.model.factsVersion] as const, readFacts),
       Subscription.make(
@@ -2612,14 +2612,18 @@ const makeThreadList = (compact: boolean) =>
             activity: withRunState($.model.activity, event.thread, null),
           })
         const thread = event.thread
-        if ($.model.threads.some(row => row.id === thread.id))
+        const loaded = $.model.threads.find(row => row.id === thread.id)
+        // A message or a rename counts nothing new; an archive or a restore moves the thread between All and Archived.
+        if (loaded !== undefined)
           return $.evolve({
             threads: $.model.threads.map(row => (row.id === thread.id ? thread : row)),
             hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
+            listVersion: loaded.archivedAt === thread.archivedAt ? $.model.listVersion : $.model.listVersion + 1,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
         const inProject = $.model.project === '' || (thread.project ?? '') === serverProject($.model.project)
-        if (!inProject || $.model.filter === 'archived') return $.evolve({})
+        if (!inProject) return $.evolve({})
+        if ($.model.filter === 'archived') return $.evolve({ listVersion: $.model.listVersion + 1 })
         return $.evolve({ threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
       },
       ChoseSort: ($, { sort }) => {
