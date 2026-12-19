@@ -23,6 +23,7 @@ export const usage = [
   '--yield-lane <f>  pause a worker while a lander lane file names that host as busy',
   '--allow-local  run a unit batch or typecheck on this machine when no worker answers (also NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1)',
   'NOTRECODE_SCREENSHOTS=1  record on the worker: the screenshots and CLI recordings a shard rewrites come back into this workspace',
+  'NOTRE_COMMAND_BUDGET=write  record on the worker: the command-budget rows the system run rewrites come back the same way',
   "preflight    every static landing check at once (node --run preflight) on one worker, plus the gate's test plan",
   '             (checks.select files and every tree guard) sharded; green writes .notrecode/preflight/<merged tree>.json,',
   "             the stamp notre landing enqueue asks for (LANDQ_PREFLIGHT_STAMP=0 skips it: the lead's bypass)",

@@ -214,6 +214,7 @@ const program = Effect.gen(function* () {
     joinTimeoutSeconds: Config.String('NOTRECODE_TEST_REMOTE_JOIN_TIMEOUT_SECONDS').pipe(Config.withDefault('')),
     // The recording switch (golden rule 9) travels with the shard; what it rewrites comes back through fleet.exec's edits.
     screenshots: Config.String('NOTRECODE_SCREENSHOTS').pipe(Config.withDefault('')),
+    commandBudget: Config.String('NOTRE_COMMAND_BUDGET').pipe(Config.withDefault('')),
   })
   const allowLocal = allowLocalFrom({ flag: request.allowLocal, env: configured.allowLocal })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
@@ -375,6 +376,7 @@ const program = Effect.gen(function* () {
             NOTRECODE_TEST_REMOTE_SLOTS: String(connection.worker.slots),
             NOTRECODE_TEST_REMOTE_TRY_SLOT: '1',
             ...(configured.screenshots === '' ? {} : { NOTRECODE_SCREENSHOTS: configured.screenshots }),
+            ...(configured.commandBudget === '' ? {} : { NOTRE_COMMAND_BUDGET: configured.commandBudget }),
           },
           // The worker's own kill is a backstop, not the wall: the shard wall is enforced here, from the frame that
           // says the shard started. A run that waits for a slot on a busy host is not the shard's time.
