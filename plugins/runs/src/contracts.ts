@@ -510,6 +510,9 @@ export const runsWatch = defineOperation({
     after: Schema.optionalKey(Schema.Number),
     /** Without `after`: skip the journal's past and start with the next event. */
     fromNow: Schema.optionalKey(Schema.Boolean),
+    kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['Lifecycle', 'Activity', 'Progress', 'Compensation']))).annotate({
+      description: 'Only these events (`Lifecycle`: a run started, parked or settled); default every kind.',
+    }),
   }),
   output: RunEvent,
   error: RunError,

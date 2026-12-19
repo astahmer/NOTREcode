@@ -1471,7 +1471,7 @@ const makeEngine = (options: {
       })
     })
 
-  const watch = (input: { readonly runId?: string; readonly threadId?: string; readonly after?: number; readonly fromNow?: boolean }) =>
+  const watch = (input: typeof runsWatch.input.Type) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before the first read, so an event committed in between still wakes the watcher.
@@ -1500,8 +1500,10 @@ const makeEngine = (options: {
             return [[], Option.some(next)] as const
           })
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
+        const kinds = input.kinds
 
-        return Stream.paginate(start, page)
+        const events = Stream.paginate(start, page)
+        return kinds === undefined ? events : events.pipe(Stream.filter(watched => kinds.includes(watched.event._tag)))
       }),
     )
 
