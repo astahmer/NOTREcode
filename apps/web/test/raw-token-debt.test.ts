@@ -323,8 +323,17 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   // The iPhone home-screen app clears the status bar, which no token spells.
-  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingTop', value: 'env(safe-area-inset-top)', count: 1 },
+  {
+    file: 'src/web/shell/chrome.ts',
+    recipe: 'shellStyles.app.phone',
+    property: 'paddingTop',
+    value: 'calc(env(safe-area-inset-top) + var(--ios-top-extra, 0px))',
+    count: 1,
+  },
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'paddingBottom', value: 'env(safe-area-inset-bottom)', count: 1 },
+  // While the iPhone keyboard is up the shell is as tall as the visible viewport (`theme-boot.js` sets the variable).
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'height', value: 'var(--app-height, 100dvh)', count: 1 },
+  { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone', property: 'top', value: 'var(--app-top, 0px)', count: 1 },
   // The solid strip over the status bar's band is exactly as tall as the band iOS reports.
   { file: 'src/web/shell/chrome.ts', recipe: 'shellStyles.app.phone.&::before', property: 'height', value: 'env(safe-area-inset-top)', count: 1 },
   // A phone's thread bar keeps the room the dock's folded switcher sits in (its tab's icon and ×, or More panels alone
