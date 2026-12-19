@@ -14,12 +14,21 @@ const node = (args: ReadonlyArray<string>, options: { readonly cwd: string; read
 /** Matches `import{…}from"./x.mjs"`, `import"./x.mjs"` and `export{…}from"./x.mjs"`, not `import(`./x.mjs`)`. */
 const staticImport = /(?:import|export)\s*(?:[\w$*{},\s]*?from\s*)?["'`](\.\/[^"'`]+)["'`]/g
 
+/** The chunk files of a build: `.builds` and `.current` beside them are the dist swap's own records, not chunks. */
+const chunkFiles = (chunks: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const names = yield* fs.readDirectory(chunks)
+
+    return names.filter(name => !name.startsWith('.'))
+  })
+
 /** The chunk files `entry` loads eagerly (its static import closure), by name; dynamic imports stay out. */
 const eagerChunks = (options: { readonly chunks: string; readonly entry: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const names = yield* fs.readDirectory(options.chunks)
+    const names = yield* chunkFiles(options.chunks)
     const sources = yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(options.chunks, name)), text => [name, text] as const), {
       concurrency: 'unbounded',
     })
@@ -69,7 +78,7 @@ describe('notre bundle', () => {
           // "Performance budgets"): the chunk holding each marker stays out of the static closure of its caller's chunk.
           const chunksDir = path.join(dist, 'chunks')
           const texts = yield* Effect.forEach(
-            yield* fs.readDirectory(chunksDir),
+            yield* chunkFiles(chunksDir),
             name => Effect.map(fs.readFileString(path.join(chunksDir, name)), text => [name, text] as const),
             { concurrency: 'unbounded' },
           )
@@ -182,7 +191,10 @@ describe('notre bundle', () => {
           })
           assert.strictEqual(created.exitCode, 0, created.stderr)
           const item = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))(created.stdout)
-          const started = yield* node([path.join(dist, 'notre.mjs'), 'backlog', 'start', item.id, '--json'], { cwd: backlogHome, env: backlogEnv })
+          const started = yield* node([path.join(dist, 'notre.mjs'), 'backlog', 'start', item.id, '--model', 'scripted/default', '--json'], {
+            cwd: backlogHome,
+            env: backlogEnv,
+          })
           assert.strictEqual(started.exitCode, 0, started.stderr)
           const start = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ runId: Schema.String })))(started.stdout)
           const shown = yield* node([path.join(dist, 'notre.mjs'), 'runs', 'show', start.runId, '--json'], { cwd: backlogHome, env: backlogEnv })
