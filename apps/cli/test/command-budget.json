@@ -760,6 +760,46 @@
     "workstream thread": {
       "spawns": 0,
       "bytes": 0
+    },
+    "agent queue list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation call-subagents": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "host limits": {
+      "spawns": 2,
+      "bytes": 17505
+    },
+    "models fallbacks get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "questions pending": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads counts": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads requests": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads seen": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web origins": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "workstream proposals": {
+      "spawns": 0,
+      "bytes": 0
     }
   },
   "targets": {},
@@ -790,14 +830,9 @@
     "": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "repl": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "chat": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
-    "plugins forget": "cannot tell: plugins.forget is not in the shipped exposure snapshot",
     "logs": "cannot tell: processes.follow is not in the shipped exposure snapshot",
     "acp": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
-    "accounts provision plan": "cannot tell: accounts.provision.plan is not in the shipped exposure snapshot",
-    "accounts provision approve": "cannot tell: accounts.provision.approve is not in the shipped exposure snapshot",
-    "accounts provision send": "cannot tell: accounts.provision.send is not in the shipped exposure snapshot",
     "accounts provision list": "cannot tell: accounts.provision.list is not in the shipped exposure snapshot",
-    "accounts provision revoke": "cannot tell: accounts.provision.revoke is not in the shipped exposure snapshot",
     "get-help": "cannot tell: devices.pair, devices.confirm, devices.revoke, relay.serve, pairing.offer, pairing.requests, pairing.decide, assist.deliver is not in the shipped exposure snapshot",
     "assist": "cannot tell: devices.pair, relay.serve is not in the shipped exposure snapshot",
     "budgets": "cannot tell: budgets.list, budgets.status is not in the shipped exposure snapshot",
@@ -960,7 +995,26 @@
     "workspaces status": "the fixture cannot answer the workspaces.status operation (not registered in this boot)",
     "workstream asks get": "the fixture cannot answer id",
     "workstream changelog": "the fixture cannot answer from",
-    "workstream recap": "the fixture cannot answer from"
+    "workstream recap": "the fixture cannot answer from",
+    "accounts model-settings": "the fixture cannot answer the accounts.modelSettings operation (not registered in this boot)",
+    "accounts recovery": "the fixture cannot answer the accounts.recovery operation (not registered in this boot)",
+    "accounts thread": "the fixture cannot answer the accounts.thread operation (not registered in this boot)",
+    "accounts working": "the fixture cannot answer the accounts.working operation (not registered in this boot)",
+    "fs browse-roots": "the fixture cannot answer the fs.browseRoots operation (not registered in this boot)",
+    "fs open": "the fixture cannot answer the fs.open operation (not registered in this boot)",
+    "harness install-plan": "the fixture cannot answer the harness.installPlan operation (not registered in this boot)",
+    "models route get": "the fixture cannot answer target",
+    "processes limits": "the fixture cannot answer the processes.limits operation (not registered in this boot)",
+    "questions batch": "the fixture cannot answer callId",
+    "threads facts": "the fixture cannot answer threads",
+    "threads seen-many": "the fixture cannot answer threads",
+    "vcs file": "the fixture cannot answer the vcs.file operation (not registered in this boot)",
+    "vcs paths": "the fixture cannot answer the vcs.paths operation (not registered in this boot)",
+    "workspace read-roots": "the fixture cannot answer the workspace.readRoots operation (not registered in this boot)",
+    "workspaces changes": "the fixture cannot answer the workspaces.changes operation (not registered in this boot)",
+    "workspaces landing": "the fixture cannot answer the workspaces.landing operation (not registered in this boot)",
+    "workspaces paths": "the fixture cannot answer the workspaces.paths operation (not registered in this boot)",
+    "workspaces revision": "the fixture cannot answer the workspaces.revision operation (not registered in this boot)"
   },
   "tolerant": {
     "installation updates": {
