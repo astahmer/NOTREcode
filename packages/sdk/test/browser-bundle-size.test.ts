@@ -68,7 +68,10 @@ import { rolldown } from 'rolldown'
 // measure 81 672 B gz on this Mac against 81 394 for the read cache under them (+278, after folding the overlay removal
 // into one helper, -25), no new module in the chunk (PubSub already loads with SubscriptionRef). The lander reads ~130 B
 // more than this Mac, so ~81 800 there. Every view's read runs this code, so no lazy split applies.
-const budgetGzipBytes = 81_930
+// 81 930 → 82 100 (2026-12-19): main 81 672 B gz on this Mac; catalog reads once per kernel generation 81 732 (+60);
+// stream linger 81 897 (+165, trimmed from +253), ~82 030 on the lander. Linger deletes `kept-streams.ts` from the page and
+// the Cancel and reopen a remounted tab sent for each of its streams; it runs in the shared feeds, so no lazy split applies.
+const budgetGzipBytes = 82_100
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
