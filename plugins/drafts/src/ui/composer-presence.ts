@@ -1,11 +1,12 @@
-import { Effect, Schema } from 'effect'
+import { encodedOperation } from '@notrecode/transport/client'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { shouldShare, type SharedPresence } from './composer-cursors.ts'
 import type { ComposerReports, SharedComposerClient } from './shared-composer.ts'
 import type { DraftField } from './draft-field.ts'
 
 /**
- * The gate between the thread composer and the shared-draft binder (plan invite-collab C7/H1): it reads
- * `presence.list` until two people watch the thread, and only then loads the binder — with the sync code and Yjs. Until
+ * The gate between the thread composer and the shared-draft binder (plan invite-collab C7/H1): it follows
+ * `presence.changed` until two people watch the thread, and only then loads the binder — with the sync code and Yjs. Until
  * that answer the field is the page's own local composer, and a server without presence never loads the binder (with
  * `composer: 'off'` the plugin contributes no binder item at all).
  *
@@ -14,7 +15,6 @@ import type { DraftField } from './draft-field.ts'
  */
 
 const PresenceAnswer = Schema.Struct({
-  heartbeatMillis: Schema.Number,
   watchers: Schema.Array(
     Schema.Struct({
       participant: Schema.String,
@@ -25,28 +25,29 @@ const PresenceAnswer = Schema.Struct({
   ),
 })
 
-/** Below this the poll would spin on a server that answers a zero heartbeat; presence renews on its own cadence. */
-const minimumPollMillis = 500
-
 /** Retry interval when presence itself fails (a server without the plugin, a lost grant): still worth checking again. */
 const retryMillis = 5_000
 
-const readPresence = (client: SharedComposerClient, thread: string): Effect.Effect<SharedPresence, unknown> =>
-  client.invokeById('presence.list', { thread }).pipe(Effect.flatMap(answer => Schema.decodeUnknownEffect(PresenceAnswer)(answer)))
+const presenceChanged = encodedOperation('presence.changed', 'subscription')
 
-/** Re-reads presence until two people watch the thread, then answers the view that bound it (its names label carets). */
+const followPresence = (client: SharedComposerClient, thread: string): Stream.Stream<SharedPresence, unknown> =>
+  client.stream(presenceChanged, { thread }).pipe(Stream.mapEffect(answer => Schema.decodeUnknownEffect(PresenceAnswer)(answer)))
+
+/** Follows presence until two people watch the thread, then answers the view that bound it (its names label carets). */
 const waitForCompany = Effect.fn('for company wait')(function* (options: {
-  readonly presenceOf: (thread: string) => Effect.Effect<SharedPresence, unknown>
+  readonly presenceOf: (thread: string) => Stream.Stream<SharedPresence, unknown>
   readonly threadId: string
   readonly self: string
 }) {
   while (true) {
-    const answer = yield* options.presenceOf(options.threadId).pipe(
-      // Presence is a hint: any failure (absent plugin, lost read) leaves the field local and asks again later.
-      Effect.catch(() => Effect.succeed(undefined)),
+    const company = yield* options.presenceOf(options.threadId).pipe(
+      Stream.filter(answer => shouldShare(answer.watchers, options.self)),
+      Stream.runHead,
+      // Presence is a hint: any failure (absent plugin, lost read) leaves the field local and follows again later.
+      Effect.catch(() => Effect.succeed(Option.none<SharedPresence>())),
     )
-    if (answer !== undefined && shouldShare(answer.watchers, options.self)) return answer
-    yield* Effect.sleep(answer === undefined ? retryMillis : Math.max(minimumPollMillis, answer.heartbeatMillis))
+    if (Option.isSome(company)) return company.value
+    yield* Effect.sleep(retryMillis)
   }
 })
 
@@ -57,8 +58,8 @@ export interface BindWhenSharedOptions {
   /** The caret container; the binder finds it next to the field when omitted. */
   readonly container?: HTMLElement | null | undefined
   readonly report: ComposerReports
-  /** Test seam; defaults to `presence.list` on the client. */
-  readonly presenceOf?: (thread: string) => Effect.Effect<SharedPresence, unknown>
+  /** Test seam; defaults to `presence.changed` on the client. */
+  readonly presenceOf?: (thread: string) => Stream.Stream<SharedPresence, unknown>
   readonly session?: string
 }
 
@@ -67,7 +68,7 @@ export interface BindWhenSharedOptions {
  * succeeds: the composer is the page's for the thread's lifetime.
  */
 export const bindWhenShared = Effect.fn('bind when shared')(function* (options: BindWhenSharedOptions) {
-  const presenceOf = options.presenceOf ?? ((thread: string) => readPresence(options.client, thread))
+  const presenceOf = options.presenceOf ?? ((thread: string) => followPresence(options.client, thread))
   const company = yield* waitForCompany({ presenceOf, threadId: options.threadId, self: options.client.participant.id })
   const { bindSharedComposer } = yield* Effect.promise(() => import('./shared-composer.ts'))
   return yield* bindSharedComposer({

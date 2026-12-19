@@ -328,7 +328,7 @@ export const createCursorOverlay = (options: CursorOverlayOptions): CursorOverla
 
 /**
  * The overlay as a composer or the draft panel uses it: the profile cache resolves names and colors through
- * `participants.resolve`, `nameOf` answers from `presence.list` until then, and `render` is what `bindDraft` calls.
+ * `participants.resolve`, `nameOf` answers from presence until then, and `render` is what `bindDraft` calls.
  */
 export const mountCursorOverlay = (options: {
   readonly field: DraftField

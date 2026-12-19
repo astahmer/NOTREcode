@@ -72,7 +72,6 @@ const until = <A>(label: string, read: () => A | undefined): Effect.Effect<A, Er
   )
 
 const presence = (names: ReadonlyArray<{ readonly id: string; readonly name: string }>): SharedPresence => ({
-  heartbeatMillis: 1_000,
   watchers: names.map(name => ({ participant: name.id, kind: 'human', name: name.name, stale: false })),
 })
 
@@ -247,7 +246,7 @@ describe('the shared composer decides when to bind', () => {
               field: alice.field,
               container: alice.container,
               report: { text: mirror(alice, drafts.alice, rewrites.alice) },
-              presenceOf: () => Effect.succeed(twoPeople),
+              presenceOf: () => Stream.make(twoPeople),
             }),
           )
           yield* Effect.forkScoped(
@@ -257,7 +256,7 @@ describe('the shared composer decides when to bind', () => {
               field: bob.field,
               container: bob.container,
               report: { text: mirror(bob, drafts.bob, rewrites.bob) },
-              presenceOf: () => Effect.succeed(twoPeople),
+              presenceOf: () => Stream.make(twoPeople),
             }),
           )
           yield* until('both fields bound to the thread’s composer draft', () =>
@@ -325,7 +324,7 @@ describe('the shared composer decides when to bind', () => {
               field: alice.field,
               container: alice.container,
               report: { text: value => void backlog.push(value) },
-              presenceOf: () => Effect.succeed(twoPeople),
+              presenceOf: () => Stream.make(twoPeople),
             }),
           )
           yield* Effect.forkScoped(
@@ -339,7 +338,7 @@ describe('the shared composer decides when to bind', () => {
                   bob.field.value = value
                 },
               },
-              presenceOf: () => Effect.succeed(twoPeople),
+              presenceOf: () => Stream.make(twoPeople),
             }),
           )
           yield* until('both fields bound to the thread’s composer draft', () =>

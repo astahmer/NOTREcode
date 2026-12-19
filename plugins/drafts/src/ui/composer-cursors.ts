@@ -14,7 +14,7 @@ export const cursorIntervalMillis = 120
 /** A caret nobody has moved for this long is gone: the tab closed, the network dropped, the person left. */
 const cursorStaleMillis = 30_000
 
-/** One watch entry from `presence.list`, as the binding reads it. */
+/** One watch entry from `presence.changed`, as the binding reads it. */
 export interface CursorWatcher {
   readonly participant: string
   readonly kind: string
@@ -32,9 +32,8 @@ export const shouldShare = (watchers: ReadonlyArray<CursorWatcher>, self: string
   return people.has(self) && people.size >= 2
 }
 
-/** The `presence.list` answer the composer binds on: how often to re-read it, and who watches the thread. */
+/** The presence view the composer binds on: who watches the thread. */
 export interface SharedPresence {
-  readonly heartbeatMillis: number
   readonly watchers: ReadonlyArray<CursorWatcher>
 }
 
