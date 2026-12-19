@@ -1,5 +1,6 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi, type ToolView, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { childrenBrief } from './children-brief.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
@@ -210,6 +211,8 @@ const decodeRunModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.
 const activityPages = 20
 /** agent.children's answer: the newest children it lists by default, and how much of each task it keeps (the UI shows one line). */
 const defaultChildrenLimit = 20
+/** A child's runs read to find its latest agent turn's route: a steer or a wake may follow the delegated turn. */
+const childRecentRuns = 5
 const childTaskChars = 500
 
 const textOf = (message: Message) =>
@@ -311,14 +314,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         return yield* Effect.option(kernel.invoke(runsGet, { runId: running.runId }))
       })
 
-      const lastResult = (threadId: string) =>
+      const lastAnswer = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 50 })
 
           const answer = page.messages.find(message => message.author.kind === 'agent' && textOf(message) !== '')
-          return answer === undefined ? null : textOf(answer)
+          return answer === undefined ? null : { text: textOf(answer), at: answer.at }
         }).pipe(Effect.orElseSucceed(() => null))
+
+      const lastResult = (threadId: string) => lastAnswer(threadId).pipe(Effect.map(answer => answer?.text ?? null))
 
       /**
        * The model a child answers on, from its newest 100 messages: every step stamps it. Not `threads.model`, which reads
@@ -790,6 +795,9 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return yield* Effect.forEach(rows, row =>
             Effect.gen(function* () {
               const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+              const recent = yield* kernel.invoke(runsList, { threadId: row.child_thread, limit: childRecentRuns }).pipe(Effect.orElseSucceed(() => []))
+              const routed = recent.find(summary => summary.agent !== undefined)?.agent
+              const answer = yield* lastAnswer(row.child_thread)
               const status: ChildStatus = {
                 threadId: row.child_thread,
                 runId: row.run_id,
@@ -800,8 +808,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 task: TextKit.clip({ text: row.task, max: childTaskChars }),
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reported: row.reported_at !== null,
-                result: Option.getOrNull(Option.map(Option.fromNullishOr(yield* lastResult(row.child_thread)), text => text.slice(0, 2_000))),
+                result: answer === null ? null : answer.text.slice(0, 2_000),
                 triggerId: row.trigger_id,
+                runState: recent[0]?.state ?? null,
+                account: routed?.account ?? null,
+                model: routed?.model ?? null,
+                lastMessageAt: answer?.at ?? null,
               }
 
               return status
@@ -1460,7 +1472,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             name: 'delegation',
             entries: [
               { _tag: 'Tool', operation: agentDelegate.id },
-              { _tag: 'Tool', operation: agentChildren.id },
+              {
+                _tag: 'Tool',
+                operation: agentChildren.id,
+                cli: { positional: [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }] },
+                brief: childrenBrief,
+              },
               { _tag: 'Tool', operation: delegationActivity.id },
               { _tag: 'Tool', operation: delegationTurnChildren.id },
               { _tag: 'Tool', operation: delegationRunning.id },

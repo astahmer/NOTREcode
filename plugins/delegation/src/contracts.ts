@@ -31,6 +31,13 @@ export const ChildStatus = Schema.Struct({
   /** The child's last agent message, clipped. */
   result: Schema.NullOr(Schema.String),
   triggerId: Schema.NullOr(Schema.String),
+  /** The state of the child thread's most recently updated run: a steer or a resume runs after the delegated one. */
+  runState: Schema.NullOr(Schema.String),
+  /** The account and model the child's latest agent turn was routed to. */
+  account: Schema.NullOr(Schema.String),
+  model: Schema.NullOr(Schema.String),
+  /** When the child's last agent message with text was posted. */
+  lastMessageAt: Schema.NullOr(Schema.Number),
 })
 export type ChildStatus = typeof ChildStatus.Type
 

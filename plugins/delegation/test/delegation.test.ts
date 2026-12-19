@@ -322,6 +322,12 @@ describe('coordinator and subagents', () => {
               ['apples', 'completed', true, 'apples: 3', 1],
               ['pears', 'completed', true, 'pears: 5', 1],
             ])
+            for (const child of children) {
+              assert.strictEqual(child.runState, 'completed', 'the latest run of the child thread, not only the delegated one')
+              assert.strictEqual(child.account, null, 'a scripted turn is routed to no account')
+              assert.strictEqual(child.model, 'scripted/default')
+              assert.isNumber(child.lastMessageAt)
+            }
             const ofTurn = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: first.runId })
             assert.deepStrictEqual(
               ofTurn.map(child => [child.source, child.name, child.task, child.state, child.result, child.callId]).toSorted(),
