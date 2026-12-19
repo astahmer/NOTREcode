@@ -5,6 +5,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
@@ -778,26 +779,6 @@ const styles = {
     borderBottomColor: 'border',
   }),
   providers: css.class({ display: 'flex', flex: 1, minWidth: 0, gap: 0.25, overflowX: 'auto' }),
-  providerTab: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: '28px',
-    height: '28px',
-    paddingInline: 0.75,
-    borderWidth: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
-    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
-    touch: { minWidth: '44px', height: '44px' },
-  }),
   // A refresh in flight: a still accent dot in its icon's place (owner 2026-12-16: no spinner anywhere).
   refreshing: css.class({ width: '7px', height: '7px', borderRadius: 'full', backgroundColor: 'accent' }),
   toolGlyph: css.class({ width: '14px', height: '14px' }),
@@ -1457,21 +1438,6 @@ export const AccountStatusNoDeps = StatusDef.make({
     // its own (Opus, council r1: every card repeated the same line).
     const newest = Math.max(0, ...shownCards.map(each => each.checkedAt ?? 0))
     const lags = (each: Chip) => each.checkedAt !== null && newest - each.checkedAt > lagAllowance
-    const providerTab = (provider: 'all' | AccountKind) =>
-      h.button
-        .key(provider)
-        .attr('type', 'button')
-        .attr('aria-pressed', String(activeProvider === provider))
-        .attr('aria-label', provider === 'all' ? 'All' : kindNames[provider])
-        .attr('data-tip', provider === 'all' ? undefined : kindNames[provider])
-        .attr('data-account-provider', provider)
-        .class(styles.providerTab)
-        .on('click', Message.PickedProvider({ provider }))
-        .children(
-          provider === 'all'
-            ? 'All'
-            : BrandMarks.mark(h, { brand: BrandMarks.of({ kind: provider, provider: null }) ?? 'key', size: 'sm', label: kindNames[provider] }),
-        )
     // The account cards: a popover in the top layer, against the row as DSH's opens against its strip.
     const cards = Popover(h, {
       key: 'account-cards',
@@ -1526,11 +1492,24 @@ export const AccountStatusNoDeps = StatusDef.make({
                             return step === undefined ? undefined : Message.NudgedSize(step)
                           }),
                         h.div.class(styles.cardsHead).children(
-                          h.div
-                            .class(styles.providers)
-                            .attr('role', 'group')
-                            .attr('aria-label', 'Provider')
-                            .children(providerTab('all'), ...providers.map(providerTab)),
+                          h.div.class(styles.providers).children(
+                            PanelParts.segmented(h, {
+                              label: 'Provider',
+                              value: activeProvider,
+                              options: [
+                                { value: 'all', label: 'All' },
+                                ...providers.map(provider => ({
+                                  value: provider,
+                                  label: kindNames[provider],
+                                  icon: BrandMarks.classes[BrandMarks.of({ kind: provider, provider: null }) ?? 'key'],
+                                  tip: kindNames[provider],
+                                  labelHidden: 'always' as const,
+                                })),
+                              ],
+                              onPick: provider => Message.PickedProvider({ provider }),
+                              marker: 'data-account-provider',
+                            }),
+                          ),
                           h.button
                             .attr('type', 'button')
                             .attr('aria-label', model.refreshing ? 'Refreshing usage' : 'Refresh usage')
