@@ -1,15 +1,16 @@
 import { CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Clock, Deferred, Effect, Schema } from 'effect'
-import type { TuiAnswer, TuiCallOp, TuiDispatch, TuiPairOp, TuiToolsOp } from './contracts.ts'
-import { TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
+import { makeRelay, type Relay } from '@notrecode/ui-control/relay'
+import { Clock, Effect, Schema, Stream } from 'effect'
+import type { TuiAnswer, TuiCallOp, TuiDispatch, TuiOffersOp, TuiPairOp, TuiToolsOp } from './contracts.ts'
+import { TuiUnavailable, tuiCallOp, tuiOffersOp, tuiPairOp, tuiToolsOp } from './contracts.ts'
 import { Policies } from './policy.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One lease per running terminal. A terminal pairs on the connection that runs it (`notre tui` in-process, or a TUI
- * connected to a server), gets a random id and five minutes to live, and only that exact connection can poll or revoke
- * it. The lease is stamped with the kernel generation it was opened in, so a plugin reload ends it, and every call
+ * connected to a server), gets a random id and five minutes to live, and only that exact connection can follow, answer or
+ * revoke it. The lease is stamped with the kernel generation it was opened in, so a plugin reload ends it, and every call
  * re-checks the live session: a credential that narrowed, a different person or a dropped connection is refused, never
  * renewed. `tui.tools` and `tui.call` reach the paired terminal from *another* session with the same principal and grant,
  * which is how a CLI or an agent outside the terminal asks it to look at or change what it shows.
@@ -47,14 +48,7 @@ interface Caller {
   readonly authority: Checked
 }
 
-interface Pending {
-  readonly ticket: string
-  readonly dispatch: TuiDispatch
-  readonly gate: Deferred.Deferred<TuiAnswer, TuiUnavailable>
-  claimed: boolean
-}
-
-/** A paired terminal: what it is, how long it lives, and the connection that alone may poll or revoke it. */
+/** A paired terminal: what it is, how long it lives, and the connection that alone may follow, answer or revoke it. */
 interface Terminal {
   readonly id: string
   readonly participant: string
@@ -62,8 +56,8 @@ interface Terminal {
   readonly expiresAt: number
   readonly session: CallerSessionShape | undefined
   readonly authority: Checked
-  signal: Deferred.Deferred<void>
-  pending: Pending | undefined
+  /** The one request in flight, pushed to the terminal's `tui.offers` follow. */
+  readonly relay: Relay<TuiDispatch, TuiAnswer, TuiUnavailable>
 }
 
 /**
@@ -151,26 +145,12 @@ export const makeTuiChannel = () => {
 
   /** Hands one request to the paired terminal and waits for its answer. */
   const send = (options: { readonly terminal: Terminal; readonly dispatch: TuiDispatch }) =>
-    Effect.gen(function* () {
-      const terminal = options.terminal
-      if (terminal.pending !== undefined) return yield* unavailable('The paired terminal already has a call in flight. Retry when it finishes.')
-      const pending: Pending = {
-        ticket: WallClock.randomId(),
-        dispatch: options.dispatch,
-        gate: yield* Deferred.make<TuiAnswer, TuiUnavailable>(),
-        claimed: false,
-      }
-      terminal.pending = pending
-      yield* Deferred.succeed(terminal.signal, undefined)
-      return yield* Deferred.await(pending.gate).pipe(
-        Effect.timeout('10 seconds'),
-        Effect.catchTag('TimeoutError', () => unavailable('The paired terminal did not answer in time. Check that it is still running.')),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (terminal.pending === pending) terminal.pending = undefined
-          }),
-        ),
-      )
+    options.terminal.relay.send({
+      ticket: WallClock.randomId(),
+      request: options.dispatch,
+      within: '10 seconds',
+      busy: unavailable('The paired terminal already has a call in flight. Retry when it finishes.'),
+      late: unavailable('The paired terminal did not answer in time. Check that it is still running.'),
     })
 
   const pair = (input: TuiPairOp['input']['Type']): Effect.Effect<TuiPairOp['output']['Type'], TuiUnavailable, Kernel> =>
@@ -193,8 +173,7 @@ export const makeTuiChannel = () => {
           expiresAt: now + ttlMillis,
           session: who.session,
           authority: who.authority,
-          signal: yield* Deferred.make<void>(),
-          pending: undefined,
+          relay: makeRelay(),
         })
         return { _tag: 'Opened', pairing: id, expiresAt: now + ttlMillis, participant: who.authority.participant.id }
       }
@@ -202,37 +181,38 @@ export const makeTuiChannel = () => {
       if (!sameConnection(terminal, who)) return yield* unavailable('That pairing belongs to a different terminal connection.')
       if (input._tag === 'Close') {
         terminals.delete(terminal.id)
-        yield* Deferred.succeed(terminal.signal, undefined)
-        if (terminal.pending !== undefined) yield* Deferred.fail(terminal.pending.gate, unavailable('The person revoked the terminal pairing.'))
+        yield* terminal.relay.end(unavailable('The person revoked the terminal pairing.'))
         return { _tag: 'Done' }
       }
-      if (input._tag === 'Poll') {
-        if (terminal.pending === undefined) {
-          const signal = yield* Deferred.make<void>()
-          if (terminal.pending === undefined) {
-            terminal.signal = signal
-            // Nothing asked within the window is the idle path, not an error to report.
-            yield* Deferred.await(signal).pipe(Effect.timeoutOption('12 seconds'))
-          }
-        }
-        yield* lookup(terminal.id)
-        return terminal.pending === undefined || terminal.pending.claimed ? { _tag: 'Idle' } : { _tag: 'Offered', ticket: terminal.pending.ticket }
-      }
-      const pending = terminal.pending
-      if (pending === undefined || pending.ticket !== input.ticket)
-        return yield* unavailable('The request ticket is missing, expired or belongs to another terminal.')
+      const parked = terminal.relay.request(input.ticket)
+      if (parked === undefined) return yield* unavailable('The request ticket is missing, expired or belongs to another terminal.')
       yield* lookup(terminal.id)
-      if (terminal.pending !== pending) return yield* unavailable('The caller cancelled this request.')
+      if (terminal.relay.request(input.ticket) !== parked) return yield* unavailable('The caller cancelled this request.')
       if (input._tag === 'Claim') {
-        if (pending.claimed) return yield* unavailable('This request ticket was already claimed.')
-        pending.claimed = true
-        return { _tag: 'Claimed', dispatch: pending.dispatch }
+        if (!terminal.relay.claim(parked)) return yield* unavailable('This request ticket was already claimed.')
+        return { _tag: 'Claimed', dispatch: parked.request }
       }
-      if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.answer)))
+      if (!(yield* terminal.relay.finish({ request: parked, answer: input.answer })))
         return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
 
       return { _tag: 'Done' }
     })
+
+  /** `tui.offers`: each request ticket once, as `send` parks it; it ends with the lease's revocation or expiry. */
+  const offers = (input: TuiOffersOp['input']['Type']): Stream.Stream<TuiOffersOp['output']['Type'], TuiUnavailable, Kernel> =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const who = yield* caller(tuiOffersOp.id)
+        const terminal = yield* lookup(input.pairing)
+        if (!sameConnection(terminal, who)) return yield* unavailable('That pairing belongs to a different terminal connection.')
+        const left = terminal.expiresAt - (yield* Clock.currentTimeMillis)
+
+        return terminal.relay.offers(Effect.asVoid(lookup(terminal.id))).pipe(
+          Stream.map(ticket => ({ ticket })),
+          Stream.interruptWhen(Effect.sleep(left)),
+        )
+      }),
+    )
 
   const tools = (input: TuiToolsOp['input']['Type']): Effect.Effect<TuiToolsOp['output']['Type'], TuiUnavailable, Kernel> =>
     Effect.gen(function* () {
@@ -274,5 +254,5 @@ export const makeTuiChannel = () => {
       return offered.structuredContent === undefined ? answered : { ...answered, structuredContent: offered.structuredContent }
     })
 
-  return { pair, tools, call }
+  return { pair, offers, tools, call }
 }

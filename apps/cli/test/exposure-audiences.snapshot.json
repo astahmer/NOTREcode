@@ -671,6 +671,7 @@
     "triggers.update",
     "trust.grant",
     "tui.call",
+    "tui.offers",
     "tui.pair",
     "tui.tools",
     "tunnel.start",

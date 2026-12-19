@@ -4,7 +4,7 @@
     {
       "id": "pairing",
       "title": "A running terminal pairs itself, and every call re-checks who it is",
-      "summary": "`notre tui` opens a lease on its own authenticated connection (`tui.pair`) and shows its id in the status line; a press revokes it. Only the connection that opened it can poll or revoke it, only a person's own terminal may open one, and the lease ends with the connection, a revocation, an expiry of five minutes and a new plugin generation. Exposure keeps all three operations on @admin, so a default, @ui or guest credential never reaches a terminal.",
+      "summary": "`notre tui` opens a lease on its own authenticated connection (`tui.pair`) and shows its id in the status line; a press revokes it. Only the connection that opened it can follow or revoke it, only a person's own terminal may open one, and the lease ends with the connection, a revocation, an expiry of five minutes and a new plugin generation. Exposure keeps all four operations on @admin, so a default, @ui or guest credential never reaches a terminal.",
       "surfaces": ["cli", "agent"],
       "operations": ["tui.pair"],
       "proof": [

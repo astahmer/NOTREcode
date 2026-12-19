@@ -309,7 +309,7 @@ export const webmcpTab = defineOperation({
 /**
  * The requests waiting for one paired tab, pushed as they arrive: the tab claims each ticket with `webmcp.tab`. The
  * follow is the pairing's heartbeat: the pairing lasts while it is open, and one nobody followed for five minutes was
- * abandoned. It ends when the pairing is revoked, and fails once it expired or the kernel generation changed.
+ * abandoned. It ends when the pairing is revoked, and fails once it expired.
  */
 export const webmcpOffers = defineOperation({
   id: 'webmcp.offers',

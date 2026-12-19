@@ -1,7 +1,8 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
-import { Clock, Deferred, type Duration, Effect, Schema, Stream } from 'effect'
+import { makeRelay, type Relay } from '@notrecode/ui-control/relay'
+import { Clock, type Duration, Effect, Schema, Stream } from 'effect'
 import {
   type PagePairing,
   PageUnavailable,
@@ -88,13 +89,11 @@ const currentSession = Effect.fn('current session')(function* (operation: string
   return { session, authority }
 })
 
-interface Pending {
-  readonly ticket: string
+/** What a caller asked the tab, and the session and operation its authority is checked against again at each step. */
+interface TabRequest {
   readonly dispatch: TabDispatch
   readonly operation: string
   readonly caller: CallerSessionShape
-  readonly gate: Deferred.Deferred<TabResult, PageUnavailable>
-  claimed: boolean
 }
 
 interface Tab {
@@ -109,8 +108,8 @@ interface Tab {
   followers: number
   readonly session: CallerSessionShape
   readonly authority: Authority
-  signal: Deferred.Deferred<void>
-  pending: Pending | undefined
+  /** The one request in flight, pushed to the tab's `webmcp.offers` follow. */
+  readonly relay: Relay<TabRequest, TabResult, PageUnavailable>
 }
 
 const lapsed = (tab: Tab, now: number) => tab.followers === 0 && tab.expiresAt <= now
@@ -167,29 +166,12 @@ export const makePageChannel = () => {
     readonly dispatch: TabDispatch
     readonly within?: Duration.Input
   }) =>
-    Effect.gen(function* () {
-      const tab = options.tab
-      const gate = yield* Deferred.make<TabResult, PageUnavailable>()
-      const pending: Pending = {
-        ticket: WallClock.randomId(),
-        dispatch: options.dispatch,
-        operation: options.operation,
-        caller: options.caller,
-        gate,
-        claimed: false,
-      }
-      if (tab.pending !== undefined) return yield* unavailable('The paired tab already has a call in flight. Retry when it finishes.')
-      tab.pending = pending
-      yield* Deferred.succeed(tab.signal, undefined)
-      return yield* Deferred.await(gate).pipe(
-        Effect.timeout(options.within ?? '10 seconds'),
-        Effect.catchTag('TimeoutError', () => unavailable('The paired tab did not answer in time. Check that it is open and not suspended.')),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (tab.pending === pending) tab.pending = undefined
-          }),
-        ),
-      )
+    options.tab.relay.send({
+      ticket: WallClock.randomId(),
+      request: { dispatch: options.dispatch, operation: options.operation, caller: options.caller },
+      within: options.within ?? '10 seconds',
+      busy: unavailable('The paired tab already has a call in flight. Retry when it finishes.'),
+      late: unavailable('The paired tab did not answer in time. Check that it is open and not suspended.'),
     })
 
   const browserSession = (operation: string) =>
@@ -229,7 +211,6 @@ export const makePageChannel = () => {
           if (tab.generation !== generation.id || lapsed(tab, now) || tab.session.connection === caller.session.connection) tabs.delete(id)
         }
         if (tabs.size >= maxTabs) return yield* unavailable('Too many paired tabs. Revoke one of the existing tab pairings or wait for it to expire.')
-        const signal = yield* Deferred.make<void>()
         const id = WallClock.randomId()
         tabs.set(id, {
           id,
@@ -241,30 +222,26 @@ export const makePageChannel = () => {
           generation: generation.id,
           session: caller.session,
           authority: caller.authority,
-          signal,
-          pending: undefined,
+          relay: makeRelay(),
         })
         return { _tag: 'Opened', pairing: id, participant: caller.authority.participant.id }
       }
       const tab = yield* ownTab({ pairing: input.pairing, caller })
       if (input._tag === 'Close') {
         tabs.delete(tab.id)
-        yield* Deferred.succeed(tab.signal, undefined)
-        if (tab.pending !== undefined) yield* Deferred.fail(tab.pending.gate, unavailable('The user revoked the tab pairing.'))
+        yield* tab.relay.end(unavailable('The user revoked the tab pairing.'))
         return { _tag: 'Done' }
       }
       yield* configOf(tab)
-      const pending = tab.pending
-      if (pending === undefined || pending.ticket !== input.ticket)
-        return yield* unavailable('The request ticket is missing, expired or belongs to another tab.')
-      yield* checked({ tab, caller: pending.caller, channel: pending.operation })
-      if (tab.pending !== pending) return yield* unavailable('The caller cancelled this request.')
+      const parked = tab.relay.request(input.ticket)
+      if (parked === undefined) return yield* unavailable('The request ticket is missing, expired or belongs to another tab.')
+      yield* checked({ tab, caller: parked.request.caller, channel: parked.request.operation })
+      if (tab.relay.request(input.ticket) !== parked) return yield* unavailable('The caller cancelled this request.')
       if (input._tag === 'Claim') {
-        if (pending.claimed) return yield* unavailable('This request ticket was already claimed.')
-        pending.claimed = true
-        return { _tag: 'Claimed', dispatch: pending.dispatch }
+        if (!tab.relay.claim(parked)) return yield* unavailable('This request ticket was already claimed.')
+        return { _tag: 'Claimed', dispatch: parked.request.dispatch }
       }
-      if (!pending.claimed || !(yield* Deferred.succeed(pending.gate, input.result)))
+      if (!(yield* tab.relay.finish({ request: parked, answer: input.result })))
         return yield* unavailable('This request ticket cannot be completed twice or without claiming it.')
 
       return { _tag: 'Done' }
@@ -288,22 +265,8 @@ export const makePageChannel = () => {
             tab.expiresAt = (yield* Clock.currentTimeMillis) + abandonedMillis
           }),
         )
-        const next = (offered: string | undefined): Effect.Effect<readonly [{ readonly ticket: string }, string] | undefined, PageUnavailable, Kernel> =>
-          Effect.gen(function* () {
-            while (tabs.get(tab.id) === tab) {
-              yield* lookup(tab.id)
-              // Armed before the check: a request that lands between the two has already signalled it.
-              const signal = yield* Deferred.make<void>()
-              tab.signal = signal
-              const pending = tab.pending
-              if (pending !== undefined && !pending.claimed && pending.ticket !== offered) return [{ ticket: pending.ticket }, pending.ticket] as const
-              yield* Deferred.await(signal)
-            }
 
-            return undefined
-          })
-
-        return Stream.unfold<string | undefined, { readonly ticket: string }, PageUnavailable, Kernel>(undefined, next)
+        return tab.relay.offers(Effect.asVoid(lookup(tab.id))).pipe(Stream.map(ticket => ({ ticket })))
       }),
     )
 

@@ -7,7 +7,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./dialog": "./src/dialog.ts"
+    "./dialog": "./src/dialog.ts",
+    "./relay": "./src/relay.ts"
   },
   "dependencies": {
     "effect": "catalog:"

@@ -9784,6 +9784,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/ui-control':
+        specifier: workspace:*
+        version: link:../../packages/ui-control
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin

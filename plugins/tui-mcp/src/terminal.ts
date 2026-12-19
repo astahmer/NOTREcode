@@ -1,10 +1,10 @@
-import { type TuiActionTool, type TuiAnswer, type TuiDispatch, tuiPairOp } from './contracts.ts'
-import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
+import { type TuiActionTool, type TuiAnswer, type TuiDispatch, tuiOffersOp, tuiPairOp } from './contracts.ts'
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
 import type { UiCaller, UiController } from '@notrecode/ui-control'
-import { Effect, type Schema } from 'effect'
+import { Effect, type Schema, Stream } from 'effect'
 
 /**
- * The terminal's half of the channel: while a lease is live, one fiber polls it for what an agent asked, claims one
+ * The terminal's half of the channel: while a lease is live, one fiber follows it for what an agent asked, claims one
  * request at a time and answers it through the terminal's `UiController`, the same one the palette, the keys and the chip
  * run through. A command therefore decodes its input, passes the authority check and the frame's `when`, and lands in the
  * log a replay reads -- and the refusal an agent gets is the controller's own code, not a policy string guessed from the
@@ -16,11 +16,12 @@ import { Effect, type Schema } from 'effect'
  */
 
 /**
- * What the terminal's half needs of its connection: one typed unary call. The TUI's SDK `Connection` is one; naming the
- * method here keeps this plugin off the SDK, which boots the runtime that loads this plugin.
+ * What the terminal's half needs of its connection: one typed unary call and one typed follow. The TUI's SDK `Connection`
+ * is one; naming the methods here keeps this plugin off the SDK, which boots the runtime that loads this plugin.
  */
 interface PairingConnection {
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, unknown>
 }
 
 /** Who a paired call travels as: one name in the controller's log for the channel that answers it. */
@@ -105,7 +106,7 @@ const answerFor = Effect.fn('answer for')(function* (dispatch: TuiDispatch, opti
 })
 
 /**
- * Polls one lease until it ends. Every answer is claimed first and finished once, the way the channel insists: a ticket
+ * Follows one lease's `tui.offers` until it ends: an idle terminal sends nothing. Every answer is claimed first and finished once, the way the channel insists: a ticket
  * is not reusable, and a terminal that answered without claiming is refused.
  *
  * A revoked, expired or replaced lease is the ordinary end of this fiber, and each call answers it in its `Effect.result`
@@ -113,19 +114,18 @@ const answerFor = Effect.fn('answer for')(function* (dispatch: TuiDispatch, opti
  * and is left to surface: the fiber above decides what to do with it.
  */
 const pairingLoop = Effect.fn('pairing loop')(function* (options: PairingLoopOptions): Effect.fn.Return<void> {
-  while (true) {
-    const polled = yield* options.connection.invoke(tuiPairOp, { _tag: 'Poll', pairing: options.pairing }).pipe(Effect.result)
-    // A revoked, expired or replaced lease is the normal end of this fiber: the status line already says so.
-    if (polled._tag === 'Failure') return
-    if (polled.success._tag !== 'Offered') continue
-    const ticket = polled.success.ticket
-    const claimed = yield* options.connection.invoke(tuiPairOp, { _tag: 'Claim', pairing: options.pairing, ticket }).pipe(Effect.result)
-    if (claimed._tag === 'Failure') return
-    if (claimed.success._tag !== 'Claimed') continue
-    const dispatch = claimed.success.dispatch
-    const answer: TuiAnswer = yield* answerFor(dispatch, options)
-    yield* options.connection.invoke(tuiPairOp, { _tag: 'Finish', pairing: options.pairing, ticket, answer }).pipe(Effect.ignore)
-  }
+  const answered = (ticket: string) =>
+    Effect.gen(function* () {
+      const claimed = yield* options.connection.invoke(tuiPairOp, { _tag: 'Claim', pairing: options.pairing, ticket })
+      if (claimed._tag !== 'Claimed') return
+      const answer: TuiAnswer = yield* answerFor(claimed.dispatch, options)
+      yield* options.connection.invoke(tuiPairOp, { _tag: 'Finish', pairing: options.pairing, ticket, answer }).pipe(Effect.ignore)
+    })
+  // A revoked, expired or replaced lease is the normal end of this fiber: the status line already says so.
+  yield* options.connection.stream(tuiOffersOp, { pairing: options.pairing }).pipe(
+    Stream.runForEach(offer => answered(offer.ticket)),
+    Effect.ignore,
+  )
 })
 
 /** A lease the terminal now holds, or the channel's answer that it gave none. */

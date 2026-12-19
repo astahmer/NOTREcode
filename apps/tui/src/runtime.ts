@@ -418,7 +418,7 @@ export const runTui = (options: TuiOptions): Effect.Effect<void, never, Terminal
       const control = yield* TuiControl.make({ model: () => model, commands: TuiControl.commands, dispatch })
       if (options.onControl !== undefined) yield* options.onControl(control)
 
-      /** One poll fiber per live lease: a new lease (a generation, a re-pair) replaces the one before it. */
+      /** One `tui.offers` follow per live lease: a new lease (a generation, a re-pair) replaces the one before it. */
       let paired: { readonly pairing: string; readonly fiber: Fiber.Fiber<void> } | undefined
       const reconcilePairing = () =>
         Effect.gen(function* () {
