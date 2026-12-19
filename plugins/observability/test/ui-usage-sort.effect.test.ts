@@ -239,6 +239,11 @@ describe('Usage tables sort by their headers', () => {
       // Accounts read A to Z until someone asks otherwise.
       assert.include(shown(s, 'usage-account')[0] ?? '', 'Alpha')
       s.expect(Locator.attr('data-usage-sort', 'name')).toHaveText('Account ↑')
+      // A window warns from 80 % used, so Zed's 95 % reads warning while Alpha's 10 % stays accent.
+      s.expect(Locator.inside(HtmlLocator.role('meter', { name: 'Session: 95% used' }), Locator.attr('data-tone', 'warning')))
+        .toExist()
+        .expect(Locator.inside(HtmlLocator.role('meter', { name: 'Session: 10% used' }), Locator.attr('data-tone', 'accent')))
+        .toExist()
       s.click(Locator.attr('data-usage-sort', 'used')).expect(Locator.attr('data-usage-sort', 'used')).toHaveText('Used ↓')
       assert.include(shown(s, 'usage-account')[0] ?? '', 'Zed')
       writeBack(s, view, { ...opening, quota: { column: 'used', direction: 'desc' } })

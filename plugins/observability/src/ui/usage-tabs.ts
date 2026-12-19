@@ -3,6 +3,7 @@ import { css } from '@notrecode/design/css'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Link } from '@notrecode/web-plugin/link'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import type { UsageDashboard } from '../usage-contracts.ts'
@@ -111,8 +112,6 @@ const styles = {
   }),
   meterTrack: css.class({ display: 'block', height: '6px', minWidth: '48px', borderRadius: 'sm', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   meterFill: css.class({ display: 'block', height: '100%', borderRadius: 'sm', backgroundColor: 'accent' }),
-  meterHot: css.class({ backgroundColor: 'warning' }),
-  meterFull: css.class({ backgroundColor: 'danger' }),
   accounts: css.class({ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 2 }),
   /** The Quota tab: its order control above the cards, which are what the list draws instead of rows. */
   quota: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
@@ -503,18 +502,15 @@ const accountCard = (
                   h.span
                     .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
                     .children(`${Math.round(window.usedPercent)}% · ${resetIn(window.resetsAt, model.now)}`),
-                  h.span
-                    .class(styles.meterTrack, styles.windowMeter)
-                    .attr('role', 'meter')
-                    .attr('aria-label', `${window.label}: ${Math.round(window.usedPercent)}% used`)
-                    .attr('aria-valuenow', String(Math.round(window.usedPercent)))
-                    .attr('aria-valuemin', '0')
-                    .attr('aria-valuemax', '100')
-                    .children(
-                      h.span
-                        .class(styles.meterFill, window.usedPercent >= 100 ? styles.meterFull : window.usedPercent >= 80 ? styles.meterHot : '')
-                        .style({ width: `${Math.min(100, window.usedPercent)}%` }),
-                    ),
+                  h.span.class(styles.windowMeter).children(
+                    meterBar(h, {
+                      key: `meter-${window.id}`,
+                      value: window.usedPercent,
+                      label: `${window.label}: ${Math.round(window.usedPercent)}% used`,
+                      tone: 'auto',
+                      size: 'md',
+                    }),
+                  ),
                 ),
             ),
           )
