@@ -657,6 +657,25 @@ describe.concurrent('jj thread workspaces', () => {
   )
 
   it.live(
+    "a copy made from another thread's copy is still removable once that copy is gone",
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const fs = yield* FileSystem.FileSystem
+        const parent = yield* kernel.invoke(workspacesCreate, { thread: 'parent', project: root })
+        const child = yield* kernel.invoke(workspacesCreate, { thread: 'child', project: parent.path })
+        yield* kernel.invoke(workspacesRemove, { thread: 'parent', confirm: true })
+        assert.isFalse(yield* fs.exists(parent.path))
+
+        const removed = yield* kernel.invoke(workspacesRemove, { thread: 'child', confirm: true })
+        assert.strictEqual(removed.path, child.path)
+        assert.isFalse(yield* fs.exists(child.path))
+      }).pipe(Effect.provide(services)),
+    45_000,
+  )
+
+  it.live(
     "integrate reports only the conflicts the thread's own revisions left, not another thread's",
     () =>
       Effect.gen(function* () {
