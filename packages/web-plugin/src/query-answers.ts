@@ -22,7 +22,6 @@ export const queryAnswers = (query: {
   readonly operation: string
   readonly input?: Readonly<Record<string, Schema.Json>> | undefined
   readonly watch?: string | undefined
-  readonly watchInput?: Readonly<Record<string, Schema.Json>> | undefined
 }): Stream.Stream<Schema.Json | null, never, KernelClient> =>
   Stream.unwrap(
     KernelClient.use(client => {
@@ -35,7 +34,7 @@ export const queryAnswers = (query: {
           ? poll
           : Stream.concat(
               Stream.make(undefined),
-              client.stream(encodedOperation(query.watch, 'subscription'), query.watchInput ?? {}).pipe(
+              client.stream(encodedOperation(query.watch, 'subscription'), {}).pipe(
                 Stream.debounce(settle),
                 Stream.catch(() => poll),
               ),

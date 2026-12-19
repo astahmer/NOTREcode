@@ -213,6 +213,7 @@
     "runs.storage",
     "runs.timeline",
     "runs.watch",
+    "runs.watchLifecycle",
     "runtime.info",
     "sessions.sources",
     "skills.get",

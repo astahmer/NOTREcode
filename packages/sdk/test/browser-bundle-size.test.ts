@@ -74,11 +74,9 @@ import { rolldown } from 'rolldown'
 // 82 100 → 82 200 (2026-12-19): main 82 089 B gz on this Mac; a thread's message pages read once and kept until that
 // thread's events drop them (`keep` + `invalidate`) 82 138 (+49, trimmed from +193 by dropping the unused peek/keep
 // methods). It ends the 1 513 `messages.list` calls / 693 MB in 5 min the live server measured; every view's read runs it.
-// 82 200 → 82 400 (2026-12-19): main@origin 1ac73ce9 measures 82 176 B gz on this Mac; the status-sync line 82 220 (+44,
-// trimming a description saves 5 B at the cost of its meaning). No module entered the chunk: the growth is contract fields the
-// client decodes — a declared query's `watchInput` and runs.watch's `kinds` — which let the status bar follow events instead
-// of reading every 30 s. The lander reads ~130 B more than this Mac.
-const budgetGzipBytes = 82_400
+// 82 400 → 82 200 (2026-12-19): the status-sync line's runs.watch `kinds` filter cost 44 B (82 220); it moved to
+// `runs.watchLifecycle`, a server-side operation the client never bundles, and the client measures 82 176 B gz on this Mac.
+const budgetGzipBytes = 82_200
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

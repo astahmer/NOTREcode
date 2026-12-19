@@ -501,7 +501,7 @@ export const runsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Lifecycle and activity events of one run, of one thread’s runs and the runs they started, or of all runs, oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
+    'The events of one run, of one thread’s runs and the runs they started, or of all runs, oldest first, then live. Pass the last `cursor` you saw as `after` to resume without gaps or repeats.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String).annotate({
@@ -510,9 +510,6 @@ export const runsWatch = defineOperation({
     after: Schema.optionalKey(Schema.Number),
     /** Without `after`: skip the journal's past and start with the next event. */
     fromNow: Schema.optionalKey(Schema.Boolean),
-    kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['Lifecycle', 'Activity', 'Progress', 'Compensation']))).annotate({
-      description: 'Only these events (`Lifecycle`: a run started, parked or settled); default every kind.',
-    }),
   }),
   output: RunEvent,
   error: RunError,
@@ -1262,6 +1259,20 @@ export const runsStatusLines = defineOperation({
     'What runs on this machine, one row per thread (or per run that names no thread): the run that needs a person first, its state in words, its age and the command that attaches to it. The Activity rows of `notre status`. Read-only.',
   input: Schema.Struct({}),
   output: StatusLines,
+})
+
+/**
+ * Defined apart from `runs.watch` so the SDK client, which bundles `runs.watch`'s contract, carries no filter field: what
+ * `runs.watch` sends from now on, its `Lifecycle` events only.
+ */
+export const runsWatchLifecycle = defineOperation({
+  id: 'runs.watchLifecycle',
+  kind: 'subscription',
+  exposure: ['default'],
+  description: 'Each run that starts, parks or settles from now on: the `Lifecycle` events of runs.watch, for a view that re-reads runs on them.',
+  input: Schema.Struct({}),
+  output: RunEvent,
+  error: RunError,
 })
 
 export const runsElsewhereLines = defineOperation({

@@ -59,6 +59,7 @@ import {
   runsElsewhere,
   runsElsewhereLines,
   runsStatusLines,
+  runsWatchLifecycle,
   type ElsewhereProbes,
   type RunForked,
   type RunTreeEntry,
@@ -1521,10 +1522,8 @@ const makeEngine = (options: {
             return [[], Option.some(next)] as const
           })
         const start = input.after ?? (input.fromNow === true ? yield* journal.latestSeq : 0)
-        const kinds = input.kinds
 
-        const events = Stream.paginate(start, page)
-        return kinds === undefined ? events : events.pipe(Stream.filter(watched => kinds.includes(watched.event._tag)))
+        return Stream.paginate(start, page)
       }),
     )
 
@@ -2383,6 +2382,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsSimulate,
       runsElsewhere,
       runsStatusLines,
+      runsWatchLifecycle,
       runsElsewhereLines,
       runsDrive,
       runsBody,

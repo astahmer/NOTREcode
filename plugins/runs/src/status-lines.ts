@@ -1,8 +1,18 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Array, Clock, Effect } from 'effect'
-import { type ElsewhereProbe, type ElsewhereReport, runsElsewhere, runsElsewhereLines, runsList, runsStatusLines, type RunSummary } from './contracts.ts'
+import { Array, Clock, Effect, Stream } from 'effect'
+import {
+  type ElsewhereProbe,
+  type ElsewhereReport,
+  runsElsewhere,
+  runsElsewhereLines,
+  runsList,
+  runsStatusLines,
+  type RunSummary,
+  runsWatch,
+  runsWatchLifecycle,
+} from './contracts.ts'
 
 /**
  * The states where a run still occupies this machine: working, queued, or waiting on a person (`waitingApproval`,
@@ -176,6 +186,19 @@ const elsewhereLinesImpl = contribute(runsElsewhereLines).impl({
     }),
 })
 
-export const statusLines = [statusLinesImpl, elsewhereLinesImpl] as const
+/** `runs.watchLifecycle`: `runs.watch` through the kernel from now on, its `Lifecycle` events only. */
+const watchLifecycleImpl = contribute(runsWatchLifecycle).impl({
+  name: 'status-lines',
+  run: () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+
+        return kernel.stream(runsWatch, { fromNow: true }).pipe(Stream.filter(watched => watched.event._tag === 'Lifecycle'))
+      }),
+    ),
+})
+
+export const statusLines = [statusLinesImpl, watchLifecycleImpl, elsewhereLinesImpl] as const
 
 export const StatusLineText = { runLines, elsewhereLines } as const

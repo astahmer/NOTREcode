@@ -96,7 +96,7 @@ export const runsStatusItem = {
   id: 'here',
   title: 'Running here',
   // Re-read when a run starts, parks or settles, never on a timer: the rows are runs' states.
-  query: { operation: 'runs.statusLines', field: 'lines', watch: 'runs.watch', watchInput: { fromNow: true, kinds: ['Lifecycle'] } },
+  query: { operation: 'runs.statusLines', field: 'lines', watch: 'runs.watchLifecycle' },
   label: ['{count} at work'],
   lines: 'lines',
   hiddenByDefault: true,
