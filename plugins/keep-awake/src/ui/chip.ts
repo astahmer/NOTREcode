@@ -9,7 +9,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, idText, truncate } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Array, Clock, Effect, Schema, Stream } from 'effect'
 import { type KeepAwakeHolder, KeepAwakeStatus, keepAwakeRelease, keepAwakeStatus } from '../contracts.ts'
 
 /**
@@ -31,7 +31,8 @@ type HeldRun = typeof HeldRun.Type
 
 const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
 type ThreadTitle = typeof ThreadTitle.Type
-const ThreadTitles = Schema.Struct({ threads: Schema.Array(ThreadTitle) })
+/** How long the panels of one page share a thread title they read: a rename shows after this at worst. */
+const titleAge = 30_000
 
 export const KeepAwakeChipMessage = UiSchema.TaggedEnum({
   Loaded: { status: KeepAwakeStatus, runs: Schema.Array(HeldRun), titles: Schema.Array(ThreadTitle), now: Schema.Int },
@@ -69,16 +70,20 @@ export class LoadStatus extends Command.Service<LoadStatus>()('keep-awake-chip/L
         Effect.map(rows => rows.map(row => ({ runId: row.runId, kind: row.kind, threadId: row.threadId, state: row.state }))),
         Effect.orElseSucceed(() => noRuns),
       )
-      const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
-        Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
-        Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
-        Effect.orElseSucceed(() => noTitles),
-      )
+      // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
+      // plugin stays an optional peer, so a title it cannot give leaves that row named by its run or process.
+      const titleOf = (thread: string) =>
+        client.invokeById('threads.get', { thread }, { readOnly: true, maxAge: titleAge }).pipe(
+          Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitle)(value)),
+          Effect.option,
+        )
+      const titlesOf = (threads: ReadonlyArray<string | null>) =>
+        Effect.forEach(new Set(threads.filter(thread => thread !== null)), titleOf, { concurrency: 8 }).pipe(Effect.map(Array.getSomes))
       return ({ withTitles }: { readonly withTitles: boolean }) =>
         Effect.gen(function* () {
           const status = yield* client.invoke(keepAwakeStatus, {})
           const held = status.holders.some(holder => runOf(holder) !== null) ? yield* runs : noRuns
-          const named = withTitles && held.some(run => run.threadId !== null) ? yield* titles : noTitles
+          const named = withTitles ? yield* titlesOf(held.map(run => run.threadId)) : noTitles
           const now = yield* Clock.currentTimeMillis
 
           return KeepAwakeChipMessage.Loaded({ status, runs: [...held], titles: [...named], now })

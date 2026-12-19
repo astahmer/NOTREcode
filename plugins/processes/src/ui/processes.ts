@@ -10,7 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { Effect, Schema, Stream } from 'effect'
+import { Array, Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
 import { ProcessNames } from '../names.ts'
 
@@ -37,9 +37,10 @@ import { ProcessNames } from '../names.ts'
 /** Lines one poll reads from the end: what a terminal shows of a long-running dev server. */
 const logTail = 200
 
-/** The titles the rows name their owner threads by, read once with the list through `threads.list`, an optional peer. */
+/** The titles the rows name their owner threads by, read with the list through `threads.get`, an optional peer. */
 const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
-const ThreadTitles = Schema.Struct({ threads: Schema.Array(ThreadTitle) })
+/** How long the panels of one page share a thread title they read: a rename shows after this at worst. */
+const titleAge = 30_000
 
 /** The states nothing runs in any more: they fold into the Finished group. */
 const finishedStatuses: ReadonlyArray<ProcessRow['status']> = ['exited', 'failed', 'stopped', 'lost']
@@ -74,18 +75,18 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
       const client = yield* KernelClient
       const focus = (yield* IslandParams).process ?? ''
 
-      const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
-        Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
-        Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
-        Effect.orElseSucceed(() => []),
-      )
+      // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
+      // plugin stays an optional peer, so a title it cannot give leaves that row named by its run or process.
+      const titleOf = (thread: string) =>
+        client.invokeById('threads.get', { thread }, { readOnly: true, maxAge: titleAge }).pipe(
+          Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitle)(value)),
+          Effect.option,
+        )
+      const titlesOf = (threads: ReadonlyArray<string | null>) =>
+        Effect.forEach(new Set(threads.filter(thread => thread !== null)), titleOf, { concurrency: 8 }).pipe(Effect.map(Array.getSomes))
       return () =>
         client.invoke(processesList, {}).pipe(
-          Effect.flatMap(rows =>
-            rows.some(row => ProcessNames.threadOf(row) !== null)
-              ? Effect.map(titles, found => ProcessesMessage.Loaded({ rows, focus, titles: found }))
-              : Effect.succeed(ProcessesMessage.Loaded({ rows, focus, titles: [] })),
-          ),
+          Effect.flatMap(rows => Effect.map(titlesOf(rows.map(ProcessNames.threadOf)), titles => ProcessesMessage.Loaded({ rows, focus, titles }))),
           Effect.catch(error => Effect.succeed(ProcessesMessage.Failed({ message: describeError(error) }))),
         )
     }),
