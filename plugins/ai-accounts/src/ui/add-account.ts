@@ -27,11 +27,11 @@ import { AccountParts } from './parts.ts'
  * status bar's + all open this one dialog.
  */
 
-const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'])
 type CliKind = typeof CliKind.Type
 
 /** DSH's order: the subscriptions first, then the providers only an API key reaches. */
-const cliKinds: ReadonlyArray<CliKind> = ['codex', 'claude', 'copilot', 'vibe', 'opencode']
+const cliKinds: ReadonlyArray<CliKind> = ['codex', 'claude', 'copilot', 'vibe', 'antigravity', 'opencode']
 
 /** The API-key provider each subscription also offers in its second mode; Copilot has none. */
 const keyProviders = new Map<CliKind, string>([
@@ -50,6 +50,7 @@ const cliNames = {
   opencode: 'OpenCode CLI',
   copilot: 'Copilot CLI',
   vibe: 'Vibe CLI',
+  antigravity: 'Antigravity CLI',
 } satisfies Record<CliKind, string>
 
 const subscriptionHints = {
@@ -58,6 +59,7 @@ const subscriptionHints = {
   opencode: 'Use your OpenCode Go plan through the OpenCode CLI. No API key needed.',
   copilot: 'Use your GitHub Copilot plan through the Copilot CLI.',
   vibe: 'Use your Le Chat or Vibe plan through the Vibe CLI. No API key needed.',
+  antigravity: 'Use your Google Antigravity plan through the agy CLI. No API key needed.',
 } satisfies Record<CliKind, string>
 
 /** The card picked: a subscription CLI (with its API-key twin, if any) or a provider only a key reaches. */

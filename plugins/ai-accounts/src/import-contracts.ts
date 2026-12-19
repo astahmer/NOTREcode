@@ -32,7 +32,7 @@ export const ImportRow = Schema.Struct({
   /** `home`: attach an official CLI home; `secret`: bind a notrecode secret alias; `skipped`: not importable as it stands; `conflict`: an id or home another account holds. */
   action: Schema.Literals(['home', 'secret', 'skipped', 'conflict']),
   /** The account kind it becomes, or null when it stays behind. */
-  kind: Schema.NullOr(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api'])),
+  kind: Schema.NullOr(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity', 'api'])),
   /** The account id (`notre accounts list` shows it): the source id itself, so a route naming it names the same account. */
   account: Schema.NullOr(Schema.String),
   /** The absolute official CLI home it attaches, or the `secret:ALIAS` it binds. */

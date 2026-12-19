@@ -30,6 +30,7 @@ const effortsByKind = {
   opencode: [],
   copilot: [],
   vibe: [],
+  antigravity: [],
 } satisfies Record.ReadonlyRecord<AccountKind, ReadonlyArray<string>>
 
 const effortsOf = (kind: AccountKind): ReadonlyArray<string> => effortsByKind[kind]

@@ -312,6 +312,8 @@ const catalogUnknown = {
   opencode: 'OpenCode lists its models with `opencode models`; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   copilot: 'The Copilot CLI lists its models when an ACP session opens; a profile that did not answer falls back to the ids AI accounts keeps for it.',
   vibe: 'Vibe lists its models once the account ran a turn (its own model cache); until then its catalog is the ids AI accounts keeps for it (cli.vibe.models replaces them, cli.vibe.extraModels adds to them).',
+  antigravity:
+    'agy lists its models with `agy models` only after a network fetch; its catalog is the ids AI accounts keeps for it (cli.antigravity.models replaces them, cli.antigravity.extraModels adds to them).',
 } satisfies Record<CliKind, string>
 
 /** The machine read of one kind, when that CLI documents one; the other kinds only ever answer from `configured`. */

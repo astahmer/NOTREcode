@@ -1084,7 +1084,7 @@ describe('the accounts an active profile declares', () => {
       )
       assert.match(declared.manual[0]?.command ?? '', /notre accounts add --id opencode-go-mine --kind api --provider <models provider>/)
       assert.match(declared.manual[0]?.reason ?? '', /models provider/)
-      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, api/)
+      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, antigravity, api/)
       // A second call creates nothing: every declaration is already an entry.
       assert.lengthOf((yield* kernel.invoke(accountsDeclare, { declarations })).created, 0)
     }).pipe(Effect.provide(NodeServices.layer)),

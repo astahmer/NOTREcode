@@ -147,6 +147,7 @@ const defaultAgents = {
   opencode: 'opencode',
   copilot: 'copilot',
   vibe: 'vibe',
+  antigravity: 'antigravity',
 } satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
 
@@ -749,6 +750,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         vibe: 'mistral',
         opencode: '',
         copilot: null,
+        antigravity: null,
         api: '',
       } satisfies Readonly<Record<AccountKind, string | null>>
       /** Whether `id` is an operation of this kernel: the models plugin is optional next to ai-accounts. */

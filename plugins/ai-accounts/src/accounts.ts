@@ -86,6 +86,7 @@ const kindLabels = {
   opencode: 'OpenCode',
   copilot: 'Copilot',
   vibe: 'Mistral Vibe',
+  antigravity: 'Antigravity',
   api: 'API key',
 } satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])

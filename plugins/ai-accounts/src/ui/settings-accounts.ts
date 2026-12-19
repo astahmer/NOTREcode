@@ -38,7 +38,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
  * (`plans/onboarding.md`, chunk I).
  */
 
-const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'])
 type CliKind = typeof CliKind.Type
 
 /** The env reference an API-key account resolves: the value stays in the server's environment, never here. */

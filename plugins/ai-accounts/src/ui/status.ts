@@ -603,7 +603,7 @@ const unreadWords = (chip: Chip) => {
 }
 
 /** The provider tabs' order, as dshfiles' KIND_GROUPS. */
-const accountKinds = ['claude', 'codex', 'copilot', 'opencode', 'vibe', 'api'] as const
+const accountKinds = ['claude', 'codex', 'copilot', 'opencode', 'vibe', 'antigravity', 'api'] as const
 
 /**
  * dshfiles' `byRemaining` (b:4v6p): grouped by provider, the provider with the most constrained account first, and the
@@ -621,7 +621,15 @@ const byRemaining = (chips: ReadonlyArray<Chip>, now: number) => {
   return kinds.flatMap(kind => chips.filter(chip => chip.kind === kind).toSorted((left, right) => remaining(left) - remaining(right)))
 }
 
-const kindNames = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', copilot: 'GitHub Copilot', vibe: 'Mistral Vibe', api: 'API key' } as const
+const kindNames = {
+  claude: 'Claude',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  copilot: 'GitHub Copilot',
+  vibe: 'Mistral Vibe',
+  antigravity: 'Antigravity',
+  api: 'API key',
+} as const
 
 const toneText = QuotaWindowView.toneText
 const toneFill = {

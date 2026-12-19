@@ -554,12 +554,140 @@ const vibeDriver: Driver = {
   turnWindows: {},
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Antigravity CLI
+
+const AntigravityBucket = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  window: Schema.String,
+  disabled: Schema.optionalKey(Schema.Boolean),
+  remaining_fraction: Schema.Number,
+  reset_time: Schema.optionalKey(Schema.String),
+})
+const AntigravityUsage = Schema.Struct({
+  status: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+  command: Schema.optionalKey(
+    Schema.Struct({
+      data: Schema.Struct({
+        groups: Schema.Array(Schema.Struct({ name: Schema.String, buckets: Schema.Array(AntigravityBucket) })),
+      }),
+    }),
+  ),
+})
+const decodeAntigravityUsage = Schema.decodeUnknownOption(AntigravityUsage)
+
+const antigravitySignIn = /please sign in/iu
+const antigravitySignedIn = /signed in as (?<email>\S+?)\.?(?: \((?<method>[^)]+)\))?\.?$/imu
+
+interface AntigravityWindow {
+  readonly span: string
+  readonly kind: QuotaWindow['kind']
+  readonly minutes: number
+}
+
+const antigravityWindow = (window: string): AntigravityWindow | undefined => {
+  switch (window) {
+    case 'weekly':
+      return { span: 'Weekly', kind: 'weekly', minutes: weekMinutes }
+    case '5h':
+      return { span: 'Session', kind: 'session', minutes: sessionMinutes }
+    default:
+      return undefined
+  }
+}
+
+/**
+ * `agy usage --json` groups its windows by the models that share them. The Gemini group is the plan the runtime's default
+ * model spends, so its windows decide exhaustion; another group (Claude and GPT through Antigravity) is a `model` window.
+ * A `disabled` bucket does not apply right now (the 5-hour window once the weekly one is spent), so it is left out.
+ */
+const antigravityQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> => {
+  const text = lines.join('\n')
+  if (antigravitySignIn.test(text))
+    return Option.some({ windows: [], extraUsage: null, unavailable: 'Antigravity CLI is not signed in for this profile; run accounts.login.' })
+  const decoded = decodeAntigravityUsage(Option.getOrUndefined(parseJson(text)))
+  if (Option.isNone(decoded)) return Option.none()
+  const groups = decoded.value.command?.data.groups
+  if (decoded.value.status !== 'SUCCESS' || groups === undefined)
+    return Option.some({
+      windows: [],
+      extraUsage: null,
+      missed: true,
+      unavailable: `agy usage could not read the quota this time${decoded.value.error === undefined ? '' : `: ${decoded.value.error}`}.`,
+    })
+  const windows = groups.flatMap(group => {
+    const plan = group.name.toLowerCase().startsWith('gemini')
+    return group.buckets.flatMap((bucket): ReadonlyArray<QuotaWindow> => {
+      if (bucket.disabled === true) return []
+      const known = antigravityWindow(bucket.window)
+      const span = known?.span ?? bucket.name
+      return [
+        {
+          id: bucket.id,
+          label: plan ? span : `${span} · ${group.name}`,
+          kind: plan ? (known?.kind ?? 'other') : 'model',
+          usedPercent: clamp(Math.round((1 - bucket.remaining_fraction) * 100)),
+          resetsAt: isoMillis(bucket.reset_time),
+          windowMinutes: known?.minutes ?? null,
+        },
+      ]
+    })
+  })
+  return Option.some({ windows, extraUsage: null, unavailable: null })
+}
+
+const antigravityDriver: Driver = {
+  kind: 'antigravity',
+  binary: 'agy',
+  // agy reads its sign-in from `$HOME/.gemini/antigravity-cli` and no variable moves it, so a profile of its own is a home
+  // of its own. The default profile runs with the person's home, as every default profile does (`Logins.defaultEnvironment`).
+  environment: profileDir => ({ HOME: profileDir }),
+  status: {
+    args: ['login', '--status'],
+    parse: output => {
+      const text = [...output.stdout, ...output.stderr].join('\n')
+      const signedIn = antigravitySignedIn.exec(text)
+      if (output.exitCode === 0 && signedIn !== null) {
+        const email = signedIn.groups?.['email']
+        const method = signedIn.groups?.['method'] ?? null
+        return {
+          state: 'authenticated',
+          method,
+          detail: `signed in${method === null ? '' : ` with ${method}`}`,
+          ...(email === undefined ? {} : { identity: { email } }),
+        }
+      }
+      if (output.exitCode === 1 && /not signed in/iu.test(text))
+        return { state: 'unauthenticated', method: null, detail: 'Antigravity CLI is not signed in for this profile; run accounts.login.' }
+      return {
+        state: 'unknown',
+        method: null,
+        detail: `agy login --status answered in an unknown shape (exit ${output.exitCode ?? 'signal'}); update the Antigravity CLI.`,
+      }
+    },
+  },
+  statusUnknown: '',
+  login: ['login'],
+  loginNote: 'Signs in with the Google account that holds the Antigravity plan, in the browser.',
+  quota: {
+    args: ['usage', '--json'],
+    stdin: [],
+    done: () => false,
+    parse: antigravityQuota,
+  },
+  quotaUnknown: 'agy usage --json reports the weekly and 5-hour windows from Antigravity CLI 1.5.32; update agy.',
+  turnWindows: {},
+}
+
 export const drivers = {
   claude: claudeDriver,
   codex: codexDriver,
   opencode: opencodeDriver,
   copilot: copilotDriver,
   vibe: vibeDriver,
+  antigravity: antigravityDriver,
 } satisfies Record<Exclude<AccountKind, 'api'>, Driver>
 
 /** The variables that select `kind`'s profile at `profileDir`. Paths only; null removes an inherited credential variable. */
