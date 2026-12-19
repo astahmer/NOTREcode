@@ -103,7 +103,7 @@ export class Refine extends Command.Service<Refine>()('launcher/Refine', { args:
         const none = { count: 0, tone: badge?.tone ?? 'accent' } as const
         return badge === undefined
           ? Effect.succeed(none)
-          : client.invokeById(badge.operation, badge.input ?? {}).pipe(
+          : client.invokeById(badge.operation, badge.input ?? {}, { readOnly: true }).pipe(
               Effect.map(answer => PanelBadges.pillOf(answer, badge)),
               Effect.orElseSucceed(() => none),
             )
