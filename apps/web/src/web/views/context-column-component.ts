@@ -30,6 +30,7 @@ import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { CardArrangement, ContextArrangement } from './context-arrangement.ts'
+import { CardFolds, ContextCardFolds } from './context-card-folds.ts'
 import { cardTabs } from '@notrecode/web-plugin/card-tabs'
 
 /**
@@ -72,8 +73,8 @@ const ContextColumnProps = Schema.Struct({
   since: Schema.NullOr(Schema.Number),
   /** The column shown (`true`), folded (`false`), or as the pane's width says (`null`). */
   open: Schema.NullOr(Schema.Boolean),
-  /** The cards folded to their one line, by id. */
-  folded: Schema.Array(Schema.String),
+  /** How the person left each card, by id (`ContextCardFolds`): a card absent opens only when it needs them. */
+  folds: CardFolds,
   /** Its width on this device in px (`page.context.width`): what its edge's handle carries. */
   width: Schema.Number,
   /** A phone's page: its header folds Land into the ⋯, so the strip keeps the lines a narrow pane's header shows. */
@@ -95,7 +96,7 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   AnsweringChanged: { answering: Schema.Boolean },
   Ticked: { now: Schema.Number },
   PressedToggle: { open: Schema.Boolean },
-  PressedFold: { card: Schema.String, folded: Schema.Boolean },
+  PressedFold: { card: Schema.String, folded: Schema.Boolean, attention: Schema.NullOr(Schema.String) },
   PressedRow: {
     command: Schema.String,
     input: Schema.Record(Schema.String, Schema.Json),
@@ -351,9 +352,11 @@ const ordered = (
     arrangement: options.arrangement,
   })
 
-/** The cards a person folded, and those the run card speaks for while it answers a question in place. */
-const foldedOf = (model: ContextColumnModel, props: Props): ReadonlyArray<string> =>
-  props.answering ? [...props.folded, ...model.cards.flatMap(card => (card.answeredInPlace === undefined ? [] : [card.id]))] : props.folded
+/** The cards on their one line (as the person left them, unless something new needs them), and those the run card speaks for. */
+const foldedOf = (model: ContextColumnModel, props: Props): ReadonlyArray<string> => {
+  const folded = model.cards.filter(card => !ContextCardFolds.isOpen(card, props.folds)).map(card => card.id)
+  return props.answering ? [...folded, ...model.cards.flatMap(card => (card.answeredInPlace === undefined ? [] : [card.id]))] : folded
+}
 
 /** The clipboard write behind a fact's copy: typed, so a test or a replay reads what it copied. */
 export const CopyFact = Command.make('ContextColumnCopyFact', { args: { label: Schema.String, text: Schema.String } }, ({ label, text }) =>
@@ -1344,7 +1347,7 @@ const cardView = (
         .class(classes(styles.cardHead, phoneTargets))
         .attr('aria-expanded', options.folded ? 'false' : 'true')
         .attr('data-part', 'context-card-head')
-        .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded }))
+        .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded, attention: ContextCardFolds.attentionOf(card) }))
         .children(h.span.class(classes(styles.chevron, iconMasks.chevronDown)).attr('aria-hidden', 'true'), ...headWords),
       headActionsView(h, card, options),
       !options.folded && anchor,
@@ -2219,7 +2222,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     },
     Ticked: ($, { now }) => $.evolve({ now }),
     PressedToggle: ($, { open }) => $.emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open } })),
-    PressedFold: ($, { card, folded }) => $.emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded } })),
+    PressedFold: ($, { card, folded, attention }) => $.emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded, attention } })),
     // A row's or an action's command: the sheet makes way for what it opens.
     PressedRow: ($, { command, input, intent }) => {
       const mapped = Link.command({ command: commandName(command), input }, intent ?? 'current')
@@ -2244,10 +2247,13 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     RestedOnStrip: ($, { card }) => $.evolve({ peek: hoverIntent.rested($.model.peek, card) }),
     ClosedPeek: $ => $.evolve({ peek: hoverIntent.closed() }),
     // Pinned open on the card pressed: unfolded, then the column shown.
-    PressedStripIcon: ($, { card }) =>
-      $.evolve({ peek: hoverIntent.closed() })
-        .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false } }))
-        .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } })),
+    PressedStripIcon: ($, { card }) => {
+      const pressed = $.model.cards.find(each => each.id === card)
+      const attention = pressed === undefined ? null : ContextCardFolds.attentionOf(pressed)
+      return $.evolve({ peek: hoverIntent.closed() })
+        .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false, attention } }))
+        .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+    },
     Resized: ($, { width }) => $.emit(ContextColumnEvents.Ran({ command: 'context.width', input: { width } })),
     Roomed: ($, { widest }) => $.evolve({ widest }),
     PressedArrange: $ =>

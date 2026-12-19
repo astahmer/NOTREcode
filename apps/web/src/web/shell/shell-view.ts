@@ -392,7 +392,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 threadId,
                 since: threadView.seen.thread === threadId ? threadView.seen.at : null,
                 open: model.contextColumn.open,
-                folded: model.contextColumn.folded,
+                folds: model.contextColumn.cards,
                 width: ShellRead.contextColumnWidth(model.contextColumn),
                 phone: model.panels.phone,
                 answering: threadView.answerWait,

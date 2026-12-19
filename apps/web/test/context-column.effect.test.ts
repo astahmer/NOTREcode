@@ -89,7 +89,7 @@ const props = {
   threadId: 't1',
   since: null,
   open: null,
-  folded: [],
+  folds: {},
   width: 320,
   phone: true,
   answering: false,
@@ -107,7 +107,9 @@ const loaded = (
   } = {},
 ) =>
   Effect.gen(function* () {
-    const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch })
+    const folded = new Set(patch.folded ?? [])
+    const folds = Object.fromEntries(cards.map(each => [each.id, { open: !folded.has(each.id), attention: null }]))
+    const scene = yield* HtmlScene.make(ContextColumnNoDeps, { ...props, ...patch, folds })
 
     scene.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))
@@ -382,12 +384,27 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-19 (xktbwztp, image 13): a card stays as the person left it; untouched, only what needs them opens.
+  it.effect('opens only the cards that need the person until they fold or open one, and keeps a closed one closed until something new needs them', () =>
+    Effect.gen(function* () {
+      const questions = card('agent-loop.questions', { title: 'Questions', needs: '1 question waits' })
+      const fresh = yield* HtmlScene.make(ContextColumnNoDeps, props)
+      fresh.subscription(Subscription.keyOf('read', ['t1', null]), ContextColumnMessage.Refresh())
+      fresh.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, questions] }))
+      fresh.expect(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-body'))).toBeAbsent()
+      fresh.expect(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-body'))).toExist()
+      fresh
+        .click(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-head')))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'agent-loop.questions', folded: true, attention: 'needs:1 question waits' } }))
+    }),
+  )
+
   it.effect("folds a card to its one line and the column to its toggle through the page's commands", () =>
     Effect.gen(function* () {
       const scene = yield* loaded([where, subagents])
       scene
         .click(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-head')))
-        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'host-open.where', folded: true } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'host-open.where', folded: true, attention: null } }))
       scene.click(Locator.attr('data-part', 'context-fold')).emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: false } }))
       const folded = yield* loaded([where], { folded: ['host-open.where'] })
       folded.expect(Locator.attr('data-part', 'context-card-summary')).toHaveText('host-open.where summary')
@@ -438,7 +455,7 @@ describe('the context column', () => {
       scene.expect(Locator.inside(Locator.attr('data-part', 'context-peek'), Locator.attr('data-context-card', 'delegation.subagents'))).toExist()
       scene
         .click(Locator.attr('data-card', 'delegation.subagents'))
-        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false, attention: null } }))
         .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
     }),

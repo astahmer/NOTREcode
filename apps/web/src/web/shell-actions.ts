@@ -2892,9 +2892,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Fold or open a context card',
     description:
-      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device.',
-    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean }),
-    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded })],
+      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device: a folded card stays folded until something new needs the person (`attention`, what needed them when it was folded; left out, anything that needs them opens it). Run only when the user asked.',
+    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean, attention: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded, attention: call.input.attention ?? null })],
   }),
   action({
     name: 'context.arrange',
