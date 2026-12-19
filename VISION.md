@@ -626,6 +626,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ◐ A headless run never loosens approvals on its own: it keeps `ask`, and a turn that needs an approval with nobody at a terminal stops at once and names the explicit opt-in for this run or this thread. missing: a persistent per-project opt-in that loosens the mode (deferred).
 16. ✓ Sign-in is off by default when the server only listens on this machine.
 17. ○ Secrets move between stores: every alias can be exported from one backend (the local file store, the macOS Keychain, Linux Secret Service, Bitwarden, 1Password, the `secret` CLI or an opt-in vault) and imported into another, behind a preview with a per-alias status, and no value is ever printed. missing: the migration operation with its preview and per-alias status, a writer for each store, and the CLI and web ways to run it.
+18. ◐ An open browser tab signs out the moment its session is revoked anywhere (the command line, Settings, another device), and an idle tab no longer asks the server every few seconds whether it is still signed in. missing: landing, and an instant sign-out of other tabs when only one tab sees an expiry.
 
 ## 14. Observability and self-improvement
 
@@ -642,6 +643,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 11. ✓ `notre logs` reads service diagnostics; `notre activity -f` follows the typed timeline, which also has a web panel. missing: configuration-write and per-turn spend rows in the activity timeline (`config.history` exists separately).
 12. ○ An agent's lessons are captured once and read at the right moment: a session's corrections become a proposed entry — rule, why, the day, the thread that taught it — which a person approves, and it lands in the lessons section of the skill whose description already routes that kind of task (council, a night batch, design, performance), or as one line when it must hold in every prompt; a family skill therefore costs nothing until a matching task starts, a repeated rule amends the entry it repeats instead of adding a twin, and an entry a check now enforces is deleted and points at that check. missing: the entry format with its check, the one procedure that turns a session into amendments, the first family sections, and `self-improve` proposing a lesson in that format.
 13. ◐ Leftovers clean themselves up once the owner turns on one switch (`leftovers.autoReap`): a timed sweep removes the thread workspaces a removal would take, and the scratch instances and unpinned artifacts of threads archived or purged a set number of days ago (`leftovers.autoReapAfterDays`, 7 by default), never a pinned or held artifact nor anything of an open thread, with one log line per sweep naming what it removed and what it refused. missing: the sweep's result is not in the activity timeline.
+14. ◐ The Host status items update from a feed the server pushes only when a shown number changes, and a hidden tab costs the server nothing. missing: landing, and a slower disk reading than CPU.
 
 ## 15. Ecosystem
 
