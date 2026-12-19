@@ -148,7 +148,8 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | A route's `account` is omitted (any usable account, best first), an id (that one only) or `{ ids, order: listed\|best, then: stop\|any }`; an agent's model and fallbacks, and `models.fallbacks` entries, all take it ([ai-accounts README](../../plugins/ai-accounts/README.md); council 2 rounds: Opus 8, Sol 8.5, Flash 8). | DECIDED (owner ask, 2026-12-07) |
 | `models.routes` expands routes into one call per (model, account), each pair once, from `models.payers` (ai-accounts ranks by quota and skips signed-out, spent and turned-off accounts); a spent or signed-out account moves the chain on and is not asked again in that call. | DECIDED (2026-12-07) |
 | No compact string grammar (`a>b`, `a\|b>*`) for account choices: shell quoting and id delimiters; the CLI takes the JSON the Schema generates. | REJECTED (council 2026-12-07) |
-| Skill evals, and a `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
+| Skill evals: a `skill-bench` plugin on top of `evals.run` (no second runner) with lint, lift over no skill, trigger accuracy, a blind pairwise A-versus-B judged in both orders, an Elo leaderboard and an Arena panel; tasks hand-written or drafted from the skill as files a person reviews (§14). | DECIDED (owner, 2026-12-19) |
+| A `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
 | A `role-maker` role (a button on every role, itself included) that tunes a role's tools, skills, MCP servers, instructions, model and effort from its eval results. | CANDIDATE |
 | The CLI-as-model bridge (dshfiles' shape: `claude -p --tools ''` with the harness's loop and its tools over a bridge MCP server) | CANDIDATE |
 
@@ -467,3 +468,42 @@ the cheaper of tools and code mode per task is 18 233 µ$ against its 18 498, 1.
 | ---- | ------ | --- |
 | `hybrid` note: only batch independent reads or queries in `code_run`, never edit files inside it | DECIDED (2026-12-05) | Closed the edit gap in the fourth eval at no loss elsewhere in total. |
 | A call-heavy model (not Flash) on strict hybrid | OPEN | Flash batches on its own; `hybrid` stays opt-in (owner 2026-12-06, [dropped](../dropped/agents-and-evals.md)) until another model is measured. |
+
+## 14. Skill bench (owner, 2026-12-19)
+
+The owner asked for a plugin that says whether a skill is good, and pits two skills against each other. Choices made
+with the owner: a new plugin over `evals` (golden rule 15: one runner), all four measures, tasks hand-written plus
+drafted, operations, CLI and a web Arena panel in the first landing.
+
+### Seams added to `evals`
+
+1. `EvalConfig.skill`: `"none"` (no skill, a baseline) or `{ name, dir?, mode? }`; it overrides the task's `skill`.
+   `dir` reads a skill folder that is not installed (a draft, an older version), so two versions of one skill compare.
+   `mode: "inline"` (default) puts the instructions in the prompt, the way the task's `skill` always did; `"installed"`
+   copies the folder into the run's scratch home, so the agent must find it through its description (`skills.get`).
+2. The skill hash covers every file of the folder, not only the instructions.
+3. Each row records `skillsLoaded`: the skills the turn read with `skills.get`, from the turn's `tool_call` lines.
+4. Scorer `skill-loaded` (`{ name, not? }`): passes when the turn loaded that skill (or did not): a trigger case is an
+   ordinary task with this scorer and a small timeout.
+5. `keep: true` keeps each run's final reply and the files it changed (capped) on its row, so a judge can compare two
+   runs after their scratch directories are gone.
+
+### The plugin
+
+| Operation | Kind | What it does |
+| --- | --- | --- |
+| `skillbench.lint` | query | Free static checks of a skill folder: front matter, description length and trigger words, size in tokens, files it names that do not exist. |
+| `skillbench.draft` | mutation | One model call drafts task files and trigger cases from SKILL.md into `.notrecode/evals/`, validated against the task Schema, for a person to edit before a paid run. |
+| `skillbench.estimate` | query | The plan `skillbench.run` would hand `evals.run`, and its cost, judge included. |
+| `skillbench.run` | mutation | A match: skill A against B (another skill, another version, or `none`), on the same tasks with repeats; then a blind pairwise judge per task and attempt, in both orders. Stores the match. |
+| `skillbench.matches` / `skillbench.match` | query | Stored matches; one match with lift, win rate, a bootstrap confidence interval and a verdict. |
+| `skillbench.leaderboard` | query | Elo over every stored pairwise verdict, per skill version (name and hash). |
+
+A verdict is `a`, `b`, `tie` or `unclear`: `unclear` when the confidence interval of the paired score difference
+crosses zero or the two orders of the judge disagree. A pairwise call that disagrees with itself across orders counts as
+a tie (position bias, the MT-Bench and Chatbot Arena practice).
+
+### Open
+
+1. Installed mode reaches the native agent loop only: a CLI agent (`claude-code`, `codex`) reads its own skills folder,
+   not notrecode's, so its trigger cases are refused rather than scored.

@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { EvalFailure, EvalResult } from './contracts.ts'
+import { EvalFailure, EvalResult, Submission } from './contracts.ts'
 import { ScoreLine } from './options.ts'
 
 export const migrations: ReadonlyArray<Migration> = [
@@ -94,6 +94,19 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '009-evals-skills',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE evals_results ADD COLUMN skill TEXT`,
+          sql`ALTER TABLE evals_results ADD COLUMN skill_mode TEXT`,
+          sql`ALTER TABLE evals_results ADD COLUMN skills_loaded TEXT NOT NULL DEFAULT '[]'`,
+          sql`ALTER TABLE evals_results ADD COLUMN submission TEXT`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -123,12 +136,18 @@ const Row = Schema.Struct({
   task_hash: Schema.String,
   role_hash: Schema.NullOr(Schema.String),
   skill_hash: Schema.NullOr(Schema.String),
+  skill: Schema.NullOr(Schema.String),
+  skill_mode: Schema.NullOr(Schema.String),
+  skills_loaded: Schema.fromJsonString(Schema.Array(Schema.String)),
+  submission: Schema.NullOr(Schema.fromJsonString(Submission)),
   stopped: Schema.NullOr(Schema.String),
   cost_estimated: Schema.Number,
   tool_calls: Schema.Number,
   subagents: Schema.Number,
 })
 const encodeScores = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ScoreLine)))
+const encodeNames = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+const encodeSubmission = Schema.encodeSync(Schema.NullOr(Schema.fromJsonString(Submission)))
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 const decodeNewest = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ eval_id: Schema.String })))
 const asResult = Schema.decodeUnknownEffect(EvalResult)
@@ -165,12 +184,16 @@ const storageFailure = (cause: { readonly message: string }) =>
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const record = (result: EvalResult, seq: number) =>
     sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, cached_tokens, reasoning_tokens,
-                                   millis, budget_micros, score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated, tool_calls, subagents)
+                                   millis, budget_micros, score, threshold, scores, judge_model, judge_cost_micros, role, task_hash, role_hash, skill_hash, stopped, cost_estimated, tool_calls, subagents,
+                                   skill, skill_mode, skills_loaded, submission)
         VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
                 ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
                 ${result.cachedTokens}, ${result.reasoningTokens}, ${result.millis}, ${result.budgetMicros}, ${result.score}, ${result.threshold}, ${encodeScores(result.scores)}, ${result.judgeModel},
                 ${result.judgeCostMicros}, ${result.role}, ${result.taskHash}, ${result.roleHash}, ${result.skillHash}, ${result.stopped}, ${result.costEstimated ? 1 : 0}, ${result.toolCalls},
-                ${result.subagents})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+                ${result.subagents}, ${result.skill}, ${result.skillMode}, ${encodeNames(result.skillsLoaded)}, ${encodeSubmission(result.submission)})`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    )
 
   const newest = sql`SELECT eval_id FROM evals_results ORDER BY at DESC, seq DESC LIMIT 1`.pipe(
     Effect.flatMap(decodeNewest),
@@ -194,6 +217,10 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
             taskHash: row.task_hash,
             roleHash: row.role_hash,
             skillHash: row.skill_hash,
+            skill: row.skill,
+            skillMode: row.skill_mode,
+            skillsLoaded: row.skills_loaded,
+            submission: row.submission,
             attempt: row.attempt,
             dry: row.dry === 1,
             pass: row.pass === 1,

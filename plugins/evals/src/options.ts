@@ -55,6 +55,15 @@ export const Scorer = Schema.Union([
     description: 'The file is JSON valid against this JSON Schema (draft 2020-12).',
   }),
   Schema.Struct({
+    type: Schema.Literal('skill-loaded'),
+    name: Schema.NonEmptyString.annotate({ description: 'The skill the turn must load with `skills.get`.' }),
+    not: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Pass when the turn did not load it instead: a case the skill must stay out of.' })),
+    weight,
+  }).annotate({
+    description:
+      'The turn loaded this skill (`skills.get`), or did not with `not: true`: a trigger case for a skill its configuration installs rather than inlines.',
+  }),
+  Schema.Struct({
     type: Schema.Literal('judge'),
     rubric: Text,
     files: Schema.optionalKey(Schema.Array(WorkspacePath).annotate({ description: 'Files the judge reads beside the agent’s final reply.' })),

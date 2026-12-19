@@ -80,12 +80,14 @@ describe('the repository’s eval tasks', () => {
         const judge = () => Effect.succeed({ score: 1, reason: '' })
         for (const entry of loaded.tasks) {
           const task = entry.task
-          const before = yield* Effect.scoped(Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge })))
+          const before = yield* Effect.scoped(
+            Effect.flatMap(workspaceOf(task), workspace => scorers.score({ workspace, task, reply: '', judge, skillsLoaded: [] })),
+          )
           const after = yield* Effect.scoped(
             Effect.gen(function* () {
               const workspace = yield* workspaceOf(task)
               for (const command of commandsOf(task)) assert.strictEqual(yield* sh(command, workspace), 0, `${task.id}: its script runs`)
-              return yield* scorers.score({ workspace, task, reply: 'the plan', judge })
+              return yield* scorers.score({ workspace, task, reply: 'the plan', judge, skillsLoaded: [] })
             }),
           )
           if (task.id !== 'plan-lockout') assert.isFalse(before.pass, `${task.id}: the starting files must not already pass`)

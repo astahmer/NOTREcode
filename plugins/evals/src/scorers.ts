@@ -10,6 +10,15 @@ interface JudgeRequest {
 }
 export type Judge = (request: JudgeRequest) => Effect.Effect<{ readonly score: number; readonly reason: string }>
 
+/** What a run left for its scorers: its workspace, its final reply and the skills its turn loaded. */
+interface ScoreInput {
+  readonly workspace: string
+  readonly task: EvalTask
+  readonly reply: string
+  readonly judge: Judge
+  readonly skillsLoaded: ReadonlyArray<string>
+}
+
 interface ScorerServices {
   readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
@@ -28,6 +37,8 @@ const labelOf = (scorer: Scorer) => {
       return `\`${scorer.run}\``
     case 'json-schema':
       return `${scorer.path} fits its schema`
+    case 'skill-loaded':
+      return `${scorer.not === true ? 'skips' : 'loads'} skill ${scorer.name}`
     case 'judge':
       return 'judge'
   }
@@ -75,7 +86,7 @@ export const makeScorers = (services: ScorerServices) => {
       Effect.catch(error => Effect.succeed(verdict(false, `did not start: ${error.message}`))),
     )
 
-  const scoreOne = (input: { readonly workspace: string; readonly task: EvalTask; readonly reply: string; readonly judge: Judge }, scorer: Scorer) =>
+  const scoreOne = (input: ScoreInput, scorer: Scorer) =>
     Effect.gen(function* () {
       const missing = (file: string) => verdict(false, `${file} is missing`)
       switch (scorer.type) {
@@ -109,6 +120,15 @@ export const makeScorers = (services: ScorerServices) => {
           )
           return decoded._tag === 'Success' ? verdict(true, '') : verdict(false, `${scorer.path} does not fit its schema: ${decoded.failure.message}`)
         }
+        case 'skill-loaded': {
+          const loaded = input.skillsLoaded.includes(scorer.name)
+          return scorer.not === true
+            ? verdict(!loaded, `the turn loaded skill ${scorer.name}, which this case must not need`)
+            : verdict(
+                loaded,
+                `the turn never loaded skill ${scorer.name}${input.skillsLoaded.length === 0 ? '' : ` (it loaded ${input.skillsLoaded.join(', ')})`}`,
+              )
+        }
         case 'judge': {
           const files = yield* Effect.forEach(scorer.files ?? [], file =>
             Effect.map(read(input.workspace, file), content => `--- ${file}\n${Option.getOrElse(content, () => '(missing)')}`),
@@ -120,7 +140,7 @@ export const makeScorers = (services: ScorerServices) => {
       }
     })
 
-  const score = (input: { readonly workspace: string; readonly task: EvalTask; readonly reply: string; readonly judge: Judge }) =>
+  const score = (input: ScoreInput) =>
     Effect.gen(function* () {
       const lines = yield* Effect.forEach(input.task.scorers, scorer =>
         Effect.map(scoreOne(input, scorer), (scored): ScoreLine => ({ type: scorer.type, label: labelOf(scorer), weight: scorer.weight ?? 1, ...scored })),

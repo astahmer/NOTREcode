@@ -36,6 +36,7 @@ describe('evals scorers', () => {
       const scored = yield* (yield* scorers).score({
         workspace,
         reply: '',
+        skillsLoaded: [],
         judge: noJudge,
         task: task({
           threshold: 0.7,
@@ -68,6 +69,7 @@ describe('evals scorers', () => {
       const scored = yield* (yield* scorers).score({
         workspace,
         reply: '',
+        skillsLoaded: [],
         judge: noJudge,
         task: task({ scorers: [{ type: 'json-schema', path: 'data.json', schema: { type: 'object', properties: { name: { type: 'string' } } } }] }),
       })
@@ -84,6 +86,7 @@ describe('evals scorers', () => {
       const scored = yield* (yield* scorers).score({
         workspace,
         reply: 'Here is the plan.',
+        skillsLoaded: [],
         judge: request => {
           seen.push(request.rubric, request.prompt, request.submission)
           return Effect.succeed({ score: 0.5, reason: 'half the chunks have tests' })
@@ -104,6 +107,34 @@ describe('evals scorers', () => {
       assert.deepInclude(scored.lines[0], { type: 'judge', score: 0.5, weight: 3, reason: 'half the chunks have tests' })
       assert.strictEqual(scored.score, (0.5 * 3 + 1) / 4)
       assert.isTrue(scored.pass)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+  it.effect('a skill-loaded scorer passes when the turn loaded the skill, and with not: true when it stayed out', () =>
+    Effect.gen(function* () {
+      const workspace = yield* workspaceWith({})
+      const scored = yield* (yield* scorers).score({
+        workspace,
+        reply: '',
+        skillsLoaded: ['changelog'],
+        judge: noJudge,
+        task: task({
+          threshold: 0,
+          scorers: [
+            { type: 'skill-loaded', name: 'changelog' },
+            { type: 'skill-loaded', name: 'changelog', not: true },
+            { type: 'skill-loaded', name: 'release-notes' },
+          ],
+        }),
+      })
+      assert.deepStrictEqual(
+        scored.lines.map(line => [line.label, line.score]),
+        [
+          ['loads skill changelog', 1],
+          ['skips skill changelog', 0],
+          ['loads skill release-notes', 0],
+        ],
+      )
+      assert.include(scored.lines[2]?.reason ?? '', 'it loaded changelog')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

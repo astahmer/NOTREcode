@@ -52,6 +52,15 @@ its brief opens the prompt, its preset applies unless `preset` is set) and `pric
 does not price, so its runs can be estimated and gated. The brief rides in the prompt because a CLI agent
 gets no notrecode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
 
+`skill` is the skill every run of the configuration gets, over the task's own `skill`: `"none"` for a baseline with no
+skill, or `{ name, files?, mode? }`. `files` (path → text, `SKILL.md` among them) runs a skill that is not installed, a
+draft or an older version, so two versions of one skill compare. `mode: "inline"` (default) puts its instructions in the
+prompt; `"installed"` writes the folder into the run's own `<home>/skills/`, so the agent loads it only when its
+description matches. Each row records the skill, its mode, a hash of every file, and `skillsLoaded`: the skills the
+turn read with a `skills.get` that succeeded. A CLI agent reads its own skills folder, so `installed` with `agent` set
+is refused. `keep: true` on the plan keeps each run's final reply and the files it changed (capped at 60 000
+characters) on its row, so a judge can compare two runs after their scratch homes are gone (`skill-bench` does).
+
 `plugins` and `settings` change what each run's scratch home loads before the turn: `plugins: ["codemode"]` runs
 `notre plugins enable codemode`, `settings: { "codemode.toolMode": "codemode" }` runs `notre config set` per key. A setting
 the home refuses fails that run with the key and the reason. Each row also counts the model's tool calls in the turn
@@ -117,6 +126,7 @@ The shape is promptfoo's weighted assertions and Inspect's scorers.
 | `file-matches`  | the file matches the regular expression `pattern` (`flags`: `i`, `s`, `u`; always multiline) |
 | `command`       | `run`, a shell command in the workspace, exits `exitCode` (default 0): a test suite, a check |
 | `json-schema`   | the file is JSON valid against `schema` (draft 2020-12)                                      |
+| `skill-loaded`  | the turn loaded skill `name` with `skills.get` (`not: true`: it did not): a trigger case     |
 | `judge`         | graded 0 to 1 by the judge model against `rubric`, reading `files` and the final reply       |
 
 A `judge` scorer needs `judge: { model, budgetMicros }` on the run: one model grades every configuration, so scores

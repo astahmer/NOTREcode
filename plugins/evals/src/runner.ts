@@ -3,12 +3,23 @@ import { modelsList } from '@notrecode/models/contracts'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsNew, type evalsRun } from './contracts.ts'
+import {
+  type EvalConfig,
+  EvalFailure,
+  EvalRefused,
+  type EvalResult,
+  type evalsEstimate,
+  type evalsNew,
+  type evalsRun,
+  type SkillUnderTest,
+  type Submission,
+} from './contracts.ts'
 import { judgeGuessMicros, makeJudge } from './judge.ts'
 import type { EvalAccount, EvalsOptions, EvalTask } from './options.ts'
 import { type Judge, makeScorers } from './scorers.ts'
 import type { makeStore } from './store.ts'
 import { loadTaskFiles, scaffoldOf } from './task-files.ts'
+import { skillsLoadedOf } from './skills-loaded.ts'
 import { builtinTasks } from './tasks.ts'
 import { promptMicros, recordedCost, type TurnPrice, type TurnStop, watchTurn } from './turn-guard.ts'
 
@@ -40,6 +51,14 @@ const summaryOf = (lines: ReadonlyArray<string>) => {
 
 const ToolCallLine = Schema.Struct({ type: Schema.Literal('tool_call') })
 const decodeToolCall = Schema.decodeUnknownOption(Schema.fromJsonString(ToolCallLine))
+/** SKILL.md without its front matter: the instructions an inline run puts in the prompt. */
+const bodyOf = (skillMd: string) => skillMd.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '')
+
+/** What a kept submission may hold: enough for a judge to compare two runs, never a whole repository. */
+const submissionCap = 60_000
+
+/** Folders a submission never reads: version control, installed dependencies, notrecode's own state. */
+const ignoredPrefixes = ['.git/', '.jj/', 'node_modules/', '.notrecode/']
 
 const decodeUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(UsageGroups))
 /** What a judge reads of `threads.export`: the agent's messages, whose last text is its final reply. */
@@ -127,9 +146,8 @@ interface RunCell {
   readonly roleHash: string | null
   /** The role template's brief, which opens the prompt: the one channel every agent, a CLI included, reads. */
   readonly brief: string | null
-  /** The skill under test's instructions, which follow the brief, and their hash. */
-  readonly skill: string | null
-  readonly skillHash: string | null
+  /** The skill under test: its files, its instructions (which follow the brief inline), their hash and how it is given. */
+  readonly skill: ResolvedSkill | null
   /** The configuration's preset, else its template's. */
   readonly preset: string | undefined
   readonly estimateMicros: number | null
@@ -137,11 +155,23 @@ interface RunCell {
   readonly price: TurnPrice | null
 }
 
+/** A skill under test as one run gets it. */
+interface ResolvedSkill {
+  readonly name: string
+  readonly instructions: string
+  readonly files: Readonly<Record<string, string>>
+  /** Of every file, so an edited reference file shows as a changed skill too. */
+  readonly hash: string
+  readonly mode: 'inline' | 'installed'
+}
+
 /** What evals reads of `runtime.info`: where the installation and the open project are, and whether it is trusted. */
 const decodeWhere = Schema.decodeUnknownEffect(
   Schema.Struct({ home: Schema.String, project: Schema.NullOr(Schema.String), trust: Schema.NullOr(Schema.Struct({ status: Schema.String })) }),
 )
-const decodeSkill = Schema.decodeUnknownEffect(Schema.Struct({ instructions: Schema.String }))
+const decodeSkill = Schema.decodeUnknownEffect(
+  Schema.Struct({ instructions: Schema.String, contents: Schema.NullOr(Schema.Record(Schema.String, Schema.String)) }),
+)
 const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 /** What a run reads of `agents.templates`: called by id, so evals needs no dependency on the agents plugin. */
@@ -266,25 +296,59 @@ export const makeRunner = (services: RunnerServices) => {
         }),
       ),
     )
-    const skillNames = [...new Set(chosen.flatMap(task => task?.skill ?? []))]
-    const skillReads = yield* Effect.forEach(skillNames, name =>
-      kernel.invokeEncoded('skills.get', { name }).pipe(
+    // The configuration's skill wins over the task's; `none` is the baseline with no skill at all.
+    const underTest = (config: EvalConfig, task: EvalTask): Exclude<SkillUnderTest, 'none'> | null => {
+      if (config.skill === 'none') return null
+      if (config.skill !== undefined) return config.skill
+      return task.skill === undefined ? null : { name: task.skill }
+    }
+    const wanted = chosen.flatMap(task =>
+      task === undefined ? [] : input.configs.flatMap(config => Option.toArray(Option.fromNullishOr(underTest(config, task)))),
+    )
+    const installedNames = [...new Set(wanted.flatMap(skill => (skill.files === undefined ? [skill.name] : [])))]
+    const installedReads = yield* Effect.forEach(installedNames, name =>
+      kernel.invokeEncoded('skills.get', { name, files: true }).pipe(
         Effect.flatMap(decodeSkill),
-        Effect.flatMap(read => Effect.map(sha256(read.instructions), hash => [name, { instructions: read.instructions, hash }] as const)),
+        Effect.map(read => [name, { instructions: read.instructions, files: read.contents ?? { 'SKILL.md': read.instructions } }] as const),
         Effect.option,
       ),
     )
-
-    const skills = new Map(skillReads.flatMap(read => Option.toArray(read)))
-    for (const name of skillNames)
-      if (!skills.has(name)) refusals.push(`no skill is called ${name}: \`notre skills list\` lists them (the skills plugin must be on)`)
+    const installed = new Map(installedReads.flatMap(read => Option.toArray(read)))
+    for (const name of installedNames)
+      if (!installed.has(name)) refusals.push(`no skill is called ${name}: \`notre skills list\` lists them (the skills plugin must be on)`)
+    // Sorted by path, so the same folder always hashes the same.
+    const hashOfFiles = (files: Readonly<Record<string, string>>) =>
+      sha256(
+        encodeJson(
+          Object.keys(files)
+            .toSorted()
+            .map(file => [file, files[file] ?? '']),
+        ),
+      )
+    // Keyed by value: a task's skill is a fresh object per call, and two configurations may name the same one.
+    const keyOf = (skill: Exclude<SkillUnderTest, 'none'>) => encodeJson(skill)
+    const distinct = [...new Map(wanted.map(skill => [keyOf(skill), skill] as const)).values()]
+    const resolvedPairs = yield* Effect.forEach(distinct, skill => {
+      const source = skill.files === undefined ? installed.get(skill.name) : { instructions: bodyOf(skill.files['SKILL.md'] ?? ''), files: skill.files }
+      if (source === undefined) return Effect.succeed([])
+      return Effect.map(hashOfFiles(source.files), hash => [
+        [keyOf(skill), { name: skill.name, ...source, hash, mode: skill.mode ?? 'inline' } satisfies ResolvedSkill] as const,
+      ])
+    })
+    const resolved = new Map(resolvedPairs.flat())
+    for (const config of input.configs)
+      if (!dry && config.agent !== undefined && config.skill !== undefined && config.skill !== 'none' && config.skill.mode === 'installed')
+        refusals.push(
+          `configuration ${config.label} installs its skill for the ${config.agent} agent, which reads its own skills folder rather than notrecode's: use mode inline, or the default agent`,
+        )
     const cells = chosen.flatMap(task =>
       task === undefined
         ? []
         : input.configs.flatMap(config =>
             Array.from({ length: input.repeats ?? 1 }, (_, attempt): RunCell => {
               const role = roleOf(config, task)
-              const skill = task.skill === undefined ? undefined : skills.get(task.skill)
+              const wantedSkill = underTest(config, task)
+              const skill = wantedSkill === null ? null : (resolved.get(keyOf(wantedSkill)) ?? null)
               const shape = {
                 task,
                 taskHash: hashOf(task),
@@ -293,8 +357,7 @@ export const makeRunner = (services: RunnerServices) => {
                 role: role?.id ?? null,
                 roleHash: role === undefined ? null : (roleHashes.get(role.id) ?? null),
                 brief: role?.instructions ?? null,
-                skill: skill?.instructions ?? null,
-                skillHash: skill?.hash ?? null,
+                skill,
                 preset: config.preset ?? role?.preset ?? undefined,
                 price: config.price ?? listed.find(model => model.id === config.model)?.price ?? null,
               }
@@ -332,6 +395,7 @@ export const makeRunner = (services: RunnerServices) => {
     if (over.length > 0)
       refusals.push(`${over.length} run(s) are estimated above the per-run budget of ${input.budgetMicros} µ$: raise budgetMicros or drop them`)
     const totalMicros = cells.reduce((sum, cell) => sum + (cell.estimateMicros ?? 0), 0) + judgeMicros
+
     return { cells, refusals, totalMicros, judgeMicros, judgePrice }
   })
 
@@ -461,6 +525,36 @@ export const makeRunner = (services: RunnerServices) => {
       Effect.orElseSucceed(() => ''),
     )
 
+  /**
+   * What a run left, against the task's starting files: each changed or added file with its text, each removed one as
+   * `null`, until the cap; a file past it is cut or left out and the submission says so.
+   */
+  const submissionOf = (workspace: string, task: EvalTask, reply: string) =>
+    Effect.gen(function* () {
+      const listed = yield* fs.readDirectory(workspace, { recursive: true })
+      const names = listed.map(name => name.split(path.sep).join('/')).filter(name => !ignoredPrefixes.some(prefix => `${name}/`.startsWith(prefix)))
+      const files: Record<string, string | null> = {}
+      let room = submissionCap - reply.length
+      let truncated = false
+      for (const name of names.toSorted()) {
+        const info = yield* fs.stat(path.join(workspace, name))
+        if (info.type !== 'File') continue
+        const text = yield* fs.readFileString(path.join(workspace, name)).pipe(Effect.orElseSucceed(() => '(not text)'))
+        if (task.files?.[name] === text) continue
+        if (room <= 0) {
+          truncated = true
+          continue
+        }
+        files[name] = text.length > room ? text.slice(0, room) : text
+        truncated ||= text.length > room
+        room -= text.length
+      }
+      for (const name of Object.keys(task.files ?? {})) if (!names.includes(name)) files[name] = null
+      const kept: Submission = { reply, files, truncated }
+
+      return kept
+    }).pipe(Effect.orElseSucceed((): Submission => ({ reply, files: {}, truncated: true })))
+
   const runOne = (input: {
     readonly evalId: string
     readonly cell: RunCell
@@ -468,6 +562,7 @@ export const makeRunner = (services: RunnerServices) => {
     readonly budgetMicros: number
     readonly judge: { readonly model: string | null; readonly judge: Judge; readonly spent: Effect.Effect<number> }
     readonly timeoutSeconds: number
+    readonly keep: boolean
   }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -485,6 +580,13 @@ export const makeRunner = (services: RunnerServices) => {
         const script = input.dry ? path.join(root, 'script.json') : undefined
         if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script ?? []))
         const place = { cwd: workspace, home, script }
+        // An installed skill sits where the run's skills plugin reads: the agent must find it by its description.
+        if (cell.skill?.mode === 'installed')
+          for (const [file, content] of Object.entries(cell.skill.files)) {
+            const target = path.join(home, 'skills', cell.skill.name, file)
+            yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+            yield* fs.writeFileString(target, content)
+          }
         // Runs before the scratch directory is removed: the home's process supervisor, and what the agent started under
         // it, outlive the turn and kept writing into the home and workspace while they were removed (ENOTEMPTY). A run
         // that never started one has no registration file, and skips the extra `notre` start.
@@ -534,7 +636,7 @@ export const makeRunner = (services: RunnerServices) => {
         }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
         const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
-        const skill = cell.skill === null ? '' : `Follow this skill:\n\n${cell.skill}`
+        const skill = cell.skill === null || cell.skill.mode === 'installed' ? '' : `Follow this skill:\n\n${cell.skill.instructions}`
         const prompt = [cell.brief ?? '', skill, cell.task.prompt].filter(part => part !== '').join('\n\n')
         const turn =
           refused === null
@@ -565,13 +667,15 @@ export const makeRunner = (services: RunnerServices) => {
                 })),
                 Effect.orElseSucceed(() => ({ costMicros: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0, subagents: 0 })),
               )
-        const wantsReply = cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
+        const wantsReply = input.keep || cell.task.scorers.some(scorer => scorer.type === 'judge' && scorer.reply !== false)
         const reply = Option.isSome(summary) && wantsReply ? yield* replyOf(summary.value.threadId, place) : ''
+        const skillsLoaded = skillsLoadedOf(turn.lines)
         const judgedBefore = yield* input.judge.spent
         // A turn that never ran left nothing to grade: scoring the untouched fixture would credit it and spend the judge.
         const scored = Option.isNone(summary)
           ? { lines: [], score: 0, pass: false }
-          : yield* scorers.score({ workspace, task: cell.task, reply, judge: input.judge.judge })
+          : yield* scorers.score({ workspace, task: cell.task, reply, judge: input.judge.judge, skillsLoaded })
+        const submission = input.keep && Option.isSome(summary) ? yield* submissionOf(workspace, cell.task, reply) : null
         const judgeCostMicros = (yield* input.judge.spent) - judgedBefore
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
         const state = Option.getOrUndefined(Option.map(summary, value => value.state))
@@ -598,7 +702,11 @@ export const makeRunner = (services: RunnerServices) => {
           role: cell.role,
           taskHash: cell.taskHash,
           roleHash: cell.roleHash,
-          skillHash: cell.skillHash,
+          skillHash: cell.skill?.hash ?? null,
+          skill: cell.skill?.name ?? null,
+          skillMode: cell.skill?.mode ?? null,
+          skillsLoaded,
+          submission,
           attempt: cell.attempt,
           dry: input.dry,
           pass: state === 'completed' && scored.pass,
@@ -679,7 +787,15 @@ export const makeRunner = (services: RunnerServices) => {
     // One run at a time, so wall times compare and two runs never compete for the machine.
     const results = yield* Effect.forEach(planned.cells, (cell, seq) =>
       Effect.tap(
-        runOne({ evalId, cell, dry: input.dry === true, budgetMicros: input.budgetMicros, judge, timeoutSeconds: input.timeoutSeconds ?? 900 }),
+        runOne({
+          evalId,
+          cell,
+          dry: input.dry === true,
+          budgetMicros: input.budgetMicros,
+          judge,
+          timeoutSeconds: input.timeoutSeconds ?? 900,
+          keep: input.keep === true,
+        }),
         result => services.store.record(result, seq),
       ),
     )

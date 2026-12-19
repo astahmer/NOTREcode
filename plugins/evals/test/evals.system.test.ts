@@ -149,6 +149,61 @@ describe('evals', () => {
   )
 
   it.live(
+    'installs a skill in the run’s own home or runs without one, records the skills the turn loaded, and keeps the reply and changed files',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const trigger: EvalTask = {
+          id: 'trigger',
+          title: 'Loads the demo skill, then writes out.txt',
+          prompt: 'Write out.txt.',
+          files: { 'keep.txt': 'keep\n' },
+          scorers: [
+            { type: 'skill-loaded', name: 'demo' },
+            { type: 'file-equals', path: 'out.txt', content: 'x\n' },
+          ],
+          tokenGuess: { input: 1000, output: 100 },
+          script: [
+            { toolCalls: [{ id: 'c1', name: 'skills_get', params: { name: 'demo' } }] },
+            { toolCalls: [{ id: 'c2', name: 'shell_run', params: { command: 'echo x > out.txt' } }] },
+            { text: ['Done.'] },
+          ],
+        }
+        const files = { 'SKILL.md': '---\nname: demo\ndescription: Write out.txt files.\n---\nWrite x.\n' }
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [trigger] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, {
+              configs: [
+                { label: 'installed', skill: { name: 'demo', files, mode: 'installed' } },
+                { label: 'none', skill: 'none' },
+              ],
+              dry: true,
+              keep: true,
+              budgetMicros: 1,
+              acceptTotalMicros: 0,
+            })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.config, row.skill, row.skillMode, row.skillsLoaded, row.pass]),
+              [
+                ['installed', 'demo', 'installed', ['demo'], true],
+                ['none', null, null, [], false],
+              ],
+              'the installed skill loads; with no skill the same call finds nothing',
+            )
+            assert.isString(ran.results[0]?.skillHash)
+            assert.deepStrictEqual(ran.results[0]?.submission, { reply: 'Done.', files: { 'out.txt': 'x\n' }, truncated: false })
+            assert.deepStrictEqual(yield* dirs.left, [])
+            const stored = yield* kernel.invoke(evalsResults, { evalId: ran.evalId })
+            assert.deepStrictEqual(stored.results, ran.results, 'skills and submissions read back')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
     'gives each run its own copy of an account’s credential file, signed in under the same id, keeps a rotated one, and registers an API-key account by its reference',
     () =>
       Effect.gen(function* () {

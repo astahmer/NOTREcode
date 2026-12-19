@@ -11,6 +11,47 @@ const Price = Schema.Struct({ inputPerMillion: Count, outputPerMillion: Count })
     'Micro-dollars per million input and output tokens: the API-equivalent rate of a subscription model `notre models list` does not price, so its runs can be estimated and gated.',
 })
 
+/** Skill folders as path → text, `SKILL.md` among them: a skill that need not be installed (a draft, an older version). */
+const SkillFolder = Schema.Record(Schema.String, Schema.String).check(
+  Schema.makeFilter(files => {
+    const names = Object.keys(files)
+    if (!names.includes('SKILL.md')) return 'a skill needs a SKILL.md'
+    const bad = names.find(name => name.startsWith('/') || name.split('/').some(segment => segment === '..' || segment === ''))
+    return bad === undefined ? true : `${bad} is not a path inside the skill folder`
+  }),
+)
+
+/**
+ * The skill a configuration runs with: `none` for a baseline, else a skill by name (installed, or these `files`), put in
+ * the prompt (`inline`) or in the run's own skills folder (`installed`), where the agent must find it by its description.
+ */
+export const SkillUnderTest = Schema.Union([
+  Schema.Literal('none').annotate({ description: 'No skill, whatever the task names: the baseline a skill is measured against.' }),
+  Schema.Struct({
+    name: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/)).annotate({ description: 'The skill’s name (`notre skills list`).' }),
+    files: Schema.optionalKey(
+      SkillFolder.annotate({ description: 'The skill’s files, used instead of the installed skill of that name: a draft or another version.' }),
+    ),
+    mode: Schema.optionalKey(
+      Schema.Literals(['inline', 'installed']).annotate({
+        description:
+          '`inline` (default): its instructions open the prompt. `installed`: its folder is put in the run’s home, so the agent loads it only if its description matches (`skills.get`).',
+      }),
+    ),
+  }),
+])
+export type SkillUnderTest = typeof SkillUnderTest.Type
+
+/** What a run left, kept when the plan asks (`keep`): the agent's final reply and the files it changed, capped. */
+export const Submission = Schema.Struct({
+  reply: Schema.String,
+  /** Changed or added files with their text, and removed ones as `null`, against the task's starting files. */
+  files: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  /** Some changed file was left out or cut at the cap. */
+  truncated: Schema.Boolean,
+})
+export type Submission = typeof Submission.Type
+
 /** One configuration a task runs under: the model it calls and the agent preset it runs with. */
 export const EvalConfig = Schema.Struct({
   label: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9.-]{0,47}$/)).annotate({
@@ -36,6 +77,9 @@ export const EvalConfig = Schema.Struct({
     Schema.Array(Schema.NonEmptyString).annotate({
       description: 'Plugins each run’s scratch home enables before the turn (`notre plugins enable <id>`), such as `codemode`.',
     }),
+  ),
+  skill: Schema.optionalKey(
+    SkillUnderTest.annotate({ description: 'The skill every run of this configuration runs with, instead of the task’s own `skill`.' }),
   ),
   settings: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Json).annotate({
@@ -77,6 +121,12 @@ const Plan = {
       description: 'How long one turn may run before it is stopped and scored 0. Default 900.',
     }),
   ),
+  keep: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        'Keep each run’s final reply and changed files (capped) on its row, so two runs can be compared after their scratch homes are gone. Default false.',
+    }),
+  ),
 }
 
 const EvalRunEstimate = Schema.Struct({
@@ -111,6 +161,13 @@ export const EvalResult = Schema.Struct({
   taskHash: Schema.String,
   roleHash: Schema.NullOr(Schema.String),
   skillHash: Schema.NullOr(Schema.String),
+  /** The skill the run ran with and how (`inline`, `installed`); `null` with no skill. */
+  skill: Schema.NullOr(Schema.String),
+  skillMode: Schema.NullOr(Schema.Literals(['inline', 'installed'])),
+  /** The skills the turn loaded with `skills.get`, in order, each once. */
+  skillsLoaded: Schema.Array(Schema.String),
+  /** The final reply and changed files, when the plan kept them. */
+  submission: Schema.NullOr(Submission),
   attempt: Count,
   dry: Schema.Boolean,
   /** The turn completed and its weighted score reached the threshold. */
