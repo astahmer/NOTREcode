@@ -153,7 +153,6 @@
     "plugins/plugin-manager/src/plugin-index.ts \u2192 @notrecode/federation/identity",
     "plugins/plugin-manager/src/plugin.ts \u2192 @notrecode/federation/identity",
     "plugins/plugin-manager/src/ui/onboarding.ts \u2192 @notrecode/ai-accounts/ui/accounts",
-    "plugins/plugin-manager/src/ui/onboarding.ts \u2192 @notrecode/threads/project-picker",
     "plugins/plugin-manager/src/ui/onboarding.ts \u2192 @notrecode/workspace/clone-dialog",
     "plugins/policies/bench/noop.ts \u2192 @notrecode/storage-sqlite",
     "plugins/pools/src/plugin.ts \u2192 @notrecode/federation",

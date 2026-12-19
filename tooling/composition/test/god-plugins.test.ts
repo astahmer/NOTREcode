@@ -68,7 +68,7 @@ const grow = (root: string, name: string, count: number) =>
  * every landing (a batch grows its neighbours), so the table prints them as the snapshot the audit was written from and
  * this never compares them.
  */
-const rankingRow = /\| \d+ \| `(plugins\/[a-z0-9-]+)` \| \d+ \| \d+ \| (\d+) \| (split|keep) \|/gu
+const rankingRow = /\| \d+\s+\| `(plugins\/[a-z0-9-]+)`\s+\| \d+\s+\| \d+\s+\| (\d+)\s+\| (split|keep)\s+\|/gu
 const rowsOf = (text: string) =>
   [...text.matchAll(rankingRow)].map(match => `${match[1]} ${match[2]} ${match[3]}`).toSorted((left, right) => left.localeCompare(right))
 
