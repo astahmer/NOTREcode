@@ -28,10 +28,12 @@ const writeRead = defineOperation({
   invalidates: ['coalesce.*'],
 })
 const feed = defineOperation({ id: 'coalesce.feed', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
+/** A change feed with no snapshot (`agent.events`): nothing is sent until something happens. */
+const events = defineOperation({ id: 'coalesce.events', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
 
 const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
 const tokens = new Map([['alice-token', alice]])
-const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.writeElsewhere', 'coalesce.writeRead', 'coalesce.feed']
+const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.writeElsewhere', 'coalesce.writeRead', 'coalesce.feed', 'coalesce.events']
 
 /** Counts every run the server makes; reads wait on `release` so the test decides when they answer. */
 const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
@@ -47,7 +49,7 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
     const plugin = definePlugin({
       id: 'coalesce',
       version: '1.0.0',
-      operations: [read, write, writeElsewhere, writeRead, feed],
+      operations: [read, write, writeElsewhere, writeRead, feed, events],
       setup: Effect.succeed([
         contribute(read).impl({
           name: 'impl',
@@ -87,6 +89,19 @@ const startWith = (connectOptions: Omit<ConnectOptions, 'token'>) =>
 
                 // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
                 return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
+              }),
+            ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
+        }),
+        contribute(events).impl({
+          name: 'impl',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const live = yield* PubSub.subscribe(bus)
+                yield* Ref.update(feeds, count => count + 1)
+                yield* Queue.offer(feedStarted, input.key)
+
+                return Stream.fromSubscription(live)
               }),
             ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
         }),
@@ -359,6 +374,33 @@ describe('the client merges identical calls in flight', () => {
         yield* Queue.take(t.feedStarted)
         assert.strictEqual(yield* Ref.get(t.feeds), 2, 'another panel never reads this panel’s stream')
         yield* Fiber.interrupt(other)
+      }),
+    )
+
+    // A thread tab's view lingers on `agent.events` while the tab's context column reads it plainly: one request, not two.
+    it.effect('a lingering view and a plain reader share one request; the view mounted again still reads what it missed', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const linger = { key: 'panel-1', duration: '1 minute' } as const
+        const view = yield* Queue.unbounded<number>()
+        const column = yield* Queue.unbounded<number>()
+        const mounted = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }, { linger }), value => Queue.offer(view, value)))
+        assert.strictEqual(yield* Queue.take(t.feedStarted), 'e')
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }), value => Queue.offer(column, value)))
+        // The column reads once its subscription is live, whichever request carries it.
+        yield* Effect.raceFirst(Queue.take(column), Effect.forever(PubSub.publish(t.bus, 1).pipe(Effect.andThen(Effect.yieldNow))))
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'the plain reader joined the lingering request')
+
+        // The 1s still on the wire arrive too: each reader reads up to the 2 sent while the view is away.
+        const takeUntil = (queue: Queue.Queue<number>, wanted: number) => Queue.take(queue).pipe(Effect.repeat({ until: value => value === wanted }))
+        yield* Fiber.interrupt(mounted)
+        yield* PubSub.publish(t.bus, 2)
+        assert.strictEqual(yield* takeUntil(column, 2), 2, 'the column reads on while the view is away')
+        const again = yield* Queue.unbounded<number>()
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }, { linger }), value => Queue.offer(again, value)))
+        assert.strictEqual(yield* takeUntil(again, 2), 2, 'the view mounted again gets what arrived while it was away')
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+        assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
       }),
     )
 

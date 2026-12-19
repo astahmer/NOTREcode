@@ -107,8 +107,8 @@ export interface StreamOptions extends RequestOptions {
   /**
    * Keeps the stream open for `duration` after its last reader leaves, so a view mounted again under the same `key` (a
    * panel's id) reads on from where the last reader stopped, what arrived meanwhile included, with no new request.
-   * Only readers passing the same key share it. Off by default: a stream that holds something for the person (presence
-   * on `messages.watch`) outlives its view while it lingers.
+   * The request underneath is still shared with readers that do not linger. Off by default: a stream that holds
+   * something for the person (presence on `messages.watch`) outlives its view while it lingers.
    */
   readonly linger?: { readonly key: string; readonly duration: Duration.Input }
 }
@@ -1080,11 +1080,14 @@ export const connect = Effect.fn('client connect')(function* (
         // A replaying stream and one that does not never share: the key says which.
         const key = `${replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
         const linger = requestOptions?.linger
-        // A lingering stream is shared only under its own key, never with a stream that does not linger.
+        const shared = join({ requests: feeds, key, source, replay, rendezvous: true })
+        // A lingering view reads the shared request through its own lingering one, which parks what the view misses.
         return (
-          shareable
-            ? join({ requests: feeds, key: linger === undefined ? key : `${linger.key}\n${key}`, source, replay, rendezvous: true, linger: linger?.duration })
-            : source
+          !shareable
+            ? source
+            : linger === undefined
+              ? shared
+              : join({ requests: feeds, key: `${linger.key}\n${key}`, source: shared, replay, rendezvous: true, linger: linger.duration })
         ).pipe(Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))))
       }),
     ).pipe(Stream.catchTag('OperationFailed', failure => Stream.fromEffect(operationError(operation, failure, contractsMatch(operation)))))
