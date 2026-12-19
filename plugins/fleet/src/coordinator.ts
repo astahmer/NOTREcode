@@ -1,5 +1,5 @@
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
@@ -429,6 +429,9 @@ const enrollmentRefusal = (options: {
 const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
   address._tag === 'InetAddressV4' || address._tag === 'InetAddressV6' ? address.port : 0
 
+/** WebSocket's "Service Restart": a worker reads it as any lost coordinator and rejoins, which reaches the successor. */
+const serviceRestartCloseCode = 1012
+
 /** How often a coordinator whose pinned port is still held tries it again. */
 const rebindEvery = Schedule.spaced('1 second')
 
@@ -552,8 +555,12 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
    */
   const keptToken = (token: string) =>
     Effect.gen(function* () {
-      if (kept.size === 0) return undefined
+      if (options.rejoinFile === undefined && kept.size === 0) return undefined
       const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+
+      // A token the process before this one issued after this one started (a worker that rejoined it during a hand-over)
+      // is in the file but not in memory yet: one re-read finds it.
+      if (!kept.has(sha256)) yield* loadTokens
 
       const stored = kept.get(sha256)
       return stored === undefined ? undefined : { sha256, issued: { expiresAt: stored.expiresAt, workerId: stored.workerId } }
@@ -788,20 +795,29 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     maxPayloadBytes: options.maxPayloadBytes ?? 256 * 1024 * 1024,
     webPort: options.webPort,
   }
-  const firstBind = yield* Effect.exit(listen(listenInput))
+  // The listener lives in its own scope: a handed-over coordinator closes it to free the port for its successor while
+  // the connections it already serves keep running until their work ends (`handOver`).
+  const coordinatorScope = yield* Effect.scope
+  const listenerScope = yield* Scope.fork(coordinatorScope)
+  let listening = false
+  const firstBind = yield* Effect.exit(listen(listenInput).pipe(Scope.provide(listenerScope)))
   // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
   // exits. Failing here excluded the plugin for the successor's whole life once the predecessor left (2026-12-18).
   if (Exit.isFailure(firstBind) && !(listenInput.port !== 0 && Option.exists(Cause.findErrorOption(firstBind.cause), addressInUse)))
     return yield* Effect.failCause(firstBind.cause)
   const boundPort = Exit.isSuccess(firstBind) ? portOf(firstBind.value.address) : listenInput.port
-  yield* Effect.forkScoped(
+  const serving = yield* Effect.forkScoped(
     (Exit.isSuccess(firstBind)
       ? Effect.succeed(firstBind.value)
       : listen(listenInput).pipe(
+          Scope.provide(listenerScope),
           Effect.retry({ schedule: rebindEvery, while: addressInUse }),
           Effect.withSpan('coordinator rebind', { attributes: { port: listenInput.port } }),
         )
-    ).pipe(Effect.flatMap(server => server.run(serveConnection))),
+    ).pipe(
+      Effect.tap(() => Effect.sync(() => (listening = true))),
+      Effect.flatMap(server => server.run(serveConnection)),
+    ),
   )
 
   const liveSession = (workerId: string) =>
@@ -1380,6 +1396,34 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
         return left
       }),
+    /**
+     * A `notre serve` hand-over: the successor's coordinator waits for this port. Stops listening at once, so the
+     * successor binds it on its next try, takes no new work here, and closes each session once the work it holds ends
+     * (or at `timeoutMs`) with 1012, which a worker reads as a restarted coordinator and rejoins — the successor now.
+     * Answers how many sessions it handed over.
+     */
+    handOver: (timeoutMs: number) =>
+      Effect.gen(function* () {
+        // Still waiting for the port: stop asking. Serving already: only the listener goes, its connections stay.
+        if (!listening) yield* Fiber.interrupt(serving)
+        // The port is free once the close starts; its end waits for the connections below, so it is not waited for here.
+        yield* Effect.forkIn(Scope.close(listenerScope, Exit.void), coordinatorScope)
+        const handed = liveSessions()
+        for (const session of handed) session.draining = true
+        yield* Effect.forEach(
+          handed,
+          session =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const updates = yield* PubSub.subscribe(events)
+                while (inFlight(session) > 0 && session.status === 'live') yield* PubSub.take(updates)
+              }),
+            ).pipe(Effect.timeoutOption(timeoutMs), Effect.andThen(markLost(session, 'the server handed over to its successor', serviceRestartCloseCode))),
+          { concurrency: 'unbounded', discard: true },
+        )
+
+        return handed.length
+      }).pipe(Effect.withSpan('fleet coordinator hand over')),
     /**
      * Takes one worker slot for work that is about to prepare, synchronously: the checks and the reservation happen in
      * one step, before the caller's first snapshot await, so two callers cannot both take the last free slot while

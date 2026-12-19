@@ -5,6 +5,7 @@ export {
   FleetFailure,
   fleetAwaitWorker,
   fleetDrain,
+  fleetHandover,
   fleetEnroll,
   fleetRun,
   fleetWorkers,

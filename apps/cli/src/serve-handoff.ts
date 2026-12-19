@@ -7,7 +7,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, RestartFailures, type RuntimeShape } from '@notrecode/runtime'
 import { RecoveryReport, runsStart } from '@notrecode/runs/contracts'
 import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { served } from './served.ts'
@@ -240,6 +240,9 @@ const whenHandedOff = (options: {
       // in and stops at the next one, its lease released for the successor (`runs.handover`); the drain then waits for
       // steps, not whole turns.
       yield* options.runtime.stopBackground
+      // The fleet coordinator's pinned port goes to the successor too: its workers finish what they hold here, then
+      // rejoin there. Without it the draining server kept the port and every worker for the whole drain.
+      const fleet = yield* Effect.forkChild(options.kernel.invokeEncoded('fleet.handover', { timeoutMs: Duration.toMillis(cap) }).pipe(Effect.ignore))
       const handed = yield* handOver(options.kernel)
       // The runs this server was driving when it handed over, not what a fresh read finds once they released their
       // leases at the step boundary: that read answered 0 while three turns were mid-step (2026-12-15 11:47).
@@ -259,14 +262,14 @@ const whenHandedOff = (options: {
       yield* options.out.status(
         `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(own.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
       )
-      if (own.length === 0) return
+      if (own.length === 0) return yield* Fiber.join(fleet)
       const left = yield* driving(options.kernel).pipe(
         Effect.map(ids => ids.filter(id => !handed.has(id))),
         Effect.repeat({ schedule: drainPoll, until: ids => ids.length === 0 }),
         Effect.timeoutOption(cap),
       )
       if (Option.isNone(left)) yield* options.out.status(`drain cap reached: interrupting what this server still drives; ${next} resumes it from the journal`)
-      return
+      return yield* Fiber.join(fleet)
     }
   }).pipe(Effect.withSpan('serve handoff drain'))
 

@@ -26,6 +26,7 @@ import {
   fleetDrain,
   fleetEnroll,
   fleetExec,
+  fleetHandover,
   type FleetExecEvent,
   type FleetHost,
   fleetCandidates,
@@ -437,6 +438,7 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     destructive: true,
     render: { _tag: 'Text', lines: ['drained {workerId}: {outstanding} still running when it closed'] },
   },
+  { _tag: 'Internal', operation: fleetHandover.id, reason: 'the draining `notre serve` hands its coordinator port and workers to its successor' },
   { _tag: 'Internal', operation: fleetAcquire.id, reason: 'on-demand seam fleet.run calls; compute.provision is the user-facing path' },
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
@@ -466,6 +468,7 @@ export const fleetOperations = [
   fleetRun,
   fleetAwaitWorker,
   fleetDrain,
+  fleetHandover,
   fleetAcquire,
   fleetExec,
 ] as const
@@ -1153,6 +1156,11 @@ export const fleetPlugin = (options: FleetOptions) =>
           strength: 'default',
           run: input =>
             Effect.map(coordinator.drain(input.workerId, input.timeoutMs ?? defaultDrainTimeoutMs), outstanding => ({ workerId: input.workerId, outstanding })),
+        }),
+        contribute(fleetHandover).impl({
+          name: 'coordinator',
+          strength: 'default',
+          run: input => Effect.map(coordinator.handOver(input.timeoutMs), workers => ({ workers })),
         }),
         contribute(fleetAcquire).impl({
           name: 'none',

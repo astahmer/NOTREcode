@@ -495,6 +495,15 @@ export const fleetDrain = defineOperation({
   output: Schema.Struct({ workerId: Schema.String, outstanding: Schema.Number }),
 })
 
+export const fleetHandover = defineOperation({
+  id: 'fleet.handover',
+  kind: 'mutation',
+  description:
+    'Internal: releases the coordinator port so the successor `notre serve` binds it, stops placing work here, and closes each worker once the work it holds finishes (or after timeoutMs), with a close that makes it rejoin the successor. The draining `notre serve` calls it after handing over; never call it otherwise.',
+  input: Schema.Struct({ timeoutMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  output: Schema.Struct({ workers: Schema.Number }),
+})
+
 /**
  * The on-demand seam: `fleet.run` asks it for a worker carrying `labels` when none is connected. Fleet's own impl
  * answers `null` (nothing provisions); the compute plugin replaces it when its on-demand policy is on.
