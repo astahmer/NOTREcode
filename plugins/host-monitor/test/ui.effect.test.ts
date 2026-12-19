@@ -142,6 +142,8 @@ describe('Host panel', () => {
         .toHaveText('Load3.202.80 · 2.10 over 10 cores')
         .expect(Locator.attr('data-host-tile', 'network'))
         .toHaveText('Network↓ 2.1 MB/s↑ 340 KB/s')
+        .expect(HtmlLocator.role('meter', { name: 'Disk used' }))
+        .toHaveAttribute('aria-valuenow', '70')
         .expect(Locator.attr('data-owner-row', 'claude'))
         .toExist()
         .expect(inProcess(900, Locator.attr('data-owner-kind', 'harness')))

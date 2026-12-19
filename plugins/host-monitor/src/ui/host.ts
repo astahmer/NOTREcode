@@ -5,6 +5,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -326,7 +327,6 @@ const styles = {
     borderBottomRightRadius: 'px',
   }),
   meter: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  meterFill: css.class({ height: '100%', backgroundColor: 'accent' }),
   meterNotrecode: css.class({ height: '100%', backgroundColor: 'success' }),
   legend: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, color: 'fg-subtle', fontSize: 'xs' }),
   swatch: css.class({ display: 'inline-block', width: '8px', height: '8px', marginRight: 0.5, borderRadius: 'px' }),
@@ -543,15 +543,12 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
         chart:
           metrics.disk === null
             ? h.div.class(styles.meter)
-            : h.div
-                .class(styles.meter)
-                .attr('role', 'meter')
-                .attr('aria-label', 'Disk used')
-                .children(
-                  h.span
-                    .class(styles.meterFill)
-                    .style({ width: `${Math.round(((metrics.disk.totalBytes - metrics.disk.availableBytes) / Math.max(1, metrics.disk.totalBytes)) * 100)}%` }),
-                ),
+            : meterBar(h, {
+                value: Math.round(((metrics.disk.totalBytes - metrics.disk.availableBytes) / Math.max(1, metrics.disk.totalBytes)) * 100),
+                label: 'Disk used',
+                tone: 'accent',
+                size: 'md',
+              }),
       }),
       tile(h, {
         id: 'network',
