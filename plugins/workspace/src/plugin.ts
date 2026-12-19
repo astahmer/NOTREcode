@@ -104,7 +104,7 @@ export interface WorkspaceOptions {
   readonly vcsJj?: boolean | undefined
   /** The `jj` executable; `jj` on `PATH` by default. */
   readonly command?: string
-  /** A `jj` command still running after this long is killed. Default 60 s. */
+  /** Ordinary JJ commands time out after 60 s by default. Workspace checkout waits for JJ to exit. */
   readonly timeoutMs?: number
   /**
    * A recipe setup command still running after this long is killed with its process group. Default 10 min: installing

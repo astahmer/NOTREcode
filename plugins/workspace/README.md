@@ -312,7 +312,7 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - `workspacesDirectory`: parent for `thread-<id>` folders (default `<project>/../<project name>-threads`).
 - `environment`: extra environment for the `jj` child process; set `JJ_USER` / `JJ_EMAIL` on a machine without a JJ
   identity. Merged over the host environment.
-- `command` (default `jj`) and `timeoutMs` (default 60 s) for the child process.
+- `command` (default `jj`) and `timeoutMs` (default 60 s) for ordinary commands. A checkout waits for `jj workspace add` to exit and can be cancelled.
 - `git`: `{ command, environment, timeoutMs }` for the git side (default `git` on `PATH`, with the plugin's
   `environment` plus these entries). Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` on a machine without a git identity.
 - `setupTimeoutMs` (default 10 min): a recipe setup command still running after this long is killed with its group.
@@ -382,10 +382,11 @@ program.pipe(
    (`workspaces.remove` with `force`, then `workspaces.create`), and a storage failure is a defect: either fallback would
    silently write this thread's files into the project checkout. Callers that act for a thread outside its own turn (the
    agent loop's prompt assembly, `agent.context`) set `scope.thread` themselves.
-3. **Create is two steps, parent first.** JJ creates the destination itself but needs its parent to exist, so the
-   plugin creates `<project>/../<project name>-threads` and then runs `jj workspace add`. `--name` is derived from the
-   thread id (`thread-<id>`, reduced to path-safe characters) and a JJ workspace name is never reused across records,
-   so two threads cannot share one.
+3. **Reserve the directory before checkout.** Only the attempt that created the folder can clean it up. JJ may
+   register `thread-<id>` before it writes the last file. On failure or cancellation, the plugin checks the registered
+   path, forgets the matching workspace without snapshotting the project and removes the unfinished folder.
+   `workspaces.startThread` returns the repository error and keeps the new thread open. Fix the issue and retry
+   `workspaces.create` for that thread.
 4. **Snapshot describes, then starts a new change.** Change ids survive a rewrite, so reading `@` before
    `jj describe -m <message>` followed by `jj new` identifies exactly the revision the message describes. A thread can
    snapshot repeatedly: each snapshot leaves a landed revision and a fresh empty working copy.
@@ -506,9 +507,7 @@ program.pipe(
 
 ## Open
 
-1. A `jj workspace add` that fails after creating its destination, or a record insert that loses a race after the
-   workspace was created, can leave a folder or a registered JJ workspace without a row. The error hint points at
-   `jj workspace list`; no automatic cleanup runs. `autoWorkspace` does not delete such leftovers either.
+1. If the filesystem refuses cleanup, inspect the reported path and `jj workspace list` before retrying.
 2. The recorded `base` is a verbatim revset resolved in the project checkout (so `base: '@'` means that checkout's
    working copy). If the bookmark behind it is renamed or deleted, `status`, `integrate` and an unforced `remove` fail
    with `JjCommandFailed`; `integrate`'s note explains how to recover, everything else needs `force: true`.
