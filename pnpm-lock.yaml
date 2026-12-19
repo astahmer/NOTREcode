@@ -1153,6 +1153,9 @@ importers:
       '@notrecode/side-chat':
         specifier: workspace:*
         version: link:../../plugins/side-chat
+      '@notrecode/skill-bench':
+        specifier: workspace:*
+        version: link:../../plugins/skill-bench
       '@notrecode/skills':
         specifier: workspace:*
         version: link:../../plugins/skills
@@ -9219,6 +9222,90 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
+
+  plugins/skill-bench:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=0109db3be6d0de7fc828b6c47bdd3acb60d4fc58af94ee7758b22de784d9f8f7)(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=0109db3be6d0de7fc828b6c47bdd3acb60d4fc58af94ee7758b22de784d9f8f7)(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/evals':
+        specifier: workspace:*
+        version: link:../evals
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/skills':
+        specifier: workspace:*
+        version: link:../skills
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/skill-bench/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(patch_hash=0109db3be6d0de7fc828b6c47bdd3acb60d4fc58af94ee7758b22de784d9f8f7)(effect@4.1.7)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@notrecode/evals':
+        specifier: workspace:*
+        version: link:../../evals
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@notrecode/skill-bench':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

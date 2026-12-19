@@ -1,0 +1,145 @@
+import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
+
+/**
+ * The Skill arena's scenes (`plugins/skill-bench/src/ui/arena.ts`): stored matches, the latest one whole, and the
+ * leaderboard, as `skillbench.matches`, `skillbench.match` and `skillbench.leaderboard` send them. The browser showcase
+ * and the screenshot runner render these values through the real component.
+ */
+
+const side = (player: string, skill: string | null, score: number, passed: number, costMicros: number, loaded: number) => ({
+  player,
+  skill,
+  hash: skill === null ? null : `${player.slice(-8)}${'0'.repeat(56)}`,
+  runs: 9,
+  passed,
+  score,
+  costMicros,
+  inputTokens: 312_000,
+  outputTokens: 21_400,
+  millis: 418_000,
+  loaded,
+})
+
+const pair = (task: string, attempt: number, aScore: number, bScore: number, winner: 'a' | 'b' | 'tie', reason: string) => ({
+  task,
+  attempt,
+  aScore,
+  bScore,
+  firstOrder: winner === 'tie' ? 'a' : winner,
+  secondOrder: winner === 'tie' ? 'b' : winner,
+  winner,
+  reason,
+})
+
+const latest = {
+  id: 'match-mxk2d1-9q3f',
+  at: 1_766_100_000_000,
+  evalId: 'mxk2d1-9q3f',
+  dry: false,
+  mode: 'installed',
+  model: 'opencode-go/deepseek-v4.1-flash',
+  judgeModel: 'opencode-go/glm-5.1',
+  a: side('release-notes@3be07c1a', 'release-notes', 0.81, 8, 41_200, 8),
+  b: side('release-notes@9f12aa40', 'release-notes', 0.64, 5, 38_900, 6),
+  triggers: { a: { recall: 1, specificity: 1, cases: 4 }, b: { recall: 0.67, specificity: 1, cases: 4 } },
+  pairs: [
+    pair('notes-minor', 1, 0.9, 0.7, 'a', 'Lists each change under its own bullet; B folds two together.'),
+    pair('notes-minor', 2, 0.85, 0.7, 'a', 'Names the breaking change first.'),
+    pair('notes-minor', 3, 0.8, 0.75, 'tie', 'the judge picked by position: a tie'),
+    pair('notes-breaking', 1, 0.75, 0.45, 'a', 'Gives the migration step B leaves out.'),
+    pair('notes-breaking', 2, 0.7, 0.5, 'a', 'Keeps the summary to one line.'),
+    pair('notes-breaking', 3, 0.6, 0.65, 'b', 'B links the issue; A does not.'),
+  ],
+  scoreDelta: 0.17,
+  scoreDeltaLow: 0.06,
+  scoreDeltaHigh: 0.27,
+  winRate: 0.75,
+  winRateLow: 0.43,
+  winRateHigh: 0.92,
+  judgeCostMicros: 9_800,
+  verdict: 'a',
+  summary: 'release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 75 % of 6 judged pairs [43 %, 92 %].',
+}
+
+const lift = {
+  ...latest,
+  id: 'match-mxjz80-a1c4',
+  at: 1_766_090_000_000,
+  evalId: 'mxjz80-a1c4',
+  judgeModel: null,
+  a: side('release-notes@9f12aa40', 'release-notes', 0.66, 5, 37_100, 6),
+  b: side('none', null, 0.38, 2, 29_300, 0),
+  triggers: { a: { recall: 0.67, specificity: 1, cases: 4 }, b: { recall: null, specificity: null, cases: 4 } },
+  pairs: [],
+  scoreDelta: 0.28,
+  scoreDeltaLow: 0.12,
+  scoreDeltaHigh: 0.41,
+  winRate: null,
+  winRateLow: null,
+  winRateHigh: null,
+  judgeCostMicros: 0,
+  summary: 'release-notes@9f12aa40 wins: score +0.28 [+0.12, +0.41] over 6 pairs.',
+}
+
+const row = (match: typeof latest | typeof lift) => ({
+  id: match.id,
+  at: match.at,
+  a: match.a.player,
+  b: match.b.player,
+  verdict: match.verdict,
+  scoreDelta: match.scoreDelta,
+  winRate: match.winRate,
+  runs: match.a.runs + match.b.runs,
+  dry: match.dry,
+})
+
+const matches = { ok: true as const, output: [row(latest), row(lift)] }
+const match = { ok: true as const, output: latest }
+const leaderboard = {
+  ok: true as const,
+  output: [
+    { player: 'release-notes@3be07c1a', skill: 'release-notes', rating: 1063, wins: 4, losses: 1, ties: 1, matches: 1 },
+    { player: 'release-notes@9f12aa40', skill: 'release-notes', rating: 1014, wins: 7, losses: 4, ties: 1, matches: 2 },
+    { player: 'none', skill: null, rating: 923, wins: 0, losses: 6, ties: 0, matches: 1 },
+  ],
+}
+
+const populated = [
+  { operation: 'skillbench.matches', reply: matches },
+  { operation: 'skillbench.match', reply: match },
+  { operation: 'skillbench.leaderboard', reply: leaderboard },
+]
+
+export default defineScenes({
+  plugin: 'skill-bench',
+  scenes: [
+    {
+      id: 'skill-bench-empty',
+      label: 'No match played yet',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [
+        { operation: 'skillbench.matches', reply: { ok: true, output: [] } },
+        { operation: 'skillbench.match', reply: { ok: true, output: null } },
+        { operation: 'skillbench.leaderboard', reply: { ok: true, output: [] } },
+      ],
+    },
+    { id: 'skill-bench-loading', label: 'Reading the matches', state: 'loading', viewport: 'desktop', fixtures: [] },
+    {
+      id: 'skill-bench-error',
+      label: 'The read failed',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [
+        {
+          operation: 'skillbench.matches',
+          reply: { ok: false, error: 'SkillBenchFailure: the skill matches could not be read or written — check the SQLite file' },
+        },
+        { operation: 'skillbench.match', reply: match },
+        { operation: 'skillbench.leaderboard', reply: leaderboard },
+      ],
+    },
+    { id: 'skill-bench-populated', label: 'Two versions of a skill, judged blind', state: 'populated', viewport: 'desktop', fixtures: populated },
+    { id: 'skill-bench-phone', label: 'The match on a phone', state: 'phone', viewport: 'phone', fixtures: populated },
+  ],
+})

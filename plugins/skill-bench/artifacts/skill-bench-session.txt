@@ -1,0 +1,60 @@
+$ notre plugins enable evals
+enabled evals
+  <scratch>/home/config.json: plugins.builtin.evals.enabled = true
+  generation 3: +evals
+
+$ notre plugins enable skill-bench
+enabled skill-bench
+  <scratch>/home/config.json: plugins.builtin.skill-bench.enabled = true
+  generation 3: +skill-bench
+
+$ notre skill-bench lint --dir <scratch>/skills/v1/release-notes
+release-notes	score 100/100	57 tokens	1 line	<scratch>/skills/v1/release-notes
+no findings
+
+$ notre skill-bench lint --dir <scratch>/skills/v2/release-notes
+release-notes	score 57/100	25 tokens	1 line	<scratch>/skills/v2/release-notes
+warning	description-short	the description is 14 characters: too little to route by	→ Say what the skill does and the requests it is for, with the words a user would type.
+info	description-when	the description does not say when to use the skill	→ Add a "Use when …" clause naming the requests it is for.
+warning	description-person	the description speaks in the first person	→ Write it in the third person ("Extracts tables from PDFs …"): the agent reads it as a rule.
+error	missing-file	SKILL.md names references/style.md, which the folder does not hold	→ Add the file, or fix the path.
+
+$ notre skill-bench estimate --a {"dir":"<scratch>/skills/v1/release-notes"} --b "none" --tasks release-notes-write --dry --budget-micros 1 --judge.model nowhere/model --judge.budget-micros 1
+tasks release-notes-write
+6 runs	eval 0 µ$	pairwise 0 µ$	total 0 µ$
+refused: the judge nowhere/model has no known price, so its pairwise budget cannot be held: give the judge a `price`
+
+$ notre skill-bench matches
+no match yet: notre skill-bench estimate, then notre skill-bench run
+
+$ notre skill-bench estimate --a {"dir":"<scratch>/skills/v1/release-notes"} --b "none" --repeats 1 --dry --budget-micros 1
+tasks release-notes-loads, release-notes-write
+4 runs	eval 0 µ$	pairwise 0 µ$	total 0 µ$
+
+$ notre skill-bench run --a {"dir":"<scratch>/skills/v1/release-notes"} --b "none" --repeats 1 --dry --budget-micros 1 --accept-total-micros 0
+match-mxuwmome-z0bk	release-notes@2cf247ba vs none	installed · dry
+verdict unclear: No side wins beyond chance: score +0.00 [-1.00, +1.00] over 1 pair. Play more tasks or repeats: under three pairs nothing is decided.
+A release-notes@2cf247ba	score 1.00	2/2 passed	loaded 1/2	0 µ$	7203 in	4 out	61318 ms
+B none	score 0.50	1/2 passed	loaded 0/2	0 µ$	7152 in	4 out	74316 ms
+score delta 0.00 [-1.00, 1.00]	win rate —	judge 0 µ$
+triggers A recall 1.00 specificity — · B recall — specificity —
+release-notes-write#0	A 1.00	B 1.00	not judged	not judged
+
+$ notre skill-bench run --a {"dir":"<scratch>/skills/v1/release-notes"} --b {"dir":"<scratch>/skills/v2/release-notes"} --repeats 1 --dry --budget-micros 1 --accept-total-micros 0
+match-mxuwpvnr-bu5r	release-notes@2cf247ba vs release-notes@cc14345e	installed · dry
+verdict unclear: No side wins beyond chance: score +0.00 [-1.00, +1.00] over 1 pair. Play more tasks or repeats: under three pairs nothing is decided.
+A release-notes@2cf247ba	score 1.00	2/2 passed	loaded 1/2	0 µ$	7203 in	4 out	45606 ms
+B release-notes@cc14345e	score 1.00	2/2 passed	loaded 1/2	0 µ$	7171 in	4 out	51633 ms
+score delta 0.00 [-1.00, 1.00]	win rate —	judge 0 µ$
+triggers A recall 1.00 specificity — · B recall 1.00 specificity —
+release-notes-write#0	A 1.00	B 1.00	not judged	not judged
+
+$ notre skill-bench matches
+match-mxuwpvnr-bu5r	just now	release-notes@2cf247ba vs release-notes@cc14345e	unclear	delta 0.00	win —	4 runs · dry
+match-mxuwmome-z0bk	1m ago	release-notes@2cf247ba vs none	unclear	delta 0.00	win —	4 runs · dry
+
+$ notre skill-bench leaderboard --include-dry
+1000	none	0W 0L 1T	1 match
+1000	release-notes@2cf247ba	0W 0L 2T	2 matches
+1000	release-notes@cc14345e	0W 0L 1T	1 match
+

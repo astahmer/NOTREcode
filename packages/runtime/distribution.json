@@ -111,6 +111,7 @@
     "@notrecode/sessions",
     "@notrecode/share-links",
     "@notrecode/side-chat",
+    "@notrecode/skill-bench",
     "@notrecode/skills",
     "@notrecode/spaces",
     "@notrecode/starters",

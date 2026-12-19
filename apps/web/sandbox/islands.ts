@@ -391,6 +391,13 @@ const drawn = {
         yield* mountIsland({ component: module.Evals, events: module.EvalsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
+  'skill-bench': {
+    draw: ({ element, client }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/skill-bench/ui/arena'))
+        yield* mountIsland({ component: module.Arena, events: module.default.events, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+      }),
+  },
   'host-open': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

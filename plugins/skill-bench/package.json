@@ -1,0 +1,30 @@
+{
+  "name": "@notrecode/skill-bench",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/arena": "./src/ui/arena.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/evals": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/skills": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "skill-bench"
+  }
+}

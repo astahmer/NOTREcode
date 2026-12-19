@@ -1,0 +1,80 @@
+import type { Submission } from '@notrecode/evals/contracts'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { modelsInvoke } from '@notrecode/models/contracts'
+import { Effect, Option, Ref, Schema, Stream } from 'effect'
+
+/**
+ * A blind pairwise judge: one model turn reads the task and two anonymous submissions, labelled only by the order they
+ * are shown in, never which skill made them, and picks the better one or a tie. The match asks twice, once in each
+ * order, and keeps a pick only when both orders agree: a judge that prefers whatever it reads first cancels out.
+ */
+const system = [
+  'You compare the work of two AI coding agents given the same task.',
+  'Read the task, then submission 1 and submission 2: each is the agent’s final reply and the files it changed.',
+  'Decide which better does what the task asked: correct, complete, and nothing it did not ask for. Length is not quality.',
+  'If neither is clearly better, answer a tie.',
+  'Answer with one JSON object and nothing else: {"winner": "1" | "2" | "tie", "reason": "<one or two sentences>"}',
+].join('\n')
+
+const Pick = Schema.fromJsonString(Schema.Struct({ winner: Schema.Literals(['1', '2', 'tie']), reason: Schema.String }))
+
+const readPick = (answer: string) => {
+  const start = answer.indexOf('{')
+  const end = answer.lastIndexOf('}')
+  return start === -1 || end < start ? Option.none() : Schema.decodeUnknownOption(Pick)(answer.slice(start, end + 1))
+}
+
+/** A submission as the judge reads it: the reply, then each changed file, a removed one marked so. */
+const shown = (submission: Submission) =>
+  [
+    `Final reply:\n${submission.reply === '' ? '(none)' : submission.reply}`,
+    ...Object.entries(submission.files).map(([file, text]) => (text === null ? `File ${file}: removed` : `File ${file}:\n${text}`)),
+    ...(submission.truncated ? ['(some changed files were left out at the size cap)'] : []),
+  ].join('\n\n')
+
+/** A pick's output fits in a line, but a reasoning model spends its thinking from the same cap first. */
+const maxOutputTokens = 2_000
+
+type Price = { readonly inputPerMillion: number; readonly outputPerMillion: number }
+
+const guessOf = (content: string, price: Price) =>
+  Math.ceil(((content.length / 4 + 300) * price.inputPerMillion + maxOutputTokens * price.outputPerMillion) / 1_000_000)
+
+/** What one comparison is guessed to spend, for the estimate: two kept submissions of about 16 000 characters each. */
+export const pairwiseGuessMicros = (price: Price) => guessOf('x'.repeat(36_000), price)
+
+export interface PairwisePick {
+  /** `1` or `2` as shown, `tie`, or `null` when the call did not run or answered no pick. */
+  readonly winner: '1' | '2' | 'tie' | null
+  readonly reason: string
+}
+
+/** A judge bound to one model and one budget for a whole match: a call whose guess would pass what is left does not run. */
+export const makePairwise = (input: { readonly kernel: KernelShape; readonly model: string; readonly budgetMicros: number; readonly price: Price }) =>
+  Effect.map(Ref.make(0), spent => {
+    const compare = (request: { readonly prompt: string; readonly first: Submission; readonly second: Submission }) =>
+      Effect.gen(function* () {
+        const content = [
+          `## The task both agents were given\n${request.prompt}`,
+          `## Submission 1\n${shown(request.first)}`,
+          `## Submission 2\n${shown(request.second)}`,
+        ].join('\n\n')
+        const before = yield* Ref.get(spent)
+        if (before + guessOf(content, input.price) > input.budgetMicros)
+          return { winner: null, reason: `not compared: the judge budget of ${input.budgetMicros} µ$ is spent (${before} µ$ so far)` } satisfies PairwisePick
+        const parts = yield* input.kernel
+          .stream(modelsInvoke, { model: input.model, system, messages: [{ role: 'user', content }], maxOutputTokens, reasoningEffort: 'low' })
+          .pipe(Stream.runCollect, Effect.result)
+        if (parts._tag === 'Failure') return { winner: null, reason: `the judge ${input.model} failed: ${parts.failure.message}` } satisfies PairwisePick
+        const finish = parts.success.find(part => part._tag === 'Finish')
+        yield* Ref.update(spent, total => total + (finish?.costMicros ?? 0))
+
+        const answer = parts.success.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
+        return Option.match(readPick(answer), {
+          onNone: (): PairwisePick => ({ winner: null, reason: `the judge answered no pick: ${answer.slice(0, 200)}` }),
+          onSome: (pick): PairwisePick => pick,
+        })
+      }).pipe(Effect.withSpan('skill-bench pairwise call', { attributes: { model: input.model } }))
+
+    return { compare, spent: Ref.get(spent) }
+  })

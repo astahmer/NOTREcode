@@ -1,0 +1,315 @@
+import { defineOperation } from '@notrecode/kernel/operation'
+import { Schema } from 'effect'
+
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+const Micros = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
+
+const Price = Schema.Struct({ inputPerMillion: Count, outputPerMillion: Count }).annotate({
+  description: 'Micro-dollars per million input and output tokens, for a model `notre models list` does not price.',
+})
+
+/** Where a skill comes from: installed by name, or a folder on this machine (a draft, another version). */
+export const SkillSource = Schema.Union([
+  Schema.Struct({
+    skill: Schema.NonEmptyString.annotate({ description: 'An installed or project skill by name (`notre skills list`).' }),
+  }),
+  Schema.Struct({
+    dir: Schema.NonEmptyString.check(Schema.isStartingWith('/')).annotate({
+      description: 'An absolute path to a skill folder holding a SKILL.md: a draft or another version, installed or not.',
+    }),
+  }),
+])
+export type SkillSource = typeof SkillSource.Type
+
+/** One side of a match: a skill, or `none` for the baseline with no skill. */
+export const Side = Schema.Union([Schema.Literal('none').annotate({ description: 'No skill: the baseline a skill’s lift is measured against.' }), SkillSource])
+export type Side = typeof Side.Type
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Lint
+
+export const LintFinding = Schema.Struct({
+  /** A stable id per check (`description-length`, `missing-file`), so a finding can be looked up or silenced later. */
+  check: Schema.String,
+  severity: Schema.Literals(['error', 'warning', 'info']),
+  message: Schema.String,
+  /** What to change, in the author's words. */
+  hint: Schema.String,
+})
+export type LintFinding = typeof LintFinding.Type
+
+export const LintReport = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
+  /** The folder read, or the installed skill's path. */
+  path: Schema.String,
+  files: Schema.Array(Schema.String),
+  /** SKILL.md's size, at about four characters a token: what loading it costs a turn. */
+  tokens: Count,
+  lines: Count,
+  /** 100 less 25 per error, 8 per warning and 2 per note, never under 0. */
+  score: Count,
+  findings: Schema.Array(LintFinding),
+})
+export type LintReport = typeof LintReport.Type
+
+export class SkillBenchRefused extends Schema.TaggedError<SkillBenchRefused>()('SkillBenchRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class SkillBenchFailure extends Schema.TaggedError<SkillBenchFailure>()('SkillBenchFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const skillbenchLint = defineOperation({
+  id: 'skillbench.lint',
+  kind: 'query',
+  description:
+    'Static checks of one skill, at no cost: front matter, a description long enough to route and saying when to use it, SKILL.md size in tokens, files it names that do not exist and files it never names. Returns findings with hints and a score out of 100. Read-only.',
+  // Flat, not the SkillSource union, so the CLI derives `--skill` and `--dir`; exactly one is required.
+  input: Schema.Struct({
+    skill: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'An installed or project skill by name (`notre skills list`).' })),
+    dir: Schema.optionalKey(
+      Schema.NonEmptyString.check(Schema.isStartingWith('/')).annotate({ description: 'An absolute path to a skill folder holding a SKILL.md.' }),
+    ),
+  }),
+  output: LintReport,
+  error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Draft
+
+export const skillbenchDraft = defineOperation({
+  id: 'skillbench.draft',
+  kind: 'mutation',
+  description:
+    'Drafts eval tasks for one skill with one model call: tasks the skill should help with, each graded by a judge rubric, and trigger cases the skill should and should not be loaded for. Writes them as `skill-<name>-<id>.eval.json` task files for a person to read and edit before a paid run; never overwrites a file. Spends one model call: runs only when the user asked.',
+  input: Schema.Struct({
+    source: SkillSource,
+    model: Schema.NonEmptyString.annotate({ description: 'The model that drafts (`notre models list`).' }),
+    budgetMicros: Micros.annotate({ description: 'The draft call’s hard budget, in micro-dollars: refused when its estimate is above.' }),
+    price: Schema.optionalKey(Price),
+    tasks: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).annotate({ description: 'Tasks to draft. Default 3.' })),
+    triggers: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })).annotate({
+        description: 'Trigger cases of each kind (should load, should not). Default 3.',
+      }),
+    ),
+    where: Schema.optionalKey(
+      Schema.Literals(['project', 'installation']).annotate({
+        description: '`project` (`.notrecode/evals/`) or `installation` (`<home>/evals/`). Default: the project when one is open.',
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    skill: Schema.String,
+    written: Schema.Array(Schema.Struct({ id: Schema.String, file: Schema.String, kind: Schema.Literals(['task', 'trigger', 'no-trigger']) })),
+    skipped: Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.String })),
+    costMicros: Count,
+  }),
+  error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Match
+
+const Judge = Schema.Struct({
+  model: Schema.NonEmptyString.annotate({ description: 'The model that grades rubric scorers and compares the two sides (`notre models list`).' }),
+  budgetMicros: Micros.annotate({
+    description: 'The judge’s hard budget, in micro-dollars, held twice: once for rubric scorers, once for the pairwise comparisons.',
+  }),
+  price: Schema.optionalKey(Price),
+})
+
+const Plan = {
+  a: Side.annotate({ description: 'The skill under test: `{ "skill": "<name>" }`, `{ "dir": "/abs/path" }`.' }),
+  b: Schema.optionalKey(
+    Side.annotate({ description: 'What it plays against: another skill, another version, or `"none"` (default): its lift over no skill.' }),
+  ),
+  tasks: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({ description: 'Eval task ids (`notre evals tasks`). Default: every task whose `skill` names either side.' }),
+  ),
+  mode: Schema.optionalKey(
+    Schema.Literals(['inline', 'installed']).annotate({
+      description:
+        '`installed` (default): each run’s home holds the skill and the agent must load it by its description, so trigger cases count. `inline`: its instructions open the prompt.',
+    }),
+  ),
+  model: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The model both sides run on (`notre models list`).' })),
+  preset: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent preset both sides run with.' })),
+  agent: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The agent both sides run with; omitted: the default agent.' })),
+  price: Schema.optionalKey(Price),
+  repeats: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 })).annotate({ description: 'Runs per task and side. Default 3: one run says little.' }),
+  ),
+  budgetMicros: Micros.annotate({ description: 'The hard budget of one run, in micro-dollars.' }),
+  judge: Schema.optionalKey(Judge.annotate({ description: 'Grades rubric scorers and compares each pair blind, in both orders. Without it: scores only.' })),
+  dry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Replay each task’s script instead of a model: proves the pipeline at zero tokens.' })),
+  timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))),
+}
+
+export const MatchEstimate = Schema.Struct({
+  tasks: Schema.Array(Schema.String),
+  runs: Count,
+  /** The eval's own estimate (runs and rubric judging). */
+  evalMicros: Count,
+  /** Two judge calls per pair of runs, one in each order. */
+  pairwiseMicros: Count,
+  totalMicros: Count,
+  refusals: Schema.Array(Schema.String),
+})
+
+/** One side as the match ran it. */
+const SideSummary = Schema.Struct({
+  /** `skill@hash8`, a folder's name, or `none`: the player id the leaderboard ranks. */
+  player: Schema.String,
+  skill: Schema.NullOr(Schema.String),
+  hash: Schema.NullOr(Schema.String),
+  runs: Count,
+  passed: Count,
+  /** Mean score over its runs, 0 to 1. */
+  score: Schema.Number,
+  costMicros: Count,
+  inputTokens: Count,
+  outputTokens: Count,
+  millis: Count,
+  /** Runs whose turn loaded this side's skill (installed mode): how often its description made the agent pick it. */
+  loaded: Count,
+})
+
+/** A trigger case: a task with a `skill-loaded` scorer, scored per side. */
+const TriggerSummary = Schema.Struct({
+  /** Should-load cases where the skill loaded, over all should-load runs. */
+  recall: Schema.NullOr(Schema.Number),
+  /** Should-not cases where it stayed out, over all should-not runs. */
+  specificity: Schema.NullOr(Schema.Number),
+  cases: Count,
+})
+
+export const PairVerdict = Schema.Struct({
+  task: Schema.String,
+  attempt: Count,
+  aScore: Schema.Number,
+  bScore: Schema.Number,
+  /** The judge's pick with A shown first, and with B shown first, mapped back to sides; `null` when not judged. */
+  firstOrder: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+  secondOrder: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+  /** Both orders agree, else a tie: a judge that flips with the order is preferring a position, not a side. */
+  winner: Schema.NullOr(Schema.Literals(['a', 'b', 'tie'])),
+  reason: Schema.String,
+})
+export type PairVerdict = typeof PairVerdict.Type
+
+export const Match = Schema.Struct({
+  id: Schema.String,
+  at: Count,
+  evalId: Schema.String,
+  dry: Schema.Boolean,
+  mode: Schema.Literals(['inline', 'installed']),
+  model: Schema.NullOr(Schema.String),
+  judgeModel: Schema.NullOr(Schema.String),
+  a: SideSummary,
+  b: SideSummary,
+  triggers: Schema.Struct({ a: TriggerSummary, b: TriggerSummary }),
+  pairs: Schema.Array(PairVerdict),
+  /** Mean of A's score less B's over paired runs, with a 95 % bootstrap interval. */
+  scoreDelta: Schema.Number,
+  scoreDeltaLow: Schema.Number,
+  scoreDeltaHigh: Schema.Number,
+  /** A's share of judged pairs (a tie counts half), with a 95 % Wilson interval; `null` when nothing was judged. */
+  winRate: Schema.NullOr(Schema.Number),
+  winRateLow: Schema.NullOr(Schema.Number),
+  winRateHigh: Schema.NullOr(Schema.Number),
+  judgeCostMicros: Count,
+  /** `a` or `b` when the evidence excludes chance, `unclear` otherwise: the one line a person reads first. */
+  verdict: Schema.Literals(['a', 'b', 'unclear']),
+  /** Why, in a sentence. */
+  summary: Schema.String,
+})
+export type Match = typeof Match.Type
+
+export const skillbenchEstimate = defineOperation({
+  id: 'skillbench.estimate',
+  kind: 'query',
+  description:
+    'What a skill match would cost before it starts: the tasks it picks, its runs, the eval estimate, the pairwise judging and the total, and why skillbench.run would refuse it. Spends nothing. Read-only.',
+  input: Schema.Struct(Plan),
+  output: MatchEstimate,
+  error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
+})
+
+export const skillbenchRun = defineOperation({
+  id: 'skillbench.run',
+  kind: 'mutation',
+  description:
+    'Plays a skill match: skill A against B (another skill, another version of it, or no skill) on the same tasks, each run isolated through evals.run; then a judge compares each pair blind, in both orders. Stores and returns the score delta with a confidence interval, the win rate, trigger recall, cost and a verdict. Refused above `acceptTotalMicros` (see skillbench.estimate). Spends model tokens unless dry: runs only when the user asked.',
+  input: Schema.Struct({ ...Plan, acceptTotalMicros: Count.annotate({ description: 'The estimated total the user accepted (skillbench.estimate).' }) }),
+  output: Match,
+  error: Schema.Union([SkillBenchRefused, SkillBenchFailure]),
+})
+
+const MatchRow = Schema.Struct({
+  id: Schema.String,
+  at: Count,
+  a: Schema.String,
+  b: Schema.String,
+  verdict: Schema.Literals(['a', 'b', 'unclear']),
+  scoreDelta: Schema.Number,
+  winRate: Schema.NullOr(Schema.Number),
+  runs: Count,
+  dry: Schema.Boolean,
+})
+
+export const skillbenchMatches = defineOperation({
+  id: 'skillbench.matches',
+  kind: 'query',
+  description: 'Stored skill matches, newest first: the two players, the verdict, the score delta and the win rate. Read-only.',
+  input: Schema.Struct({
+    skill: Schema.optionalKey(Schema.String.annotate({ description: 'Only matches one side of which is this skill.' })),
+    limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  }),
+  output: Schema.Array(MatchRow),
+  error: SkillBenchFailure,
+})
+
+export const skillbenchMatch = defineOperation({
+  id: 'skillbench.match',
+  kind: 'query',
+  description: 'One stored skill match in full (default: the newest): both sides, every pair’s verdict, the intervals and the summary. Read-only.',
+  input: Schema.Struct({ id: Schema.optionalKey(Schema.String) }),
+  output: Schema.NullOr(Match),
+  error: SkillBenchFailure,
+})
+
+const Standing = Schema.Struct({
+  player: Schema.String,
+  skill: Schema.NullOr(Schema.String),
+  rating: Schema.Number,
+  wins: Count,
+  losses: Count,
+  ties: Count,
+  matches: Count,
+})
+
+export const skillbenchLeaderboard = defineOperation({
+  id: 'skillbench.leaderboard',
+  kind: 'query',
+  description:
+    'Every skill version that played a judged match, ranked by Elo over its pairwise verdicts (start 1000, K 32, a tie half a win), with wins, losses and ties. A skill’s version is its name and content hash. Read-only.',
+  input: Schema.Struct({ includeDry: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Count dry matches too. Default false.' })) }),
+  output: Schema.Array(Standing),
+  error: SkillBenchFailure,
+})
+
+export const operations = [
+  skillbenchLint,
+  skillbenchDraft,
+  skillbenchEstimate,
+  skillbenchRun,
+  skillbenchMatches,
+  skillbenchMatch,
+  skillbenchLeaderboard,
+] as const

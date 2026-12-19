@@ -1,0 +1,66 @@
+# @notrecode/skill-bench
+
+Says whether a skill (a `SKILL.md` folder) is any good, and plays two skills against each other: a new skill against no
+skill, two versions of one skill, or two rival skills for the same job. Every run is an ordinary `evals.run` run
+(isolated, budgeted, recorded); the bench adds a static lint, trigger accuracy, a blind pairwise judge played in both
+orders, the statistics that say whether a difference is real, and an Elo leaderboard
+([plan](../../plans/work/agent-profiles-and-evals.md) §14).
+
+**Off by default**: a match spends tokens. Turn it on with `notre plugins enable skill-bench` (it needs `evals`,
+`models` and `skills`).
+
+| Operation                | Kind     | What it does                                                                                                                                |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `skillbench.lint`        | query    | Free checks of a skill: front matter, name, description length and wording, body size in tokens and lines, files it names that are missing. |
+| `skillbench.draft`       | mutation | One model call proposes tasks (judged by a rubric) and trigger cases (should load, should stay out) as `.eval.json` files to review.        |
+| `skillbench.estimate`    | query    | The match's tasks, runs, eval cost, pairwise judge cost and total, and every reason `skillbench.run` would refuse. Spends nothing.          |
+| `skillbench.run`         | mutation | Plays the match through `evals.run`, judges each pair blind in both orders, stores and returns the match.                                   |
+| `skillbench.matches`     | query    | Stored matches, newest first, optionally for one skill.                                                                                     |
+| `skillbench.match`       | query    | One match whole (default: the newest).                                                                                                      |
+| `skillbench.leaderboard` | query    | Elo per player (`name@hash8`, or `none`) over every stored pair.                                                                            |
+
+The Skill arena panel shows the latest match as a versus card (each side's score, passes, cost, tokens, time, how often
+the skill loaded, trigger recall and specificity), the verdict, the score-difference and win-rate intervals as gauges,
+each task's pair, the leaderboard and every match.
+
+## A match
+
+```sh
+notre skill-bench lint --dir /abs/path/release-notes
+notre skill-bench draft --source '{"dir":"/abs/path/release-notes"}' --model opencode-go/deepseek-v4.1-flash --budget-micros 50000
+# read and edit ~/.notrecode/evals/skill-release-notes-*.eval.json (or the project's .notrecode/evals), then:
+notre skill-bench estimate --a '{"dir":"/abs/path/release-notes"}' --b '"none"' --budget-micros 200000 \
+  --judge.model opencode-go/glm-5.1 --judge.budget-micros 100000
+notre skill-bench run … --accept-total-micros <the estimate's total>
+notre skill-bench leaderboard
+```
+
+1. **Sides**: `a` is a skill, installed (`{"skill":"name"}`) or a folder (`{"dir":"/abs/path"}`); `b` is another one
+   or `"none"` (the default). The same folder twice is refused.
+2. **One seat**: both sides are installed under one name (A's, or B's when A is `none`), so trigger cases name one skill
+   for both, routing reads only each side's description, and the judge never learns which side is which.
+3. **Tasks**: by default every eval task whose `skill` names a side; or pass `tasks`. A task graded only by
+   `skill-loaded` scorers is a trigger case: it counts toward recall and specificity, never toward a pair.
+4. **Mode**: `installed` (default) puts the skill in the run's own home, so the agent must find it by its description;
+   `inline` puts its instructions in the prompt, which measures the guidance alone. A CLI agent (`agent`) reads its own
+   skills folder, so `installed` is refused for it.
+
+## Is the difference real
+
+1. **Repeats** (default 3): each task runs that many times per side, and the pairs are matched by task and attempt.
+2. **Score difference**: the mean of A − B over the pairs, with a seeded 95 % bootstrap interval. Under three pairs the
+   interval is [-1, 1]: nothing is decided.
+3. **Pairwise judge**: each pair is judged twice, the side shown first drawn at random, then swapped. A judge that
+   picks the same position both times has a position bias, and the pair is a tie. A's win rate (a tie counts half)
+   carries a Wilson interval.
+4. **Verdict**: `a` or `b` only when the evidence clears chance on that side and nothing points the other way;
+   otherwise `unclear`, with the summary saying why.
+5. **Leaderboard**: Elo (start 1000, K 32) over every stored pair, oldest first; the judge's winner, else the higher
+   score. Dry matches stay off it unless `includeDry`.
+
+## Cost
+
+`skillbench.estimate` adds the eval's estimate and the pairwise judging's (two calls per judged pair, priced from the
+judge's model). The judge has its own hard budget (`judge.budgetMicros`): an estimate above it is refused, and so is a
+judge whose price is unknown. `skillbench.run` refuses a match above `acceptTotalMicros`. A draft is one call, refused
+above its own `budgetMicros`, and never overwrites a file.

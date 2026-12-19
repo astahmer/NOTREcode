@@ -1,8 +1,9 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { type EvalTask, EvalTaskEntry, ScoreLine, SkippedFile } from './options.ts'
+import { EvalTask, EvalTaskEntry, ScoreLine, SkippedFile } from './options.ts'
 
-export type { EvalTask }
+/** The task Schema, so a plugin that writes task files (skill-bench drafts) validates them the same way. */
+export { EvalTask }
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 

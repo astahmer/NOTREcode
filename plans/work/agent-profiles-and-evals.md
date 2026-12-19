@@ -477,8 +477,9 @@ drafted, operations, CLI and a web Arena panel in the first landing.
 
 ### Seams added to `evals`
 
-1. `EvalConfig.skill`: `"none"` (no skill, a baseline) or `{ name, dir?, mode? }`; it overrides the task's `skill`.
-   `dir` reads a skill folder that is not installed (a draft, an older version), so two versions of one skill compare.
+1. `EvalConfig.skill`: `"none"` (no skill, a baseline) or `{ name, files?, mode? }`; it overrides the task's `skill`.
+   `files` (path → text) is a skill that is not installed (a draft, an older version), so two versions of one skill
+   compare; the skill bench reads the folder and passes its files.
    `mode: "inline"` (default) puts the instructions in the prompt, the way the task's `skill` always did; `"installed"`
    copies the folder into the run's scratch home, so the agent must find it through its description (`skills.get`).
 2. The skill hash covers every file of the folder, not only the instructions.
@@ -499,11 +500,28 @@ drafted, operations, CLI and a web Arena panel in the first landing.
 | `skillbench.matches` / `skillbench.match` | query | Stored matches; one match with lift, win rate, a bootstrap confidence interval and a verdict. |
 | `skillbench.leaderboard` | query | Elo over every stored pairwise verdict, per skill version (name and hash). |
 
-A verdict is `a`, `b`, `tie` or `unclear`: `unclear` when the confidence interval of the paired score difference
-crosses zero or the two orders of the judge disagree. A pairwise call that disagrees with itself across orders counts as
-a tie (position bias, the MT-Bench and Chatbot Arena practice).
+A match's verdict is `a`, `b` or `unclear`. Each side's evidence is read on its own: the 95 % bootstrap interval of the
+paired score difference (seeded, 2000 resamples; under three pairs it is [-1, 1], so nothing is decided) and the Wilson
+interval of A's pairwise win rate (a tie counts half). A side wins when an interval clears chance on its side and the
+other does not point the other way; when they disagree, or neither clears chance, the verdict is `unclear`.
+
+Each pair is judged twice, the side shown first drawn at random and then swapped. A judge that picks the same position
+both times disagrees with itself across orders, and that pair is a tie (position bias, the MT-Bench and Chatbot Arena
+practice). A task graded only by `skill-loaded` scorers is a trigger case: it counts toward recall (should load) and
+specificity (should stay out), never toward a pair.
+
+Both sides sit in one seat: the run installs either side's files under one name (A's, or B's when A is `none`). Trigger
+cases then name one skill for both, routing reads only each side's description, and the judge never sees which side is
+which. A player is `name@hash8`, so two versions of one skill rank apart.
+
+Storage is one table, `skillbench_matches`: the columns a list filters by and the match whole as JSON (its pairs with
+it). The leaderboard is Elo (start 1000, K 32) over every stored pair, oldest first: the judge's winner, else the higher
+score, so a match played without a judge still ranks. Dry matches stay off the board unless `includeDry`.
 
 ### Open
 
 1. Installed mode reaches the native agent loop only: a CLI agent (`claude-code`, `codex`) reads its own skills folder,
-   not notrecode's, so its trigger cases are refused rather than scored.
+   not notrecode's, so `evals.estimate` refuses an installed skill with an `agent` rather than scoring it. Placing the
+   folder where each CLI reads its skills would lift that.
+2. No real (paid) match has run yet: the first one should be a real skill against `none` on Flash with a cheap judge,
+   to check the pairwise judge's position bias and the cost guess against the bill.

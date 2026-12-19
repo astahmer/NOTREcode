@@ -97,6 +97,7 @@
     "@notrecode/server-clients": "workspace:*",
     "@notrecode/sessions": "workspace:*",
     "@notrecode/side-chat": "workspace:*",
+    "@notrecode/skill-bench": "workspace:*",
     "@notrecode/skills": "workspace:*",
     "@notrecode/spaces": "workspace:*",
     "@notrecode/starters": "workspace:*",
