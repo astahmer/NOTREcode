@@ -65,11 +65,11 @@ const answer = (status: UpdateStatus) => Effect.map(Clock.currentTimeMillis, now
 const decodeStatus = Schema.decodeUnknownOption(UpdateStatus)
 
 /**
- * `installation.updates` as the rail badge reads it (`queryAnswers`: once connected, then every 30 s while visible). The
+ * `installation.updates` as the rail badge reads it (`queryAnswers`: once connected, then on each `installation.watch`). The
  * panel read it once when it opened, so a fetch made elsewhere (another workspace of the same repository, the landing
  * queue) moved the badge and left the panel saying "up to date" beside it (owner 2026-12-11).
  */
-const statusAnswers = queryAnswers({ operation: 'installation.updates' }).pipe(
+const statusAnswers = queryAnswers({ operation: 'installation.updates', watch: 'installation.watch' }).pipe(
   Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeStatus(answer)))),
   Stream.mapEffect(status => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Refreshed({ status, now }))),
 )

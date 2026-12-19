@@ -534,6 +534,16 @@ export const installationUpdates = defineOperation({
   error: PluginManagerError,
 })
 
+export const installationWatch = defineOperation({
+  id: 'installation.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'Each time what `installation.updates` answers may have moved, with when it was seen: a fetch, an update or local changes set aside or dropped here, or a ref of the checkout moved by anyone (a `git fetch` in another workspace of the same repository, a commit). What a live view follows to read `installation.updates` again. Changes nothing.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ at: Schema.Number }),
+})
+
 export const installationFetchUpdates = defineOperation({
   id: 'installation.fetchUpdates',
   kind: 'mutation',
@@ -1553,6 +1563,7 @@ export const operations = [
   pluginsWhatsNewAck,
   installationVersion,
   installationUpdates,
+  installationWatch,
   installationFetchUpdates,
   installationUpdate,
   installationKeepLocalChanges,

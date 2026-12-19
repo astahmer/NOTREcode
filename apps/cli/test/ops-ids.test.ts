@@ -215,6 +215,7 @@ installation.keepLocalChanges
 installation.update
 installation.updates
 installation.version
+installation.watch
 instructions.list
 instructions.resolve
 integrations.cancel

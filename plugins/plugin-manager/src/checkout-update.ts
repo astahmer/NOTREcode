@@ -1,6 +1,6 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { checkoutOf } from '@notrecode/kernel/checkout'
-import { Duration, Effect, FileSystem, Option, Path } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, PubSub, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type { IncomingRevision, InstallationVersion, LocalChangesDropped, LocalChangesKept, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
@@ -462,7 +462,55 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     return dropped
   })
 
-  return { status, fetch, apply, keep, drop, version: () => version }
+  const written = yield* PubSub.unbounded<void>()
+  const announced = <A, E>(effect: Effect.Effect<A, E>) => Effect.tap(effect, () => PubSub.publish(written, undefined))
+
+  /** The two commits the counts in `status` come from; `''` while either cannot be read. */
+  const countedFrom = (checkout: string) => git(checkout, ['rev-parse', 'HEAD', `refs/remotes/${tracking}`]).pipe(Effect.orElseSucceed(() => ''))
+
+  /**
+   * What `status` reads moves when a ref does: the remote branch on a fetch (this server's, or another workspace's of the
+   * same repository), HEAD and the local branch on a commit or an update. Git writes each through a lock file renamed
+   * into place, which every platform's watcher reports. A shared repository rewrites refs all the time (jj writes HEAD
+   * on every operation of every workspace, other bookmarks and keep refs move), so a move counts only when HEAD or the
+   * tracked branch now names another commit. A checkout git cannot read has no refs to follow.
+   */
+  const refsMoved = (checkout: string): Stream.Stream<void> =>
+    Stream.unwrap(
+      Effect.map(git(checkout, ['rev-parse', '--path-format=absolute', '--git-common-dir']), output => {
+        const common = output.trim()
+        const topLevel = new Set(['HEAD', 'FETCH_HEAD', 'packed-refs'])
+        return Stream.merge(
+          fs.watch(path.join(common, 'refs'), { recursive: true }),
+          fs.watch(common).pipe(Stream.filter(event => topLevel.has(path.basename(event.path)))),
+        )
+      }),
+    ).pipe(
+      Stream.debounce('200 millis'),
+      Stream.mapEffect(() => countedFrom(checkout)),
+      stream => Stream.concat(Stream.fromEffect(countedFrom(checkout)), stream),
+      Stream.changes,
+      Stream.drop(1),
+      Stream.as(undefined),
+      Stream.catchCause(cause =>
+        Stream.fromEffectDrain(Effect.logWarning('plugin-manager: the checkout refs are not watched; installation.watch follows only updates run here', cause)),
+      ),
+    )
+
+  const changes = Stream.merge(Stream.fromPubSub(written), options.checkout === null ? Stream.empty : refsMoved(options.checkout)).pipe(
+    Stream.debounce('200 millis'),
+    Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, at => ({ at }))),
+  )
+
+  return {
+    status,
+    fetch: () => announced(fetch()),
+    apply: () => announced(apply()),
+    keep: () => announced(keep()),
+    drop: (input: { readonly confirm?: boolean | undefined }) => announced(drop(input)),
+    changes,
+    version: () => version,
+  }
 })
 
 const versionOf = (

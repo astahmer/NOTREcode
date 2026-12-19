@@ -377,7 +377,8 @@
         "installation.fetchUpdates",
         "installation.update",
         "installation.keepLocalChanges",
-        "installation.dropLocalChanges"
+        "installation.dropLocalChanges",
+        "installation.watch"
       ],
       "proof": [
         {
@@ -444,6 +445,11 @@
           "kind": "screenshot",
           "desktop": "plugins/plugin-manager/artifacts/statusbar/desktop-02-update-panel.png",
           "phone": "plugins/plugin-manager/artifacts/statusbar/phone-02-update-panel.png"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/installation-watch.system.test.ts",
+          "test": "the Update badge reads again when the checkout fetches, through the kernel or from another workspace, with no poll"
         }
       ]
     },
