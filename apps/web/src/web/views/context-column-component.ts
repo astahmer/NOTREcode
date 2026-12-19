@@ -519,7 +519,10 @@ const styles = {
     gap: 0.75,
     minWidth: 0,
     minHeight: '24px',
+    // Its hover pad sits outside the value column, so its icon and words line up with the facts that do not open.
     paddingInline: 0.5,
+    marginInlineStart: '-4px',
+    marginInlineEnd: '-4px',
     border: 'none',
     borderRadius: 'sm',
     backgroundColor: 'transparent',
