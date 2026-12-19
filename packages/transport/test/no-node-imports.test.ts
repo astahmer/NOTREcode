@@ -274,8 +274,6 @@ const platformNodeReaders = [
   // The LAN carrier's `NodeSocketServer`/`NodeSocket` transport; it should be supplied by the plugin's entry module.
   "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocketServer",
   "plugins/carrier-lan/src/carrier.ts: from '@effect/platform-node/NodeSocket",
-  // The fleet coordinator's WebSocket server, defaulted where a transport should be injected.
-  "plugins/fleet/src/coordinator.ts: from '@effect/platform-node/NodeSocketServer",
   // The fleet's `NodeCrypto` default: a runtime service built where the plugin is composed, not at its entry module.
   "plugins/fleet/src/plugin.ts: from '@effect/platform-node/NodeCrypto",
   // The portals plugin's `NodeSocket` client, built inline in the plugin instead of its `node.ts`.

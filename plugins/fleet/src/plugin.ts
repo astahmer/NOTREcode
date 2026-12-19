@@ -12,6 +12,7 @@ import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
 import { runsGet, runsStart } from '@notrecode/runs/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import type { Digest, SecureRandom } from 'effect/crypto'
@@ -1209,6 +1210,8 @@ interface HostedShape {
   readonly minFreeDiskBytes: number | undefined
   /** Where the rejoin tokens are kept between processes; `undefined` keeps them in memory. */
   readonly stateDirectory: string | undefined
+  /** `server.port`, where a browser opening the coordinator's address is sent; not part of the listener's identity. */
+  readonly webPort: number | undefined
 }
 
 /** A listening coordinator and the generations of one kernel holding it. */
@@ -1247,6 +1250,7 @@ const hostedShape = (options: HostedFleetOptions): HostedShape => ({
   blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
   minFreeDiskBytes: options.minFreeDiskMb === undefined ? undefined : Math.round(options.minFreeDiskMb * 1024 * 1024),
   stateDirectory: options.stateDirectory,
+  webPort: undefined,
 })
 
 /**
@@ -1279,6 +1283,7 @@ const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
         ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
         blobBatchBytes: shape.blobBatchBytes,
         ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
+        webPort: shape.webPort,
         rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
       }),
@@ -1329,7 +1334,14 @@ export const hostedFleetPlugin = (options: HostedFleetOptions) => {
     operations: fleetOperations,
     setup: Effect.gen(function* () {
       const handle = yield* KernelHandle
-      const entry = yield* hostedLock.withPermit(holdHosted(handle.current, shape))
+      const server = yield* Effect.serviceOption(RuntimeServerAddress)
+      const webPort = Option.getOrUndefined(
+        Option.filter(
+          Option.map(server, address => address.port),
+          port => port !== 0,
+        ),
+      )
+      const entry = yield* hostedLock.withPermit(holdHosted(handle.current, { ...shape, webPort }))
       return yield* Effect.provideContext(fleetPlugin({ ...options, coordinator: entry.held.coordinator }).setup, entry.held.crypto)
     }),
   })

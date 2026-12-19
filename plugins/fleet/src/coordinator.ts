@@ -1,6 +1,7 @@
-import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
+import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
 import { type HostAsk, WorkerNotBound } from './contracts.ts'
@@ -230,6 +231,7 @@ interface ListenInput {
   readonly port: number
   readonly host: string
   readonly maxPayloadBytes: number
+  readonly webPort: number | undefined
 }
 
 export interface CoordinatorOptions {
@@ -237,6 +239,11 @@ export interface CoordinatorOptions {
   readonly port?: number
   readonly host?: string
   readonly maxPayloadBytes?: number
+  /**
+   * The port the web UI is served on (`server.port`). A browser opening the coordinator's address is redirected there
+   * instead of reading `Upgrade Required`; unset answers it 426 as before.
+   */
+  readonly webPort?: number | undefined
   /** A worker silent this long loses every lease it holds; its work is rescheduled. */
   readonly leaseTtlMs: number
   readonly heartbeatMs: number
@@ -340,7 +347,56 @@ const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade notrecode on 
  */
 const rejoinTokenTtlMs = 24 * 60 * 60 * 1000
 
-const nodeListen = (input: ListenInput) => NodeSocketServer.makeWebSocket({ port: input.port, host: input.host, maxPayload: input.maxPayloadBytes })
+/**
+ * Where a browser that opened the coordinator's address belongs: the web UI on the same host name. Only a plain `GET`
+ * asking for HTML is sent there; a worker always upgrades, and any other request keeps the 426 a WebSocket endpoint owes.
+ */
+export const browserRedirectOf = (request: {
+  readonly method: string
+  readonly headers: Readonly<Record<string, string | undefined>>
+  readonly webPort: number | undefined
+}): string | undefined => {
+  if (request.webPort === undefined || request.method !== 'GET' || request.headers.upgrade !== undefined) return undefined
+  if (request.headers.accept?.includes('text/html') !== true) return undefined
+  const host = request.headers.host
+  if (host === undefined || !URL.canParse(`http://${host}`)) return undefined
+  return `http://${new URL(`http://${host}`).hostname}:${request.webPort}/`
+}
+
+const upgradeRequired = HttpServerResponse.text('Upgrade Required', { status: 426 })
+
+const openError = (cause: unknown) => new SocketServer.SocketServerError({ reason: new SocketServer.SocketServerOpenError({ cause }) })
+
+/** The coordinator's listener on Node: WebSocket upgrades are worker sessions, a browser's page load goes to the web UI. */
+const nodeListen = Effect.fn('coordinator listen')(function* (input: ListenInput) {
+  const server = yield* makeNodeHttpServer({
+    port: input.port,
+    host: input.host,
+    websocket: { clientTracking: false, maxPayload: input.maxPayloadBytes },
+  }).pipe(Effect.mapError(error => openError(error.cause)))
+
+  return SocketServer.SocketServer.of({
+    address: server.address,
+    run: <R, E, _>(handler: (socket: Socket.Socket) => Effect.Effect<_, E, R>) =>
+      Effect.scoped(
+        server
+          .serve(
+            Effect.gen(function* () {
+              const request = yield* HttpServerRequest.HttpServerRequest
+              if (request.headers.upgrade?.toLowerCase() !== 'websocket') {
+                const location = browserRedirectOf({ method: request.method, headers: request.headers, webPort: input.webPort })
+                return location === undefined ? upgradeRequired : HttpServerResponse.redirect(location, { status: 302 })
+              }
+              const socket = yield* request.upgrade
+              yield* Effect.ignore(handler(socket))
+
+              return HttpServerResponse.empty()
+            }).pipe(Effect.catch(() => Effect.succeed(upgradeRequired))),
+          )
+          .pipe(Effect.andThen(Effect.never)),
+      ),
+  })
+})
 
 /**
  * How long a live session may go without a frame before the id behind it is up for replacement. Two heartbeats: one lost
@@ -730,6 +786,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     port: options.port ?? 0,
     host: options.host ?? '127.0.0.1',
     maxPayloadBytes: options.maxPayloadBytes ?? 256 * 1024 * 1024,
+    webPort: options.webPort,
   }
   const firstBind = yield* Effect.exit(listen(listenInput))
   // A pinned port another process still holds is a `notre serve` handover: the successor boots before its predecessor
