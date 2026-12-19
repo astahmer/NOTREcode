@@ -12,7 +12,7 @@ const FrozenInstruction = Schema.Struct({ path: Schema.String, content: Schema.S
 
 /**
  * The frozen system prompt's pieces, byte for byte what the provider cache keys on: the agent's own prompt, the
- * instruction files, the memory digest and the mode block. Stored per thread (agent, role and mode) so a serve
+ * instruction files, the memory digest and the mode block. Stored per thread (agent, preset and mode) so a serve
  * restart, a plugin hot reload or an edit to AGENTS.md never rewrites the bytes at the top of the prompt.
  */
 const FrozenSystem = Schema.Struct({
@@ -39,8 +39,8 @@ export interface FrozenPrefixes {
   readonly system: (input: {
     readonly threadId: string
     readonly agentId: string
-    /** The turn's own-memory role, part of the key so a preset switch has its own frozen prompt. */
-    readonly role?: string | undefined
+    /** The turn's preset id, part of the key so a preset switch has its own frozen prompt. */
+    readonly preset?: string | undefined
     readonly mode: AgentMode
     readonly current: CurrentSystem
   }) => Effect.Effect<FrozenSystem>
@@ -92,7 +92,7 @@ const makeFrozenPrefixes = (options: { readonly capacity?: number } = {}): Froze
     system: Effect.fn('prompt prefix system')(function* (input) {
       // The mode is part of the key: switching mode changes the offered tools too, so the cache misses once either
       // way, and each mode keeps its own frozen block.
-      const key = `${input.threadId}/${input.agentId}/${input.role ?? ''}/${input.mode}`
+      const key = `${input.threadId}/${input.agentId}/${input.preset ?? ''}/${input.mode}`
       const kept = frozen.get(key)
       if (kept !== undefined) {
         touch(key, kept)
