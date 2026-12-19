@@ -703,7 +703,8 @@ const program = Effect.gen(function* () {
         .replaceAll(':', '-')
         .replace(/\.\d+Z$/u, 'Z')
       const out = parsed.flags.get('--out') ?? path.join(path.dirname(layout.results), 'traffic', stamp)
-      const recorded = yield* recordTraffic({ url, seconds, threadTabs, out, switchEveryMs })
+      const hostPanelClosed = parsed.switches.has('--no-host-panel')
+      const recorded = yield* recordTraffic({ url, seconds, threadTabs, hostPanelClosed, out, switchEveryMs })
       if (json) yield* Console.log(JSON.stringify({ out: recorded.out, files: recorded.files, analysis: recorded.analysis }))
       else yield* printRecordedTraffic(recorded)
       return
