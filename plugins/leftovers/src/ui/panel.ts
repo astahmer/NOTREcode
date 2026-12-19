@@ -1165,8 +1165,10 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
     )
 }
 
-const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type) => {
-  const chosen = model.items.filter(item => model.selected.includes(item.id))
+/** The selected copies the loaded list still shows: the URL keeps ids across a reload the read has not answered yet. */
+const chosenOf = (model: typeof PanelModel.Type): ReadonlyArray<Leftover> => (model.loaded ? model.items.filter(item => model.selected.includes(item.id)) : [])
+
+const selectionBar = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelModel.Type, chosen: ReadonlyArray<Leftover>) => {
   const known = totalOf(chosen)
   const safe = chosen.filter(item => Reasons.of(item).length === 0).length
   const action = (verb: LeftoverAction) =>
@@ -1300,11 +1302,11 @@ const keyOf = (model: typeof PanelModel.Type, rows: ReadonlyArray<Leftover>, key
     case 'a':
       return PanelMessage.SelectGroup({ ids: rows.map(item => item.id) })
     case 'l':
-      return model.selected.length === 0 ? undefined : PanelMessage.Asked({ action: 'land' })
+      return chosenOf(model).length === 0 ? undefined : PanelMessage.Asked({ action: 'land' })
     case 'd':
-      return model.selected.length === 0 ? undefined : PanelMessage.Asked({ action: 'abandon' })
+      return chosenOf(model).length === 0 ? undefined : PanelMessage.Asked({ action: 'abandon' })
     case 'r':
-      return model.selected.length === 0 ? undefined : PanelMessage.Asked({ action: 'remove' })
+      return chosenOf(model).length === 0 ? undefined : PanelMessage.Asked({ action: 'remove' })
     case 'Escape':
       return model.receipt !== null ? PanelMessage.ClosedReceipt() : model.expanded === '' ? undefined : PanelMessage.ToggledExpand({ id: '' })
     default:
@@ -1397,7 +1399,8 @@ export const PanelNoDeps = PanelDef.make({
     },
     ShowedAllFiles: ($, { id }) => $.evolve({ allFiles: id }),
     Asked: ($, { action }) => {
-      const ids = $.model.selected.length > 0 ? $.model.selected : $.model.expanded === '' ? [] : [$.model.expanded]
+      const chosen = chosenOf($.model).map(item => item.id)
+      const ids = chosen.length > 0 ? chosen : $.model.expanded === '' ? [] : [$.model.expanded]
       if (ids.length === 0) return $.evolve({ notice: 'Select a copy first, or open one.' })
       return $.evolve({ busy: true, notice: '' }).run(PreviewLeftovers.make({ action, ids }))
     },
@@ -1418,6 +1421,7 @@ export const PanelNoDeps = PanelDef.make({
   subscriptions: () => [Subscription.make('leftoversUrl', url.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values))))],
   view: (h, model) => {
     const rows = sorted(model, visible(model))
+    const chosen = chosenOf(model)
     const groups = groupsOf(model, rows)
     const safe = model.items.filter(item => Reasons.of(item).length === 0)
     const unread = model.kinds.filter(kind => kind.state !== 'ok')
@@ -1583,7 +1587,7 @@ export const PanelNoDeps = PanelDef.make({
                   .children(`${kind.kind} · ${kind.state}${kind.message === null ? '' : `: ${kind.message}`}`),
               ),
             ),
-        model.selected.length === 0 ? [] : selectionBar(h, model),
+        chosen.length === 0 ? [] : selectionBar(h, model, chosen),
         model.receipt === null ? [] : receiptView(h, model, model.receipt),
       )
   },

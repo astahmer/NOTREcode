@@ -381,6 +381,22 @@ describe('the Leftovers panel', () => {
     }),
   )
 
+  it.effect('no bulk action while the selection the URL kept matches no loaded copy', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PanelNoDeps, {})
+      // Coming back to the panel: the URL still names the copies, the read has not landed.
+      s.resolve(url.reading, { ...url.defaults, selected: [safeCopy.id] })
+        .expect(Locator.attr('data-leftover-skeleton'))
+        .toHaveCount(6)
+        .expect(Locator.attr('data-selection-bar', ''))
+        .toBeAbsent()
+      // The read landed without the copy the URL named: still nothing to act on.
+      s.resolve(LoadLeftovers, loaded([holdingWork]))
+        .expect(Locator.attr('data-selection-bar', ''))
+        .toBeAbsent()
+    }),
+  )
+
   // Writing-plugins rule 7: two panels of the kind keep their own filter, selection and open row.
   it.effect('two panels keep their own state: a filter, a selection and an open row in one leave the other as it was', () =>
     Effect.gen(function* () {
