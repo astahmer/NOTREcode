@@ -12,6 +12,7 @@
     "./url-state": "./src/url-state.ts",
     "./address-changes": "./src/address-changes.ts",
     "./client": "./src/client.ts",
+    "./runtime-info": "./src/runtime-info.ts",
     "./design": "./src/design.ts",
     "./identity": "./src/identity.ts",
     "./agent-tile": "./src/agent-tile.ts",

@@ -5,6 +5,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { runtimeInfo } from '@notrecode/web-plugin/runtime-info'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
 import { truncate } from '@notrecode/web-plugin/design'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
@@ -134,7 +135,7 @@ export class LoadUptime extends Command.Service<LoadUptime>()('update-island/Loa
       const client = yield* KernelClient
 
       return () =>
-        client.invokeById('runtime.info', {}).pipe(
+        runtimeInfo(client).pipe(
           Effect.flatMap(decodeUptime),
           Effect.map(info => UpdateMessage.LoadedUptime({ uptime: info.uptime })),
           Effect.orElseSucceed(() => UpdateMessage.LoadedUptime({ uptime: null })),
