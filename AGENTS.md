@@ -151,6 +151,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 18. `build-plugin` — adding a built-in plugin, panel, operation or island under `plugins/`: package, server side, island, registration, features, guards, checks and real-app proof, past [docs/guide/plugin-author.md](docs/guide/plugin-author.md).
 19. `afk-thread-supervision` — the user is away and one supervisor thread watches the other threads: inventory, answer or relay questions, validate finished work, land through the remote queue.
 20. `megacook` — an open product, UX, design or default-value decision nobody made, or the owner says "megacook" / "cook it": `ask-rephrased`, then `replicate-best`, then a council, in one chain.
+21. `upstream-issue` — a bug, patch or workaround that traces back to a dependency or tool we do not own: duplicate search, minimal standalone repro, the Claude Opus disclosure line, then file and record the URL.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 
