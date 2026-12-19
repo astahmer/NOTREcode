@@ -3349,6 +3349,8 @@ const makeThreadList = (compact: boolean) =>
             threads: $.model.threads.map(row => (row.id === thread.id ? thread : row)),
             hits: $.model.hits.map(hit => (hit.thread.id === thread.id ? { ...hit, thread } : hit)),
             listVersion: loaded.archivedAt === thread.archivedAt ? $.model.listVersion : $.model.listVersion + 1,
+            // A change that is no write in it (a link: the thread became a subagent, or gained one) reads its facts again.
+            factsAt: loaded.updatedAt === thread.updatedAt ? Record.remove($.model.factsAt, thread.id) : $.model.factsAt,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
         const projects = ListScope.projects($.model.project)

@@ -475,6 +475,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
+    /** How many unarchived threads were made from `thread` (`threads.link`): the row's chevron count when no plugin knows more. */
+    childCountOf: (thread: string) =>
+      sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM thread_links l JOIN threads t ON t.id = l.thread_id
+        WHERE l.parent_thread = ${thread} AND t.archived_at IS NULL`.pipe(
+        Effect.map(rows => rows[0]?.count ?? 0),
+        Effect.mapError(storageFailure),
+      ),
+
     /**
      * The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. Done
      * counts the threads marked done and the settled ones (no write at or after `settledBefore`); pinned wins over both.

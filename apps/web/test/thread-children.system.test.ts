@@ -59,14 +59,18 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           yield* seeAttached(page, `[data-row-children="${parent.id}"]`)
           assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'false', 'a settled parent starts folded')
           assert.strictEqual((yield* Effect.promise(() => toggle.innerText())).trim(), '1', 'the chevron counts its subagents')
-          // The chevron draws them, then folds them away again.
+          // The chevron opens them: a finished subagent waits behind "Show 1 finished", then folds away again.
           yield* Effect.promise(() => toggle.click())
+          yield* seeText(page, `[data-row-children-finished="${parent.id}"]`, 'Show 1 finished')
+          yield* Effect.promise(() => page.locator(`[data-row-children-finished="${parent.id}"]`).click())
           yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
           assert.notInclude((yield* rows(page, '#threads [data-section] [data-thread]:not([data-child-of])')).join(' | '), 'Subagent thread')
           yield* Effect.promise(() => toggle.click())
           yield* Effect.promise(() => page.locator(`[data-child-of="${parent.id}"]`).waitFor({ state: 'detached', timeout: 10_000 }))
           assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-expanded')), 'false')
+          // Opened again, the finished ones wait behind their button again.
           yield* Effect.promise(() => toggle.click())
+          yield* Effect.promise(() => page.locator(`[data-row-children-finished="${parent.id}"]`).click())
           yield* seeText(page, `[data-child-of="${parent.id}"]`, 'Subagent thread')
 
           // The orphan and the draft each have a folded group with its count.

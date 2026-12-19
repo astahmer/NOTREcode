@@ -37,7 +37,9 @@ const contribution = (input: { readonly subagentsOf: (parent: string) => Effect.
           const parents = [...new Set(output.facts.flatMap(facts => (facts.parent === null || facts.startedAt !== null ? [] : [facts.parent])))]
           const rows = yield* Effect.forEach(parents, parent => input.subagentsOf(parent).pipe(Effect.orElseSucceed(() => [])), { concurrency: 4 })
           const byThread = new Map(rows.flat().flatMap(row => (row.threadId === null ? [] : [[row.threadId, row] as const])))
-          const facts = output.facts.map(facts => mirrored({ ...facts, subagents: counts.get(facts.thread) ?? 0 }, byThread.get(facts.thread)))
+          const facts = output.facts.map(facts =>
+            mirrored({ ...facts, subagents: Math.max(facts.subagents, counts.get(facts.thread) ?? 0) }, byThread.get(facts.thread)),
+          )
 
           return { facts }
         }),
