@@ -43,6 +43,7 @@
     "budgets.resume",
     "budgets.set",
     "budgets.status",
+    "budgets.watch",
     "capabilities.list",
     "comments.add",
     "comments.list",

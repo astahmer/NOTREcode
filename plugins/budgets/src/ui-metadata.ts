@@ -40,7 +40,8 @@ export const budgetStatusItem = {
   plugin: 'budgets',
   id: 'thread',
   title: 'Budget',
-  query: { operation: 'budgets.status', input: { thread: '{threadId}' }, withoutThread: {} },
+  // Re-read on each counted call, quota reading or budget change (and every 5 min for a window that rolls over), never on a 30 s timer.
+  query: { operation: 'budgets.status', input: { thread: '{threadId}' }, withoutThread: {}, watch: 'budgets.watch' },
   label: ['budget {0.percent}%'],
   tones: { field: '0.state', values: { alert: 'warning', exhausted: 'warning', unknown: 'warning' } },
 } satisfies UiContribution

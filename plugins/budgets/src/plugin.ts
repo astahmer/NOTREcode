@@ -6,7 +6,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { runsStart } from '@notrecode/runs'
-import { Clock, Effect, Option, type Schema } from 'effect'
+import { Clock, Effect, Option, PubSub, type Schema, Stream } from 'effect'
 import {
   type AlertRecipients,
   type Budget,
@@ -19,6 +19,7 @@ import {
   budgetsResume,
   budgetsSet,
   budgetsStatus,
+  budgetsWatch,
   operations,
 } from './contracts.ts'
 import { decodeAccountViews, decodeQuota, makeEngine } from './engine.ts'
@@ -82,6 +83,20 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
         scope: yield* Effect.scope,
       })
       const guarded = new Set(options.operations ?? defaultGuardedOperations)
+      const changes = yield* PubSub.unbounded<{ readonly at: number }>()
+      const now = Effect.map(Clock.currentTimeMillis, at => ({ at }))
+      const changed = Effect.flatMap(now, change => PubSub.publish(changes, change))
+      // A window rolls over with no call to announce it: a tick every 5 min lets a live view see the new window.
+      const rollover = Stream.tick('5 minutes').pipe(
+        Stream.drop(1),
+        Stream.mapEffect(() => now),
+      )
+      // The first event answers the subscription itself, so a change between a view's first read and its subscribing is not lost.
+      const watch = Stream.unwrap(
+        Effect.map(PubSub.subscribe(changes), subscription =>
+          Stream.merge(Stream.concat(Stream.fromEffect(now), Stream.fromSubscription(subscription)), rollover),
+        ),
+      )
 
       const entryOf = (id: string) =>
         Effect.flatMap(engine.entries, all =>
@@ -128,7 +143,13 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
           contribute(usageRecord).finalize({
             name: 'spend',
             map: entry =>
-              Effect.as(engine.recordSpend(entry).pipe(Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause))), entry),
+              Effect.as(
+                engine.recordSpend(entry).pipe(
+                  Effect.andThen(changed),
+                  Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause)),
+                ),
+                entry,
+              ),
           }),
         ].map(whenLoaded),
         contributeEach({
@@ -142,6 +163,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 : Option.getOrElse(decodeAccountViews(output), () => []).flatMap(view => (view.quota === null ? [] : [view.quota]))
               return Effect.as(
                 Effect.forEach(readings, engine.recordQuota, { discard: true }).pipe(
+                  Effect.andThen(readings.length === 0 ? Effect.void : changed),
                   Effect.catchCause(cause => Effect.logWarning('budgets did not read a quota', cause)),
                 ),
                 output,
@@ -161,6 +183,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             }),
         }),
         contribute(budgetsStatus).impl({ name: 'store', run: input => engine.status(input) }),
+        contribute(budgetsWatch).impl({ name: 'store', run: () => watch }),
         contribute(budgetsSet).impl({
           name: 'store',
           run: input =>
@@ -175,7 +198,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                   : yield* engine.resume({ budgetId: input.budget.id, onlyUnder: input.budget, wait: input.wait })
 
               return { entry: { budget: input.budget, source: 'stored' as const }, previous, resumed: outcome.resumed, failed: outcome.failed }
-            }),
+            }).pipe(Effect.tap(changed)),
         }),
         contribute(budgetsRemove).impl({
           name: 'store',
@@ -194,7 +217,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               const outcome = input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, wait: input.wait })
 
               return { removed: entry, resumed: outcome.resumed, failed: outcome.failed }
-            }),
+            }).pipe(Effect.tap(changed)),
         }),
         contribute(budgetsOverride).impl({
           name: 'store',
@@ -208,7 +231,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 input.resume === false ? { resumed: [], failed: [] } : yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
 
               return { scope, granted: granted.count, runs: granted.runs, resumed: outcome.resumed, failed: outcome.failed }
-            }),
+            }).pipe(Effect.tap(changed)),
         }),
         contribute(budgetsResume).impl({
           name: 'store',
@@ -219,7 +242,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               const holds = yield* store.holds({ budgetId: input.id, subject: input.subject })
               if (holds.length === 0) yield* entryOf(input.id)
               return yield* engine.resume({ budgetId: input.id, subject: input.subject, wait: input.wait })
-            }),
+            }).pipe(Effect.tap(changed)),
         }),
         ...[
           exposeTools({
@@ -232,6 +255,11 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               { _tag: 'Tool', operation: budgetsRemove.id, destructive: true },
               { _tag: 'Tool', operation: budgetsOverride.id },
               { _tag: 'Tool', operation: budgetsResume.id },
+              {
+                _tag: 'Internal',
+                operation: budgetsWatch.id,
+                reason: 'subscription: a live view follows it to read budgets.status again; budgets.status is the exposed read',
+              },
             ],
           }),
         ].map(whenLoaded),

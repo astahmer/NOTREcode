@@ -81,6 +81,7 @@ budgets.remove
 budgets.resume
 budgets.set
 budgets.status
+budgets.watch
 capabilities.accept
 capabilities.grant
 capabilities.list
