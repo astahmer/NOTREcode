@@ -567,7 +567,7 @@ export const landingEnqueue = defineOperation({
   id: 'landing.enqueue',
   kind: 'mutation',
   description:
-    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), then answers the queue as it now reads. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
+    'Queues the bookmark in the fleet ledger `landq.sh` drains, as `landq.sh enqueue` does (a bookmark already queued keeps its entry), owned by the calling thread (`by=thread-<id>`, which `landing.history` shows) so a red reaches it, then answers the queue as it now reads. Refused and nothing queued for an unmergeable commit, a bookmark origin does not have, or a red preflight stamp. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{12}$/u)).annotate({ description: 'The commit to land, exactly 12 lowercase hex characters.' }),
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({

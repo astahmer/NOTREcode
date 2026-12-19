@@ -504,6 +504,11 @@ describe('landing writes', () => {
         assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r121-new\tqueued\tby=notrecode\n$/u)
         const again = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
         assert.strictEqual(again.length, 23)
+        // Overnight 2026-12-19: every agent's landing read `by=notrecode`, so a red could not be routed to the thread that queued it.
+        yield* kernel
+          .invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r122-owned' })
+          .pipe(withInvocation({ ...alice, scope: { thread: '6d23c4e1-aaaa-bbbb-cccc-000000000001' } }))
+        assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r122-owned\tqueued\tby=thread-6d23c4e1-aaaa-bbbb-cccc-000000000001\n$/u)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )

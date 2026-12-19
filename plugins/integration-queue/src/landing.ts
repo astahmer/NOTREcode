@@ -1,4 +1,5 @@
 import { type Contribution, contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Config, Context, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
@@ -199,7 +200,8 @@ const enqueueLine = Effect.fn('fleet queue enqueue')(function* (deps: LandingDep
     )
   yield* preflightIntake({ fs: deps.fs, path: deps.path, spawner: deps.spawner, repo: fleet.repo, queue: fleet.queue, id: input.id, bookmark: input.bookmark })
   const ledger = yield* ledgerOf(deps)
-  yield* ledger.enqueue(input.bookmark, 'notrecode').pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  const thread = (yield* CurrentInvocation).scope.thread
+  yield* ledger.enqueue(input.bookmark, thread === undefined ? 'notrecode' : `thread-${thread}`).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
 
   return yield* entriesNow(deps)
 })
