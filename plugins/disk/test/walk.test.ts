@@ -97,13 +97,28 @@ describe('the disk walk', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('a jj snapshot of an untouched copy is not a write to it: the last write skips .jj', () =>
+    Effect.gen(function* () {
+      const { one, fs, path } = yield* tree
+      const longAgo = new Date('2026-01-01T00:00:00.000Z')
+      const source = path.join(one, 'src', 'main.ts')
+      yield* writeOfSize(source, 10)
+      yield* fs.utimes(source, longAgo, longAgo)
+      yield* fs.makeDirectory(path.join(one, '.jj', 'working_copy'), { recursive: true })
+      yield* writeOfSize(path.join(one, '.jj', 'working_copy', 'checkout'), 10)
+      const walk = yield* walkRoots({ roots: [root('one', one)] })
+      assert.strictEqual(walk.roots[0]?.lastWriteMs, longAgo.getTime())
+      assert.isAtLeast(walk.roots[0]?.sizeBytes ?? 0, 20)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('a missing root is reported, never counted', () =>
     Effect.gen(function* () {
       const { base, path } = yield* tree
-      const walk = yield* walkRoots({ roots: [{ ...root('gone', path.join(base, 'gone')), path: path.join(base, 'gone') }] })
+      const walk = yield* walkRoots({ roots: [{ ...root('gone', path.join(base, 'gone')), kind: 'store' }] })
       assert.strictEqual(walk.files, 0)
       assert.strictEqual(walk.errors.length, 1)
-      assert.strictEqual(walk.roots[0]?.sizeBytes, 0)
+      assert.isEmpty(walk.roots)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

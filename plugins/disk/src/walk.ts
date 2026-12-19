@@ -204,7 +204,9 @@ export const walkRoots = (input: DiskWalkInput) =>
           if (linked && file.key !== null) seenLinks.add(file.key)
           sizeBytes += file.bytes
           roleBytes[file.role] += file.bytes
-          if (file.mtime !== null && (lastWriteMs === null || file.mtime > lastWriteMs)) lastWriteMs = file.mtime
+          // jj rewrites .jj/working_copy whenever any command snapshots the workspace, so it says nothing about a session.
+          const mtime = current.segments[0] === '.jj' ? null : file.mtime
+          if (mtime !== null && (lastWriteMs === null || mtime > lastWriteMs)) lastWriteMs = mtime
           if (file.key !== null && file.links > 1) {
             const known = links.get(file.key)
             if (known === undefined) links.set(file.key, { bytes: file.bytes, links: file.links, holders: new Map([[root.id, 1]]) })
