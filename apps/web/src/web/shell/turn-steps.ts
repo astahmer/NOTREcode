@@ -11,14 +11,8 @@ const ended = (event: AgentEvent) => event._tag === 'TurnFinished' || event._tag
 /** What one `agent.events` step says a thread is doing: a turn that ended is idle again, one parked on an approval waits. */
 const stateOf = (event: AgentEvent): TurnStep['state'] => (ended(event) ? null : event._tag === 'ApprovalNeeded' ? 'waiting' : 'running')
 
-/**
- * Whether a step changes the thread list itself: a thread is created before its run starts, so the first step of a turn
- * lists it while it runs; a finished turn also moves its age and order. Other steps change nothing the list shows.
- */
-const refreshes = (event: AgentEvent): boolean => ended(event) || (event._tag === 'StepStarted' && event.step === 1)
-
 /** One `agent.events` step as the thread list reads it. */
-const turnStepOf = (event: AgentEvent): TurnStep => ({ threadId: event.threadId, state: stateOf(event), refresh: refreshes(event) })
+const turnStepOf = (event: AgentEvent): TurnStep => ({ threadId: event.threadId, state: stateOf(event) })
 
 /**
  * The step a run's lifecycle is for a run whose thread this page knows. A run that ended leaves its row idle and reads the facts
@@ -30,12 +24,12 @@ const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | 
   const threadId = threadOf(entry.runId)
   const event = entry.event
   if (threadId === undefined || event._tag !== 'Lifecycle') return undefined
-  if (RunStates.isTerminal(event.state)) return { threadId, state: null, refresh: true }
+  if (RunStates.isTerminal(event.state)) return { threadId, state: null }
   // A run parked on work that still goes on (a CLI session's background tasks, a timer) works; an answer moves any run.
   // The same reading as `ThreadSections.rowStateOfRun` (what `threads.facts` makes of these states), so the counts agree;
   // spelled here because an app reaches a plugin only through the kernel (composition guard G1).
   if (event.state !== 'waiting' && event.answered === undefined) return undefined
-  return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' ? 'waiting' : 'running', refresh: false }
+  return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' ? 'waiting' : 'running' }
 }
 
 /** Whether a lifecycle change moves a row: the run ended, or someone answered its approval. */

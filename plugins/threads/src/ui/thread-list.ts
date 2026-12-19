@@ -374,7 +374,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReachedEnd: {},
   Ticked: { now: Schema.Number },
   /** One step of a turn, from `agent.events`: it moves that row's chip and place, and the page when it ended. */
-  TurnProgress: { step: Schema.Struct({ threadId: Schema.String, state: Schema.NullOr(ThreadRunState), refresh: Schema.Boolean }) },
+  TurnProgress: { step: Schema.Struct({ threadId: Schema.String, state: Schema.NullOr(ThreadRunState) }) },
   /** The page registry changed: a plugin's row badge arrived or left. */
   RegistryChanged: { version: Schema.Number },
   ArchiveThread: { threadId: Schema.String },
@@ -2238,7 +2238,7 @@ const makeThreadList = (compact: boolean) =>
           Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
         ),
       ),
-      // Every step of a turn moves its row's chip and place; the two that change the page itself also read it again.
+      // Every step of a turn moves its row's chip and place; the row's age arrives on `threads.watch`, never by a page read.
       Subscription.make(
         'turns',
         pageTurns.steps.pipe(
@@ -2654,11 +2654,12 @@ const makeThreadList = (compact: boolean) =>
         }),
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== ($.model.activity.find(each => each.threadId === step.threadId)?.state ?? '')
-        const next = $.evolve({
+        // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft.
+        return $.evolve({
           activity: withRunState($.model.activity, step.threadId, step.state),
           factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
+          empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })
-        return step.refresh ? next.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project))) : next
       },
       Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, slowMore: false, menu: '', renaming: null, error: message }),
       ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),

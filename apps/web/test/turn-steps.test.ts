@@ -18,20 +18,13 @@ const event = (tag: 'StepStarted' | 'TurnFinished' | 'TextDelta' | 'ApprovalNeed
         : { _tag: 'TurnFinished', runId: 'run-1', threadId: 'thread-1', step, stopReason: 'stop' }
 
 describe('a turn step as the thread list reads it', () => {
-  it('refreshes the list when a turn starts or finishes, not on every step', () => {
-    assert.isTrue(TurnSteps.ofEvent(event('StepStarted', 1)).refresh, 'a new thread is listed while its first turn runs')
-    assert.isFalse(TurnSteps.ofEvent(event('StepStarted', 2)).refresh)
-    assert.isTrue(TurnSteps.ofEvent(event('TurnFinished', 3)).refresh)
-    assert.isFalse(TurnSteps.ofEvent(event('TextDelta', 1)).refresh)
-  })
-
   it('says what the row is doing: running, waiting on a person, or idle once the turn ended', () => {
-    assert.deepStrictEqual(TurnSteps.ofEvent(event('TextDelta', 2)), { threadId: 'thread-1', state: 'running', refresh: false })
+    assert.deepStrictEqual(TurnSteps.ofEvent(event('TextDelta', 2)), { threadId: 'thread-1', state: 'running' })
     assert.strictEqual(TurnSteps.ofEvent(event('ApprovalNeeded', 2)).state, 'waiting')
     assert.isNull(TurnSteps.ofEvent(event('TurnFinished', 2)).state)
   })
 
-  it('a fleet stop clears Running and refreshes the row without a local run lifecycle', () => {
+  it('a fleet stop clears Running without a local run lifecycle', () => {
     const threadId = 'server:b/thread-1'
     const step = TurnSteps.ofEvent({
       _tag: 'Interrupted',
@@ -42,7 +35,7 @@ describe('a turn step as the thread list reads it', () => {
       by: { id: 'web-dev', as: 'person' },
       reason: null,
     })
-    assert.deepStrictEqual(step, { threadId, state: null, refresh: true })
+    assert.deepStrictEqual(step, { threadId, state: null })
   })
 
   // M6 leftover: the decision is in the run's lifecycle the moment it is made; the turn's next step can be a long tool away.
@@ -60,7 +53,6 @@ describe('a turn step as the thread list reads it', () => {
     assert.deepStrictEqual(TurnSteps.ofLifecycle(lifecycle('running', { kind: 'approve', by: 'bea' }), threadOf), {
       threadId: 'thread-1',
       state: 'running',
-      refresh: false,
     })
     assert.deepStrictEqual(TurnSteps.ofLifecycle(lifecycle('running', { kind: 'reject', by: 'bea' }), threadOf)?.state, 'running')
     assert.isUndefined(TurnSteps.ofLifecycle(lifecycle('running'), threadOf), 'a lifecycle change nobody answered is the turn’s own')
@@ -80,7 +72,7 @@ describe('a turn step as the thread list reads it', () => {
     }
     assert.deepStrictEqual(
       TurnSteps.ofLifecycle(waiting, () => 'thread-1'),
-      { threadId: 'thread-1', state: 'running', refresh: false },
+      { threadId: 'thread-1', state: 'running' },
     )
   })
 
@@ -95,7 +87,7 @@ describe('a turn step as the thread list reads it', () => {
     })
     const threadOf = (runId: string) => (runId === 'run-1' ? 'thread-1' : undefined)
     for (const state of ['cancelled', 'failed', 'completed'] as const)
-      assert.deepStrictEqual(TurnSteps.ofLifecycle(ended(state), threadOf), { threadId: 'thread-1', state: null, refresh: true }, state)
+      assert.deepStrictEqual(TurnSteps.ofLifecycle(ended(state), threadOf), { threadId: 'thread-1', state: null }, state)
   })
 })
 
@@ -119,8 +111,8 @@ describe('the rows the runs’ lifecycle moves', () => {
         threadOf: runId => Effect.sync(() => (looked.push(runId), 'thread-asked')),
       }).pipe(Stream.runCollect)
       assert.deepStrictEqual(Array.from(steps), [
-        { threadId: 'thread-asked', state: 'running', refresh: false },
-        { threadId: 'thread-asked', state: null, refresh: true },
+        { threadId: 'thread-asked', state: 'running' },
+        { threadId: 'thread-asked', state: null },
       ])
       assert.deepStrictEqual(looked, ['run-asked'], 'one lookup, and none for a change that moves no row')
     }),

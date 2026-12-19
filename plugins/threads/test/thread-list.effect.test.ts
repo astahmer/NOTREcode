@@ -412,10 +412,10 @@ describe('the thread list tells the shell what was picked', () => {
         )
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       assert.strictEqual(countsKey(), first, 'a re-read page that only reorders its rows counts nothing new')
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
       const working = countsKey()
       assert.notStrictEqual(working, first, 'a turn starting moves its thread to Active')
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
       assert.strictEqual(countsKey(), working, 'a later step of the same turn changes no count')
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('a', 31, 31) } }))
       const archived = countsKey()
@@ -755,7 +755,7 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'asks'))).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'works'))).toExist()
       // Answered: the turn runs again, so the row goes back to Active with the same facts until they are read again.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'asks', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'asks', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'asks'))).toExist()
       s.expect(Locator.attr('data-section', 'needs-you')).toBeAbsent()
     }),
@@ -981,7 +981,7 @@ describe('the thread list empty drafts', () => {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
       s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
       s.subscription(Subscription.keyOf('counts', ['', '', '0:0']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'cli'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
     }),
@@ -1302,32 +1302,48 @@ describe('the thread list puts the rows a run is working on first', () => {
   const chip = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'run-state'))
   const drawn = (s: HtmlScene.Steps<typeof ThreadListNoDeps>) => s.all(Locator.attr('data-thread')).map(node => node.attrs?.['data-thread'])
 
+  // 2026-12-19, live :7340 with agents running: each turn's first step and its end read the first page again, though
+  // threads.watch had already put the row's new age in place; the step itself says the draft was used.
+  it.effect("a turn's first step and its end change the rows in place and never read the page again", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ThreadListNoDeps, {})
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('draft', 2), thread('b', 1)], next: null, append: false, empty: ['draft'] }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'draft', state: 'running' } }))
+        .expectNone()
+        .check(current => assert.deepStrictEqual(current.model.empty, [], 'a thread a turn runs on is no draft'))
+        .subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('b', 9) } }))
+        .subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: null } }))
+        .expectNone()
+        .check(current =>
+          assert.deepStrictEqual(
+            current.model.threads.find(row => row.id === 'b'),
+            thread('b', 9),
+          ),
+        )
+    }),
+  )
+
   it.effect('scene: a running row sorts above a newer idle one and wears its state in words', () =>
     Effect.gen(function* () {
       // `busy` is the older thread, so the sort alone would draw it second.
       const s = yield* loadedScene([thread('busy', 1), thread('idle', 2)])
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
       // A step of its turn reaches the list on the stream it already reads, and the row moves above the idle one.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'running' } }))
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
       // The word carries the state: a colour alone would not reach a screen reader or a monochrome screen.
       s.expect(chip('busy')).toHaveText('running')
       s.expect(chip('busy')).toHaveAttribute('aria-label', 'A turn is running')
       s.expect(chip('idle')).toBeAbsent()
       // A turn parked on an approval waits for the person, and keeps its place above the idle row.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'waiting', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'waiting' } }))
       s.expect(chip('busy')).toHaveText('waiting')
       s.expect(chip('busy')).toHaveAttribute('aria-label', 'Waiting for you')
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
-      // The turn ended: the row goes back where its age puts it, the chip goes with it, and the page is read again.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null, refresh: true } }))
-        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false, empty: [], refresh: true }),
-        )
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The turn ended: the row goes back where its age puts it and the chip goes with it, without a page read.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null } })).expectNone()
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
       s.expect(chip('busy')).toBeAbsent()
     }),
@@ -1340,24 +1356,17 @@ describe('the thread list puts the rows a run is working on first', () => {
       const first = { ...thread('first', 5), createdAt: 1 }
       const second = { ...thread('second', 4), createdAt: 2 }
       const s = yield* loadedScene([first, second])
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: false } }))
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running' } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'running' } }))
       const active = () => s.all(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread'))).map(node => node.attrs?.['data-thread'])
       // The newer thread first, as a new row lands on top; from here on the two stay put.
       assert.deepStrictEqual(active(), ['second', 'first'])
       // A turn pauses on a tool in the newer one: it waits, and keeps its place.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'waiting', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'second', state: 'waiting' } }))
       assert.deepStrictEqual(active(), ['second', 'first'])
-      // A message lands in the older one: the step asks for the page again, its `updatedAt` now past the other's, and it
-      // still keeps its place.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running', refresh: true } }))
-        .expectExact(LoadThreadsPage.make({ append: false, refresh: true }))
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [{ ...first, updatedAt: 9 }, second], next: null, append: false, empty: [], refresh: true }),
-        )
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // A message lands in the older one: the watch moves its `updatedAt` past the other's, and it still keeps its place.
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: { ...first, updatedAt: 9 } } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'first', state: 'running' } })).expectNone()
       assert.deepStrictEqual(active(), ['second', 'first'])
     }),
   )
