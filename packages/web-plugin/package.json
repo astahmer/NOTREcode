@@ -92,6 +92,7 @@
     "./page-registry": "./src/page-registry.ts",
     "./thread-header-channels": "./src/thread-header-channels.ts",
     "./reach-edge": "./src/reach-edge.ts",
+    "./drag-preview": "./src/drag-preview.ts",
     "./grip": "./src/grip.ts",
     "./theme-decoration": "./src/theme-decoration.ts",
     "./theme-scene": "./src/theme-scene.ts",

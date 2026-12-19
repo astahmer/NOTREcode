@@ -10,6 +10,7 @@ import { designKit } from './design.kit.ts'
 import { dialogChromeKit } from './dialog-chrome.kit.ts'
 import { drawerKit } from './drawer.kit.ts'
 import { effectUiKitKit } from './effect-ui-kit.kit.ts'
+import { dragPreviewKit } from './drag-preview.kit.ts'
 import { gripKit } from './grip.kit.ts'
 import { headerChipKit } from './header-chip.kit.ts'
 import { iconsKit } from './icons.kit.ts'
@@ -51,6 +52,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   panelKit,
   designKit,
   gripKit,
+  dragPreviewKit,
   dialogChromeKit,
   drawerKit,
   ...effectUiKitKit,
