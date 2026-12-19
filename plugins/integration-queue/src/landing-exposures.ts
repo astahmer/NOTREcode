@@ -32,6 +32,18 @@ const queueLines = {
   ],
 } as const
 
+/** `notre landing queue --brief`: one line an entry, with the seq `landq.sh wait` takes and how long it has stood. */
+const queueBrief = {
+  _tag: 'Text',
+  lines: [
+    {
+      each: '',
+      lines: ['{bookmark|pad:28} land:{seq|default:-|pad:5} {status|pad:7} lane:{lane|default:-|pad:2}{sinceAt|ago|default:-}'],
+      empty: 'the fleet landing queue is empty',
+    },
+  ],
+} as const
+
 const historyLine = '{at}\t{bookmark|pad:28}\t{verdict}[[\tgate {gateText}]][[\t{lander}]][[\tlane {lane}]]'
 
 const historyLines = {
@@ -59,7 +71,7 @@ const enqueueLines = {
 } as const
 
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
-  { _tag: 'Tool', operation: landingQueue.id, render: queueLines },
+  { _tag: 'Tool', operation: landingQueue.id, render: queueLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
   { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] } },
   { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: enqueueLines },

@@ -196,6 +196,19 @@ const lastEvents = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, Flee
   return byBookmark
 }
 
+/** The seq of each bookmark's newest `queued` event. */
+const queuedSeqs = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, number> => {
+  const byBookmark = new Map<string, number>()
+  for (const event of events) if (event.state === 'queued' && event.n !== null) byBookmark.set(event.bookmark, event.n)
+  return byBookmark
+}
+
+/** A ledger time (`YYYY-MM-DD HH:MM:SS`, `date '+%F %T'` on the queue host) as local epoch milliseconds. */
+const ledgerMillis = (at: string) => {
+  const millis = new Date(at.replace(' ', 'T')).getTime()
+  return Number.isFinite(millis) ? millis : null
+}
+
 /** The last `by=` each bookmark was queued with: the agent thread or person that owns the line. */
 const owners = (events: ReadonlyArray<FleetEvent>): ReadonlyMap<string, string> => {
   const byBookmark = new Map<string, string>()
@@ -215,6 +228,7 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
   const events = parseLedger(input.ledger)
   const last = lastEvents(events)
   const by = owners(events)
+  const seqs = queuedSeqs(events)
   const filed = parseQueue(input.queue)
   const inFile = new Set(filed.map(line => line.bookmark))
   const ledgerOnly = [...last.values()]
@@ -231,6 +245,8 @@ const queueEntries = (input: { readonly queue: string; readonly ledger: string }
       bookmark: line.bookmark,
       status: event?.state ?? 'queued',
       since: event?.at ?? null,
+      sinceAt: event === undefined ? null : ledgerMillis(event.at),
+      seq: seqs.get(line.bookmark) ?? null,
       detail: event?.detail ?? null,
       lane: running?.lane ?? null,
       lander: running?.lander ?? null,

@@ -36,6 +36,8 @@ const fullSha = '3d9f1e0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e'
 
 const entry = (input: Partial<LandingQueueEntry> & Pick<LandingQueueEntry, 'position' | 'id' | 'bookmark' | 'status'>): LandingQueueEntry => ({
   since: '2026-12-08 23:30:00',
+  sinceAt: baseTime,
+  seq: null,
   detail: null,
   lane: null,
   lander: null,

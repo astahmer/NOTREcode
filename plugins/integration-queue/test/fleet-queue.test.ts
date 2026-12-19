@@ -96,6 +96,10 @@ describe('landing.queue', () => {
           assert.strictEqual(entries[1]?.lander, 'builder-1')
           // A queued line's last event is who queued it, not why anything stopped.
           assert.strictEqual(entries[2]?.since, '2026-12-08 23:20:00')
+          // The seq `landq.sh enqueue` printed for the line (what `landq.sh wait` takes), and its time as a stamp an age reads.
+          assert.strictEqual(entries[2]?.seq, 12)
+          assert.strictEqual(entries[0]?.seq, 32, 'a running line keeps the seq it was queued under')
+          assert.strictEqual(entries[2]?.sinceAt, new Date(2026, 11, 8, 23, 20).getTime())
           assert.strictEqual(entries[2]?.detail, 'by=lead')
           assert.isNull(entries[2]?.gate)
           assert.isNull(entries[2]?.firstRed)
