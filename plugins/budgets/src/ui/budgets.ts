@@ -26,6 +26,7 @@ import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
 import { SpendChanges } from './spend-changes.ts'
@@ -303,14 +304,6 @@ const styles = {
   bar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
   end: css.class({ marginLeft: 'auto' }),
   head: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }),
-  meter: css.class({ height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  fill: css.class({
-    height: '100%',
-    backgroundColor: 'accent',
-    '&[data-state="unknown"]': { backgroundColor: 'fg-subtle' },
-    '&[data-state="alert"]': { backgroundColor: 'warning' },
-    '&[data-state="exhausted"]': { backgroundColor: 'danger' },
-  }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
   /** The runs one budget holds: one card each, so a phone scrolls them rather than reading a comma list. */
   held: css.class({ display: 'grid', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
@@ -467,6 +460,9 @@ const percentTone = { ok: panelClasses.chip, unknown: panelClasses.chip, alert: 
   string
 >
 
+/** The server already read the spend against the alert line, so the bar takes its state rather than a ramp of its own. */
+const meterTone = { ok: 'accent', unknown: 'neutral', alert: 'warning', exhausted: 'danger' } as const satisfies Record<BudgetStatus['state'], string>
+
 /** `$5.20 of $5.00 this month · forecast $6.10 · 1 run held`: GitHub's spend line, in the budget's own unit. */
 const spendLine = (status: BudgetStatus) =>
   [
@@ -508,17 +504,13 @@ const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetSta
           h.span.attr('data-budget-percent', String(status.percent)).class(percentTone[status.state]).children(`${status.percent}%`),
           removeButton(h, model, status.id, entry),
         ),
-      h.div
-        .class(styles.meter)
-        .attr('role', 'meter')
-        .attr('aria-label', `${budgetTitle(status)} ${status.percent}% spent`)
-        .children(
-          h.div
-            .class(styles.fill)
-            .attr('data-state', status.state)
-            .style({ width: `${Math.min(100, status.percent)}%` })
-            .children(),
-        ),
+      meterBar(h, {
+        key: `meter-${status.id}`,
+        value: status.percent,
+        label: `${budgetTitle(status)} ${status.percent}% spent`,
+        tone: meterTone[status.state],
+        size: 'md',
+      }),
       h.span.attr('data-budget-spend', '').class(panelClasses.rowMeta).children(spendLine(status)),
       ...(status.held.length === 0
         ? []
@@ -566,11 +558,7 @@ const unspentRow = BudgetsDef.fragment((h, model: BudgetsModel, entry: BudgetEnt
           h.span.class(panelClasses.chip).children('0%'),
           removeButton(h, model, entry.budget.id, entry),
         ),
-      h.div
-        .class(styles.meter)
-        .attr('role', 'meter')
-        .attr('aria-label', `${budgetTitle(entry.budget)} nothing spent`)
-        .children(),
+      meterBar(h, { key: `meter-${entry.budget.id}`, value: 0, label: `${budgetTitle(entry.budget)} nothing spent`, size: 'md' }),
       h.span
         .attr('data-budget-spend', '')
         .class(panelClasses.rowMeta)

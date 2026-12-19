@@ -117,6 +117,10 @@ describe('Budgets on Effect UI', () => {
         .toHaveText('104%')
         .expect(Locator.attr('data-state', 'exhausted'))
         .toExist()
+        .expect(Locator.inside(HtmlLocator.role('meter', { name: 'Spend per month 104% spent' }), Locator.attr('data-tone', 'danger')))
+        .toExist()
+        .expect(HtmlLocator.role('meter', { name: 'Spend per month 104% spent' }))
+        .toHaveAttribute('aria-valuenow', '100')
         // One held run resumes from its own card: no second "resume all" button for the same run.
         .expect(Locator.attr('id', 'resume-monthly-spend'))
         .toBeAbsent()
