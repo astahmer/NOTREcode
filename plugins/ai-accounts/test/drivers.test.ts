@@ -269,7 +269,7 @@ describe('quota parsing', () => {
     assert.match(old.unavailable ?? '', /update opencode/)
   })
 
-  it('agy usage --json: the Gemini group is the plan, another group is a model window, a disabled bucket is left out', () => {
+  it('agy usage --json: each group of models is a model window of its own, a disabled bucket is left out', () => {
     const probe = drivers.antigravity.quota
     assert(probe !== null)
     assert.deepStrictEqual(probe.args, ['usage', '--json'])
@@ -303,7 +303,14 @@ describe('quota parsing', () => {
     assert.isFalse(probe.done(reply))
     const reading = Option.getOrThrow(probe.parse([reply]))
     assert.deepStrictEqual(reading.windows, [
-      { id: 'gemini-weekly', label: 'Weekly', kind: 'weekly', usedPercent: 100, resetsAt: Date.parse('2026-12-20T21:59:26Z'), windowMinutes: 10_080 },
+      {
+        id: 'gemini-weekly',
+        label: 'Weekly · Gemini Models',
+        kind: 'model',
+        usedPercent: 100,
+        resetsAt: Date.parse('2026-12-20T21:59:26Z'),
+        windowMinutes: 10_080,
+      },
       {
         id: '3p-weekly',
         label: 'Weekly · Claude and GPT models',

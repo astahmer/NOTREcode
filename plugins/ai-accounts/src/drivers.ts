@@ -72,6 +72,11 @@ export interface Driver {
   readonly loginEnvironment?: ProfileEnvironment
   readonly quota: QuotaProbe | null
   readonly quotaUnknown: string
+  /**
+   * Each group of models has a quota of its own (agy: Gemini, then Claude and GPT): every window is a `model` window, and a
+   * turn refused for quota fails alone instead of spending the account, so a spent group leaves the others usable.
+   */
+  readonly quotaPerModel?: true
   /** Windows the CLI reports on its own turn stream, by the id it uses there. Unlisted ids count as `other`. */
   readonly turnWindows: Readonly<Record<string, WindowShape>>
 }
@@ -583,24 +588,23 @@ const antigravitySignedIn = /signed in as (?<email>\S+?)\.?(?: \((?<method>[^)]+
 
 interface AntigravityWindow {
   readonly span: string
-  readonly kind: QuotaWindow['kind']
   readonly minutes: number
 }
 
 const antigravityWindow = (window: string): AntigravityWindow | undefined => {
   switch (window) {
     case 'weekly':
-      return { span: 'Weekly', kind: 'weekly', minutes: weekMinutes }
+      return { span: 'Weekly', minutes: weekMinutes }
     case '5h':
-      return { span: 'Session', kind: 'session', minutes: sessionMinutes }
+      return { span: 'Session', minutes: sessionMinutes }
     default:
       return undefined
   }
 }
 
 /**
- * `agy usage --json` groups its windows by the models that share them. The Gemini group is the plan the runtime's default
- * model spends, so its windows decide exhaustion; another group (Claude and GPT through Antigravity) is a `model` window.
+ * `agy usage --json` groups its windows by the models that share them (Gemini, then Claude and GPT through Antigravity).
+ * A spent group leaves the others usable, so every window is a `model` window named after its group (`quotaPerModel`).
  * A `disabled` bucket does not apply right now (the 5-hour window once the weekly one is spent), so it is left out.
  */
 const antigravityQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> => {
@@ -618,7 +622,6 @@ const antigravityQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaRead
       unavailable: `agy usage could not read the quota this time${decoded.value.error === undefined ? '' : `: ${decoded.value.error}`}.`,
     })
   const windows = groups.flatMap(group => {
-    const plan = group.name.toLowerCase().startsWith('gemini')
     return group.buckets.flatMap((bucket): ReadonlyArray<QuotaWindow> => {
       if (bucket.disabled === true) return []
       const known = antigravityWindow(bucket.window)
@@ -626,8 +629,8 @@ const antigravityQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaRead
       return [
         {
           id: bucket.id,
-          label: plan ? span : `${span} · ${group.name}`,
-          kind: plan ? (known?.kind ?? 'other') : 'model',
+          label: `${span} · ${group.name}`,
+          kind: 'model',
           usedPercent: clamp(Math.round((1 - bucket.remaining_fraction) * 100)),
           resetsAt: isoMillis(bucket.reset_time),
           windowMinutes: known?.minutes ?? null,
@@ -678,6 +681,7 @@ const antigravityDriver: Driver = {
     done: () => false,
     parse: antigravityQuota,
   },
+  quotaPerModel: true,
   quotaUnknown: 'agy usage --json reports the weekly and 5-hour windows from Antigravity CLI 1.5.32; update agy.',
   turnWindows: {},
 }

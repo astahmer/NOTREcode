@@ -987,7 +987,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         providerAnswer: 'refused',
         checkedAt: now,
       })
-    } else {
+    } else if (driverOf(stored.account)?.quotaPerModel !== true) {
       const state = yield* deps.store.state(stored.account.id)
       const nextReset = [...(state.quota?.windows ?? [])]
         .filter(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > now)
