@@ -12,7 +12,11 @@ export const segmentedKit: KitEntry = {
   props: [
     { name: 'label', type: 'string', description: 'The group’s accessible name.' },
     { name: 'value', type: 'string', description: 'The picked segment’s value.' },
-    { name: 'options', type: 'ReadonlyArray<{ value, label, count? }>', description: 'One segment each; a count follows its label.' },
+    {
+      name: 'options',
+      type: "ReadonlyArray<{ value, label, count?, icon?, tip?, labelHidden?: 'always' | 'narrow' }>",
+      description: 'One segment each; a count follows its label, an icon precedes it; labelHidden leaves the icon alone, always or in a narrow pane.',
+    },
     { name: 'onPick', type: '(value) => M', description: 'The message a segment sends.' },
     { name: 'marker', type: 'string', description: 'The attribute each segment carries its value in; default data-segment.' },
     { name: 'choice', type: 'boolean', description: 'A radiogroup of radios (aria-checked) instead of pressed filter buttons.' },

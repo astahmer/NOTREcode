@@ -232,6 +232,7 @@ export const panelClasses = {
   segment,
   segmentIcon: css.class({ width: '14px', height: '14px', flex: 'none' }),
   segmentCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
+  segmentLabelNarrow: css.class({ phone: { display: 'none' }, paneCompact: { display: 'none' } }),
   /** A labelled checkbox: the whole row is the target, the box is the preset's (`input[type="checkbox"]`). */
   check: css.class({
     display: 'inline-flex',
@@ -497,8 +498,19 @@ interface ErrorOptions<M> {
 interface SegmentedOptions<M, V extends string> {
   readonly label: string
   readonly value: string
-  /** `count`: how many rows the segment holds, drawn after its label (All 47 · Plugins 38); `icon`: an icon mask drawn before it. */
-  readonly options: ReadonlyArray<{ readonly value: V; readonly label: string; readonly count?: number; readonly icon?: string }>
+  /**
+   * `count`: how many rows the segment holds, drawn after its label (All 47 · Plugins 38); `icon`: an icon mask drawn
+   * before it; `tip`: its hover tip; `labelHidden`: the label left to the icon, always or in a phone or narrow pane,
+   * and kept as the segment's accessible name.
+   */
+  readonly options: ReadonlyArray<{
+    readonly value: V
+    readonly label: string
+    readonly count?: number
+    readonly icon?: string
+    readonly tip?: string
+    readonly labelHidden?: 'always' | 'narrow'
+  }>
   readonly onPick: (value: V) => M
   /** The attribute each segment carries its value in (`data-activity-since`), for tests and the URL readers. */
   readonly marker?: string
@@ -608,11 +620,14 @@ export class PanelParts {
             .attr('role', options.choice === true ? 'radio' : undefined)
             .attr(options.choice === true ? 'aria-checked' : 'aria-pressed', String(option.value === options.value))
             .attr(options.marker ?? 'data-segment', option.value)
+            .attr('aria-label', option.labelHidden === undefined ? undefined : option.label)
+            .attr('data-tip', option.tip)
             .class(panelClasses.segment)
             .on('click', options.onPick(option.value))
             .children(
               option.icon !== undefined && h.span.class(`${option.icon} ${panelClasses.segmentIcon}`).attr('aria-hidden', 'true'),
-              option.label,
+              option.labelHidden === undefined && option.label,
+              option.labelHidden === 'narrow' && h.span.class(panelClasses.segmentLabelNarrow).attr('aria-hidden', 'true').children(option.label),
               option.count !== undefined && h.span.class(panelClasses.segmentCount).children(String(option.count)),
             ),
         ),
