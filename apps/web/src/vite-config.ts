@@ -131,6 +131,8 @@ const bootModules = [
   '/plugins/docklayout/src/ui/sources.ts',
   '/plugins/docklayout/src/keys.ts',
   '/packages/web-plugin/src/column-handle.ts',
+  // The agent loop's contracts a new thread's agent and model read on the first frame (`shell/page-registry.ts`).
+  '/apps/web/src/web/shell/agent-reads.ts',
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',
 ]

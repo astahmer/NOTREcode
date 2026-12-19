@@ -12,11 +12,14 @@ import { Effect, Schema, Stream } from 'effect'
  * plugin answers, and the page's provider is where a renamed or widened contract fails to compile.
  */
 
+/** How hard a model thinks on a turn, as the models plugin names it. */
+export const ReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
+
 /** The model route a thread runs on, as Settings stores it: a model, who pays (or automatic) and a reasoning effort. */
 export const ThreadModelRoute = Schema.Struct({
   model: Schema.String,
   account: Schema.NullOr(Schema.String),
-  effort: Schema.NullOr(Schema.Literals(['low', 'medium', 'high'])),
+  effort: Schema.NullOr(ReasoningEffort),
 })
 export type ThreadModelRoute = typeof ThreadModelRoute.Type
 

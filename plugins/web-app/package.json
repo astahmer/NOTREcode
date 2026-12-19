@@ -14,7 +14,8 @@
     "./cli/servers": "./src/cli/servers.ts",
     "./ui/copy-url": "./src/ui/copy-url.ts",
     "./add-machine": "./src/ui/add-machine.ts",
-    "./fleet-link": "./src/ui/fleet-link.ts"
+    "./fleet-link": "./src/ui/fleet-link.ts",
+    "./fleet-catalog": "./src/ui/fleet-catalog.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

@@ -1,7 +1,7 @@
 import { accountsList } from '@notrecode/ai-accounts/contracts'
 import { agentEvents, agentInterrupt, agentRun, agentSteer, agentsList, agentsOfThread, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { MessagePart } from '@notrecode/threads/contracts'
-import { agentReads, type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
+import { type AgentReads, type QueuedAttachment, type QueuedRow } from '@notrecode/web-plugin/agent-reads'
 import { Effect, Schema, Stream } from 'effect'
 
 /**
@@ -101,7 +101,5 @@ const views: AgentReads = {
   },
 }
 
-/** Writes the page's views for every panel that reads them; called once by the shell at boot (`page-registry.ts`). */
-export const provideAgentReads = (): void => {
-  agentReads.provide(views)
-}
+/** The page's views for every panel that reads them, loaded by the shell with the first call (`page-registry.ts`). */
+export { views as agentReadViews }
