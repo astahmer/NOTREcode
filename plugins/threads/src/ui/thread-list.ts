@@ -1337,7 +1337,6 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
   if (model.group === 'state' && !model.factsRead) return new Set()
   const facts = settledFacts(model)
   const read = { activity: model.activity, facts }
-  const busy = (threadId: string) => ['working', 'waiting'].includes(stateOfModel(read, threadId))
   const threads = model.threads.filter(thread => inScope({ ...model, facts }, thread))
   const loaded = new Set(model.threads.map(thread => thread.id))
   const open = openThreads(model)
@@ -3216,14 +3215,6 @@ const makeThreadList = (compact: boolean) =>
           finishedShown: $.model.finishedShown.includes(threadId) ? $.model.finishedShown.filter(id => id !== threadId) : [...$.model.finishedShown, threadId],
         }),
       ShowMoreChildren: ($, { threadId }) => {
-        // Under Only running subagents, a row open because it runs shows its settled subagents too: the person opened it.
-        if ($.model.runningSubagentsOnly && opensByItself($.model, threadId)) {
-          const expandedParents = [...$.model.expandedParents.filter(id => id !== threadId), threadId].slice(-maxOpenedParents)
-          const foldedParents = $.model.foldedParents.filter(id => id !== threadId)
-          return $.evolve({ expandedParents, foldedParents }).run(
-            RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } }),
-          )
-        }
         const page = $.model.childPages[threadId]
         if (page === undefined || page.loading) return $.evolve({})
         const shown = page.shown + $.model.subagentsMore
@@ -3561,20 +3552,21 @@ const makeThreadList = (compact: boolean) =>
        * A sub-thread waiting on a question still runs for that list (owner 2026-12-18: it read twice too).
        */
       const inlineChildren = pageRegistry.of().hasItems('thread.row.children')
-      /** Only running subagents: a row open because it runs nests its running ones, not the ones that settled. */
-      const narrows = (threadId: string) => model.runningSubagentsOnly && opensByItself(model, threadId)
+      /**
+       * Whether an opened row keeps its finished subagents behind "Show N finished": a row the person opened always (owner
+       * 2026-12-19: an orchestrator opened to rows finished hours ago), a row open because it runs while Only running ones is on.
+       */
+      const narrows = (threadId: string) => !opensByItself(model, threadId) || model.runningSubagentsOnly
       /** A subagent Only running subagents still draws: one that runs or waits, or failed and was not marked done. */
       const stillDrawn = (threadId: string) => busy(threadId) || (stateOf(threadId) === 'failed' && model.facts[threadId]?.done !== true)
       const nestedOf = (threadId: string) =>
         childrenOf(threadId)
           .filter(child => !(inlineChildren && busy(child.id)))
-          .filter(child => !narrows(threadId) || stillDrawn(child.id))
           .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
       /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
       const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)
       const finishedCount = (threadId: string) => Math.max(0, childCount(threadId) - childrenOf(threadId).filter(child => stillDrawn(child.id)).length)
-      /** An opened row nests its running subagents; its finished ones only once "Show N finished" opened them (owner 2026-12-19). */
-      // A row that opened by itself under Only running subagents keeps its finished ones behind "Show N finished".
+      /** An opened row nests its running subagents; its finished ones only once "Show N finished" opened them (`narrows`). */
       const visibleNestedOf = (threadId: string) =>
         !narrows(threadId) || model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => stillDrawn(child.id))
 
@@ -4979,7 +4971,13 @@ const makeThreadList = (compact: boolean) =>
               .children('Show more'),
           )
 
-      type TreeEntry = { readonly thread: Thread; readonly parent: string | undefined; readonly depth: number; readonly last: boolean; readonly line: 'row' | 'finished' | 'more' }
+      type TreeEntry = {
+        readonly thread: Thread
+        readonly parent: string | undefined
+        readonly depth: number
+        readonly last: boolean
+        readonly line: 'row' | 'finished' | 'more'
+      }
       /**
        * A row, then (opened) the subagents it delegated to, each with its own opened ones, one step further in per level,
        * and Show more after a level that holds some back. `last` closes a subagent's tree line under its parent.
@@ -4993,7 +4991,9 @@ const makeThreadList = (compact: boolean) =>
         const more = hidesChildren(thread)
         return [
           { thread, parent, depth, last, line: 'row' },
-          ...running.flatMap((child, index) => openedTree(child, thread.id, depth + 1, !holds && !more && finished.length === 0 && index === running.length - 1)),
+          ...running.flatMap((child, index) =>
+            openedTree(child, thread.id, depth + 1, !holds && !more && finished.length === 0 && index === running.length - 1),
+          ),
           ...(holds ? [{ thread, parent, depth, last: !more && finished.length === 0, line: 'finished' as const }] : []),
           ...finished.flatMap((child, index) => openedTree(child, thread.id, depth + 1, !more && index === finished.length - 1)),
           ...(more ? [{ thread, parent, depth, last: true, line: 'more' as const }] : []),
