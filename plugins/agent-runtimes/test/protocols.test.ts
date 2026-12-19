@@ -762,15 +762,19 @@ describe('the MCP gateway a CLI turn is handed', () => {
 })
 
 describe('the shell hook a CLI turn is handed', () => {
-  const gateway = McpGatewayServers.for({
+  const installation = {
     home: '/tmp/a home/.notrecode',
     host: { execPath: '/nix/node', script: '/repo/apps/cli/dist/main.mjs' },
     shellHook: true,
-  })
-  const hookCommand = "NOTRECODE_HOME='/tmp/a home/.notrecode' /nix/node /repo/apps/cli/dist/main.mjs agent-runtimes shell-hook"
+  }
+  const gateway = McpGatewayServers.for(installation)
+  const hookCommand = gateway.shellHook ?? ''
 
-  it('runs this installation’s CLI with the same command for every thread, so Codex trusts it once', () => {
-    assert.strictEqual(gateway.shellHook, hookCommand)
+  it('posts to this installation’s serve, falls back to its CLI, and is the same command for every thread, so Codex trusts it once', () => {
+    assert.strictEqual(McpGatewayServers.for(installation).shellHook, hookCommand)
+    assert.isTrue(hookCommand.startsWith("/bin/sh -c 'h='\\''/tmp/a home/.notrecode'\\''\n"))
+    assert.include(hookCommand, '/agent-runtimes/shell-hook')
+    assert.isTrue(hookCommand.endsWith('NOTRECODE_HOME="$h" /nix/node /repo/apps/cli/dist/main.mjs agent-runtimes shell-hook\''))
   })
 
   it('goes in a per-launch Claude Code --settings: Bash checked before it runs, its slot given back after', () => {
