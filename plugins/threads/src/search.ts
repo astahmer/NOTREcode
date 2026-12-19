@@ -26,11 +26,11 @@ export class ThreadSearchIndex {
       const orphaned = yield* sql`SELECT 1 FROM threads_search_fts WHERE entry_id NOT IN (SELECT id FROM thread_search_entries) LIMIT 1`
       if (orphaned.length > 0) yield* sql`DELETE FROM threads_search_fts WHERE entry_id NOT IN (SELECT id FROM thread_search_entries)`
       const missing = yield* sql`SELECT 1 FROM thread_search_entries entry
-        WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id) LIMIT 1`
+        WHERE entry.id NOT IN (SELECT entry_id FROM threads_search_fts) LIMIT 1`
       if (missing.length > 0)
         yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
           SELECT entry.id, entry.thread_id, entry.kind, entry.text FROM thread_search_entries entry
-          WHERE NOT EXISTS (SELECT 1 FROM threads_search_fts WHERE threads_search_fts.entry_id = entry.id)`
+          WHERE entry.id NOT IN (SELECT entry_id FROM threads_search_fts)`
 
       return true
     }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
