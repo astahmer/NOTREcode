@@ -50,6 +50,34 @@ describe('where: compound conditions', () => {
     })
     assert.isFalse(check([{ path: 'data.branch', equals: 'dev' }, { any: [{ path: 'data.state', equals: 'failed' }] }]).ok)
   })
+
+  it('shared clauses: numbers, ages and quantifiers over a list filter an event', () => {
+    const suite: Json = {
+      key: null,
+      subject: null,
+      summary: 's',
+      data: { failed: 2, finishedAt: '2026-12-19T09:00:00Z', checks: [{ state: 'passed' }, { state: 'failed' }, { state: 'failed' }] },
+    }
+    const now = Date.parse('2026-12-19T12:00:00Z')
+    assert.deepStrictEqual(
+      Template.matchesAll(
+        [
+          { path: 'data.failed', gt: 1 },
+          { count: 'data.checks', where: [{ path: 'state', equals: 'failed' }], equals: 2 },
+        ],
+        suite,
+      ),
+      {
+        ok: true,
+        failed: null,
+      },
+    )
+    const each = Template.matchesAll([{ each: 'data.checks', where: [{ path: 'state', equals: 'passed' }] }], suite)
+    assert.isFalse(each.ok)
+    assert.match(each.failed ?? '', /data\.checks\.1: state is failed, not passed/)
+    assert.isTrue(Template.matchesAll([{ path: 'data.finishedAt', olderThan: '2 hours' }], suite, now).ok)
+    assert.isFalse(Template.matchesAll([{ path: 'data.finishedAt', olderThan: '2 hours' }], suite).ok)
+  })
 })
 
 describe('steps: one fire, several actions in order', () => {

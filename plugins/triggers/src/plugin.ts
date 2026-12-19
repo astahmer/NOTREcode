@@ -1,3 +1,4 @@
+import { Clauses } from '@notrecode/kernel/clause'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -299,8 +300,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const conditions = (spec.where ?? []).flatMap(clause => ('any' in clause ? clause.any : [clause]))
-          const broken = conditions.find(condition => condition.matches !== undefined && Template.safeRegExp(condition.matches) === null)
+          const broken = Clauses.brokenPatterns(spec.where ?? [])[0]
           if (broken !== undefined)
             return yield* new InvalidTrigger({
               message: `where.${broken.path}: /${broken.matches}/ is not a valid regular expression`,
