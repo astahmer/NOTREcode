@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Collapsible } from '@effect/ui-kit'
 import {
   type FleetMachine,
   type FleetReport,
@@ -541,17 +541,6 @@ const refusedState = (h: H, model: typeof HarnessesModel.Type, scope: string) =>
 /** `no grant on this machine…` → `No grant on this machine…`: a server clause read as a sentence. */
 const sentence = (text: string) => (text === '' ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}`)
 
-/** Linear's and GitHub's row disclosure: a quiet text button that shows the row's long text under it, state in the Model. */
-const disclosure = (h: H, options: { readonly id: string; readonly row: string; readonly open: boolean; readonly label: string }) =>
-  h.button
-    .attr('type', 'button')
-    .attr('id', options.id)
-    .attr('aria-expanded', String(options.open))
-    .attr('data-open', String(options.open))
-    .class(styles.disclosure)
-    .on('click', () => HarnessesMessage.ToggledDetails({ row: options.row }))
-    .children(options.label)
-
 /** The dialog takes 2000 characters of body: a longer plan keeps its head and says the rest is in the panel. */
 const clamp = (text: string) => (text.length <= 2000 ? text : `${text.slice(0, 1940).trimEnd()}\n… the rest of the plan is in Settings › Harnesses.`)
 
@@ -645,60 +634,67 @@ export const HarnessesNoDeps = HarnessesDef.make({
     const row = (target: HarnessUpdateTarget) => {
       const open = model.opened.includes(target.provider)
       const ready = target.state === 'ready'
-      return h.li
-        .attr('data-provider', target.provider)
-        .attr('data-state', target.state)
-        .class(styles.row)
-        .children(
-          h.div.class(styles.rowHead).children(
-            h.div
-              .class(styles.name)
-              .attr('data-tip', target.resolvedPath ?? target.executable)
-              .children(
-                h.span.class(styles.title).children(providerLabels[target.provider]),
-                // A CLI this machine does not have has no version and no installer to name.
-                target.state !== 'missing' && [
-                  versionLine(h, target, id),
+      // Linear's and GitHub's row disclosure: a quiet text button that shows the row's long text under it, state in the Model.
+      return Collapsible(h, {
+        key: `details-${target.provider}`,
+        props: { open },
+        onEmit: { Toggled: () => HarnessesMessage.ToggledDetails({ row: target.provider }), Settled: () => undefined },
+        view: collapsible =>
+          h.li
+            .attr('data-provider', target.provider)
+            .attr('data-state', target.state)
+            .class(styles.row)
+            .children(
+              h.div.class(styles.rowHead).children(
+                h.div
+                  .class(styles.name)
+                  .attr('data-tip', target.resolvedPath ?? target.executable)
+                  .children(
+                    h.span.class(styles.title).children(providerLabels[target.provider]),
+                    // A CLI this machine does not have has no version and no installer to name.
+                    target.state !== 'missing' && [
+                      versionLine(h, target, id),
+                      h.span
+                        .attr('id', id(`owner-${target.provider}`))
+                        .class(styles.owner)
+                        .children(ownerChips[target.installOwner]),
+                    ],
+                  ),
+                h.div.class(styles.end).children(
                   h.span
-                    .attr('id', id(`owner-${target.provider}`))
-                    .class(styles.owner)
-                    .children(ownerChips[target.installOwner]),
-                ],
+                    .attr('id', id(`state-${target.provider}`))
+                    .attr('data-state', target.state)
+                    .class(styles.chip)
+                    .children(stateLabels[target.state]),
+                  collapsible
+                    .trigger(h.button)
+                    .attr('id', id(`details-${target.provider}`))
+                    .class(styles.disclosure)
+                    .children(ready || target.state === 'current' ? 'Details' : target.state === 'missing' ? 'How to install' : 'How to update'),
+                  // A row notrecode cannot drive explains itself behind its disclosure: never a button that cannot honour it.
+                  ready &&
+                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdate({ provider: target.provider }) })
+                      .attr('id', id(`update-${target.provider}`))
+                      .class(buttonClasses.secondarySm)
+                      .children('Update'),
+                ),
               ),
-            h.div.class(styles.end).children(
-              h.span
-                .attr('id', id(`state-${target.provider}`))
-                .attr('data-state', target.state)
-                .class(styles.chip)
-                .children(stateLabels[target.state]),
-              disclosure(h, {
-                id: id(`details-${target.provider}`),
-                row: target.provider,
-                open,
-                label: ready || target.state === 'current' ? 'Details' : target.state === 'missing' ? 'How to install' : 'How to update',
-              }),
-              // A row notrecode cannot drive explains itself behind its disclosure: never a button that cannot honour it.
-              ready &&
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdate({ provider: target.provider }) })
-                  .attr('id', id(`update-${target.provider}`))
-                  .class(buttonClasses.secondarySm)
-                  .children('Update'),
+              collapsible.panel(
+                h.div
+                  .attr('id', id(`details-body-${target.provider}`))
+                  .class(styles.details)
+                  .children(
+                    h.span.class(styles.path).children(target.resolvedPath ?? target.executable),
+                    ready
+                      ? h.p.class(styles.hint).children(...codeSpans(h, target.effects))
+                      : h.p
+                          .attr('id', id(`hint-${target.provider}`))
+                          .class(styles.hint)
+                          .children(...codeSpans(h, target.hint)),
+                  ),
+              ),
             ),
-          ),
-          open &&
-            h.div
-              .attr('id', id(`details-body-${target.provider}`))
-              .class(styles.details)
-              .children(
-                h.span.class(styles.path).children(target.resolvedPath ?? target.executable),
-                ready
-                  ? h.p.class(styles.hint).children(...codeSpans(h, target.effects))
-                  : h.p
-                      .attr('id', id(`hint-${target.provider}`))
-                      .class(styles.hint)
-                      .children(...codeSpans(h, target.hint)),
-              ),
-        )
+      })
     }
     const refused = plan === null && model.error !== ''
     if (refused)
