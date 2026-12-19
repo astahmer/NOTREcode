@@ -293,6 +293,17 @@ export const processesCount = defineOperation({
   error: ProcessesError,
 })
 
+export const processesWatch = defineOperation({
+  id: 'processes.watch',
+  kind: 'subscription',
+  exposure: ['default'],
+  description:
+    'Each time the supervisor records a change to its processes (one started, stopped, restarted, exited or failed, from any client or on its own), with when it was seen: what a live view follows to read `processes.count` or `processes.list` again. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ at: Schema.Number }),
+  error: ProcessesError,
+})
+
 export const processesLogs = defineOperation({
   id: 'processes.logs',
   kind: 'query',
@@ -572,6 +583,7 @@ export const processOperations = [
   processesList,
   processesProbe,
   processesCount,
+  processesWatch,
   processesLogs,
   processesFollow,
   processesStop,

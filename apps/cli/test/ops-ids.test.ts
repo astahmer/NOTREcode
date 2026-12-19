@@ -357,6 +357,7 @@ processes.shutdown
 processes.start
 processes.statusLines
 processes.stop
+processes.watch
 projects.clone
 projects.cloneProgress
 prompts.list

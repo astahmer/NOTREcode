@@ -17,6 +17,7 @@ import {
   processesRestart,
   processesStart,
   processesStop,
+  processesWatch,
   type ProcessLogEvent,
   type ProcessesError as ProcessesFailure,
   type processStatuses,
@@ -67,6 +68,9 @@ export interface ProcessDependencies {
   readonly guard: SpawnGuard
 }
 
+/** How often `processes.watch` reads the supervisor's table for a change no call in this kernel made. */
+const watchEvery = Duration.seconds(2)
+
 const byteLength = (text: string) => new TextEncoder().encode(text).length
 
 /** Displayed output never carries notification escapes (OSC 9/99/777); the attention scan turns them into inbox rows. */
@@ -88,6 +92,15 @@ export const processContributions = Effect.fn('process contributions')(function*
   const path = yield* Path.Path
 
   const get = (name: string) => client.call({ op: 'get', input: { name }, output: Process })
+
+  // The supervisor is another process: its own exits and restarts reach this kernel only through its table. Its database
+  // file is no signal (FSEvents drops later WAL writes), so the kernel reads the table and a client hears only a change.
+  const recorded = Stream.tick(watchEvery).pipe(
+    Stream.mapEffect(() => invoke(processesList, {})),
+    Stream.map(all => all.map(each => `${each.name} ${each.status} ${each.pid} ${each.restarts}`).join('\n')),
+    Stream.changes,
+    Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, at => ({ at }))),
+  )
 
   const resolveCwd = (request: { readonly name: string; readonly command: string; readonly cwd?: string | undefined }) =>
     Effect.gen(function* () {
@@ -335,6 +348,8 @@ export const processContributions = Effect.fn('process contributions')(function*
           })),
         ),
     }),
+
+    contribute(processesWatch).impl({ name: 'database', strength: 'default', run: () => recorded }),
 
     contribute(processesLogs).impl({
       name: 'files',
