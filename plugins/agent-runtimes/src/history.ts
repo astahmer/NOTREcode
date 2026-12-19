@@ -185,6 +185,20 @@ export class ExternalThreadHistory {
 
   static readonly messages = (threadId: string) => ExternalThreadHistory.since({ threadId })
 
+  /**
+   * Whether a person may have posted input past `through` (the prompt a settled turn read). Reads only the messages after
+   * it, clipped to text: a recovery pass asks this of up to 200 threads at every boot, and the newest page of each, tool
+   * results whole, was most of what a boot allocated. True whenever unsure (more than one page, a steer the clipped view
+   * leaves out), so a caller reads the thread as before.
+   */
+  static readonly mayHaveInputPast = (input: { readonly threadId: string; readonly through: number; readonly agent: string }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const past = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.through, limit: FirstNewestPage, view: 'text' })
+
+      return past.next !== null || ExternalThreadHistory.pendingThrough(past.messages, { after: input.through, agent: input.agent }) !== null
+    })
+
   /** The thread's newest messages in seq order, read a page at a time from its end until `enough` holds for them. */
   static readonly newest = (input: { readonly threadId: string; readonly enough: (messages: ReadonlyArray<Message>) => boolean }) =>
     Effect.gen(function* () {

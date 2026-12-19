@@ -756,6 +756,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           const turn = decodeTurnInput((yield* kernel.invoke(runsGet, { runId: latest.runId })).input)
           if (Option.isNone(turn)) return false
+          if (!(yield* ExternalThreadHistory.mayHaveInputPast({ threadId: latest.threadId, through: turn.value.through, agent: definition.id }))) return false
           const messages = yield* ExternalThreadHistory.newest({
             threadId: latest.threadId,
             enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
