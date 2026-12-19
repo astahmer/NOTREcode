@@ -212,7 +212,10 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
         : 'only' in pick
           ? pick.only.flatMap(id => settled.filter(item => item.id === id))
           : settled.filter(item => !pick.except.includes(item.id))
+    // Keyed: a sibling that comes before it (the folded WebMCP strip in the status bar) would otherwise redraw the region
+    // and mount every item again, reopening their reads and streams.
     return h.div
+      .key(`region:${input.name}:${input.key}`)
       .class(styles.contents)
       .attr('data-ui-region', input.name)
       .children(
