@@ -45,6 +45,7 @@ describe('local trace store', () => {
         'correlation.id': 'turn-42',
         'scope.thread': 'th-1',
         'scope.project': 'notrecode',
+        'output.bytes': '31',
       })
       assert.notInclude(JSON.stringify(detail), 'secret prompt text')
     }).pipe(Effect.provide(services())),
