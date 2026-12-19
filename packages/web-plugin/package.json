@@ -125,6 +125,7 @@
     "./page-url": "./src/page-url.ts",
     "./context-column": "./src/context-column.ts",
     "./page-settings": "./src/page-settings.ts",
+    "./followed-reads": "./src/followed-reads.ts",
     "./fleet-link": "./src/fleet-link.ts",
     "./add-machine-draft": "./src/add-machine-draft.ts",
     "./add-flow": "./src/add-flow.ts",

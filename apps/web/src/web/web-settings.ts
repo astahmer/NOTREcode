@@ -1,13 +1,25 @@
 import type { TransportClient } from '@notrecode/transport/client'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { followRead } from '@notrecode/web-plugin/followed-reads'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { Effect, Fiber, type Schema, Stream, SubscriptionRef } from 'effect'
-import { KernelClient } from './kernel-client.ts'
 
 /** The `web.*` settings by key, as `config.get { plugin: 'web' }` answers them (an unset one carries its default). */
 type WebSettings = ReadonlyMap<string, Schema.Json>
 
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
+
+/**
+ * Opening 3 threads read `config.get` 24 times (17 duplicates): each view asked again for a setting nobody changed. The
+ * page's views share each setting's answer until a `config.changes` event or a setting write; a page whose contracts
+ * did not load reads each as before.
+ */
+export const followSettingReads = (client: TransportClient) =>
+  configContracts.pipe(
+    Effect.flatMap(contracts => followRead({ client, follow: { read: contracts.configGet.id, changes: contracts.configChanges.id, writes: 'config.' } })),
+    Effect.ignore,
+  )
 
 /** One read now and one after each `web.*` change; another plugin's setting reads nothing. */
 const follow = (client: TransportClient): Stream.Stream<WebSettings> =>

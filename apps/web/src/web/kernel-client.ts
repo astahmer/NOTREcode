@@ -1,5 +1,7 @@
 import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { followReads } from '@notrecode/web-plugin/followed-reads'
+import { followSettingReads } from './web-settings.ts'
 import { type Effect as EffectType, Effect, Layer, type Option, Stream } from 'effect'
 
 export { KernelClient } from '@notrecode/web-plugin/client'
@@ -64,5 +66,9 @@ export const kernelClientLayer = (options: {
       heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
       // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
       catalogs: pageCatalogs,
-    }).pipe(Effect.map(client => KernelClient.of(holdingDriftedWatches(client)))),
+    }).pipe(
+      Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
+      Effect.tap(followSettingReads),
+      Effect.map(KernelClient.of),
+    ),
   )
