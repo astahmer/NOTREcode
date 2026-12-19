@@ -731,6 +731,7 @@ const styles = {
     textDecorationStyle: 'dotted',
     textUnderlineOffset: '3px',
     cursor: 'zoom-in',
+    '&[data-broken]': { color: 'fg-muted', cursor: 'help' },
     '& code': { color: 'inherit' },
     '& > [data-part="image-ref-icon"]': { alignSelf: 'center', width: '14px', height: '14px' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px', borderRadius: 'xs' },
@@ -1595,11 +1596,14 @@ export const Timeline = TimelineDef.make({
           if (named.unshown[image.uri] !== undefined) return label
           index += 1
           const uri = resolved(image.uri)
+          // A read that already failed shows on the link itself; its card still says why.
+          const broken = facts.unreadable[uri] !== undefined
           return [
             triggerOf(domId(`${id('image-ref')}-${itemKey}-${index}`))
               .attr('role', 'button')
               .attr('tabindex', '0')
               .attr('data-image-ref', image.uri)
+              .attr('data-broken', broken ? '' : undefined)
               .attr('aria-label', `Open ${image.name}`)
               .class(styles.imageRef)
               .on('mouseenter', TimelineMessage.HoveredImage({ uri, name: image.name }))
@@ -1607,7 +1611,13 @@ export const Timeline = TimelineDef.make({
               .on('click', TimelineMessage.OpenedImage({ uri }))
               .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri, x, y }), { preventDefault: true })
               .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri }) : undefined))
-              .children(h.span.class(iconMasks.image).attr('data-part', 'image-ref-icon').attr('aria-hidden', 'true'), ...label),
+              .children(
+                h.span
+                  .class(broken ? iconMasks.imageOff : iconMasks.image)
+                  .attr('data-part', 'image-ref-icon')
+                  .attr('aria-hidden', 'true'),
+                ...label,
+              ),
           ]
         },
         embed: embed => [embedView(embed, resolved(embed.uri), named)],
