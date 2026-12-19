@@ -25,6 +25,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -34,6 +35,7 @@ import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-run
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
+import { codexGuardHook } from './codex-hook-trust.ts'
 import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
@@ -239,11 +241,18 @@ const choiceOf = (model: string | undefined, selectedModel: string | undefined):
  * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults. The protocols it may name come from
  * the `Protocols` layer; `extra.protocols` adds to them for this one runtime, for a test or a one-off adapter.
  */
+const isCodexProtocol = (protocol: string) => protocol === codexProtocolId || protocol === codexAppServerProtocol.id
+
 export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { readonly protocols?: ReadonlyArray<ExternalProtocol> }) =>
   definePlugin({
     id: `agent-runtimes-${options.id}`,
     version: '0.1.0',
-    operations: options.protocol === claudeCodeProtocolId ? [agentExternalSessionsUnposted, agentExternalSessionsWake] : [],
+    operations:
+      options.protocol === claudeCodeProtocolId
+        ? [agentExternalSessionsUnposted, agentExternalSessionsWake]
+        : isCodexProtocol(options.protocol)
+          ? [agentCodexGuardHook]
+          : [],
     setup: Effect.gen(function* () {
       const definition = yield* Schema.decodeUnknownEffect(ExternalAgentDefinitionSchema)(options)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -1031,6 +1040,36 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         isClaudeCode: options.protocol === claudeCodeProtocolId,
       }
 
-      return runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources))
+      const gateway = yield* McpGateway
+      /** The person's own trust action on a Codex home: the CLI and hook command a turn of this runtime would run with. */
+      const guardHook = isCodexProtocol(definition.protocol)
+        ? [
+            contribute(agentCodexGuardHook).impl({
+              name: definition.id,
+              run: input =>
+                Effect.flatMap(currentCli, cli =>
+                  codexGuardHook(
+                    {
+                      spawner,
+                      binary: cli.binary,
+                      extraArgs: cli.args,
+                      gateway,
+                      cwd: input.codexHome,
+                      environment: { CODEX_HOME: input.codexHome },
+                      extendEnv: true,
+                      ownsHome: false,
+                    },
+                    input.action,
+                  ),
+                ).pipe(
+                  Effect.catchTag('ExternalAgentFailure', failure =>
+                    Effect.succeed({ state: 'unavailable' as const, command: gateway?.shellHook ?? null, message: failure.message, hint: failure.hint }),
+                  ),
+                ),
+            }),
+          ]
+        : []
+
+      return [...runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources)), ...guardHook]
     }),
   })

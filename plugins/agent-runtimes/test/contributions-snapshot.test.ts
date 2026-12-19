@@ -91,6 +91,7 @@ describe('the registrations of agent-runtimes, unchanged by the split of plugin.
         'runs.recover observe codex-keeper-spools',
         'runs.recover observe codex-unread-input',
         'agent.interrupt around codex band=policy',
+        'agent.codex.guardHook impl codex',
       ]),
     ),
   )
