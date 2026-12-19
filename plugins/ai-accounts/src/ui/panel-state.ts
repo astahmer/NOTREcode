@@ -17,7 +17,11 @@ import {
   accountsModelSettingsUpdate,
   accountsMove,
   accountsRecovery,
+  accountsGuardHook,
+  accountsGuardHookRevoke,
+  accountsGuardHookTrust,
   accountsUpdate,
+  GuardHookAnswer,
   RecoveryEntry,
 } from '../panel-contracts.ts'
 import { AccountRule, RuleWords } from './rule-words.ts'
@@ -58,6 +62,10 @@ export const PanelModel = Schema.Struct({
   query: Schema.String,
   tab: Tab,
   settings: Schema.NullOr(AccountModelSettings),
+  /** The selected Codex account's guard hook as Codex reports it, read when Settings shows. */
+  guardHook: Schema.NullOr(GuardHookAnswer),
+  /** The guard hook action running now (`status`, `trust`, `revoke`), or empty. */
+  guardPending: Schema.String,
   modelQuery: Schema.String,
   expanded: Schema.Boolean,
   addingModel: Schema.Boolean,
@@ -84,10 +92,16 @@ export type PanelModel = typeof PanelModel.Type
 /** The kinds `accounts.adopt` finds a login of on this machine. */
 const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
 
+const GuardAction = Schema.Literals(['status', 'trust', 'revoke'])
+type GuardAction = typeof GuardAction.Type
+
 export const PanelMessage = UiSchema.TaggedEnum({
   Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), now: Schema.Number, focus: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
   LoadedRules: { rules: Schema.Array(AccountRule) },
+  LoadedGuardHook: { answer: GuardHookAnswer },
+  /** Settings' Shell guard: trust or revoke the Codex guard hook, or ask Codex again. */
+  PressedGuardHook: { account: Schema.String, action: GuardAction },
   /** Usage's Budgets: Settings › Budgets, where the account's rules are configured. */
   PressedBudgets: {},
   Changed: { notice: Schema.String },
@@ -178,6 +192,29 @@ export class LoadSettings extends Command.Service<LoadSettings>()('ai-accounts-p
       return ({ account }: { readonly account: string }) =>
         client.invoke(accountsModelSettings, { account }).pipe(
           Effect.map(settings => PanelMessage.LoadedSettings({ settings })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** One Codex account's guard hook: read, trusted or revoked through `accounts.guardHook*`; the answer is Codex's own status after it. */
+export class GuardHook extends Command.Service<GuardHook>()('ai-accounts-panel/GuardHook', {
+  args: { account: Schema.String, action: GuardAction },
+  success: PanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const answer = (account: string, action: GuardAction) => {
+        if (action === 'trust') return client.invoke(accountsGuardHookTrust, { account })
+        if (action === 'revoke') return client.invoke(accountsGuardHookRevoke, { account, confirm: true })
+        return client.invoke(accountsGuardHook, { account })
+      }
+
+      return ({ account, action }: { readonly account: string; readonly action: GuardAction }) =>
+        answer(account, action).pipe(
+          Effect.map(answer => PanelMessage.LoadedGuardHook({ answer })),
           Effect.catch(failed),
         )
     }),
@@ -329,4 +366,4 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
   )
 }
 
-export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, LoadRules.layer, ChangeSettings.layer, WriteAccount.layer] as const
+export const panelLayers = [LoadAccounts.layer, LoadSettings.layer, LoadRules.layer, ChangeSettings.layer, WriteAccount.layer, GuardHook.layer] as const

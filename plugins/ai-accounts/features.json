@@ -642,6 +642,25 @@
           "phone": "apps/web/artifacts/ai-accounts-add/add-phone-02-connect.png"
         }
       ]
+    },
+    {
+      "id": "codex-guard-hook",
+      "title": "A Codex account's shell guard is trusted only by a person",
+      "summary": "notrecode never writes hook trust into a Codex home it did not make. The account's Settings tab shows whether the shell guard is on; Trust guard hook and Turn off ask Codex's own app-server to trust or revoke the hook, and only a person can run them.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["accounts.guardHook", "accounts.guardHook.trust", "accounts.guardHook.revoke"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/codex-guard-hook.test.ts",
+          "test": "only a person changes which hooks a Codex home trusts; with no Codex runtime the status says how to get one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/panel.effect.test.ts",
+          "test": "scene: a Codex account says its shell guard is off until a person trusts the hook it shows, and can turn it off again"
+        }
+      ]
     }
   ]
 }
