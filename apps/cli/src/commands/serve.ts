@@ -131,17 +131,22 @@ const announceEndpoints = Effect.fn('announce endpoints')(function* (options: { 
   yield* options.out.line(`ws      ${options.wsUrl}`)
 })
 
-/** The Wi-Fi addresses a LAN bind the owner turned on answers at: what a phone on the same network opens. No credential. */
-const announceLan = Effect.fn('serve lan announce')(function* (options: {
-  readonly out: OutputShape
-  readonly kernel: KernelShape
-  readonly runtime: RuntimeShape
-}) {
-  if ((yield* CliSettings).json || !ownerNamedLan(options.runtime.config.server)) return
+/** The Wi-Fi origins a LAN bind the owner turned on answers at: what a phone on the same network opens. No credential. */
+const lanOriginsOf = Effect.fn('serve lan origins')(function* (options: { readonly kernel: KernelShape; readonly runtime: RuntimeShape }) {
+  if (!ownerNamedLan(options.runtime.config.server)) return []
   const answer = yield* options.kernel.invoke(webOrigins, {}).pipe(Effect.option)
-  if (Option.isNone(answer)) return
-  for (const entry of answer.value.origins) if (entry.reach === 'lan') yield* options.out.line(`lan     ${entry.origin}`)
+  if (Option.isNone(answer)) return []
+
+  return answer.value.origins.flatMap(entry => (entry.reach === 'lan' ? [entry.origin] : []))
 })
+
+/** A wildcard bind answers on every interface, but a printed `0.0.0.0` opens nowhere: name the first Wi-Fi origin instead. */
+const reachableUrl = (options: { readonly url: string; readonly lanOrigins: ReadonlyArray<string> }) => {
+  const [lan] = options.lanOrigins
+  const bound = new URL(options.url)
+  if (lan === undefined || !['0.0.0.0', '[::]'].includes(bound.hostname)) return options.url
+  return options.url.replace(bound.host, new URL(lan).host)
+}
 
 /** The setup page's link, printed and opened from a terminal, in place of the app's: what `notre setup --web` serves. */
 const announceSetup = Effect.fn('serve setup announce')(function* (options: {
@@ -565,8 +570,10 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion, pinnedHost: options.host })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
-          yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
-          yield* announceLan({ out, kernel, runtime })
+          const lanOrigins = yield* lanOriginsOf({ kernel, runtime })
+          const shownUrl = reachableUrl({ url: running.url, lanOrigins })
+          yield* announceEndpoints({ out, url: shownUrl, wsUrl: reachableUrl({ url: running.wsUrl, lanOrigins }) })
+          if (!(yield* CliSettings).json) for (const origin of lanOrigins) yield* out.line(`lan     ${origin}`)
           // `--hot` rebuilds the page on save, so its stamp is the last full build's and says nothing.
           if (!hot) yield* staleWebBuild({ out, version: servedVersion })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
@@ -577,7 +584,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
             yield* out.status(
               `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
             )
-          yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener, logged: takeover })
+          yield* announce({ kernel, runtime, url: shownUrl, out, page: options.page ?? 'app', open: options.open === true, opener, logged: takeover })
           // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
           // working under their keepers, and the next server adopts them and posts what they produced meanwhile.
           const stopWhenAsked = Effect.gen(function* () {

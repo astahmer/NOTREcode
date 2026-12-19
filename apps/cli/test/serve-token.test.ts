@@ -368,6 +368,46 @@ describe('notre serve: the endpoints it bound, read by a person and by a script'
     // A runtime boot and a bind: the same budget as the JSON path above.
     60_000,
   )
+
+  live(
+    'a LAN bind prints the Wi-Fi address a phone opens, not the wildcard it bound, into serve.log',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const stored = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['secrets', 'set', 'LAN_SERVE_TOKEN'],
+          stdin: 'placeholder-lan-bind-token',
+        })
+        assert.isTrue(stored.success, stored.output)
+        const entry = [{ token: 'secret:LAN_SERVE_TOKEN', participant: { id: 'lan-operator', kind: 'human' } }]
+        for (const [key, value] of [
+          ['server.tokens', JSON.stringify(entry)],
+          ['server.lan.enabled', 'true'],
+        ] as const) {
+          const written = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', key, value] })
+          assert.isTrue(written.success, written.output)
+        }
+        const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: false })
+        const lines: Array<string> = []
+        for (;;) {
+          const line = yield* cli.nextLine.pipe(Effect.timeout('20 seconds'))
+          lines.push(line)
+          if (line.startsWith('web UI: ')) break
+        }
+        yield* cli.stop
+        const printed = lines.join('\n')
+        const lan = lines.find(line => line.startsWith('lan '))
+        assert.isDefined(lan, `this machine has a non-loopback IPv4 address to announce: ${printed}`)
+        const wifi = new URL((lan ?? '').slice('lan '.length).trim()).host
+        assert.notInclude(printed, '0.0.0.0', 'no printed link names the wildcard a phone cannot open')
+        assert.strictEqual(new URL(lines[0] ?? '').host, wifi, 'the page endpoint is the Wi-Fi address')
+        assert.include(lines.find(line => line.startsWith('web UI: ')) ?? '', `http://${wifi}`)
+        assert.notInclude(printed, '#login=', 'serve.log still carries no one-use code')
+      }),
+    60_000,
+  )
 })
 
 const LoginLink = Schema.Struct({ link: Schema.String })
