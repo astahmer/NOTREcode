@@ -367,10 +367,12 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     and the panel (`quota-window.ts`, after dshfiles' `AccountUsageCard`): label, "N% left", a bar of what is left,
     green, amber at 15 %, red when spent; no bar when the quota is unknown. The usage popover opens from the bar's left
     end with a top-right grip, as DSH's does.
-15. **An `antigravity` account is a home of its own.** agy 1.5.32 keeps its Google sign-in under
-    `$HOME/.gemini/antigravity-cli` and no variable moves it, so a profile notrecode creates runs agy with `HOME` set to
-    that profile: its turns do not see the person's `~/.gitconfig` or other dotfiles. The adopted default profile keeps the
-    person's home. Sign in with the printed `agy login`; the quota is `agy usage --json`, read without a prompt.
+15. **An `antigravity` account is this machine's agy login.** agy 1.5.32 keeps its Google sign-in in the OS keychain,
+    and no variable moves it: a moved `HOME` hides the login only by hiding the keychain, from agy and from everything its
+    turns run (`gh`, git's credential helper). So agy runs with the person's own home, as every CLI does, and
+    `accounts.add --kind antigravity` takes `~/.gemini/antigravity-cli` instead of a private profile; a second one is
+    refused, naming the account that holds it. Sign in with the printed `agy login`; the quota is `agy usage --json`,
+    read without a prompt.
 
 ## Tests
 

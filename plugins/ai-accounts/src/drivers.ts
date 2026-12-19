@@ -641,9 +641,10 @@ const antigravityQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaRead
 const antigravityDriver: Driver = {
   kind: 'antigravity',
   binary: 'agy',
-  // agy reads its sign-in from `$HOME/.gemini/antigravity-cli` and no variable moves it, so a profile of its own is a home
-  // of its own. The default profile runs with the person's home, as every default profile does (`Logins.defaultEnvironment`).
-  environment: profileDir => ({ HOME: profileDir }),
+  // agy 1.5.32 keeps its Google sign-in in the OS keychain and no variable moves it: a moved HOME isolates the login only by
+  // hiding the keychain from agy and from everything its turns run. So agy runs with the person's own home, as every CLI
+  // does, and the account is this machine's agy login (`accounts.add` takes the machine profile).
+  environment: () => ({}),
   status: {
     args: ['login', '--status'],
     parse: output => {

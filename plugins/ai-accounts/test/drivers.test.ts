@@ -23,7 +23,7 @@ describe('profile environment', () => {
     })
     assert.deepStrictEqual(profileEnvironment('copilot', '/p/d'), { COPILOT_HOME: '/p/d', COPILOT_GITHUB_TOKEN: null, GH_TOKEN: null, GITHUB_TOKEN: null })
     assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e' })
-    assert.deepStrictEqual(profileEnvironment('antigravity', '/p/f'), { HOME: '/p/f' })
+    assert.deepStrictEqual(profileEnvironment('antigravity', '/p/f'), {})
   })
 
   it('logs a Vibe account in to its subscription: OIDC on, an inherited API key out, and the profile it names', () => {
