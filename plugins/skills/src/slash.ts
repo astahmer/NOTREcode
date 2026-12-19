@@ -13,7 +13,7 @@ import type { SkillDetail } from './contracts.ts'
  */
 
 /** The skills a message's text names: `/review-pr the auth change` → `review-pr`, and each `@skill:<name>` it mentions. */
-const invokedSkills = (text: string): ReadonlyArray<string> => {
+export const invokedSkills = (text: string): ReadonlyArray<string> => {
   const slash = /^\/([a-z0-9][\w.-]*)(?:\s|$)/iu.exec(text.trimStart())?.[1]
   const mentioned = Mentions.parse(text).flatMap(mention => (mention.kind === 'skill' ? [mention.target] : []))
   return [...(slash === undefined ? [] : [slash]), ...mentioned]

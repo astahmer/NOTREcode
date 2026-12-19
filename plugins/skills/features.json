@@ -2,6 +2,21 @@
   "plugin": "skills",
   "features": [
     {
+      "id": "load-counts",
+      "title": "Every skill load counted, whoever ran it",
+      "summary": "Each message a runtime posts is read once for skill loads: Claude Code's Skill tool, a Codex shell or file read of a SKILL.md, the native agent's skills.get and a person's /skill or @skill: of an installed skill. Each load is one skills.loaded call carrying only the skill name and whether an agent or a person loaded it; a written SKILL.md is not a load. analytics.skills and Usage › Skills total them.",
+      "surfaces": [],
+      "operations": ["skills.loaded"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/skills/test/skill-loads.test.ts",
+          "test": "records the skills Claude Code, Codex, the native agent and a person load, and nothing else"
+        }
+      ]
+    },
+    {
       "id": "on-demand",
       "title": "Skills an agent finds only when a task matches",
       "summary": "A skill is a folder with a SKILL.md. Agents list the installed and project skills, then read one on demand, so an installed skill costs no context until its description matches: which module owns what, and where the folder lives.",

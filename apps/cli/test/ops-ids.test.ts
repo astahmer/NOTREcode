@@ -421,6 +421,7 @@ skills.get
 skills.import
 skills.importable
 skills.list
+skills.loaded
 skills.remove
 spaces.create
 spaces.get

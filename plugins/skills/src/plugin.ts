@@ -1,4 +1,5 @@
 import { slashSkills } from './slash.ts'
+import { recordSkillLoads } from './loads.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -309,12 +310,8 @@ export const skillsPlugin = (options: SkillsOptions) =>
       const contributions = [
         contributeUi({ plugin: 'skills', entries: [skillsPanel, skillsMentionSource] }),
         contribute(skillsList).impl({ name: 'folders', run: skills.list }),
-        // The span names the skill it loaded, so `analytics.skills` totals loads without reading any payload: only on a
-        // successful lookup (a failed one names no skill) and only the name.
-        contribute(skillsGet).impl({
-          name: 'folders',
-          run: input => skills.get(input).pipe(Effect.tap(() => Effect.annotateCurrentSpan('skill.name', input.name))),
-        }),
+        contribute(skillsGet).impl({ name: 'folders', run: skills.get }),
+        ...recordSkillLoads(skills.get),
         contribute(skillsAdd).impl({ name: 'folders', run: skills.add }),
         contribute(skillsRemove).impl({ name: 'folders', run: skills.remove }),
         contribute(skillsImportable).impl({ name: 'folders', run: skills.importable }),

@@ -180,4 +180,17 @@ export const skillsImport = defineOperation({
   error: SkillsError,
 })
 
-export const operations = [skillsList, skillsGet, skillsAdd, skillsRemove, skillsImportable, skillsImport] as const
+/**
+ * One skill load, recorded where it happened: an agent's tool call that opened a skill, or a person's `/skill`. Its span
+ * carries only the skill name and who loaded it, which the tracing store totals per hour for `analytics.skills`.
+ */
+export const skillsLoaded = defineOperation({
+  id: 'skills.loaded',
+  kind: 'mutation',
+  description: 'Records that an agent or a person loaded a skill. Called by the skills plugin itself when a message shows a load.',
+  input: Schema.Struct({ name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)), by: Schema.Literals(['agent', 'human']) }),
+  output: Schema.Void,
+  error: Schema.Never,
+})
+
+export const operations = [skillsList, skillsGet, skillsAdd, skillsRemove, skillsImportable, skillsImport, skillsLoaded] as const
