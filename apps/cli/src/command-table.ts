@@ -301,10 +301,26 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     path: 'serve',
     featured: true,
     summary:
-      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. Ctrl-C (or SIGTERM) stops it after its turns; the process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.',
+      'Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix. When this home already serves this build, it prints that address and a one-use login link and exits 0; any other build is taken over without interrupting a turn (the new server boots, takes the port, the old one finishes its turns), and it prints the version change and a link. --restart takes over this build too (a wedged server), and --open opens the link in your browser. Ctrl-C (or SIGTERM, or `notre serve stop`) stops it at once, and warm CLI turns stay with their keepers; `notre serve stop --drain` lets runs finish their step first. The process supervisor it started keeps background processes running for the next server, and `notre processes shutdown` stops them and it.',
     target: local('runtime server profile (long-running), or a takeover it waits for'),
     json: '{url, wsUrl} once bound; {url, alreadyRunning: true, link|null} when this home already serves this build; {previousPid, nextPid, url, log, previousVersion, nextVersion} after a takeover',
     replaces: ['serve.restart'],
+    repl: false,
+  },
+  {
+    path: 'serve status',
+    summary:
+      "Show this home's `notre serve` without starting anything: its address, pid, build and whether a terminal, an agent or a service unit runs it. A pid the record names but the lock does not is reported, never trusted.",
+    target: local('reads <home>/servers/served.json and serve.lock'),
+    json: '{home, _tag: "Stopped"} | {home, _tag: "Serving", pid, url, build, version, unit, answers} | {home, _tag: "Unverified", pid, lockPid}',
+    repl: false,
+  },
+  {
+    path: 'serve stop',
+    summary:
+      "Stop this home's `notre serve`, as Ctrl-C does: at once, warm CLI turns stay with their keepers. --drain stops starting work and exits once every run finished its current step. Under a service unit it stops through systemctl or launchctl so the unit does not start it again until the next login or boot. Signals only a pid both the record and the lock name.",
+    target: local('signals the serving process of this home, or stops its service unit'),
+    json: '{home, stopped: true, pid, drained, unit} | {home, stopped: false, running: false}',
     repl: false,
   },
   {
