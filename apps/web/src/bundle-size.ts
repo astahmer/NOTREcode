@@ -29,7 +29,10 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // (VP24: the shell's thread kind declares `project: 'opens'`, the layout skips a kind with its instance filled, and New
 // thread on the page already open restarts it on the project) takes entry 90 688 → 90 780 (+92), initial 418 890; all of it
 // runs at boot in the shell's eager update and the layout.
-export const webBudgets = { entryGzipBytes: 90_800, initialGzipBytes: 418_900 } as const
+// Entry 90 800 → 92 400, initial 418 900 → 422 000 on 2026-12-19 (bundle-budget test on this Linux host, after the rebase
+// onto origin/main 358ac890a): main alone measures entry 91 282, initial 420 237 B gz (already over its own 89 500 budget);
+// with the bubbles' shell side the rebased branch measures entry 92 340, initial 421 785 (+1 058 / +1 548 over main).
+export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 422_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
