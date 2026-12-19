@@ -16,7 +16,7 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 | `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                        |
 | `@notrecode/inbox/tui/inbox` | The TUI's Inbox screen (`/inbox`): Enter opens the row's thread, `r` reads it, `a`/`d` answer a notice's one-press action, `u` runs its confirmed action on the second press                                                 |
 
-The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {forYouAndNeedsAction}`, `!{needsYou}`), drawn by the TUI and
+The status-line badge is two `StatusItem`s on `inbox.counts` (`✉ {unread}`, `!{needsYou}`), drawn by the TUI and
 `notre status`; hidden on the web, where the rail's bell counts the same rows.
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
@@ -28,7 +28,7 @@ Other plugins import `contracts` only; they never import the implementation. Del
 | `inbox.watch`              | subscription | Snapshot of the current rows, then one `Upserted`/`Removed` per change; reconnect with the last `cursor`                                   |
 | `inbox.markRead`           | mutation     | Mark rows read by id; an unknown id or another participant's id fails with `InboxItemNotFound` and changes nothing                         |
 | `inbox.markAllRead`        | mutation     | Mark every unread row read, or only one thread's                                                                                           |
-| `inbox.counts`             | query        | `{ unread, needsYou, forYou, needsAction, agents, forYouAndNeedsAction, byKind }`; badges count `forYouAndNeedsAction`                     |
+| `inbox.counts`             | query        | `{ unread, needsYou, forYou, needsAction, agents, byKind }`; badges count `unread`                                                      |
 | `notifications.send`       | mutation     | Record `{ participant, title, body, url?, thread?, source? }` in a participant's inbox and hand it to delivery plugins                     |
 | `notifications.terminal`   | mutation     | `{ source, thread?, participant?, notifications }`: what a program asked for with OSC 9/99/777, for the human behind the call              |
 | `notifications.deliver`    | mutation     | Internal delivery point: `{ item, notify, route }`; delivery plugins contribute an `observe` tap on its `Succeeded` event                  |

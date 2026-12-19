@@ -219,6 +219,12 @@ const humanBehind = (participant: Participant): ParticipantRef | undefined => {
   return undefined
 }
 
+const directHuman = (participant: Participant): ParticipantRef | undefined => (participant.kind === 'human' ? toRef(participant) : undefined)
+
+const uniqueParticipants = (participants: ReadonlyArray<ParticipantRef>) => [
+  ...new Map(participants.map(participant => [recipientKey(participant), participant])).values(),
+]
+
 const receipt = { _tag: 'Accepted' } satisfies PublishReceipt
 const refused = (message: string): PublishReceipt => ({ _tag: 'Failed', message })
 const kindKey = (producer: string, kind: string, version: number) => JSON.stringify([producer, kind, version])
@@ -480,20 +486,27 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             if (deciders !== undefined && deciders.length > 0)
               return deciders.map((participant): RunRecipient => ({ participant, kind, title, body, notify: true }))
           }
+          // The owner's rule: a turn's outcome reaches the people who wrote in its thread (or a person who created it before
+          // writers were recorded), and a failure also the person who started the run by hand. An agent or MCP caller acting
+          // for someone rings them only through an approval.
+          // Without resolved deciders an approval asks only its starter and the creator: a writer may not be able to decide.
+          const writers = thread === undefined || kind === 'needsApproval' ? [] : yield* store.writersOf(thread.id)
+          const people = thread !== undefined && thread.createdBy.kind === 'human' ? [thread.createdBy, ...writers] : writers
           if (kind === 'finished') {
-            if (thread === undefined || thread.createdBy.kind !== 'human') return [] satisfies ReadonlyArray<RunRecipient>
-            const creator = thread.createdBy
+            if (thread === undefined) return [] satisfies ReadonlyArray<RunRecipient>
             const watching = new Set(yield* watcherIds(thread.id))
-            const seen = yield* store.settledNoticeSince({ participant: creator, thread: thread.id, since: run.createdAt })
-            return [{ participant: creator, kind, title, body, notify: !watching.has(creator.id) && !seen, seen }] satisfies ReadonlyArray<RunRecipient>
+            return yield* Effect.forEach(uniqueParticipants(people), participant =>
+              Effect.map(
+                store.settledNoticeSince({ participant, thread: thread.id, since: run.createdAt }),
+                (seen): RunRecipient => ({ participant, kind, title, body, notify: !watching.has(participant.id) && !seen, seen }),
+              ),
+            )
           }
 
-          const recipients = new Map<string, RunRecipient>()
-          const actor = humanBehind(invocation.participant)
-          if (actor !== undefined) recipients.set(recipientKey(actor), { participant: actor, kind, title, body, notify: true })
-          if (thread !== undefined && thread.createdBy.kind === 'human' && !recipients.has(recipientKey(thread.createdBy)))
-            recipients.set(recipientKey(thread.createdBy), { participant: thread.createdBy, kind, title, body, notify: true })
-          return [...recipients.values()] satisfies ReadonlyArray<RunRecipient>
+          const actor = kind === 'needsApproval' ? humanBehind(invocation.participant) : directHuman(invocation.participant)
+          return uniqueParticipants(actor === undefined ? people : [actor, ...people]).map(
+            (participant): RunRecipient => ({ participant, kind, title, body, notify: true }),
+          )
         })
 
       /** How the tools a run can wait on are answered, as plugins declare them; none without the layout plugin. */
@@ -678,6 +691,13 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n'),
           title: thread => `Mentioned in ${thread.title}`,
         })
+
+      /** Recorded before the send answers, never by a detached observer: a run the message starts may settle first. */
+      const recordWriter = (message: Message) =>
+        (message.author.kind === 'human'
+          ? store.recordWriter({ thread: message.thread, participant: message.author }).pipe(logFailure('could not record a thread writer'))
+          : Effect.void
+        ).pipe(Effect.as(message))
 
       /** Another plugin's text (a person's comment) mentions like a message does, under the title it names. */
       const recordMention = (mention: Mention) => recordMentions({ ...mention, title: () => mention.title })
@@ -1279,7 +1299,6 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 needsYou: unread.filter(item => item.needsYou).length,
                 forYou,
                 needsAction,
-                forYouAndNeedsAction: forYou + needsAction,
                 agents: unread.filter(item => inInboxTab('agents', item.kind)).length,
                 byKind: attentionKinds.map(kind => ({ kind, unread: unread.filter(item => item.kind === kind).length })),
               }
@@ -1392,6 +1411,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           name: 'attention',
           tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.output.resumed, syncRun, { discard: true }) : Effect.void),
         }),
+        contribute(messagesSend).finalize({ name: 'thread-writers', map: recordWriter }),
         contribute(messagesSend).observe({
           name: 'mentions',
           tap: event => (event._tag === 'Succeeded' ? observeMessage(event.output) : Effect.void),

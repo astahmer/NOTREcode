@@ -152,6 +152,7 @@ const session = <A, E>(
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
 const alice = human('alice', { correlationId: 'test' })
+const bob = human('bob', { correlationId: 'none' })
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -358,7 +359,7 @@ describe('agent mail', () => {
 
           const toAlice = yield* kernel
             .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
-            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+            .pipe(Effect.provideService(CurrentInvocation, bob))
           assert.deepInclude(toAlice, { toKind: 'human', state: 'delivered' })
           const reading = yield* Effect.forkChild(reaches(toAlice.id, 'read'), { startImmediately: true })
           const items = yield* kernel.invoke(inboxList, {})
@@ -376,6 +377,24 @@ describe('agent mail', () => {
   )
 
   it.live(
+    'mail an agent sends a person is kept in agent mail and never rings their inbox',
+    () =>
+      session(
+        { pingPong: false },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const byAgent = yield* kernel
+            .invoke(agentsSend, { to: 'human:alice', body: 'FYI: deploy done.' })
+            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+          assert.deepInclude(byAgent, { toKind: 'human', state: 'delivered' })
+          assert.deepStrictEqual((yield* kernel.invoke(inboxList, { status: 'all' })).items, [])
+        }),
+      ),
+    // Boots the local runtime; nothing scripted runs.
+    15_000,
+  )
+
+  it.live(
     'a bulk read settles only the mail it read: a snoozed message stays unread until its own markRead',
     () =>
       session(
@@ -385,7 +404,7 @@ describe('agent mail', () => {
           const fromBeta = (body: string) =>
             kernel
               .invoke(agentsSend, { to: 'human:alice', body })
-              .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+              .pipe(Effect.provideService(CurrentInvocation, bob))
           const shown = yield* fromBeta('FYI: the build is green.')
           const sleeping = yield* fromBeta('FYI: the deploy is done.')
           const items = (yield* kernel.invoke(inboxList, {})).items
@@ -425,7 +444,7 @@ describe('agent mail', () => {
           const kernel = yield* Kernel
           const sent = yield* kernel
             .invoke(agentsSend, { to: 'human:alice', body: 'FYI: only alice reads this.' })
-            .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+            .pipe(Effect.provideService(CurrentInvocation, bob))
           const notice = (yield* kernel.invoke(inboxList, {})).items.find(entry => entry.notification?.subject.id === sent.id)
           if (notice === undefined) return assert.fail('the notice is not in alice’s inbox')
           const provenance = { producer: 'agent-mail', kind: 'mail.received', kindVersion: 1, subject: { kind: 'mail', id: sent.id } }
@@ -477,7 +496,7 @@ describe('agent mail', () => {
             const sending = yield* Effect.forkChild(
               kernel
                 .invoke(agentsSend, { to: 'human:alice', body: 'FYI: sent while you were reading' })
-                .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' }))),
+                .pipe(Effect.provideService(CurrentInvocation, bob)),
               { startImmediately: true },
             )
             // The notice is committed and the message is still queued: this is the window the two paths race in.
@@ -515,7 +534,7 @@ describe('agent mail', () => {
             const kernel = yield* Kernel
             const sent = yield* kernel
               .invoke(agentsSend, { to: 'human:alice', body: 'FYI: nobody will read this' })
-              .pipe(Effect.provideService(CurrentInvocation, agent('agent:beta', { correlationId: 'none' })))
+              .pipe(Effect.provideService(CurrentInvocation, bob))
             assert.strictEqual(sent.state, 'failed', 'a refused notice is not a delivery')
             assert.include(sent.reason ?? '', 'unavailable', 'the refusal names why the notice was not stored')
             assert.deepStrictEqual((yield* kernel.invoke(inboxList, {})).items, [], 'nothing reached the inbox')

@@ -488,8 +488,23 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           return delivered
         })
 
+      const deliveredToPerson = (mail: Mail) =>
+        Effect.gen(function* () {
+          return yield* store.delivered({
+            id: mail.id,
+            thread: null,
+            agent: null,
+            messageId: null,
+            messageSeq: null,
+            runId: null,
+            at: yield* Clock.currentTimeMillis,
+          })
+        })
+
       const deliverHuman = (input: { readonly mail: Mail }) =>
         Effect.gen(function* () {
+          // The owner's rule: only a person's mail rings a person. An agent's mail stays readable in agent mail.
+          if (input.mail.from.kind !== 'human') return yield* deliveredToPerson(input.mail)
           const kernel = yield* Kernel
           const id = input.mail.to.slice('human:'.length)
           // One neutral event: a center stores the row if one is loaded, and the mail row is the record either way.
@@ -512,15 +527,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             })
           // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail through the
           // committed-read signal's provenance, so neither side stores the other's id.
-          return yield* store.delivered({
-            id: input.mail.id,
-            thread: null,
-            agent: null,
-            messageId: null,
-            messageSeq: null,
-            runId: null,
-            at: yield* Clock.currentTimeMillis,
-          })
+          return yield* deliveredToPerson(input.mail)
         })
 
       /**

@@ -116,6 +116,15 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '005-inbox-waiting-on',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN waiting_on TEXT`).pipe(Effect.asVoid),
   },
+  {
+    // The people who wrote in a thread: only they hear about its agents' finished and failed turns.
+    id: '006-inbox-thread-writers',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE inbox_thread_writers (thread TEXT NOT NULL, participant TEXT NOT NULL, participant_id TEXT NOT NULL, installation TEXT)`
+      yield* sql`CREATE UNIQUE INDEX inbox_thread_writers_key ON inbox_thread_writers (thread, participant_id, json_array(installation))`
+    }),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -158,6 +167,7 @@ const ClosureRow = Schema.Struct({ revision: Schema.NullOr(Schema.Int), closed_a
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(ItemRow))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(IdRow))
+const decodeWriters = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: ParticipantJson })))
 const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
 const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
@@ -583,6 +593,21 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         ),
         storageFailure,
       ),
+
+    recordWriter: (input: { readonly thread: string; readonly participant: ParticipantRef }) =>
+      Effect.mapError(
+        Effect.flatMap(encodeParticipant(input.participant), participant =>
+          sql`INSERT INTO inbox_thread_writers (thread, participant, participant_id, installation)
+            VALUES (${input.thread}, ${participant}, ${input.participant.id}, ${input.participant.installation}) ON CONFLICT DO NOTHING`,
+        ),
+        storageFailure,
+      ).pipe(Effect.asVoid),
+
+    writersOf: (thread: string) =>
+      Effect.mapError(
+        Effect.flatMap(sql`SELECT participant FROM inbox_thread_writers WHERE thread = ${thread}`, decodeWriters),
+        storageFailure,
+      ).pipe(Effect.map(rows => rows.map(row => row.participant))),
 
     /** The run rows in `thread` waiting on `tool` for `participant`: a notice about that tool's subject replaces them. */
     runRowsWaitingOn: (input: { readonly participant: ParticipantRef; readonly thread: string; readonly tool: string }) =>
