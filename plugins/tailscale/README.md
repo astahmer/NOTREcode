@@ -50,6 +50,10 @@ another port named, because this plugin never replaces somebody else's entry; an
 second command. `notre tailscale serve stop` removes only the entry whose `/` proxies this port — an entry proxying
 another target is refused with the command to remove it by hand, and no entry is not an error.
 
+While an entry proxies this installation, `web.publicOrigin` answers its https URL, so the pairing QR, Share and
+invitation links open on the tailnet instead of on `127.0.0.1`. A `web-auth.publicUrl` set by hand or a running tunnel
+still wins.
+
 An entry this process started is removed when the process stops (`notre serve` exits or the plugin is turned off), as
 long as it still proxies the target it added: nothing outlives its owner. An entry it found already serving belongs to
 whoever added it and is left. `server.port` is read per call, so restarting `notre serve` on another port is seen

@@ -104,12 +104,31 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
       })
       yield* Effect.addFinalizer(() => serve.stopStarted)
 
+      // web-auth's `web.publicOrigin`, selected by id so this plugin loads without it: while `tailscale serve` proxies this
+      // installation, the tailnet reaches it at that https URL, so every copied page link (the pairing QR first) uses it.
+      // An origin the owner or a running tunnel already named wins.
+      const servedOrigin: EachContribution = contributeEach({
+        select: operation => operation.id === 'web.publicOrigin',
+        build: () => ({
+          phase: 'finalize',
+          name: 'tailscale-serve',
+          map: (answer: { readonly origin: string | null }) =>
+            answer.origin !== null
+              ? Effect.succeed(answer)
+              : serve.status().pipe(
+                  Effect.map(status => ({ origin: status.entries.find(entry => entry.mine)?.url ?? null })),
+                  Effect.orElseSucceed(() => answer),
+                ),
+        }),
+      })
+
       return [
         contribute(tailscaleMachines).impl({ name: 'tailscale-cli', run: () => machines }),
         contribute(tailscaleServeStatus).impl({ name: 'tailscale-cli', run: () => serve.status() }),
         contribute(tailscaleServeStart).impl({ name: 'tailscale-cli', run: input => serve.start(input) }),
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
+        servedOrigin,
         suggestMachines({ machines: Effect.map(tailnet, status => status.machines), notrePort: settings.notrePort }),
         fleetCandidatesFromTailnet(tailnet),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),
