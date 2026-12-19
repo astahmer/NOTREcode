@@ -1,6 +1,6 @@
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlCommand } from '@effect/ui/html'
-import { HtmlScene } from '@effect/ui/html/testing'
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -752,6 +752,21 @@ describe('the board as Linear draws it, and the feed as dshfiles does', () => {
         .click(Locator.attr('id', 'backlog-menu-high'))
         .expectExact(WriteItems.make({ writes: [{ id: 'p1', change: { _tag: 'Priority', priority: 'high' } }], reorder: null }))
         .resolve(WriteItems, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+    }),
+  )
+
+  it.effect("the sheet's sub-items heading carries a progress bar with how many are done", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
+      s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [parent, ...children] }))
+        .click(Locator.attr('id', 'backlog-card-p1'))
+        .expectExact(LoadItem.make({ id: 'p1' }))
+        .resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: { ...detail(parent), children: ['c1', 'c2'] } }))
+        .expectMount(PluginComposer.Completion({}))
+        .expect(Locator.inside(Locator.attr('id', 'backlog-sheet'), HtmlLocator.role('progressbar', { name: '1 of 2 sub-items done' })))
+        .toHaveAttribute('aria-valuenow', '1')
+        .expect(Locator.inside(Locator.attr('id', 'backlog-sheet'), HtmlLocator.role('progressbar', { name: '1 of 2 sub-items done' })))
+        .toHaveAttribute('aria-valuemax', '2')
     }),
   )
 

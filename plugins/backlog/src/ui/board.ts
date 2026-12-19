@@ -13,6 +13,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose as markdownProse } from '@notrecode/web-plugin/markdown-blocks'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -1378,8 +1379,7 @@ const styles = {
   }),
   sheetSection: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   subhead: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
-  progressBar: css.class({ flex: '0 0 64px', height: '4px', overflow: 'hidden', borderRadius: 'full', backgroundColor: 'bg-muted' }),
-  progressFill: css.class({ height: '100%', backgroundColor: 'success' }),
+  progressBar: css.class({ flex: '0 0 64px' }),
   plain: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, padding: 0, listStyle: 'none' }),
   subRow: css.class({
     display: 'flex',
@@ -2932,17 +2932,15 @@ const sheet = ({ h, model }: Board) => {
                   h.h4.class(styles.subhead).children(
                     'Sub-items',
                     h.span.class(styles.count).children(`${progress.done}/${progress.total}`),
-                    h.span
-                      .class(styles.progressBar)
-                      .attr('role', 'progressbar')
-                      .attr('aria-valuenow', String(progress.done))
-                      .attr('aria-valuemax', String(progress.total))
-                      .children(
-                        h.span
-                          .class(styles.progressFill)
-                          .attr('style', `display:block;width:${progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100)}%`)
-                          .children(),
-                      ),
+                    h.span.class(styles.progressBar).children(
+                      meterBar(h, {
+                        role: 'progressbar',
+                        value: progress.done,
+                        max: progress.total,
+                        label: `${progress.done} of ${progress.total} sub-items done`,
+                        tone: 'accent',
+                      }),
+                    ),
                   ),
                   h.ul.class(styles.plain).children(
                     ...detail.children.map(child => {
