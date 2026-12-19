@@ -5418,12 +5418,21 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@notrecode/decide':
+        specifier: workspace:*
+        version: link:../decide
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/plans':
+        specifier: workspace:*
+        version: link:../plans
+      '@notrecode/project-checks':
+        specifier: workspace:*
+        version: link:../project-checks
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -5451,6 +5460,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/sql-sqlite-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -5463,6 +5475,9 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
+      '@notrecode/decide':
+        specifier: workspace:*
+        version: link:../../decide
       '@notrecode/goals':
         specifier: workspace:*
         version: link:..
@@ -5478,12 +5493,24 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
+      '@notrecode/project-checks':
+        specifier: workspace:*
+        version: link:../../project-checks
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../../packages/storage
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin

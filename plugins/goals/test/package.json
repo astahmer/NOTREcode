@@ -6,17 +6,23 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/budgets": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/config": "workspace:*",
+    "@notrecode/decide": "workspace:*",
     "@notrecode/goals": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/project-checks": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }

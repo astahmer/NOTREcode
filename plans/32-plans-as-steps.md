@@ -22,6 +22,8 @@ Status tags follow [README.md](README.md#status-legend).
 | 5   | A `Judge` condition goes through `decide.ask({ question, criteria, evidence })`             | DECIDED | A pluggable decision operation: `{ verdict: 'pass' \| 'fail', reason }`, defined in the same chunk as the plan data. The default implementation is a separate model turn that reads only what the caller passes (no thread, no workspace, no tools); a classifier adapter such as `@dshfiles/jev` replaces it later by contributing an `impl` that overrides `decide/judge-turn`.                |
 | 6   | A step asks its own check _before_ it spends a round (`Step.probe: 'first'`)                | DECIDED | (owner, 2026-12-12, option A of the HarnessMM answers) A guard that already holds must cost zero model calls: a re-run of a landed plan, or a step a person already fixed by hand, pays no agent turn. Off by default and opt-in per step, so nothing changes for an existing plan; only a `Checks` step may ask, because a judge needs the round's evidence and a person or an event is a wait. |
 
+| 7 | A goal's done-when is a list of plan conditions, probed before every round | DECIDED | (orchestrator for the owner, 2026-12-19; megacook `.tmp/megacook/2026-12-19/goal-done-when/verdict.md`) Revisits row 2: the goal is the one object a person and an agent hold, a workstream item names it (`node`), and the plans conditions are its engine. `goals.create { doneWhen: [Checks \| Judge] }` probes the checks (fresh receipt first, then a run, a transient red retried) and, once they pass, the judge (memoised on criteria + evidence + model) before each round; met completes with no model call, and `goals_complete` from an agent is refused while a condition fails, the refused round counting as idle. Details in §7. |
+
 Rows that stay open or candidate:
 
 | Item                                                                        | Status                  | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -221,18 +223,18 @@ the judge and the evidence-hash memo; round 2 then narrowed both (below).
 
 ### 6.4 The design (`CANDIDATE`, owner to decide)
 
-| #   | Item                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Status    |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
-| G1  | A **guard** is data: `{ objective, objectiveHash, reads: [{ as, op, input, maxAge }], scope, satisfies: all \| none \| any \| count <cmp> n, clauses, revision }`. `reads` may name **query** operations only (`operations.list` kind), refused at compile otherwise; no shell `command` read in v1.                                                                                                                                                                                       | CANDIDATE |
-| G2  | The clause language is the triggers' `WhereClause` (`plugins/triggers/src/contracts.ts`), moved to a shared contract and extended with `lt / gt / before / olderThan` and `each(path, clauses)` / `count(path)`; one predicate language, not two (golden rule 15).                                                                                                                                                                                                                         | CANDIDATE |
-| G3  | Three-valued evaluation: a missing path, a truncated page or a capped read is `unknown`, never `false`. A confirmed violation still proves `unmet` under `all` even when another read is incomplete. Reads must say whether they are complete (29 of 112 plugin contracts carry a cursor or truncation marker today).                                                                                                                                                                      | CANDIDATE |
-| G4  | The verdict is `{ status, residual, unresolved, evidenceHash, evaluatedAt }`; `olderThan` uses the recorded `evaluatedAt`, so the same evidence always gives the same verdict. `residual` (the open PRs left) is what the working agent gets as its next round's list.                                                                                                                                                                                                                     | CANDIDATE |
-| G5  | One owner, a `guards` plugin: `guards.compile` (mutation, one model turn, only when asked), `guards.eval` (query, no model), `guards.get/list`, `guards.revise`. Consumers by contribution: a plan step `condition: { _tag: 'Guard', guardId }` with `probe: 'first'` (§5); a goal's probe before each round and its stop when `met`; a trigger source `guard` firing on a flip after two stable reads; a `decide` rule that answers from a guard verdict before Jev or the judge (§5 S2). | CANDIDATE |
-| G6  | Review renders the clauses **deterministically** in plain words (not a second model's back-translation, which shares the first's misreading), with today's live residual, per-clause hit counts, two items that just pass and one boundary item that flips the verdict.                                                                                                                                                                                                                    | CANDIDATE |
-| G7  | Trust comes from counterexample coverage, not an agreement count: compile emits positive, negative, empty and incomplete fixtures, and the guard is trusted when it decides all of them right. Until then it runs in shadow beside `decide.ask`, journaling disagreements.                                                                                                                                                                                                                 | CANDIDATE |
-| G8  | `unknown` stays `unknown` for deterministic consumers (a plan step parks, a goal keeps going, a trigger waits). Asking the judge is explicit, and its answer is memoized by `evidenceHash + guard revision + objective hash + evaluator version`.                                                                                                                                                                                                                                          | CANDIDATE |
-| G9  | Staleness: a guard revision is immutable and keyed by objective hash, the read operations' schema versions, the evaluator version and the compiler model. A changed key or K judge disagreements raise a **revision proposal** a person approves; an approved guard is never regenerated silently.                                                                                                                                                                                         | CANDIDATE |
-| G10 | O3 codemode guards exist only when a person wrote or approved them, run with query operations only, and carry the same verdict shape.                                                                                                                                                                                                                                                                                                                                                      | CANDIDATE |
+| #   | Item                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Status                   |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| G1  | A **guard** is data: `{ objective, objectiveHash, reads: [{ as, op, input, maxAge }], scope, satisfies: all \| none \| any \| count <cmp> n, clauses, revision }`. `reads` may name **query** operations only (`operations.list` kind), refused at compile otherwise; no shell `command` read in v1.                                                                                                                                                                                       | CANDIDATE                |
+| G2  | The clause language is the triggers' `WhereClause` (`plugins/triggers/src/contracts.ts`), moved to a shared contract and extended with `lt / gt / before / olderThan` and `each(path, clauses)` / `count(path)`; one predicate language, not two (golden rule 15).                                                                                                                                                                                                                         | DECIDED (a), provisional |
+| G3  | Three-valued evaluation: a missing path, a truncated page or a capped read is `unknown`, never `false`. A confirmed violation still proves `unmet` under `all` even when another read is incomplete. Reads must say whether they are complete (29 of 112 plugin contracts carry a cursor or truncation marker today).                                                                                                                                                                      | CANDIDATE                |
+| G4  | The verdict is `{ status, residual, unresolved, evidenceHash, evaluatedAt }`; `olderThan` uses the recorded `evaluatedAt`, so the same evidence always gives the same verdict. `residual` (the open PRs left) is what the working agent gets as its next round's list.                                                                                                                                                                                                                     | CANDIDATE                |
+| G5  | One owner, a `guards` plugin: `guards.compile` (mutation, one model turn, only when asked), `guards.eval` (query, no model), `guards.get/list`, `guards.revise`. Consumers by contribution: a plan step `condition: { _tag: 'Guard', guardId }` with `probe: 'first'` (§5); a goal's probe before each round and its stop when `met`; a trigger source `guard` firing on a flip after two stable reads; a `decide` rule that answers from a guard verdict before Jev or the judge (§5 S2). | CANDIDATE                |
+| G6  | Review renders the clauses **deterministically** in plain words (not a second model's back-translation, which shares the first's misreading), with today's live residual, per-clause hit counts, two items that just pass and one boundary item that flips the verdict.                                                                                                                                                                                                                    | CANDIDATE                |
+| G7  | Trust comes from counterexample coverage, not an agreement count: compile emits positive, negative, empty and incomplete fixtures, and the guard is trusted when it decides all of them right. Until then it runs in shadow beside `decide.ask`, journaling disagreements.                                                                                                                                                                                                                 | CANDIDATE                |
+| G8  | `unknown` stays `unknown` for deterministic consumers (a plan step parks, a goal keeps going, a trigger waits). Asking the judge is explicit, and its answer is memoized by `evidenceHash + guard revision + objective hash + evaluator version`.                                                                                                                                                                                                                                          | CANDIDATE                |
+| G9  | Staleness: a guard revision is immutable and keyed by objective hash, the read operations' schema versions, the evaluator version and the compiler model. A changed key or K judge disagreements raise a **revision proposal** a person approves; an approved guard is never regenerated silently.                                                                                                                                                                                         | CANDIDATE                |
+| G10 | O3 codemode guards exist only when a person wrote or approved them, run with query operations only, and carry the same verdict shape.                                                                                                                                                                                                                                                                                                                                                      | CANDIDATE                |
 
 Gap the example needs: "merge all open PRs on the notrecode repo" reads a repository's open pull requests, and only the
 thread-scoped `thread.pullRequest.list` exists. A `github.pulls.list` query (in `workstream-github` or its own plugin)
@@ -376,6 +378,61 @@ Options for the owner (G2), from the data:
 - **c.** Keep the bar, and first add the missing fields (ready-since, last-event time, PR merge state) to their
   operations (E5), then run C0 a third time.
 
-Resume here: G2 is the owner's call between a, b and c (§6.9), with both result tables side by side above. Scratch
-evidence is in `/tmp/guards-c0/rerun` (`prompt.md`, `compile.out`, `guards.json`, `eval2.mjs`, `probe.mjs`) and is not
-versioned.
+G2 went to option (a) on 2026-12-19 (the orchestrator, so the §6 slices are not blocked; recorded in the owner's morning
+report, who may overturn it): the bar is 0 false `met`, and every weakening a compiled guard makes is named in plain
+words to the person who approves it. O1 stays, with the §6.8 reads. Scratch evidence of the runs above is in
+`/tmp/guards-c0/rerun` (`prompt.md`, `compile.out`, `guards.json`, `eval2.mjs`, `probe.mjs`) and is not versioned.
+
+## 7. A goal's done-when (2026-12-19)
+
+Decision 7 in §1. The loop stays the goals plugin's light loop (the `goal-<id>` trigger, its dedupe, stall, cap and
+budget); what changes is the stop rule: a goal with `doneWhen` asks its conditions before it spends a round.
+
+### 7.1 Semantics
+
+1. Probe order: each `Checks` condition reads `checks.done` first; a current receipt covering the named checks is `met`
+   at no cost. Otherwise `checks.run`, and when every red required check is `timed-out` or `error` (or `failed`, with
+   `goals.retryFailedChecks`), only those rerun, up to `goals.checkRetries` (default 1, max 3). A check that passes on
+   rerun is reported as flaky in the evidence.
+2. A `Judge` condition is asked only when every check passed. The engine builds its evidence (objective, receipt summary,
+   the agent's latest message), never the agent; the answer is memoised on criteria + evidence + model, so an unchanged
+   round asks no second time. A judge that cannot answer (no decide plugin, refusal, 90 s timeout) is `unknown`.
+3. Tri-state: any `unmet` is unmet, else any `unknown` is unknown, else met. An infrastructure failure is never success.
+4. `met` completes the goal with the probe as evidence, even on the last round. Otherwise the round prompt carries
+   "Still failing: …" or "Could not be checked: …".
+5. `goals_complete` from an agent is refused while the probe is not `met`; the refused round counts as idle, so an agent
+   that only claims stalls after `stallRounds`. A person's `complete` is never probed.
+6. Storage: migration `002-goal-done-when` adds nullable `done_when`, `node`, `verdict`, `judge_memo`, `claim_round`
+   columns; a row written before it decodes as a goal without conditions (`store-migration.test.ts`).
+
+### 7.2 Reliability suite
+
+`plugins/goals/test/done-when.test.ts` runs the real kernel on a scratch home with a scripted model and real `sh` checks,
+counting model and judge calls per scenario:
+
+| Scenario                       | Asserted                                             |
+| ------------------------------ | ---------------------------------------------------- |
+| Already met at creation        | 0 model calls, complete                              |
+| Turns green after a round      | 2 rounds; the prompt names the failing check         |
+| Never green, `maxRounds: 3`    | blocked `round-limit` after exactly 3 calls          |
+| A check times out once         | retried, 0 calls, evidence says flaky                |
+| `checkRetries: 0`              | the same timeout costs a round                       |
+| A real failure                 | not retried; retried only with `retryFailedChecks`   |
+| An agent that only claims done | 3 refusals, paused stalled, never complete           |
+| A claim once the checks pass   | completes                                            |
+| Unchanged evidence             | the judge is asked once per distinct evidence (memo) |
+| A failing check                | the judge is never asked                             |
+| No checks plugin               | `unknown`, the claim is refused                      |
+
+### 7.3 Slices
+
+| Slice                                                                                                                      | Status                          |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| 1. `doneWhen` / `node` / verdict on the goal, probe-first, refusal, suite (§7.2)                                           | landed (`Work-Item: fa36qjta`)  |
+| 2. §6 compiled guards C1, C2, C4 under G2 (a): shared clause contract, guards plugin, a `Guard` done condition             | OPEN                            |
+| 3. Judge agreement report on labelled fixtures (non-gating) and the §5.3 PoC numbers                                       | OPEN                            |
+| 4. Durable steps, `Approval` and `Event` conditions through the plan run; one decide function shared with the plans engine | OPEN                            |
+| Tamper guard (an agent editing the checks it is judged by)                                                                 | DEFERRED ([31](31-deferred.md)) |
+
+Resume here: slice 2, C1 (move the triggers' `WhereClause` to a shared contract and extend it, triggers migrated in the
+same change).

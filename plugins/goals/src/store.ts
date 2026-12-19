@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Goal, type GoalEvent, GoalEvent as GoalEventSchema, GoalsStorageFailure } from './contracts.ts'
+import { DoneCondition, Goal, type GoalEvent, GoalEvent as GoalEventSchema, GoalVerdict, GoalsStorageFailure } from './contracts.ts'
 
 /**
  * One row per goal and an append-only history. DSH kept goals in its session event log; here they are this plugin's own
@@ -51,6 +51,21 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Nullable, so every goal created before keeps decoding as a prose goal its agent declares done.
+    id: '002-goal-done-when',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`ALTER TABLE goals ADD COLUMN done_when TEXT`,
+          sql`ALTER TABLE goals ADD COLUMN node TEXT`,
+          sql`ALTER TABLE goals ADD COLUMN verdict TEXT`,
+          sql`ALTER TABLE goals ADD COLUMN judge_memo TEXT`,
+          sql`ALTER TABLE goals ADD COLUMN claim_round INTEGER`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -76,8 +91,31 @@ const Row = Schema.Struct({
   round_run_id: Schema.NullOr(Schema.String),
   fingerprint: Schema.NullOr(Schema.String),
   block_round: Schema.NullOr(Schema.Number),
+  done_when: Schema.NullOr(Schema.String),
+  node: Schema.NullOr(Schema.String),
+  verdict: Schema.NullOr(Schema.String),
+  judge_memo: Schema.NullOr(Schema.String),
+  claim_round: Schema.NullOr(Schema.Number),
 })
 type Row = typeof Row.Type
+
+/**
+ * A judge's last answer for one exact question: the criteria, the evidence the engine built and the model. The same key
+ * reads the stored answer instead of asking again, so a replay never flips and an unchanged goal never pays twice.
+ */
+export const JudgeMemo = Schema.Struct({ key: Schema.String, verdict: Schema.Literals(['pass', 'fail']), reason: Schema.String })
+export type JudgeMemo = typeof JudgeMemo.Type
+
+const DoneWhenJson = Schema.fromJsonString(Schema.Array(DoneCondition))
+const VerdictJson = Schema.fromJsonString(GoalVerdict)
+const JudgeMemoJson = Schema.fromJsonString(JudgeMemo)
+const encodeDoneWhen = Schema.encodeSync(DoneWhenJson)
+const encodeVerdict = Schema.encodeSync(VerdictJson)
+const encodeJudgeMemo = Schema.encodeSync(JudgeMemoJson)
+
+/** A JSON column: null stays null, text decodes through its schema. */
+const decodeColumn = <A>(schema: Schema.Codec<A, string>, text: string | null) =>
+  text === null ? Effect.succeed(null) : Schema.decodeUnknownEffect(schema)(text)
 
 /** A goal plus the bookkeeping only the continuation needs (never shown to callers). */
 export interface StoredGoal {
@@ -90,6 +128,10 @@ export interface StoredGoal {
   readonly fingerprint: string | null
   /** The round of the agent's last block report, so reports count once per round and only consecutively. */
   readonly blockRound: number | null
+  /** The judge's last answer, reused while its question is unchanged. */
+  readonly judgeMemo: JudgeMemo | null
+  /** The round in which an agent's `goals.complete` was last refused by the goal's conditions: that round counts as idle. */
+  readonly claimRound: number | null
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
@@ -103,29 +145,43 @@ const storageFailure = (cause: { readonly message: string }) =>
     hint: 'Check that the SQLite database file is writable and not locked by another process, then retry; the stored goals are unchanged.',
   })
 
-const toStored = (row: Row) =>
-  Effect.map(
-    decodeGoal({
-      id: row.id,
-      threadId: row.thread_id,
-      objective: row.objective,
-      phase: row.phase,
-      revision: row.revision,
-      rounds: row.rounds,
-      maxRounds: row.max_rounds,
-      idleRounds: row.idle_rounds,
-      blockReports: row.block_reports,
-      reason: row.reason_code === null ? null : { code: row.reason_code, message: row.reason_message ?? '' },
-      evidence: row.evidence,
-      triggerId: row.trigger_id,
-      budgetId: row.budget_id,
-      owner: row.owner,
-      createdBy: row.created_by,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }),
-    (goal): StoredGoal => ({ goal, lastRunId: row.last_run_id, roundRunId: row.round_run_id, fingerprint: row.fingerprint, blockRound: row.block_round }),
-  )
+const toStored = Effect.fn('goal decode')(function* (row: Row) {
+  const doneWhen = yield* decodeColumn(DoneWhenJson, row.done_when)
+  const verdict = yield* decodeColumn(VerdictJson, row.verdict)
+  const judgeMemo = yield* decodeColumn(JudgeMemoJson, row.judge_memo)
+  const goal = yield* decodeGoal({
+    id: row.id,
+    threadId: row.thread_id,
+    objective: row.objective,
+    phase: row.phase,
+    revision: row.revision,
+    rounds: row.rounds,
+    maxRounds: row.max_rounds,
+    idleRounds: row.idle_rounds,
+    blockReports: row.block_reports,
+    reason: row.reason_code === null ? null : { code: row.reason_code, message: row.reason_message ?? '' },
+    evidence: row.evidence,
+    triggerId: row.trigger_id,
+    budgetId: row.budget_id,
+    owner: row.owner,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(doneWhen === null ? {} : { doneWhen }),
+    ...(row.node === null ? {} : { node: row.node }),
+    ...(verdict === null ? {} : { verdict }),
+  })
+
+  return {
+    goal,
+    lastRunId: row.last_run_id,
+    roundRunId: row.round_run_id,
+    fingerprint: row.fingerprint,
+    blockRound: row.block_round,
+    judgeMemo,
+    claimRound: row.claim_round,
+  } satisfies StoredGoal
+})
 
 export const makeStore = (sql: SqlClient.SqlClient) => {
   const read = (rows: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
@@ -168,17 +224,22 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     const goal = stored.goal
     return sql`INSERT INTO goals (id, thread_id, objective, phase, revision, rounds, max_rounds, idle_rounds, block_reports,
         reason_code, reason_message, evidence, trigger_id, budget_id, owner, created_by, created_at, updated_at,
-        last_run_id, round_run_id, fingerprint, block_round)
+        last_run_id, round_run_id, fingerprint, block_round, done_when, node, verdict, judge_memo, claim_round)
       VALUES (${goal.id}, ${goal.threadId}, ${goal.objective}, ${goal.phase}, ${goal.revision}, ${goal.rounds}, ${goal.maxRounds},
         ${goal.idleRounds}, ${goal.blockReports}, ${goal.reason?.code ?? null}, ${goal.reason?.message ?? null}, ${goal.evidence},
         ${goal.triggerId}, ${goal.budgetId}, ${goal.owner}, ${goal.createdBy}, ${goal.createdAt}, ${goal.updatedAt},
-        ${stored.lastRunId}, ${stored.roundRunId}, ${stored.fingerprint}, ${stored.blockRound})
+        ${stored.lastRunId}, ${stored.roundRunId}, ${stored.fingerprint}, ${stored.blockRound},
+        ${goal.doneWhen === undefined ? null : encodeDoneWhen(goal.doneWhen)}, ${goal.node ?? null},
+        ${goal.verdict === undefined ? null : encodeVerdict(goal.verdict)},
+        ${stored.judgeMemo === null ? null : encodeJudgeMemo(stored.judgeMemo)}, ${stored.claimRound})
       ON CONFLICT (id) DO UPDATE SET
         objective = excluded.objective, phase = excluded.phase, revision = excluded.revision, rounds = excluded.rounds,
         max_rounds = excluded.max_rounds, idle_rounds = excluded.idle_rounds, block_reports = excluded.block_reports,
         reason_code = excluded.reason_code, reason_message = excluded.reason_message, evidence = excluded.evidence,
         budget_id = excluded.budget_id, updated_at = excluded.updated_at, last_run_id = excluded.last_run_id,
-        round_run_id = excluded.round_run_id, fingerprint = excluded.fingerprint, block_round = excluded.block_round`
+        round_run_id = excluded.round_run_id, fingerprint = excluded.fingerprint, block_round = excluded.block_round,
+        done_when = excluded.done_when, node = excluded.node, verdict = excluded.verdict, judge_memo = excluded.judge_memo,
+        claim_round = excluded.claim_round`
   }
 
   /** The goal row and its history line commit together: a change is never recorded without its reason, nor the reverse. */
