@@ -2,8 +2,9 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import type { OriginReach } from '../src/contracts.ts'
 import { pairPhoneLauncher, pairPhonePanel } from '../src/ui-metadata.ts'
-import { EnablePairing, MintPairing, PairPhoneMessage, PairPhoneNoDeps } from '../src/ui/pair-phone.ts'
+import { EnablePairing, MintPairing, PairingFlow, PairPhoneMessage, PairPhoneNoDeps } from '../src/ui/pair-phone.ts'
 import { Configure, Enable, Mint, PairPhonePopoverNoDeps, PairPopoverMessage } from '../src/ui/pair-phone-popover.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
@@ -28,10 +29,12 @@ const code = (input: { reach?: 'tailnet' | 'lan'; host?: string; warnings?: Read
 })
 
 const pairing = (input: { reaches?: ReadonlyArray<'tailnet' | 'lan'>; warnings?: ReadonlyArray<string> } = {}) => ({
-  reaches: [...(input.reaches ?? ['tailnet'])],
-  enable: null,
+  choices: (input.reaches ?? ['tailnet']).map(reach => ({ reach, operation: null })),
+  picked: 'tailnet' as const,
   code: code({ warnings: input.warnings ?? [] }),
 })
+
+const offLan = { reach: 'lan' as const, operation: 'web.listenOnLan' }
 
 describe('Pair a phone', () => {
   it('the rail foot item is the popover island, right before Settings; the panel stays for a tab', () => {
@@ -74,21 +77,79 @@ describe('Pair a phone', () => {
     }),
   )
 
-  it.effect('scene: with Tailscale and Wi-Fi both reachable, a picker mints a code on the one picked', () =>
+  it('Wi-Fi comes first and is the default; a kind a plugin can turn on is a choice too, reachable ones open at once', () => {
+    const listed = {
+      origins: [
+        { reach: 'tailnet' as const, origin: 'https://box-a.tail0000.ts.net:8444' },
+        { reach: 'lan' as const, origin: 'http://192.168.1.44:7340' },
+      ],
+      enable: [],
+    }
+    assert.deepStrictEqual(PairingFlow.choices(listed), {
+      choices: [
+        { reach: 'lan', operation: null },
+        { reach: 'tailnet', operation: null },
+      ],
+      origins: new Map<OriginReach, string>([
+        ['lan', 'http://192.168.1.44:7340'],
+        ['tailnet', 'https://box-a.tail0000.ts.net:8444'],
+      ]),
+    })
+    const loopbackOnly = { origins: [], enable: [{ reach: 'tailnet' as const, operation: 'tailscale.serve.start' }, offLan] }
+    assert.deepStrictEqual(PairingFlow.choices(loopbackOnly).choices, [offLan, { reach: 'tailnet', operation: 'tailscale.serve.start' }])
+  })
+
+  it.effect('scene: with Wi-Fi and Tailscale both reachable, Wi-Fi is drawn first and the picker mints on the one picked', () =>
     Effect.gen(function* () {
+      const both = [
+        { reach: 'lan' as const, operation: null },
+        { reach: 'tailnet' as const, operation: null },
+      ]
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
       s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
-        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: pairing({ reaches: ['tailnet', 'lan'] }), now }))
-        .expect(Locator.attr('data-pair-reach', 'tailnet'))
-        .toHaveAttribute('aria-checked', 'true')
-        .click(HtmlLocator.role('radio', { name: 'Wi-Fi' }))
-        .expectExact(MintPairing.make({ reach: 'lan' }))
         .resolve(
           MintPairing,
-          PairPhoneMessage.Minted({ pairing: { reaches: ['tailnet', 'lan'], enable: null, code: code({ reach: 'lan', host: '192.168.1.44:7340' }) }, now }),
+          PairPhoneMessage.Minted({ pairing: { choices: both, picked: 'lan', code: code({ reach: 'lan', host: '192.168.1.44:7340' }) }, now }),
         )
         .expect(Locator.attr('data-pair-reach', 'lan'))
         .toHaveAttribute('aria-checked', 'true')
+        .click(HtmlLocator.role('radio', { name: 'Tailscale' }))
+        .expectExact(MintPairing.make({ reach: 'tailnet' }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices: both, picked: 'tailnet', code: code() }, now }))
+        .expect(Locator.attr('data-pair-reach', 'tailnet'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-pair-phone', 'host'))
+        .toHaveText('box-a.tail0000.ts.net:8444')
+    }),
+  )
+
+  it.effect('scene: Wi-Fi not listening yet is the default choice; its press is the consent, and Tailscale stays one click away', () =>
+    Effect.gen(function* () {
+      const choices = [offLan, { reach: 'tailnet' as const, operation: null }]
+      const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
+      s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices, picked: 'lan', code: null }, now }))
+        .expect(Locator.attr('data-pair-reach', 'lan'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-pair-phone', 'qr'))
+        .toBeAbsent()
+        .click(HtmlLocator.role('radio', { name: 'Tailscale' }))
+        .expectExact(MintPairing.make({ reach: 'tailnet' }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices, picked: 'tailnet', code: code() }, now }))
+        .expect(Locator.attr('data-pair-phone', 'qr'))
+        .toExist()
+        .click(HtmlLocator.role('radio', { name: 'Wi-Fi' }))
+        .expectExact(MintPairing.make({ reach: 'lan' }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices, picked: 'lan', code: null }, now }))
+        .click(HtmlLocator.role('button', { name: 'Listen on Wi-Fi' }))
+        .expectExact(EnablePairing.make({ operation: 'web.listenOnLan', reach: 'lan' }))
+        .resolve(
+          EnablePairing,
+          PairPhoneMessage.Minted({
+            pairing: { choices: [{ reach: 'lan', operation: null }, choices[1]!], picked: 'lan', code: code({ reach: 'lan', host: '192.168.1.44:7340' }) },
+            now,
+          }),
+        )
         .expect(Locator.attr('data-pair-phone', 'host'))
         .toHaveText('192.168.1.44:7340')
     }),
@@ -98,13 +159,16 @@ describe('Pair a phone', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
       s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
-        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { reaches: [], enable: 'tailscale.serve.start', code: null }, now }))
+        .resolve(
+          MintPairing,
+          PairPhoneMessage.Minted({ pairing: { choices: [{ reach: 'tailnet', operation: 'tailscale.serve.start' }], picked: 'tailnet', code: null }, now }),
+        )
         .expect(Locator.attr('data-pair-phone', 'qr'))
         .toBeAbsent()
         .expect(Locator.attr('data-pair-phone', 'unreachable'))
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Turn on Tailscale' }))
-        .expectExact(EnablePairing.make({ operation: 'tailscale.serve.start' }))
+        .expectExact(EnablePairing.make({ operation: 'tailscale.serve.start', reach: 'tailnet' }))
         .resolve(EnablePairing, PairPhoneMessage.Minted({ pairing: pairing(), now }))
         .expect(Locator.attr('data-pair-phone', 'qr'))
         .toExist()
@@ -115,7 +179,7 @@ describe('Pair a phone', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
       s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
-        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { reaches: [], enable: null, code: null }, now }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices: [], picked: null, code: null }, now }))
         .expect(Locator.attr('data-pair-phone', 'next-step'))
         .toHaveText('notre plugins enable tailscale')
         .expect(Locator.attr('data-pair-phone', 'qr'))
@@ -146,8 +210,11 @@ describe('Pair a phone', () => {
       s.resolve(Mint, PairPopoverMessage.Failed({ message: 'web.login is not exposed to this page.' }))
       s.expect(Locator.attr('data-pair-phone', 'error')).toHaveText('web.login is not exposed to this page.')
       s.click(Locator.attr('data-pair-phone', 'retry'))
-      s.resolve(Mint, PairPopoverMessage.Minted({ pairing: { reaches: [], enable: 'tailscale.serve.start', code: null }, now }))
-      s.click(Locator.attr('data-pair-phone', 'enable')).expectExact(Enable.make({ operation: 'tailscale.serve.start' }))
+      s.resolve(
+        Mint,
+        PairPopoverMessage.Minted({ pairing: { choices: [{ reach: 'tailnet', operation: 'tailscale.serve.start' }], picked: 'tailnet', code: null }, now }),
+      )
+      s.click(Locator.attr('data-pair-phone', 'enable')).expectExact(Enable.make({ operation: 'tailscale.serve.start', reach: 'tailnet' }))
       s.resolve(Enable, PairPopoverMessage.Minted({ pairing: pairing(), now }))
       s.click(Locator.attr('data-pair-phone', 'tab')).emitted(IslandEvents.OpenPanel({ kind: 'pair-phone', params: {} }))
     }),

@@ -179,6 +179,12 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   { path: ['server', 'host'], description: 'The address `notre serve` binds.', default: '127.0.0.1' },
   { path: ['server', 'port'], description: 'The port `notre serve` binds; 0 picks a free one.', default: 7340 },
   {
+    path: ['server', 'lan', 'enabled'],
+    description: 'Listen on the local network, so a phone on the same Wi-Fi reaches this server. server.host, when set, wins.',
+    default: false,
+  },
+  { path: ['server', 'lan', 'host'], description: 'The address `notre serve` binds while LAN listening is on.', default: '0.0.0.0' },
+  {
     path: ['server', 'tokens'],
     description: 'Who may connect: each token is a secret:ALIAS reference with the participant it authenticates.',
     default: [],

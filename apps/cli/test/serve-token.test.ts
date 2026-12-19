@@ -54,6 +54,25 @@ describe('notre serve with an empty server.tokens', () => {
   )
 
   live(
+    'LAN listening turned on with no token refuses too: it mints nothing for an address the whole network reaches',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const configFile = path.join(dirs.home, 'config.json')
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(configFile, JSON.stringify({ server: { lan: { enabled: true } } }))
+        const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve'] })
+        assert.strictEqual(result.exitCode, 1, 'server.lan with an empty server.tokens refuses')
+        assert.include(result.stderr, '0.0.0.0 is neither loopback nor a tailnet address')
+        assert.include(result.stderr, 'notre serve --host 127.0.0.1')
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, 'secrets')), 'no token was minted')
+      }),
+    15_000,
+  )
+
+  live(
     'an unauthenticated LAN bind points at explicit token setup',
     () =>
       Effect.gen(function* () {

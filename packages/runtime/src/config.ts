@@ -300,6 +300,17 @@ export const InstallationConfigFile = Schema.Struct({
     Schema.Struct({
       host: Schema.optionalKey(Schema.NonEmptyString),
       port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
+      /**
+       * Listening on the local network, so a phone on the same Wi-Fi opens the web UI. Off by default; the pair screen's
+       * LAN choice turns it on. With it on and no `server.host`, `notre serve` binds `lan.host` (default `0.0.0.0`), still
+       * only with `server.tokens` set.
+       */
+      lan: Schema.optionalKey(
+        Schema.Struct({
+          enabled: Schema.optionalKey(Schema.Boolean),
+          host: Schema.optionalKey(Schema.NonEmptyString),
+        }),
+      ),
       tokens: Schema.optionalKey(Schema.Array(ServerToken)),
       /**
        * What callers other than the installation's owner may call: operation ids and the groups `@default`, `@ui`,
@@ -361,6 +372,8 @@ export const NotrecodeConfig = Schema.Struct({
   server: Schema.Struct({
     host: Schema.String,
     port: Schema.Int,
+    /** `server.lan`: off with `0.0.0.0` by default; `host` above already is the address it binds. */
+    lan: Schema.Struct({ enabled: Schema.Boolean, host: Schema.String }),
     tokens: Schema.Array(ServerToken),
     expose: Schema.Array(Schema.String),
     maxFrameBytes: Schema.optionalKey(Schema.Int),
@@ -401,14 +414,30 @@ export const invalidConfig = (options: { readonly file: string | null; readonly 
 export const defaultExposure = '@default'
 const defaultPort = 7340
 
+/** The local-network settings with their defaults: off, and every IPv4 interface when on. */
+const lanOf = (file: { readonly lan?: { readonly enabled?: boolean; readonly host?: string } } | undefined) => ({
+  enabled: file?.lan?.enabled ?? false,
+  host: file?.lan?.host ?? '0.0.0.0',
+})
+
+export class ServerBind {
+  /** The address `notre serve` binds with no `--host`: `server.host`, else the LAN address when `server.lan` is on, else loopback. */
+  static readonly host = (file: { readonly host?: string; readonly lan?: { readonly enabled?: boolean; readonly host?: string } } | undefined) => {
+    const lan = lanOf(file)
+
+    return file?.host ?? (lan.enabled ? lan.host : '127.0.0.1')
+  }
+}
+
 /** The resolved `server` section, written field by field while it is built. */
 type ServerSection = { -readonly [Key in keyof NotrecodeConfig['server']]: NotrecodeConfig['server'][Key] }
 
 /** `server` with its defaults; the optional limits are set only when the file sets them. */
 const serverSettings = (file: InstallationConfigFile['server']): NotrecodeConfig['server'] => {
   const server: ServerSection = {
-    host: file?.host ?? '127.0.0.1',
+    host: ServerBind.host(file),
     port: file?.port ?? defaultPort,
+    lan: lanOf(file),
     tokens: file?.tokens ?? [],
     expose: file?.expose ?? [defaultExposure],
     restartReadyMs: file?.restartReadyMs ?? 2 * 60_000,

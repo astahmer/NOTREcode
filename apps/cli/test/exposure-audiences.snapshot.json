@@ -696,6 +696,7 @@
     "web.approveAccess",
     "web.denyAccess",
     "tailscale.serve.start",
+    "web.listenOnLan",
     "web.login",
     "web.open",
     "web.revoke",

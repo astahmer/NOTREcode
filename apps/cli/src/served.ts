@@ -42,6 +42,8 @@ export const ServedAddress = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   /** The service unit that runs this server (`notre serve install`), which a takeover keeps it under (`./serve-unit.ts`). */
   unit: Schema.optionalKey(Schema.String),
+  /** The `--host` it was started with, which `notre serve --restart` keeps; absent when it bound what the config names. */
+  pinnedHost: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -89,7 +91,13 @@ const versionOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
  * Records the bound address of this `notre serve`: a temporary neighbour named for this pid (two servers recording at once never
  * share one) renamed over the path, mode 0600, like the slot files.
  */
-const record = (options: { readonly home: string; readonly url: string; readonly hot?: boolean; readonly version?: string | undefined }) =>
+const record = (options: {
+  readonly home: string
+  readonly url: string
+  readonly hot?: boolean
+  readonly version?: string | undefined
+  readonly pinnedHost?: string | undefined
+}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -109,6 +117,7 @@ const record = (options: { readonly home: string; readonly url: string; readonly
       build,
       hot: options.hot === true,
       version: options.version ?? versionLabel,
+      ...(options.pinnedHost === undefined ? {} : { pinnedHost: options.pinnedHost }),
       ...Option.match(yield* configOption('NOTRECODE_SERVE_UNIT'), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
@@ -191,6 +200,7 @@ export interface LiveServer {
   readonly version: string | undefined
   /** The service unit that runs it, `undefined` when none does. */
   readonly unit: string | undefined
+  readonly pinnedHost: string | undefined
 }
 
 /** The live `notre serve` of this home, `None` when none recorded one or it no longer answers. */
@@ -215,6 +225,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       hot: address.value.hot === true,
       version: address.value.version,
       unit: address.value.unit,
+      pinnedHost: address.value.pinnedHost,
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 

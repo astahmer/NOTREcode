@@ -486,6 +486,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.denyAccess",
   "web.extend",
   "web.fetch",
+  "web.listenOnLan",
   "web.login",
   "web.open",
   "web.origins",
@@ -1367,6 +1368,7 @@ export interface ExposedOperations {
   readonly "web.denyAccess": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly request: RequestsItem } }
   readonly "web.extend": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly days: number }; readonly output: WebExtendOutput }
   readonly "web.fetch": { readonly kind: "query"; readonly input: { readonly url: string; readonly format?: "markdown" | "text" | "raw"; readonly maxChars?: number; readonly fresh?: boolean }; readonly output: { readonly url: string; readonly finalUrl: string; readonly status: number; readonly contentType: string; readonly title: string | null; readonly format: "markdown" | "text" | "raw"; readonly content: string; readonly bytes: number; readonly truncated: boolean; readonly redirects: ReadonlyArray<string>; readonly cache: "miss" | "hit" | "revalidated"; readonly untrusted: true } }
+  readonly "web.listenOnLan": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly restarted: boolean } }
   readonly "web.login": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string> } }
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
   readonly "web.origins": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origins: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly origin: string }>; readonly enable: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly operation: string }> } }

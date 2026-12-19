@@ -11,12 +11,14 @@ import {
   RestartFailures,
   notreCommandFor,
   ownerAuthorityOf,
+  ownerNamedLan,
   Runtime,
   type RuntimeShape,
   runtimePaths,
+  ServerBind,
   uiExposure,
 } from '@notrecode/runtime'
-import { webLogin, webRequestAccess } from '@notrecode/web-auth/contracts'
+import { webLogin, webOrigins, webRequestAccess } from '@notrecode/web-auth/contracts'
 import { Array, Config, ConfigProvider, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { browserOpen, type BrowserOpener } from '../browser-open.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -61,6 +63,7 @@ export interface ServeOptions {
 const ServerDocument = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   port: Schema.optionalKey(Schema.Int),
+  lan: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), host: Schema.optionalKey(Schema.String) })),
   tokens: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 })
 
@@ -126,6 +129,18 @@ const announceEndpoints = Effect.fn('announce endpoints')(function* (options: { 
   }
   yield* options.out.line(`http    ${options.url}`)
   yield* options.out.line(`ws      ${options.wsUrl}`)
+})
+
+/** The Wi-Fi addresses a LAN bind the owner turned on answers at: what a phone on the same network opens. No credential. */
+const announceLan = Effect.fn('serve lan announce')(function* (options: {
+  readonly out: OutputShape
+  readonly kernel: KernelShape
+  readonly runtime: RuntimeShape
+}) {
+  if ((yield* CliSettings).json || !ownerNamedLan(options.runtime.config.server)) return
+  const answer = yield* options.kernel.invoke(webOrigins, {}).pipe(Effect.option)
+  if (Option.isNone(answer)) return
+  for (const entry of answer.value.origins) if (entry.reach === 'lan') yield* options.out.line(`lan     ${entry.origin}`)
 })
 
 /** The setup page's link, printed and opened from a terminal, in place of the app's: what `notre setup --web` serves. */
@@ -250,7 +265,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
     const store = yield* ConfigStores.file({ home: paths.home })
     const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
     const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
-    const host = options.host ?? hints.server?.host ?? '127.0.0.1'
+    const host = options.host ?? ServerBind.host(hints.server)
     const offRefusal = LocalSignIn.off({ plugins: { builtin: hints.plugins?.builtin ?? {} } }) ? LocalSignIn.remoteBindRefusal(host) : undefined
     if (offRefusal !== undefined) return yield* cliErrors.failure(offRefusal.problem, offRefusal.hint, 'config_invalid')
     if (Array.isReadonlyArrayNonEmpty(hints.server?.tokens ?? [])) return { host, home: paths.home }
@@ -481,6 +496,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     const restart = yield* serveHandoff.restartWith({
       home: prepared.home,
       address,
+      host: options.host,
       ownerPipe: Option.isSome(pipeLoss),
       hot,
       profile,
@@ -546,10 +562,11 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
-          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion })
+          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion, pinnedHost: options.host })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
           yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
+          yield* announceLan({ out, kernel, runtime })
           // `--hot` rebuilds the page on save, so its stamp is the last full build's and says nothing.
           if (!hot) yield* staleWebBuild({ out, version: servedVersion })
           // The address is known now: `notre serve :7340` is what a system monitor should show, not `notre serve`.
@@ -569,7 +586,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           })
           return yield* Effect.raceFirst(
             Effect.scoped(stopWhenAsked),
-            Effect.scoped(serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot, version: servedVersion })),
+            Effect.scoped(
+              serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot, version: servedVersion, pinnedHost: options.host }),
+            ),
           ).pipe(
             Effect.ensuring(
               Effect.gen(function* () {

@@ -9,18 +9,28 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { QrCode, qrView } from '@notrecode/web-plugin/qr'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Schedule, Schema, Stream } from 'effect'
 import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
 
 /**
  * Pair a phone (owner round 9, dshfiles' sidebar QR): a person's press mints a one-time sign-in link to this server's web
  * UI (`web.login`), drawn as a QR code the phone's camera opens. Nothing is minted until the press, so a panel restored
  * with the layout lets nobody in; the code works once and lives ten minutes. The link opens on an origin a phone reaches
- * (`web.origins`: Tailscale, Wi-Fi or a public URL, never loopback); a picker shows when there are several, and with none
- * the press turns on what a plugin offers (`tailscale.serve.start`) instead of drawing a code nobody can open.
+ * (`web.origins`: Wi-Fi, Tailscale or a public URL, never loopback). Wi-Fi is the default choice (owner, 2026-12-19) and
+ * the picker always offers Tailscale beside it: a kind not reachable yet draws the button that turns it on
+ * (`web.listenOnLan`, `tailscale.serve.start`), and that press is the consent, never the open or the pick.
  */
 
 const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
+const enableLabels = { tailnet: 'Turn on Tailscale', lan: 'Listen on Wi-Fi', internet: 'Turn on' } satisfies Record<OriginReach, string>
+/** The picker's order, and the default pick: the first one. */
+const choiceOrder: ReadonlyArray<OriginReach> = ['lan', 'tailnet', 'internet']
+
+const PairingChoice = Schema.Struct({
+  reach: OriginReach,
+  /** The operation that makes this kind reachable first; null when a phone reaches it now. */
+  operation: Schema.NullOr(Schema.String),
+})
 
 export const PairingCode = Schema.Struct({
   reach: OriginReach,
@@ -33,10 +43,11 @@ export const PairingCode = Schema.Struct({
 })
 
 export const Pairing = Schema.Struct({
-  /** One reachable origin per kind, best first: the picker's segments. */
-  reaches: Schema.Array(OriginReach),
-  /** The operation that adds a reachable origin when there is none (`tailscale.serve.start`). */
-  enable: Schema.NullOr(Schema.String),
+  /** The picker's segments, Wi-Fi first: each kind a phone reaches now or a plugin can turn on. */
+  choices: Schema.Array(PairingChoice),
+  /** The segment shown; null when there is nothing to pick. */
+  picked: Schema.NullOr(OriginReach),
+  /** Null while the picked kind still needs turning on. */
   code: Schema.NullOr(PairingCode),
 })
 export type Pairing = typeof Pairing.Type
@@ -44,7 +55,7 @@ export type Pairing = typeof Pairing.Type
 export const PairPhoneMessage = UiSchema.TaggedEnum({
   ClickedShow: {},
   Picked: { reach: OriginReach },
-  ClickedEnable: { operation: Schema.String },
+  ClickedEnable: { operation: Schema.String, reach: OriginReach },
   /** `now` is the clock at the answer, so the expiry reads against one moment. */
   Minted: { pairing: Pairing, now: Schema.Int },
   Failed: { message: Schema.String },
@@ -58,29 +69,56 @@ const hostOf = (origin: string) => URL.parse(origin)?.host ?? origin
  * (`@notrecode/web-plugin/qr-encode`), loaded only when a code is made (its own chunk): the panel's and the rail foot
  * popover's (`./pair-phone-popover.ts`) one way to mint, each answering with its own messages.
  */
+/** `web.origins` as the picker's segments, Wi-Fi first: the best origin of each reachable kind, then what a plugin turns on. */
+const pairingChoices = (listed: typeof webOrigins.output.Type) => {
+  const origins = new Map<OriginReach, string>()
+  for (const reach of choiceOrder) {
+    const origin = listed.origins.find(entry => entry.reach === reach)?.origin
+    if (origin !== undefined) origins.set(reach, origin)
+  }
+  const choices = choiceOrder.flatMap((reach): ReadonlyArray<typeof PairingChoice.Type> => {
+    if (origins.has(reach)) return [{ reach, operation: null }]
+    const operation = listed.enable.find(entry => entry.reach === reach)?.operation
+    return operation === undefined ? [] : [{ reach, operation }]
+  })
+
+  return { choices, origins }
+}
+
 const mintPairing = Effect.fn('pairing mint')(function* (client: typeof KernelClient.Service, reach: OriginReach | null) {
-  const listed = yield* client.invoke(webOrigins, {})
-  const best = new Map<OriginReach, string>()
-  for (const entry of listed.origins) if (!best.has(entry.reach)) best.set(entry.reach, entry.origin)
-  const reaches = [...best.keys()]
-  const picked = (reach === null ? undefined : best.has(reach) ? reach : undefined) ?? reaches[0]
-  const enable = listed.enable[0]?.operation ?? null
+  const { choices, origins } = pairingChoices(yield* client.invoke(webOrigins, {}))
+  const picked = choices.find(choice => choice.reach === reach)?.reach ?? choices[0]?.reach ?? null
   const now = yield* Clock.currentTimeMillis
-  const origin = picked === undefined ? undefined : best.get(picked)
-  if (picked === undefined || origin === undefined) return { pairing: { reaches, enable, code: null }, now }
+  const origin = picked === null ? undefined : origins.get(picked)
+  if (picked === null || origin === undefined) return { pairing: { choices, picked, code: null }, now }
   const login = yield* client.invoke(webLogin, { origin })
   const qr = yield* Effect.promise(() => import('@notrecode/web-plugin/qr-encode'))
   const code = { reach: picked, host: hostOf(origin), qr: qr.encodeQr(login.link), expiresAt: login.expiresAt, warnings: [...login.warnings] }
 
-  return { pairing: { reaches, enable, code }, now }
+  return { pairing: { choices, picked, code }, now }
 })
+
+/**
+ * After a press, the kind it turned on can take a server restart to appear (`web.listenOnLan` hands the port to a
+ * successor bound to the LAN): the page asks again, through the dropped connection, until the successor lists it.
+ */
+const handover = Schedule.spaced('500 millis').pipe(Schedule.upTo({ duration: '60 seconds' }))
+
+const mintOnceReachable = (client: typeof KernelClient.Service, reach: OriginReach) =>
+  mintPairing(client, reach).pipe(
+    Effect.sandbox,
+    Effect.retry(handover),
+    Effect.catch(Effect.failCause),
+    Effect.repeat({ schedule: handover, until: minted => minted.pairing.code !== null }),
+  )
 
 /** The panel's and the popover's one way to make a code: shared, so both say and do the same. */
 export class PairingFlow {
   static readonly mint = mintPairing
-  /** A person's press on "Turn on Tailscale": the plugin's own operation, then a code on the origin it added. */
-  static readonly enableThenMint = (client: typeof KernelClient.Service, operation: string) =>
-    client.invokeById(operation, {}).pipe(Effect.andThen(mintPairing(client, null)))
+  static readonly choices = pairingChoices
+  /** A person's press on "Listen on Wi-Fi" or "Turn on Tailscale": the plugin's own operation, then a code on that kind. */
+  static readonly enableThenMint = (client: typeof KernelClient.Service, operation: string, reach: OriginReach) =>
+    client.invokeById(operation, {}).pipe(Effect.andThen(mintOnceReachable(client, reach)))
   static readonly body = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> => pairingBody(h, body)
   /** The countdown's clock, while a code is shown (WhatsApp's linking code counts down the same way). */
   static readonly ticks = <M>(toMessage: (now: number) => M) => wallSeconds.pipe(Stream.map(toMessage))
@@ -117,30 +155,44 @@ interface PairingBody<M> {
   readonly now: number
   readonly busy: boolean
   readonly onPick: (reach: OriginReach) => M
-  readonly onEnable: (operation: string) => M
+  readonly onEnable: (operation: string, reach: OriginReach) => M
   readonly again: M
   /** More buttons beside "New code" (the popover's "Open in a tab"). */
   readonly actions?: View.Children<M>
 }
 
 /**
- * The code, the picker and the way out, shared by the panel and the popover. The picker shows only with two reachable
- * kinds; with none, the plugin's button replaces the code, and without one the command that adds an origin does.
+ * The code, the picker and the way out, shared by the panel and the popover. The picker shows with two choices; a picked
+ * kind not reachable yet draws its plugin's button in place of the code, and with no choice at all the command that adds one.
  */
 const pairingBody = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> => {
-  const code = body.pairing.code
+  const { choices, picked, code } = body.pairing
   const actions = h.div.class(bodyStyles.actions)
+  const picker =
+    choices.length < 2 || picked === null
+      ? null
+      : PanelParts.segmented(h, {
+          label: 'Where the phone opens it',
+          value: picked,
+          choice: true,
+          marker: 'data-pair-reach',
+          options: choices.map(choice => ({ value: choice.reach, label: reachLabels[choice.reach] })),
+          onPick: body.onPick,
+        })
   if (code === null) {
-    const enable = body.pairing.enable
+    const operation = choices.find(choice => choice.reach === picked)?.operation ?? null
     return [
-      h.p.class(bodyStyles.lead).attr('data-pair-phone', 'unreachable').children("A phone can't reach this computer yet."),
-      enable === null
+      picker,
+      choices.some(choice => choice.operation === null)
+        ? null
+        : h.p.class(bodyStyles.lead).attr('data-pair-phone', 'unreachable').children("A phone can't reach this computer yet."),
+      picked === null || operation === null
         ? h.code.class(bodyStyles.lead, bodyStyles.mono).attr('data-pair-phone', 'next-step').children('notre plugins enable tailscale')
         : h.div.class(bodyStyles.leadActions).children(
-            Button(h, { props: { type: 'button', disabled: body.busy }, onPress: body.onEnable(enable) })
+            Button(h, { props: { type: 'button', disabled: body.busy }, onPress: body.onEnable(operation, picked) })
               .attr('data-pair-phone', 'enable')
               .class(buttonClasses.primarySm)
-              .children(body.busy ? 'Turning on…' : 'Turn on Tailscale'),
+              .children(body.busy ? 'Turning on…' : enableLabels[picked]),
             ...(body.actions ?? []),
           ),
     ]
@@ -148,16 +200,7 @@ const pairingBody = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> =>
   const expired = code.expiresAt <= body.now
 
   return [
-    body.pairing.reaches.length < 2
-      ? null
-      : PanelParts.segmented(h, {
-          label: 'Where the phone opens it',
-          value: code.reach,
-          choice: true,
-          marker: 'data-pair-reach',
-          options: body.pairing.reaches.map(reach => ({ value: reach, label: reachLabels[reach] })),
-          onPick: body.onPick,
-        }),
+    picker,
     expired ? null : qrView(h, { code: code.qr, label: 'QR code that signs a phone in to this notrecode' }).attr('data-pair-phone', 'qr'),
     expired
       ? h.p.class(bodyStyles.note).attr('data-pair-phone', 'expired').children('This code expired.')
@@ -202,15 +245,15 @@ export class MintPairing extends Command.Service<MintPairing>()('pair-phone/Mint
 }
 
 export class EnablePairing extends Command.Service<EnablePairing>()('pair-phone/EnablePairing', {
-  args: { operation: Schema.String },
+  args: { operation: Schema.String, reach: OriginReach },
   success: PairPhoneMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
-      client => (args: { readonly operation: string }) =>
-        PairingFlow.enableThenMint(client, args.operation).pipe(
+      client => (args: { readonly operation: string; readonly reach: OriginReach }) =>
+        PairingFlow.enableThenMint(client, args.operation, args.reach).pipe(
           Effect.map(minted => PairPhoneMessage.Minted(minted)),
           Effect.catch(error => Effect.succeed(PairPhoneMessage.Failed({ message: describeError(error) }))),
         ),
@@ -247,7 +290,7 @@ const PairPhoneModel = Schema.Struct({
 
 const PairPhoneDef = Html.component({ name: 'PairPhone', model: PairPhoneModel, message: PairPhoneMessage, events: IslandEvents })
 
-const pickedReach = (pairing: Pairing | null) => pairing?.code?.reach ?? null
+const pickedReach = (pairing: Pairing | null) => pairing?.picked ?? null
 
 export const PairPhoneNoDeps = PairPhoneDef.make({
   init: $ => $.set({ pairing: null, now: 0, busy: false, error: '' }),
@@ -262,7 +305,7 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
   update: {
     ClickedShow: $ => $.evolve({ busy: true, error: '' }).run(MintPairing.make({ reach: pickedReach($.model.pairing) })),
     Picked: ($, { reach }) => $.evolve({ busy: true, error: '' }).run(MintPairing.make({ reach })),
-    ClickedEnable: ($, { operation }) => $.evolve({ busy: true, error: '' }).run(EnablePairing.make({ operation })),
+    ClickedEnable: ($, { operation, reach }) => $.evolve({ busy: true, error: '' }).run(EnablePairing.make({ operation, reach })),
     Minted: ($, { pairing, now }) => $.evolve({ pairing, now, busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -293,7 +336,7 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
                     now: model.now,
                     busy: model.busy,
                     onPick: reach => PairPhoneMessage.Picked({ reach }),
-                    onEnable: operation => PairPhoneMessage.ClickedEnable({ operation }),
+                    onEnable: (operation, reach) => PairPhoneMessage.ClickedEnable({ operation, reach }),
                     again: PairPhoneMessage.ClickedShow(),
                   }),
                 ),

@@ -43,6 +43,14 @@ describe('who the minted owner credential is', () => {
       'no minted owner token',
     )
   })
+
+  it('keeps the owner on the LAN address the owner turned on (server.lan), and only there', () => {
+    const lan = (host: string, enabled: boolean, lanHost = '0.0.0.0') => ({ server: { ...minted(host).server, lan: { enabled, host: lanHost } } })
+    assert.deepStrictEqual(ownerAuthorityOf(lan('0.0.0.0', true)), { participantId: 'owner' })
+    assert.isDefined(ownerAuthorityOf(lan('192.168.1.5', true, '192.168.1.5')))
+    assert.isUndefined(ownerAuthorityOf(lan('0.0.0.0', false)), 'LAN listening off: a wildcard bind is a public bind')
+    assert.isUndefined(ownerAuthorityOf(lan('203.0.113.7', true)), 'another address than the LAN one the owner named')
+  })
 })
 
 describe('the owner server token', () => {

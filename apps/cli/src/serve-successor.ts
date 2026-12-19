@@ -11,11 +11,26 @@ const entryWords = (host: HostShape, diagnostics: string) =>
     ? [host.execPath]
     : [host.execPath, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
 
+/**
+ * The successor keeps the port, and the `--host` only when one was given: a bind the config chose is chosen again, so the
+ * pair screen's Wi-Fi press (`server.lan.enabled`) moves a loopback serve to the LAN instead of pinning loopback.
+ */
+export const successorArguments = (options: { readonly port: string; readonly host: string | undefined; readonly hot: boolean }) => [
+  'serve',
+  '--successor',
+  '--port',
+  options.port,
+  ...(options.host === undefined ? [] : ['--host', options.host]),
+  ...successorHotFlags(options.hot),
+]
+
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
   function* (options: {
     readonly home: string
     readonly url: string
+    /** The `--host` this server was given; none when it bound what the config names, which the successor reads again. */
+    readonly host: string | undefined
     readonly previousPid: number
     readonly ownerPipe: boolean
     readonly hot: boolean
@@ -30,16 +45,7 @@ export const startSuccessor = Effect.fn('serve restart start')(
     const diagnostics = path.join(options.home, 'diagnostics')
     yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
     yield* fs.makeDirectory(diagnostics, { recursive: true, mode: 0o700 })
-    const words = [
-      ...entryWords(host, diagnostics),
-      'serve',
-      '--successor',
-      '--port',
-      address.port,
-      '--host',
-      address.hostname.replace(/^\[|\]$/gu, ''),
-      ...successorHotFlags(options.hot),
-    ]
+    const words = [...entryWords(host, diagnostics), ...successorArguments({ port: address.port, host: options.host, hot: options.hot })]
     const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
     const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
     const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)

@@ -110,9 +110,14 @@ export interface OwnerAuthority {
 export interface OwnerAuthorityConfig {
   readonly server: {
     readonly host: string
+    /** `server.lan`: the local network the owner turned on is a network they named, like the tailnet. */
+    readonly lan?: { readonly enabled: boolean; readonly host: string }
     readonly tokens: ReadonlyArray<{ readonly token: string; readonly participant: Pick<Participant, 'id'> }>
   }
 }
+
+/** The bind is the LAN address the owner turned on (`server.lan`), not a public address they typed. */
+export const ownerNamedLan = (server: OwnerAuthorityConfig['server']): boolean => server.lan?.enabled === true && server.host === server.lan.host
 
 /**
  * Who the installation's owner credential is, or `undefined` when this installation has none.
@@ -129,7 +134,8 @@ export interface OwnerAuthorityConfig {
 export const ownerAuthorityOf = (config: OwnerAuthorityConfig): OwnerAuthority | undefined => {
   const owner = config.server.tokens.find(token => token.token === OwnerTokens.reference)
   if (owner === undefined) return undefined
-  // A public bind is reached from a network the owner did not name: the owner's full authority stays with loopback and the tailnet.
-  if (!OwnerTokens.isConnectableHost(config.server.host)) return undefined
+  // A public bind is reached from a network the owner did not name: the owner's full authority stays with loopback, the
+  // tailnet and the LAN they turned on.
+  if (!OwnerTokens.isConnectableHost(config.server.host) && !ownerNamedLan(config.server)) return undefined
   return { participantId: owner.participant.id }
 }

@@ -160,12 +160,13 @@ const rollBack = (options: {
   readonly successor: number
   readonly hot: boolean
   readonly version: string | undefined
+  readonly pinnedHost: string | undefined
 }) =>
   Effect.gen(function* () {
     const home = options.runtime.config.home
     yield* options.runtime.rebind
     yield* served.reclaim(home)
-    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version })
+    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version, pinnedHost: options.pinnedHost })
     yield* Ref.set(options.draining, false)
     titleProcess(`notre serve :${portOf(options.url)}`)
     yield* options.out.status(
@@ -208,6 +209,7 @@ const whenHandedOff = (options: {
   readonly draining: Ref.Ref<boolean>
   readonly hot: boolean
   readonly version: string | undefined
+  readonly pinnedHost: string | undefined
 }) =>
   Effect.gen(function* () {
     const host = yield* Host
@@ -321,6 +323,7 @@ const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly prev
 const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   readonly home: string
   readonly address: Deferred.Deferred<string>
+  readonly host: string | undefined
   readonly ownerPipe: boolean
   readonly hot: boolean
   readonly profile?: string | undefined
@@ -363,6 +366,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     const started = yield* startSuccessor({
       home: options.home,
       url,
+      host: options.host,
       previousPid: host.pid,
       ownerPipe: options.ownerPipe,
       hot: options.hot,

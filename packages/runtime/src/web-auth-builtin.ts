@@ -65,7 +65,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
               ...config,
               // Read per call: the server binds (and re-binds) after every plugin setup, and `server.expose` decides the warning.
               address: Ref.get(mount.address),
-              server: Effect.succeed({ host: runtimeConfig.server.host, port: runtimeConfig.server.port }),
+              server: Effect.succeed({ host: runtimeConfig.server.host, port: runtimeConfig.server.port, lan: runtimeConfig.server.lan }),
               networkAddresses: host.networkAddresses,
               // The raw list: the plugin looks for the `@ui` marker itself (expanding it would hide the name behind its operations).
               exposure: Effect.succeed(runtimeConfig.server.expose),
