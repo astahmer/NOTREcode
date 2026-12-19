@@ -2607,6 +2607,9 @@ importers:
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
+      '@notrecode/skills':
+        specifier: workspace:*
+        version: link:../../skills
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
