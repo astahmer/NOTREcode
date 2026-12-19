@@ -190,6 +190,8 @@ export const fsRead = defineOperation({
 /** The image types `fs.readImage` serves, by extension. */
 export const ImageMediaType = Schema.Literals(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 
+const ImageReadError = Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, NotAnImage, FileTooLarge, FsFailure])
+
 export const fsReadImage = defineOperation({
   id: 'fs.readImage',
   kind: 'query',
@@ -201,7 +203,21 @@ export const fsReadImage = defineOperation({
     thread: Schema.optionalKey(ClientThread),
   }),
   output: Schema.Struct({ path: Schema.String, mediaType: ImageMediaType, bytes: Count, base64: Schema.String }),
-  error: Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, NotAnImage, FileTooLarge, FsFailure]),
+  error: ImageReadError,
+})
+
+export const fsCheckImages = defineOperation({
+  id: 'fs.checkImages',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'Checks many image paths of the workspace at once, under the same rules as fs.readImage but without reading their bytes: each path answers the refusal fs.readImage would give, or null when it would draw. The web timeline marks the image links a thread names that cannot be read when the thread opens. Read-only.',
+  input: Schema.Struct({
+    paths: Schema.Array(RelativePath).check(Schema.isMaxLength(500)),
+    thread: Schema.optionalKey(ClientThread),
+  }),
+  output: Schema.Struct({ images: Schema.Array(Schema.Struct({ path: Schema.String, problem: Schema.NullOr(ImageReadError) })) }),
+  error: FsFailure,
 })
 
 export const Diagnostic = Schema.Struct({
@@ -618,6 +634,7 @@ export const toolOperations = [
   workspaceReadRoots,
   fsRead,
   fsReadImage,
+  fsCheckImages,
   fsWrite,
   fsEdit,
   fsApplyPatch,

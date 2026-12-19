@@ -34,6 +34,12 @@ interface ReadImage {
   readonly base64: string
 }
 
+/** One image path's check (`fs.checkImages`): the refusal a read of it would give, or null when it would draw. */
+interface CheckedImage {
+  readonly path: string
+  readonly problem: { readonly _tag: string; readonly hint: string } | null
+}
+
 /** The artifacts and file reads the attachment cluster makes. */
 export interface AttachmentReads {
   /** One artifact's metadata and handle, plus the bytes `include` names (`artifacts.get`). */
@@ -51,6 +57,11 @@ export interface AttachmentReads {
   reveal(client: TransportClient, id: string): Effect.Effect<void, unknown>
   /** Reads one image file of the thread's workspace as base64 (`fs.readImage`); refuses a path outside it. */
   readImage(client: TransportClient, input: { readonly path: string; readonly thread?: string }): Effect.Effect<ReadImage, unknown>
+  /** Checks many image files of the thread's workspace in one call, reading none of them (`fs.checkImages`). */
+  checkImages(
+    client: TransportClient,
+    input: { readonly paths: ReadonlyArray<string>; readonly thread?: string },
+  ): Effect.Effect<{ readonly images: ReadonlyArray<CheckedImage> }, unknown>
   /** Stores the picture an agent's posted message names by path, under the folder it names (`artifacts.copyNamed`). */
   copyNamed(client: TransportClient, input: { readonly thread: string; readonly seq: number; readonly named: string }): Effect.Effect<StoredArtifact, unknown>
 }
@@ -74,6 +85,7 @@ const empty: AttachmentReads = {
   put: notConnected,
   reveal: notConnected,
   readImage: notConnected,
+  checkImages: notConnected,
   copyNamed: notConnected,
 }
 

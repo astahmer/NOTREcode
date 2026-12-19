@@ -35,6 +35,8 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Internal', operation: 'fs.readImage', reason: 'the timeline image preview (base64 a page draws); agents read files with fs.read' },
 
+  { _tag: 'Internal', operation: 'fs.checkImages', reason: 'the timeline marks the image links it cannot draw; agents read files with fs.read' },
+
   { _tag: 'Internal', operation: 'fs.write', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
 
   { _tag: 'Internal', operation: 'fs.edit', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },

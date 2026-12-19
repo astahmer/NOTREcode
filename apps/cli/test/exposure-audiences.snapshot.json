@@ -347,6 +347,7 @@
     "fleet.hosts",
     "fleet.watch",
     "fs.browseRoots",
+    "fs.checkImages",
     "fs.list",
     "fs.mentions",
     "fs.open",

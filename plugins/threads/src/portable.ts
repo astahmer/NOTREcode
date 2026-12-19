@@ -108,6 +108,7 @@ const folderOperations = new Set([
   'workspace.root',
   'fs.read',
   'fs.readImage',
+  'fs.checkImages',
   'fs.readText',
   'fs.list',
   'fs.watch',

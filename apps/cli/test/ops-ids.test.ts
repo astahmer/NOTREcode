@@ -179,6 +179,7 @@ fleet.run
 fleet.workers
 fs.applyPatch
 fs.browseRoots
+fs.checkImages
 fs.edit
 fs.glob
 fs.grep
