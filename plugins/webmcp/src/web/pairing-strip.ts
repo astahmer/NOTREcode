@@ -99,7 +99,8 @@ const styles = {
     backgroundColor: 'bg-raised',
     color: 'fg-muted',
     fontSize: 'sm',
-    phone: { minHeight: '44px', paddingInline: 1, gap: 0.5 },
+    // The glyph starts on the 16 px gutter of the header under it (VP22); the buttons keep their 8 px at the end.
+    phone: { minHeight: '44px', paddingLeft: 2, paddingRight: 1, gap: 0.5 },
   }),
   glyph: css.class({ display: 'inline-flex', flex: 'none' }),
   sentence: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),

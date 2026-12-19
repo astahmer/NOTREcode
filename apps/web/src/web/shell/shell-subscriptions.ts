@@ -4,7 +4,15 @@ import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
+import {
+  focusedDraftProjectAttribute,
+  focusedThreadAttribute,
+  followingAttribute,
+  layoutProjectsAttribute,
+  layoutProjectScopeAttribute,
+  scopedProjectAttribute,
+  shownPanelKindsAttribute,
+} from '@notrecode/web-plugin/page-focus'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -20,7 +28,8 @@ import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { LayoutDevice } from './layout-device.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
-import type { ShellRegistry } from './shell-layout.ts'
+import { Regions } from './regions.ts'
+import { ShellLayout, type ShellRegistry } from './shell-layout.ts'
 import { ownsAltArrows } from './alt-arrows.ts'
 import { editable, sequenceIdle, sequenceKeys, sequenceStep } from './key-sequence.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -462,6 +471,27 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.following = model.follow !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
     document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
+    // Project scope (views-and-projects VP4, VP9): whether the layout turns it on, and the folder a focused new-thread tab
+    // opens in, which has no thread to read its project from. The bubblify plugin reads both; nothing else does.
+    // With no project column drawn (its plugin off, its item hidden) or the layout keeping scope off, no view follows a
+    // scoped project: the shell clears what the column last wrote, so each view shows its own picker again (VP4, VP7).
+    // The bubbles the layout names (VP18, `projects`, absent: every project) go on the page in this same pass, so a layout
+    // preset applied changes the scope and its bubbles together, and only while the bubbles show.
+    const bubbles = model.panels.layout.projects
+    if (Regions.scopesProject(options.registry, model)) {
+      if (bubbles === undefined) document.documentElement.removeAttribute(layoutProjectsAttribute)
+      else document.documentElement.setAttribute(layoutProjectsAttribute, JSON.stringify(bubbles))
+      document.documentElement.setAttribute(layoutProjectScopeAttribute, '')
+    } else {
+      document.documentElement.removeAttribute(layoutProjectScopeAttribute)
+      document.documentElement.removeAttribute(layoutProjectsAttribute)
+      document.documentElement.removeAttribute(scopedProjectAttribute)
+    }
+    const draft =
+      ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined
+    document.documentElement.setAttribute(focusedDraftProjectAttribute, ShellLayout.projectOf(draft))
+    // The views shown now (the focused tab's, each side dock's unless folded), for the project's apps to mark theirs (VP8).
+    document.documentElement.setAttribute(shownPanelKindsAttribute, ShellLayout.shownKinds(model.panels.layout).join(' '))
     // Who the page follows, for the watching chip's avatars (owner round 40): the followed one is marked, a press stops.
     document.documentElement.setAttribute(followingAttribute, model.follow?.participant ?? '')
     const connected = model.status === 'connected'

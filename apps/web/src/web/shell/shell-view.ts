@@ -108,6 +108,8 @@ const styles = {
   mainRegions: css.class({
     '& > [data-ui-region] > [data-ui-item] > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
     '& > [data-ui-region] > [data-ui-item] > [data-webmcp-pairing]': { flex: '0 0 auto' },
+    // The phone's lead (the project chip) keeps its own height over the shown panel.
+    '& > [data-ui-region="shell.phone-lead"] > [data-ui-item] > *': { flex: '0 0 auto' },
     // The connection card floats in the corner: it keeps its own width, and the work area keeps its place.
     '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: 'none', width: 'auto' },
   }),
@@ -177,12 +179,24 @@ export const makeShellView = (options: ShellViewOptions) => {
       command: item => ShellChrome.commandButton(h, item, { ...options, badge: badgeOf(model, openedKind(item)) }),
     })
 
+  /** A pick in a project region opens what it names through the page command, so the phone's menu makes way for it (`PressedCommand`). */
+  const openThroughCommand = (_item: string, event: Schema.Json) => {
+    const open = openRequest(event)
+    return open === undefined
+      ? undefined
+      : ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: open.kind, params: open.params } } })
+  }
+
+  /** Whether a plugin fills a region now (an item not hidden by `web.regions`): a region nothing fills is not drawn. */
+  const fills = (model: ShellModel, name: ShellRegions[keyof ShellRegions]) => Regions.fills(registry, model, name)
+
   /**
-   * The projects under the rail's + (`shell.rail-projects`, Discord's server column): a hairline, then the slot's items.
-   * A phone draws them as its menu's rows (`compact: false`). A slot nothing fills (or every item hidden) draws no line.
+   * The projects at the rail's top (`shell.rail-projects`, Discord's server column, VP8): the slot's items, then a hairline
+   * over the launchers. A phone draws them in its menu (`compact: false`). A slot nothing fills (or every item hidden)
+   * draws no line.
    */
   const railProjects = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
-    Regions.drawnIds(registry.slotItems(ShellRegions.railProjects), model.regionLayout[ShellRegions.railProjects]).length === 0
+    !fills(model, ShellRegions.railProjects)
       ? null
       : h.div
           .class(options.compact ? shellStyles.railProjects : shellStyles.menuProjects)
@@ -193,15 +207,35 @@ export const makeShellView = (options: ShellViewOptions) => {
               input: { compact: String(options.compact) },
               key: options.compact ? 'rail-projects' : 'menu-projects',
               core: {},
-              // A pick opens what it names through the page command, so the phone's menu makes way for it (`PressedCommand`).
-              onItemEvent: (_item, event) => {
-                const open = openRequest(event)
-                return open === undefined
-                  ? undefined
-                  : ShellMessage.PressedCommand({ command: { id: pageCommandId('panel.open'), input: { kind: open.kind, params: open.params } } })
-              },
+              onItemEvent: openThroughCommand,
             }),
           )
+
+  /**
+   * The project's apps (`shell.rail-project-apps`, VP8): beside the rail, the second column a plugin draws. A desktop part
+   * only: a phone draws no second column, not even in its More sheet (VP20). The region adds no box of its own, so an
+   * item that draws nothing (project scope off) takes no room beside the rail.
+   */
+  const railProjectApps = (h: H, model: ShellModel) =>
+    model.panels.phone || !fills(model, ShellRegions.railProjectApps)
+      ? null
+      : region(h, model, {
+          name: ShellRegions.railProjectApps,
+          input: {},
+          key: 'rail-project-apps',
+          core: {},
+          onItemEvent: openThroughCommand,
+        })
+
+  /**
+   * The phone's lead over the shown panel (`shell.phone-lead`, VP11): the plugins' phone items, such as the scoped
+   * project's chip. A phone has no switcher bar since the bottom bar replaced it, so the work area draws the region
+   * itself; a wide page and a slot nothing fills draw none, and an item that draws nothing (no project scoped) takes no room.
+   */
+  const phoneLead = (h: H, model: ShellModel) =>
+    !model.panels.phone || !fills(model, ShellRegions.phoneLead)
+      ? null
+      : region(h, model, { name: ShellRegions.phoneLead, input: {}, key: 'phone-lead', core: {} })
 
   /**
    * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone open on the
@@ -338,6 +372,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 ),
               )
       },
+
       // DSH's `conversation.input.overlay`: the one plugin item `page.composer.popover` named, on the focused tab's card.
       // The item places itself against the card (`anchor`, the kit's Popover in the top layer), so its host takes no room.
       popover: (): Content | null =>
@@ -800,6 +835,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             .class(classes(shellStyles.main, styles.mainRegions))
             .attr('data-empty', empty ? 'true' : 'false')
             .children(
+              phoneLead(h, model),
               // A floating card while the page is not connected or runs an older build: the state, and the way back (WW6).
               region(h, model, {
                 name: ShellRegions.notices,
@@ -857,6 +893,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),
+                // VP8: while the page scopes a project, a view that follows it sits in the project's apps column, not here.
+                offRail: panel => Regions.offRail(registry, model, panel),
                 folderIcons: RailFolderIcons.all,
                 // A thread whose turn runs rings its tab's icon, from the run its panel already follows.
                 busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
@@ -920,8 +958,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                         .attr('data-rail-top', '')
                         .children(railFoot(h, model, { compact: true, pick: { only: lifted }, key: 'rail-top' }))
                     : null,
-                // Under the rail's +: the projects, Discord's servers (Martin Ledoux, 2026-12-07), so tools above keep growing.
-                railBelowAdd: side => (side === 'left' && model.pluginsLoaded ? railProjects(h, model, { compact: true }) : null),
+                // At the rail's top, above the launchers and the +: the projects, Discord's servers (VP8, B8). The bubbles
+                // head the rail only while this layout scopes a project; scope off keeps today's rail, launchers on top.
+                railHead: side =>
+                  side === 'left' && model.pluginsLoaded && Regions.scopesProject(registry, model) ? railProjects(h, model, { compact: true }) : null,
+                // Beside the rail: the project's apps, VP8's second column, drawn by the bubblify plugin while scope is on.
+                railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model) : null),
                 // A phone shows one panel under its own header; the bottom bar and its More sheet replace the strip.
                 phoneSwitcher: false,
               }),
