@@ -247,6 +247,18 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     yield* migrate({ plugin: 'observability', migrations })
 
     const groupExpression = (groupBy: UsageQuery['groupBy']) => (groupBy === 'hour' ? sql.literal(hourExpression) : sql.literal(groupColumns[groupBy]))
+    // Only the filters a query sets: `(? IS NULL OR thread = ?)` cannot use an index and scanned every entry.
+    const filterOf = (query: UsageQuery) =>
+      sql.and([
+        ...(query.from === undefined ? [] : [sql`at >= ${query.from}`]),
+        ...(query.to === undefined ? [] : [sql`at < ${query.to}`]),
+        ...(query.participant === undefined ? [] : [sql`participant = ${query.participant}`]),
+        ...(query.thread === undefined ? [] : [sql`thread = ${query.thread}`]),
+        ...(query.model === undefined ? [] : [sql`model = ${query.model}`]),
+        ...(query.provider === undefined ? [] : [sql`provider = ${query.provider}`]),
+        ...(query.account === undefined ? [] : [sql`account = ${query.account}`]),
+        ...(query.project === undefined ? [] : [sql`project = ${query.project}`]),
+      ])
     const findGroups = SqlSchema.findAll({
       Request: UsageQuery,
       Result: UsageGroup,
@@ -263,14 +275,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(cost_micros) AS "costMicros",
             SUM(1 - measured) AS "estimatedCalls"
           FROM usage_entries
-          WHERE (${query.from ?? null} IS NULL OR at >= ${query.from ?? null})
-            AND (${query.to ?? null} IS NULL OR at < ${query.to ?? null})
-            AND (${query.participant ?? null} IS NULL OR participant = ${query.participant ?? null})
-            AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
-            AND (${query.model ?? null} IS NULL OR model = ${query.model ?? null})
-            AND (${query.provider ?? null} IS NULL OR provider = ${query.provider ?? null})
-            AND (${query.account ?? null} IS NULL OR account = ${query.account ?? null})
-            AND (${query.project ?? null} IS NULL OR project = ${query.project ?? null})
+          WHERE ${filterOf(query)}
           GROUP BY ${column}
           ORDER BY ${column}`
       },
