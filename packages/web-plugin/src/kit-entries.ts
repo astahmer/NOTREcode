@@ -5,6 +5,7 @@ import { choiceMarkKit } from './choice-mark.kit.ts'
 import { columnHandleKit } from './column-handle.kit.ts'
 import { comboFieldKit } from './combo-field.kit.ts'
 import { countBadgeKit } from './count-badge.kit.ts'
+import { meterBarKit } from './meter-bar.kit.ts'
 import { designKit } from './design.kit.ts'
 import { dialogChromeKit } from './dialog-chrome.kit.ts'
 import { drawerKit } from './drawer.kit.ts'
@@ -39,6 +40,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   searchFieldKit,
   comboFieldKit,
   countBadgeKit,
+  meterBarKit,
   statusDotKit,
   columnHandleKit,
   iconsKit,
