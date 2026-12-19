@@ -80,6 +80,7 @@ const counts = (input: {
   readonly pinned?: number
   readonly done?: number
   readonly working?: number
+  readonly settleAfter?: number
   readonly sections: Partial<Record<'needs-you' | 'pinned' | 'active' | 'failed' | 'idle' | 'done', number>>
 }) => ({
   all: input.all ?? 0,
@@ -88,6 +89,7 @@ const counts = (input: {
   done: input.done ?? 0,
   unread: 0,
   working: input.working ?? 0,
+  settleAfter: input.settleAfter ?? 86_400_000,
   sections: { 'needs-you': 0, pinned: 0, active: 0, failed: 0, idle: 0, done: 0, ...input.sections },
 })
 
@@ -741,6 +743,42 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
       s.expect(Locator.attr('data-section', 'done')).toExist()
       s.expect(Locator.inside(Locator.attr('data-thread', 'works'), Locator.attr('data-state', 'working'))).toExist()
+    }),
+  )
+
+  // Owner 2026-12-19: Idle held rows days old. `settled` is as of the facts' read, so a row that aged past the settle
+  // delay while the list stayed open, or a paired server's row its older server answered no facts for, stayed under Idle.
+  it.effect('scene: a row that ages past the settle delay while the list is open leaves Idle for Done and reads its facts again', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('quiet', 6_000)])
+      s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false)] }))
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:1:6000']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toExist()
+      s.subscription('clock', ThreadListMessage.Ticked({ now: 12_000 }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'quiet'))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'done')).toExist()
+      s.subscription(Subscription.keyOf('facts', ['quiet', 1]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('quiet', false), settled: true }] }))
+    }),
+  )
+
+  it.effect("scene: a paired server's row older than the settle delay sits under Done when its server said nothing of it", () =>
+    Effect.gen(function* () {
+      const remote = 'server:lead/old'
+      const s = yield* loadedScene([thread('fresh', 9_000), thread(remote, 1)])
+      s.subscription(
+        Subscription.keyOf('facts', [`fresh,${remote}`, 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('fresh', false), { ...fact(remote, false), host: 'lead' }] }),
+      )
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:2:9000']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', remote))).toBeAbsent()
+      s.expect(Locator.attr('data-section', 'done')).toExist()
     }),
   )
 

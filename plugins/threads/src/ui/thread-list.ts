@@ -129,6 +129,7 @@ const Counts = Schema.Struct({
   done: Schema.Number,
   unread: Schema.Number,
   working: Schema.Number,
+  settleAfter: Schema.Number,
   sections: Schema.Struct({
     'needs-you': Schema.Number,
     pinned: Schema.Number,
@@ -683,6 +684,31 @@ const withPendingMark = (fact: Facts, pending: PendingMark | undefined): Facts =
         ...(pending.snoozedUntil === undefined ? {} : { snoozedUntil: pending.snoozedUntil }),
         ...(pending.unread === undefined ? {} : { unread: pending.unread }),
       }
+
+type SettleInput = {
+  readonly threads: ReadonlyArray<Thread>
+  readonly childPages: Readonly<Record<string, { readonly threads: ReadonlyArray<Thread> }>>
+  readonly facts: Readonly<Record<string, Facts>>
+  readonly counts: Counts | null
+  readonly now: number
+}
+
+/** The loaded rows past the settle delay at the list's clock whose facts were read unsettled (`ThreadSections.settledNow`). */
+const agedRows = (model: SettleInput): ReadonlyArray<Facts> => {
+  const settleAfter = model.counts?.settleAfter ?? null
+  if (settleAfter === null) return []
+  return [...model.threads, ...Object.values(model.childPages).flatMap(page => page.threads)].flatMap(thread => {
+    const facts = model.facts[thread.id]
+    if (facts === undefined || facts.settled) return []
+    return ThreadSections.settledNow({ facts, updatedAt: thread.updatedAt, now: model.now, settleAfter }) ? [facts] : []
+  })
+}
+
+/** The rows' facts as of the list's clock: a row that aged past the settle delay since its read is settled. */
+const settledFacts = (model: SettleInput): Readonly<Record<string, Facts>> => {
+  const aged = agedRows(model)
+  return aged.length === 0 ? model.facts : { ...model.facts, ...Object.fromEntries(aged.map(facts => [facts.thread, { ...facts, settled: true }])) }
+}
 
 const stateOfModel = (
   model: { readonly activity: ReadonlyArray<ThreadActivity>; readonly facts: Readonly<Record<string, Facts>> },
@@ -2487,7 +2513,12 @@ const makeThreadList = (compact: boolean) =>
               LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
-      Ticked: ($, { now }) => $.evolve({ now }),
+      // A row that just aged past the settle delay reads its facts and the section counts again.
+      Ticked: ($, { now }) =>
+        $.evolve({
+          now,
+          factsVersion: agedRows({ ...$.model, now }).length > agedRows($.model).length ? $.model.factsVersion + 1 : $.model.factsVersion,
+        }),
       TurnProgress: ($, { step }) => {
         const changed = (step.state ?? '') !== ($.model.activity.find(each => each.threadId === step.threadId)?.state ?? '')
         const next = $.evolve({
@@ -2560,7 +2591,8 @@ const makeThreadList = (compact: boolean) =>
         )
       },
     },
-    view: (h, model) => {
+    view: (h, read) => {
+      const model = { ...read, facts: settledFacts(read) }
       /**
        * Whether the paired server a row lives on is unreachable now: its last dial failed, or its link dropped and is
        * redialing. A row of this server, or of a server nothing has asked yet, is never offline.

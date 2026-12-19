@@ -99,6 +99,18 @@ const runRowState = (run: { readonly kind: string; readonly state: string }): 'w
   isTurnKind(run.kind) || run.state === 'waiting' ? rowStateOfRun(run.state) : null
 
 /**
+ * Whether a row is settled now: its facts said so when read, or its last write is older than the settle delay
+ * (`settleAfter`, null until `threads.counts` named it): a list left open across the delay, or a paired server whose
+ * answer did not say. Pinned never settles.
+ */
+const settledNow = (input: {
+  readonly facts: Pick<ThreadFacts, 'settled' | 'pinned'>
+  readonly updatedAt: number
+  readonly now: number
+  readonly settleAfter: number | null
+}): boolean => input.facts.settled || (!input.facts.pinned && input.settleAfter !== null && input.updatedAt <= input.now - input.settleAfter)
+
+/**
  * Where the thread list draws a thread, as data: `threads.counts` counts every thread with these rules and the list
  * places its loaded rows with them, so a section's count and its rows never disagree on what belongs in it.
  */
@@ -109,4 +121,5 @@ export class ThreadSections {
   static readonly count = count
   static readonly rowStateOfRun = rowStateOfRun
   static readonly runRowState = runRowState
+  static readonly settledNow = settledNow
 }

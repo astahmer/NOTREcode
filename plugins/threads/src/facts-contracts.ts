@@ -87,6 +87,11 @@ export const ThreadCounts = Schema.Struct({
   /** Threads blocked on the caller: a turn waiting for an approval or a question waiting for an answer (Discord's mentions). */
   attention: Schema.Number,
   /**
+   * The settle delay in milliseconds (`threads.settleAfterHours`): the list settles a row whose last write is older
+   * between two reads, also a paired server's row its own server did not say settled.
+   */
+  settleAfter: Schema.Number,
+  /**
    * Each section's rows over every unarchived thread, placed by the list's own rules (`thread-sections.ts`): subagents
    * nested under their parent and empty drafts are in no section.
    */

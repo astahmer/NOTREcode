@@ -59,6 +59,7 @@ describe('threads.facts', () => {
             unread: 2,
             working: 1,
             attention: 0,
+            settleAfter: 86_400_000,
             sections: { 'needs-you': 0, pinned: 0, active: 1, failed: 0, idle: 1, done: 0 },
           })
           yield* kernel.invoke(threadsMark, { thread: quick.id, done: true })

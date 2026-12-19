@@ -485,7 +485,7 @@ export const makePortableThreadsPlugin = (
               const now = yield* Clock.currentTimeMillis
               const counts = yield* store.counts({ participant: invocation.participant.id, project: input.project ?? null, settledBefore: now - settleMillis })
 
-              return { ...counts, working: 0, attention: 0, sections: yield* sectionCounts({ project: input.project, open: input.open ?? [] }) }
+              return { ...counts, working: 0, attention: 0, settleAfter: settleMillis, sections: yield* sectionCounts({ project: input.project, open: input.open ?? [] }) }
             }),
         }),
         contribute(threadsPlacementFacts).impl({
