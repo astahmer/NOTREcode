@@ -76,6 +76,8 @@ export const OnboardingModel = Schema.Struct({
   /** Bumped with every report, so the card mounts again with fresh props. */
   placed: Schema.Int,
   report: Schema.String,
+  /** Every step is done: the card draws nothing, so the page mounts none and never fetches its chunk. */
+  complete: Schema.Boolean,
   dismissed: Schema.Boolean,
   /** A required step is missing and the prompt was not dismissed: the empty page keeps one prompt (VISION §2.13). */
   visible: Schema.Boolean,
@@ -141,6 +143,7 @@ const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): O
     Loaded: (message): OnboardingModel => ({
       ...model,
       report: message.report,
+      complete: message.complete,
       blocking: message.blocking,
       visible: model.dismissed ? false : message.blocking !== null,
       placed: model.placed + 1,
@@ -164,7 +167,15 @@ export class ChromeParts {
   /** What the children's Commands need: the page's connection. */
   static readonly layer = LoadOnboarding.layer
   static readonly loadOnboarding = LoadOnboarding.make
-  static readonly onboardingInitial: OnboardingModel = { placed: 0, report: 'null', dismissed: false, visible: false, blocking: null, error: '' }
+  static readonly onboardingInitial: OnboardingModel = {
+    placed: 0,
+    report: 'null',
+    complete: false,
+    dismissed: false,
+    visible: false,
+    blocking: null,
+    error: '',
+  }
   static readonly lookInitial: PageLook = { owner: '', theme: null, layout: null }
   static readonly shortcutsUpdate = shortcutsUpdate
   static readonly shortcutsSubscriptions = shortcutsSubscriptions

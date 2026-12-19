@@ -235,6 +235,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   const onboardingCard = (h: H, model: ShellModel) => {
     // Mounted before the page's own read lands, the card would read the checklist a second time.
     if (model.onboarding.placed === 0 && model.onboarding.error === '') return h.div.key('onboarding:unread').attr('id', 'onboarding-island').children()
+    if (model.onboarding.complete || model.onboarding.dismissed) return h.div.key('onboarding:done').attr('id', 'onboarding-island').children()
     const compact = model.threadTitles.length > 0
     const key = `onboarding:${model.onboarding.placed}:${compact ? 'line' : 'card'}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
     return h.div
