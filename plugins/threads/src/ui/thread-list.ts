@@ -4352,6 +4352,7 @@ const makeThreadList = (compact: boolean) =>
                     project: '',
                     threadId: '',
                     headTrigger: classes(styles.headButton, styles.headIcon, styles.headGhost),
+                    besideAnchor: 'thread-list-toolbar',
                   },
                   onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
                 }),

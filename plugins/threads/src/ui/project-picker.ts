@@ -45,8 +45,13 @@ const PickerProps = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   /** Add mode's trigger drawn as a rail tile (the rail's Add project): its class, and the popup opens to its right. */
   railTrigger: Schema.optionalKey(Schema.String),
-  /** Add mode's trigger drawn as a head icon (the thread list's toolbar): its class, a folder-plus, the popup under its end. */
+  /** Add mode's trigger drawn as a head icon (the thread list's toolbar): its class and a folder-plus. */
   headTrigger: Schema.optionalKey(Schema.String),
+  /**
+   * The id of an element the popup opens beside, as the thread list's View menu does (owner, 2026-12-19): past its
+   * inline end, top-aligned, so it clears the sidebar instead of covering its rows.
+   */
+  besideAnchor: Schema.optionalKey(Schema.String),
   /**
    * Add mode opened from elsewhere (`folderPicker.open`): its trigger is drawn unseen, as
    * the anchor, and closing gives focus to the element with this id instead of that trigger.
@@ -605,9 +610,9 @@ export const ProjectPickerNoDeps = PickerDef.make({
         ...(props.returnFocus === undefined ? {} : { finalFocus: false }),
         autoHighlight: true,
         id: props.id,
-        side: props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top',
-        align: props.headTrigger !== undefined ? 'end' : 'start',
-        sideOffset: 4,
+        ...(props.besideAnchor !== undefined
+          ? { anchor: props.besideAnchor, side: 'inline-end', align: 'start', sideOffset: 16, collisionAvoidance: { fallbackAxisSide: 'end' } }
+          : { side: props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top', align: 'start', sideOffset: 4 }),
       },
       onEmit: {
         RequestedOpen: () => PickerMessage.Toggled({ open: true }),
