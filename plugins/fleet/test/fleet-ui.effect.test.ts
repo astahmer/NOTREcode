@@ -150,6 +150,13 @@ describe('fleet: the Fleet panel', () => {
         .toHaveText('97%')
         .expect(meter('mac-mini', 'memory'))
         .toHaveText('56%')
+        // Beszel's thresholds: amber from 65 %, red from 90 %.
+        .expect(inHost('linux-tower', Locator.inside(Locator.attr('data-fleet-meter', 'cpu'), Locator.attr('data-tone', 'danger'))))
+        .toExist()
+        .expect(inHost('linux-tower', Locator.inside(Locator.attr('data-fleet-meter', 'slots'), Locator.attr('data-tone', 'warning'))))
+        .toExist()
+        .expect(inHost('mac-mini', Locator.inside(Locator.attr('data-fleet-meter', 'memory'), Locator.attr('data-tone', 'accent'))))
+        .toExist()
         // One never connected is never asked: its cells stay empty so the columns line up.
         .expect(inHost('wsl-box', Locator.attr('data-fleet-meters', 'none')))
         .toHaveCount(1)

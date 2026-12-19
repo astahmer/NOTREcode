@@ -4,6 +4,7 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelParts } from '@notrecode/web-plugin/panel'
@@ -372,9 +373,8 @@ const resourcesOf = (host: FleetHost) =>
     .filter(Boolean)
     .join(' · ')
 
-type MeterTone = 'normal' | 'high' | 'full'
 /** Beszel's thresholds: amber past 65 %, red past 90 %. */
-const meterTone = (percentage: number): MeterTone => (percentage >= 90 ? 'full' : percentage >= 65 ? 'high' : 'normal')
+const meterThresholds = { warning: 0.65, danger: 0.9 }
 const percent = (share: number) => `${Math.round(share)}%`
 
 /**
@@ -544,13 +544,6 @@ const styles = {
   columnsHost: css.class({ paddingTop: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
   meterLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
-  meter: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
-  meterFill: css.class({ height: '100%' }),
-  meterTone: {
-    normal: css.class({ backgroundColor: 'success' }),
-    high: css.class({ backgroundColor: 'warning' }),
-    full: css.class({ backgroundColor: 'danger' }),
-  } satisfies Record<MeterTone, string>,
   note: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   controls: css.class({
@@ -888,8 +881,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               ),
         )
 
-    // The Host panel's disk meter, markup and tokens, so the kit meter that replaces both picks this one up too.
-    const meters = (reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
+    const meters = (owner: string, reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
       h.div
         .attr('data-fleet-meters', reading === null ? 'none' : stale ? 'stale' : '')
         .class(stale ? `${styles.meters} ${styles.metersStale}` : styles.meters)
@@ -899,19 +891,19 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
             const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
             const measure = entry.measure
             if (measure === null) return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
-            const share = measure.max === 0 ? 0 : Math.min(100, Math.max(0, (measure.value / measure.max) * 100))
             return cell.children(
               label,
               h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children(measure.text),
-              h.div
-                .class(styles.meter)
-                .attr('role', 'meter')
-                .attr('aria-label', entry.label)
-                .attr('aria-valuemin', '0')
-                .attr('aria-valuemax', String(measure.max))
-                .attr('aria-valuenow', String(measure.value))
-                .attr('aria-valuetext', measure.text)
-                .children(h.span.class(`${styles.meterFill} ${styles.meterTone[meterTone(share)]}`).style({ width: `${Math.round(share)}%` })),
+              meterBar(h, {
+                key: `meter-${owner}-${entry.kind}`,
+                value: measure.value,
+                max: measure.max,
+                label: entry.label,
+                valueText: measure.text,
+                tone: 'auto',
+                thresholds: meterThresholds,
+                size: 'md',
+              }),
             )
           }),
         )
@@ -953,7 +945,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                       h.span.class(styles.badge).children('This machine'),
                     ),
                 ),
-              meters(reading, null),
+              meters('local', reading, null),
             ),
         )
 
@@ -1012,6 +1004,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 ...(host.note === '' ? [] : [h.span.attr('data-fleet-note', '').class(styles.note).children(host.note)]),
               ),
               meters(
+                host.id,
                 kept === undefined ? null : kept.reading,
                 kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots },
                 stale,
