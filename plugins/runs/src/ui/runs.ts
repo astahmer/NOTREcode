@@ -9,7 +9,7 @@ import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Array, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { RunSummary, RunWaits, runsList } from '../contracts.ts'
 import { runShortId, runStateMarks } from './run-states.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -67,8 +67,7 @@ type Show = typeof Show.Type
 /** How long a running run may go without an update before its row says it may be stuck. */
 const stuckAfter = 10 * 60_000
 
-/** The thread titles the rows are named by: the newest threads, archived ones too, read once with the runs. */
-const ThreadTitles = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
+/** The title a row names its thread by. */
 const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 /** This panel's shareable state: the filter and the All or Live choice. */
@@ -111,15 +110,15 @@ export const RunsMessage = UiSchema.TaggedEnum({
   ReadUrl: { q: Schema.String, show: Show },
 })
 
-/** No run drives a thread, or the threads plugin is off: every row is named by its kind. */
-const noTitles: ReadonlyArray<typeof ThreadTitle.Type> = []
+/** How long the panels of one page share a thread title they read: a rename shows after this at worst. */
+const titleAge = 30_000
 
 /** What one state filter asks `runs.list` for. */
 const statesOf = (show: Show) => (show === 'live' ? { states: [...liveStates] } : show === 'failed' ? { states: ['failed' as const] } : {})
 
 /**
  * `runs.list`: every run this installation holds, most recently updated first, narrowed by the state filter; with the
- * titles of the threads they drive, read by id through `threads.list` so the threads plugin stays an optional peer.
+ * titles of the threads those rows drive, read by id through `threads.get` so the threads plugin stays an optional peer.
  */
 export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns', {
   args: { show: Show },
@@ -131,16 +130,18 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
       const client = yield* KernelClient
       const focus = Option.match(yield* Effect.serviceOption(IslandParams), { onNone: () => '', onSome: params => params['runId'] ?? '' })
 
-      const titles = client.invokeById('threads.list', { limit: 200, includeArchived: true }).pipe(
-        Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitles)(value)),
-        Effect.map(page => page.threads.map(thread => ({ id: thread.id, title: thread.title }))),
-        Effect.orElseSucceed(() => noTitles),
-      )
+      // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
+      // plugin stays an optional peer, so a title it cannot give leaves that row named by its run or process.
+      const titleOf = (thread: string) =>
+        client.invokeById('threads.get', { thread }, { readOnly: true, maxAge: titleAge }).pipe(
+          Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitle)(value)),
+          Effect.option,
+        )
+      const titlesOf = (threads: ReadonlyArray<string | null>) =>
+        Effect.forEach(new Set(threads.filter(thread => thread !== null)), titleOf, { concurrency: 8 }).pipe(Effect.map(Array.getSomes))
       return ({ show }: { readonly show: Show }) =>
         client.invoke(runsList, { limit: runLimit, ...statesOf(show) }).pipe(
-          Effect.flatMap(rows =>
-            rows.some(row => row.threadId !== null) ? Effect.map(titles, found => ({ rows, titles: found })) : Effect.succeed({ rows, titles: noTitles }),
-          ),
+          Effect.flatMap(rows => Effect.map(titlesOf(rows.map(row => row.threadId)), titles => ({ rows, titles }))),
           Effect.flatMap(read =>
             Effect.map(Clock.currentTimeMillis, now =>
               RunsMessage.Loaded(focus === '' ? { rows: read.rows, titles: [...read.titles], now } : { rows: read.rows, titles: [...read.titles], now, focus }),
