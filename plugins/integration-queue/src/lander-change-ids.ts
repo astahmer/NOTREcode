@@ -1,3 +1,5 @@
+import { WorkStamp } from './work-stamp.ts'
+
 /**
  * jj's `change-id` commit header across a lander rebase (one-landing-path P16): `git rebase` writes commits without it,
  * so each rewritten commit gets back its original's id, matched by author, date and message, which a rebase keeps.
@@ -17,7 +19,13 @@ export const LanderChangeIds = {
       .header.split('\n')
       .find(line => line.startsWith(changeIdPrefix))
       ?.slice(changeIdPrefix.length),
-  rewrite: (input: { readonly commit: string; readonly parent: string; readonly id: string | undefined }) => {
+  /** True when stamping these items would change the commit's message (WH25: it names no work yet). */
+  stamps: (commit: string, items: ReadonlyArray<string>) => {
+    const message = headerOf(commit).body.slice(1)
+
+    return WorkStamp.stamp(message, items) !== message
+  },
+  rewrite: (input: { readonly commit: string; readonly parent: string; readonly id: string | undefined; readonly items?: ReadonlyArray<string> }) => {
     const parts = headerOf(input.commit)
     const header = parts.header
       .slice(0, -1)
@@ -30,6 +38,8 @@ export const LanderChangeIds = {
         return [line]
       })
 
-    return `${header.join('\n')}\n${parts.body}`
+    const body = input.items === undefined ? parts.body : `\n${WorkStamp.stamp(parts.body.slice(1), input.items)}`
+
+    return `${header.join('\n')}\n${body}`
   },
 }

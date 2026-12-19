@@ -3,6 +3,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { makeLandingLedger } from './landing-ledger.ts'
 import type { makeLandingPush } from './landing-push.ts'
 import type { makeLandingVerdicts } from './landing-verdicts.ts'
+import { WorkStamp } from './work-stamp.ts'
 
 /**
  * One batch on one lane (integration-queue-step2 S6b), decision for decision as `landq.sh lane_land`: the push lock and
@@ -114,13 +115,20 @@ export class LaneGate {
   }
 
   /** The gate's command line on the lander, byte for byte as the shell builds it. */
-  static command(input: { readonly token: string; readonly host: LaneHost; readonly mode: GateMode; readonly branches: ReadonlyArray<string> }) {
+  static command(input: {
+    readonly token: string
+    readonly host: LaneHost
+    readonly mode: GateMode
+    readonly branches: ReadonlyArray<string>
+    /** WH25: each branch's `Work-Item` ids, from the file `landing.enqueue` left beside the ledger. */
+    readonly workItems?: ReadonlyArray<{ readonly branch: string; readonly items: ReadonlyArray<string> }>
+  }) {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
     const awake = `$(command -v systemd-inhibit >/dev/null 2>&1 && systemd-inhibit --what=sleep:idle --mode=block true >/dev/null 2>&1 && echo systemd-inhibit --what=sleep:idle --who=notrecode-lander --why=${why} --mode=block)`
     const shard = input.mode === 'alone' ? 'LAND_SHARD_ABOVE=0 ' : ''
 
-    return `LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${shard}${awake} ${input.host.command} ${list}`
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${shard}${awake} ${input.host.command} ${list}`
   }
 
   /** `append_gate_records`: the GATE_RECORD lines, READY turned PUSHED when the batch was pushed. */
@@ -164,7 +172,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   const gate = Effect.fnUntraced(function* (token: string, mode: GateMode, lines: ReadonlyArray<BatchLine>, out: string) {
     const started = yield* seconds
     const budget = limits.budget
-    const command = LaneGate.command({ token, host, mode, branches: lines.map(line => line.branch) })
+    const workItems = yield* Effect.forEach(lines, line =>
+      fs.readFileString(WorkStamp.file({ join: path.join, directory: input.directory, branch: line.branch })).pipe(
+        Effect.map(text => ({ branch: line.branch, items: WorkStamp.read(text) })),
+        Effect.orElseSucceed(() => ({ branch: line.branch, items: [] })),
+      ),
+    )
+    const command = LaneGate.command({ token, host, mode, branches: lines.map(line => line.branch), workItems })
     const argv = host.local
       ? ['-c', 'exec bash -c "$1" >"$2" 2>&1', 'landq-gate', command, out]
       : ['-c', 'exec ssh -o ServerAliveInterval=30 "$1" "$2" >"$3" 2>&1', 'landq-gate', host.ssh, command, out]

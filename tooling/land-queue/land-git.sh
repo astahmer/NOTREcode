@@ -589,7 +589,9 @@ drop_stale_package_dirs() { lander drop-stale-package-dirs; } # run in $W after 
 # rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
 # rebase wrote (base..HEAD) gets back the change id of the original it replays, matched by author, date and message (a
 # rebase keeps all three); its children are rewritten onto it. Prints the tip to stage. A fast-forward wrote nothing.
-carry_change_ids() { lander carry-change-ids "$1" "$2"; }
+# A third argument, the branch, also stamps `Work-Item:` from LAND_WORK_ITEMS (the queuing thread's work links, WH25) on
+# each replayed commit that names no work.
+carry_change_ids() { lander carry-change-ids "$1" "$2" "${3:-}"; }
 
 # conflict_peers <branch> <file>... → "<file> (with <who>) …": each conflicted file named with the batch members staged
 # before it that touch it, else the main commit that changed it since the branch forked. 2026-12-19: a bare file list
@@ -647,7 +649,7 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
       echo "VERDICT agent-imp-$b CONFLICTS $(conflict_peers "$b" $files | cut -c1-300)"
       continue
     fi
-    git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b")"
+    git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
     MEMBERS+=("$b")
     git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1

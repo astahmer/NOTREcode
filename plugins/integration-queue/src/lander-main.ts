@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { answerOnBase } from './base-reds.ts'
 import { LanderBudget } from './lander-budget.ts'
 import { LanderChangeIds } from './lander-change-ids.ts'
@@ -16,6 +16,7 @@ import { LanderSelection } from './lander-selection.ts'
 import { LanderStaticShadow } from './lander-static-shadow.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { LanderTriage } from './lander-triage.ts'
+import { WorkStamp } from './work-stamp.ts'
 
 /**
  * `node plugins/integration-queue/src/lander-main.ts <command> <arg>...`, run by `land-git.sh` on the lander
@@ -317,7 +318,13 @@ const recordAnswer = Effect.fn('lander record answer')(function* (input: {
   )
 })
 
-const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: { readonly work: string; readonly base: string; readonly tip: string }) {
+const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: {
+  readonly work: string
+  readonly base: string
+  readonly tip: string
+  /** WH25: `Work-Item` ids for each replayed commit that names no work, from the queuing thread's links. */
+  readonly items: ReadonlyArray<string>
+}) {
   const lines = (text: string) => text.split('\n').filter(line => line !== '')
   const identity = (sha: string) => LanderGit.gitOrFail({ work: input.work, args: ['log', '-1', '--format=%an%x1f%ae%x1f%at%x1f%B', sha] })
   const originals = yield* Effect.forEach(lines(yield* LanderGit.gitOrFail({ work: input.work, args: ['rev-list', `origin/main..${input.tip}`] })), sha =>
@@ -336,8 +343,9 @@ const carryChangeIds = Effect.fn('lander change ids carry')(function* (input: { 
         const id = ids.get(yield* identity(sha))
         const commit = yield* LanderGit.gitOrFail({ work: input.work, args: ['cat-file', 'commit', sha] })
         const parent = (yield* LanderGit.gitOrFail({ work: input.work, args: ['rev-parse', `${sha}^`] })).trim()
-        if (parent === next && (id === undefined || LanderChangeIds.of(commit) !== undefined)) return sha
-        const rewritten = LanderChangeIds.rewrite({ commit, parent: next, id })
+        const stamps = LanderChangeIds.stamps(commit, input.items)
+        if (parent === next && (id === undefined || LanderChangeIds.of(commit) !== undefined) && !stamps) return sha
+        const rewritten = LanderChangeIds.rewrite({ commit, parent: next, id, items: input.items })
 
         return (yield* LanderGit.gitOrFail({ work: input.work, args: ['hash-object', '-t', 'commit', '-w', '--stdin'], stdin: rewritten })).trim()
       }),
@@ -630,7 +638,11 @@ const program = Effect.gen(function* () {
 
     return yield* printLines(yield* recordAnswer({ map: first, base: second, repo: third, gates, files }))
   }
-  if (command === 'carry-change-ids') return yield* Console.log(yield* carryChangeIds({ work: '.', base: first, tip: second }))
+  if (command === 'carry-change-ids') {
+    const stamped = third === '' ? '' : Option.getOrElse(yield* Config.option(Config.String(WorkStamp.envName)), () => '')
+
+    return yield* Console.log(yield* carryChangeIds({ work: '.', base: first, tip: second, items: WorkStamp.itemsOf(stamped, third) }))
+  }
   if (command === 'map-age-note') {
     const note = yield* mapAgeNote({ work: first, map: second, stale: Number(third) })
 

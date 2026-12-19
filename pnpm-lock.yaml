@@ -5887,6 +5887,9 @@ importers:
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../workspace
+      '@notrecode/workstream':
+        specifier: workspace:*
+        version: link:../../workstream
       effect:
         specifier: 'catalog:'
         version: 4.1.7
