@@ -1,8 +1,11 @@
 import type { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { Menu } from '@notrecode/web-plugin/menu'
 import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
+import { KeyHints } from '../keys.ts'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'
@@ -96,6 +99,23 @@ const styles = {
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
     },
+  }),
+  // A sidebar's ⋯ menu (`actionsMenu`): the dock's menu surface, in the kit's top layer.
+  actionsPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    boxSizing: 'border-box',
+    minWidth: '200px',
+    maxHeight: 'calc(100vh - 16px)',
+    overflowY: 'auto',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    outline: 'none',
   }),
   field: css.class({
     boxSizing: 'border-box',
@@ -907,8 +927,71 @@ const groupViews = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly g
   ]
 }
 
+/** One entry of a sidebar's ⋯ menu: the message it runs, none while disabled, and the mark that names it. */
+export interface ActionsMenuEntry<M, R> {
+  readonly label: string
+  readonly icon: LayoutChild<M, R>
+  readonly mark: readonly [name: string, value: string]
+  readonly message: M | undefined
+}
+
+const entryValue = <M, R>(entry: ActionsMenuEntry<M, R>) => entry.mark.join('=')
+
+/**
+ * A sidebar's ⋯ menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its
+ * button, flipped or shifted to stay in the window, the arrows, typeahead and Escape from the kit, the focus back on the
+ * button when it closes. Each entry prints the keys that run it, as the dock's own menus do.
+ */
+const actionsMenu = <M, R>(
+  inputs: RailPopoverInputs<M, R>,
+  options: { readonly id: string; readonly triggerId: string; readonly label: string; readonly entries: ReadonlyArray<ActionsMenuEntry<M, R>> },
+): LayoutChild<M, R> => {
+  const { h } = inputs
+  return Menu(h, {
+    key: options.id,
+    props: {
+      open: true,
+      id: options.id,
+      triggerId: options.triggerId,
+      anchor: options.triggerId,
+      items: options.entries.map(entry => ({ value: entryValue(entry), label: entry.label, disabled: entry.message === undefined })),
+      side: 'bottom',
+      align: 'end',
+      sideOffset: 4,
+      collisionPadding: 8,
+      collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+    },
+    onEmit: {
+      Picked: ({ value }) => options.entries.find(entry => entryValue(entry) === value)?.message,
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      // The button's own click toggles it: a press on the button is not one outside.
+      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : inputs.wrap(inputs.messages.ToggledMenu({ menu: null }))),
+    },
+    view: menu =>
+      menu.positioner(h.div.class(headerChip.positioner)).children(
+        menu
+          .popup(h.div.class(styles.actionsPopup))
+          .attr('aria-label', options.label)
+          .children(
+            ...options.entries.map(entry =>
+              menu
+                .item({ element: h.div, value: entryValue(entry) })
+                .class(inputs.classes.menuItem)
+                .attr(entry.mark[0], entry.mark[1])
+                .attr('data-wb-keys', KeyHints.entry(entry.mark))
+                .children(entry.icon, entry.label),
+            ),
+          ),
+      ),
+  })
+}
+
 /** The rail popovers' contents and the kit popover they hang in, loaded on first open. */
 export class RailPopovers {
+  static readonly actionsMenu = actionsMenu
   static readonly groupViews = groupViews
   static readonly folderContents = folderContents
   static readonly addContents = addContents

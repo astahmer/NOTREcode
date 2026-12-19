@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { describe, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
@@ -131,11 +132,11 @@ describe('rail and sidebar right click', () => {
     Effect.gen(function* () {
       const { s, counter } = yield* scene
       s.fire(Locator.attr('data-wb-dock-header', 'left'), 'contextmenu')
-        .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
         .toHaveText('Collapse')
-        .click(Locator.inside(Locator.attr('role', 'menu'), Locator.attr('data-wb-dock-toggle', 'left')))
+        .childEmit(Menu, 'wb-menu-g3', MenuEvents.Picked({ value: 'data-wb-dock-toggle=left' }))
         .expect(Locator.attr('data-wb-dock-pane'))
         .toBeAbsent()
         .expect(Locator.attr('data-wb-rail-item', counter))

@@ -24,7 +24,7 @@ import {
 import { orderSlot } from '../order.ts'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu } from './model.ts'
-import type { RailPopoverInputs } from './rail-popovers.ts'
+import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
 const iconButtonBase = {
@@ -303,6 +303,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { backgroundColor: 'bg-hover' },
+    '&[data-highlighted]': { backgroundColor: 'bg-hover', outline: 'none' },
     '&[aria-current="true"]': { color: 'accent-ink' },
     // A destructive entry (Delete a layout) reads in the danger ink, as Linear's and macOS menus mark one.
     '&[data-wb-danger]': { color: 'danger-ink' },
@@ -2302,6 +2303,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return popovers.popover(popoverInputs, { ...options, contents: options.open ? options.contents(popoverInputs, popovers) : [] })
     }
 
+    /** A sidebar's ⋯ menu: the kit's Menu from the popovers' lazy chunk, fetched the first time a menu opens. */
+    const sidebarMenu = (options: {
+      readonly id: string
+      readonly triggerId: string
+      readonly entries: ReadonlyArray<ActionsMenuEntry<M, Hosted<R> | RV>>
+    }): Out => {
+      const popovers = loadedPopovers(model)
+      if (popovers === undefined) return h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))
+      return popovers.actionsMenu(popoverInputs, { ...options, label: 'Sidebar actions' })
+    }
+
     const popoverInputs: RailPopoverInputs<M, Hosted<R> | RV> = {
       h,
       model,
@@ -2532,6 +2544,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 h.button
                   .attr('type', 'button')
                   .class(styles.iconButton)
+                  .attr('id', `wb-menu-button-${group.id}`)
                   .attr('aria-label', 'Sidebar actions')
                   .attr('aria-haspopup', 'menu')
                   .attr('aria-expanded', String(model.menu === menuKey))
@@ -2549,30 +2562,40 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     .on('click', wrap(LayoutMessage.ToggledDock({ side })))
                     .children(glyph('sidebar')),
                 model.menu === menuKey &&
-                  h.div
-                    .attr('role', 'menu')
-                    .class(styles.menu)
-                    .onMount(PlaceMenu())
-                    .attr('aria-label', 'Sidebar actions')
-                    .children(
-                      actionItems(panelActions.folded),
-                      dockActions[side].filter(offers(shown)).map(item =>
-                        menuItem({
-                          label: item.title,
-                          message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
-                          data: ['data-wb-action', item.action],
-                          icon: item.action,
-                        }),
-                      ),
+                  sidebarMenu({
+                    id: `wb-menu-${group.id}`,
+                    triggerId: `wb-menu-button-${group.id}`,
+                    entries: [
+                      ...panelActions.folded.map(action => ({
+                        label: action.title,
+                        icon: h.span
+                          .class(styles.icon)
+                          .attr('aria-hidden', 'true')
+                          .children(action.icon !== undefined && h.span.class(action.icon)),
+                        mark: ['data-wb-panel-action-item', action.id] as const,
+                        message: action.disabled === undefined ? action.message : undefined,
+                      })),
+                      ...dockActions[side].filter(offers(shown)).map(item => ({
+                        label: item.title,
+                        icon: menuIcon(item.action),
+                        mark: ['data-wb-action', item.action] as const,
+                        message: wrap(LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action })),
+                      })),
                       // Collapse folds the column, its icon staying; the rail icon's own menu has Hide from rail.
-                      menuItem({ label: 'Collapse', message: LayoutMessage.ToggledDock({ side }), data: ['data-wb-dock-toggle', side], icon: 'toLeft' }),
-                      menuItem({
+                      {
+                        label: 'Collapse',
+                        icon: menuIcon('toLeft'),
+                        mark: ['data-wb-dock-toggle', side] as const,
+                        message: wrap(LayoutMessage.ToggledDock({ side })),
+                      },
+                      {
                         label: `Close ${title}`,
-                        message: LayoutMessage.ClosedTab({ panel: shown.id }),
-                        data: ['data-wb-action', 'closeTab'],
-                        icon: 'close',
-                      }),
-                    ),
+                        icon: menuIcon('close'),
+                        mark: ['data-wb-action', 'closeTab'] as const,
+                        message: wrap(LayoutMessage.ClosedTab({ panel: shown.id })),
+                      },
+                    ],
+                  }),
               ),
             ),
           h.div
