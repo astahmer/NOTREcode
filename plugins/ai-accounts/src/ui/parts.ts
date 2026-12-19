@@ -312,7 +312,24 @@ const modelRow = <M>(h: Html.Tags<M>, input: { readonly row: AccountModelRow; re
     )
 }
 
+/** A quiet text button that shows a row's long text under it (Linear's and GitHub's row disclosure). */
+const disclosure = css.class({
+  display: 'inline-flex',
+  alignItems: 'center',
+  minHeight: '28px',
+  paddingInline: 0.75,
+  borderWidth: 0,
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  color: 'fg-muted',
+  fontSize: 'xs',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  phone: { minHeight: '44px' },
+})
+
 export class AccountParts {
+  static readonly disclosure = disclosure
   static readonly kindLabels = kindLabels
   static readonly providerMark = providerMark
   static readonly momentText = momentText

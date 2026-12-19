@@ -97,20 +97,6 @@ const styles = {
   foundName: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'sm', fontWeight: 'medium' }),
   staying: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, paddingBlock: 0.5 }),
   toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }),
-  disclosure: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: '28px',
-    paddingInline: 0.75,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { minHeight: '44px' },
-  }),
   name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '480px' }),
@@ -486,7 +472,7 @@ export const AccountsNoDeps = AccountsDef.make({
               .attr('id', id(`details-${account.id}`))
               .attr('aria-expanded', String(open))
               .attr('aria-controls', id(`details-body-${account.id}`))
-              .class(signIn ? buttonClasses.secondarySm : styles.disclosure)
+              .class(signIn ? buttonClasses.secondarySm : AccountParts.disclosure)
               .on('click', () => AccountsMessage.ToggledDetails({ account: account.id }))
               .children(signIn ? 'Sign in' : 'Details'),
           ],

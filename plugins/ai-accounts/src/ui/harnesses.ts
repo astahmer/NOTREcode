@@ -26,6 +26,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { AccountParts } from './parts.ts'
 
 /**
  * Settings › Harnesses as an Effect UI component: one row per harness CLI on this machine — installed, latest, who
@@ -119,20 +120,6 @@ const styles = {
     '&[data-state="ready"]::before': { backgroundColor: 'warning' },
     '&[data-state="current"]::before': { backgroundColor: 'success' },
     '&[data-state="no-grant"]::before, &[data-state="unreachable"]::before': { backgroundColor: 'danger' },
-  }),
-  disclosure: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: '28px',
-    paddingInline: 0.75,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { minHeight: '44px' },
   }),
   details: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   path: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
@@ -669,7 +656,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
                   collapsible
                     .trigger(h.button)
                     .attr('id', id(`details-${target.provider}`))
-                    .class(styles.disclosure)
+                    .class(AccountParts.disclosure)
                     .children(ready || target.state === 'current' ? 'Details' : target.state === 'missing' ? 'How to install' : 'How to update'),
                   // A row notrecode cannot drive explains itself behind its disclosure: never a button that cannot honour it.
                   ready &&
