@@ -36,7 +36,7 @@ const showsField = (value: Schema.Json | undefined): boolean => (Array.isArray(v
 /**
  * A status-bar item with no code of its own (golden rule 16): the web status bar, the TUI status line and `notre status`
  * draw it from the answer of the query `query` names (`PanelBadge`'s read: `input`, a dotted `field`, re-read on each
- * `watch` event or every 30 s on a visible page). `label`'s first template that fills is its text: `{count}` is the
+ * `watch` event, or every 5 min on a visible page when it names none). `label`'s first template that fills is its text: `{count}` is the
  * count `field` reads (a whole number, or a list's rows), `{path}` a field of the answer; while `field` counts zero, or
  * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view). `section`
  * names the block `notre status` prints it under (`Elsewhere`, or a heading of its own); without one it joins `Activity`.

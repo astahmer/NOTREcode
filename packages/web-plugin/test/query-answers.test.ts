@@ -8,6 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { KernelClient } from '../src/client.ts'
 import { queryAnswers } from '../src/query-answers.ts'
 
@@ -64,4 +65,39 @@ describe('queryAnswers', () => {
       }),
     )
   })
+})
+
+/** A page connection that answers every read with how many reads it served, and follows no watch. */
+const countingClient = (reads: Ref.Ref<number>) =>
+  KernelClient.of({
+    participant: { id: 'alice', kind: 'human' },
+    invoke: () => Effect.die('a declared query reads by id'),
+    invokeById: () => Ref.updateAndGet(reads, count => count + 1),
+    stream: () => Stream.die('this query names no watch'),
+    generations: Stream.empty,
+    status: Stream.empty,
+    nextAttempt: Stream.empty,
+    retryNow: Effect.void,
+    protocol: Effect.succeed(2),
+    backlog: Effect.succeed({ streams: 0, queued: 0 }),
+  })
+
+/**
+ * An idle page with a status item that names no watch (live recording, 2026-12-19: `runs.statusLines`,
+ * `processes.statusLines` and `budgets.status` each read 11 times in 5 min) reads it once, then only on the safety net.
+ */
+describe('queryAnswers without a watch', () => {
+  it.effect('ten idle minutes read the query three times: at mount, then every 5 min', () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0)
+      const answering = yield* queryAnswers({ operation: 'query-answers.read' }).pipe(
+        Stream.runDrain,
+        Effect.provideService(KernelClient, countingClient(reads)),
+        Effect.forkChild,
+      )
+      for (let second = 0; second < 600; second++) yield* TestClock.adjust('1 second')
+      yield* Fiber.interrupt(answering)
+      assert.strictEqual(yield* Ref.get(reads), 3)
+    }),
+  )
 })
