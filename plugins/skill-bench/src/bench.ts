@@ -313,7 +313,7 @@ export const makeBench = (services: BenchServices) => {
         const winner = firstOrder === null || secondOrder === null ? null : firstOrder === secondOrder ? firstOrder : 'tie'
         const reason =
           firstOrder !== null && secondOrder !== null && firstOrder !== secondOrder
-            ? `the judge picked by position (${one.reason} / ${two.reason}): a tie`
+            ? `Tie: the judge flipped its pick when the order was swapped (${one.reason} / ${two.reason}).`
             : (firstOrder === null ? one.reason : two.reason) || one.reason
 
         return { ...base, firstOrder: aFirst ? firstOrder : secondOrder, secondOrder: aFirst ? secondOrder : firstOrder, winner, reason } satisfies PairVerdict

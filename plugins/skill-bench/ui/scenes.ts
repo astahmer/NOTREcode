@@ -6,7 +6,16 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
  * and the screenshot runner render these values through the real component.
  */
 
-const side = (player: string, skill: string | null, score: number, passed: number, costMicros: number, loaded: number) => ({
+const side = (
+  player: string,
+  skill: string | null,
+  score: number,
+  passed: number,
+  costMicros: number,
+  loaded: number,
+  inputTokens: number,
+  millis: number,
+) => ({
   player,
   skill,
   hash: skill === null ? null : `${player.slice(-8)}${'0'.repeat(56)}`,
@@ -14,9 +23,9 @@ const side = (player: string, skill: string | null, score: number, passed: numbe
   passed,
   score,
   costMicros,
-  inputTokens: 312_000,
-  outputTokens: 21_400,
-  millis: 418_000,
+  inputTokens,
+  outputTokens: Math.round(inputTokens / 14),
+  millis,
   loaded,
 })
 
@@ -39,13 +48,13 @@ const latest = {
   mode: 'installed',
   model: 'opencode-go/deepseek-v4.1-flash',
   judgeModel: 'opencode-go/glm-5.1',
-  a: side('release-notes@3be07c1a', 'release-notes', 0.81, 8, 41_200, 8),
-  b: side('release-notes@9f12aa40', 'release-notes', 0.64, 5, 38_900, 6),
+  a: side('release-notes@3be07c1a', 'release-notes', 0.81, 8, 41_200, 8, 312_000, 418_000),
+  b: side('release-notes@9f12aa40', 'release-notes', 0.64, 5, 38_900, 6, 291_500, 377_000),
   triggers: { a: { recall: 1, specificity: 1, cases: 4 }, b: { recall: 0.67, specificity: 1, cases: 4 } },
   pairs: [
     pair('notes-minor', 1, 0.9, 0.7, 'a', 'Lists each change under its own bullet; B folds two together.'),
     pair('notes-minor', 2, 0.85, 0.7, 'a', 'Names the breaking change first.'),
-    pair('notes-minor', 3, 0.8, 0.75, 'tie', 'the judge picked by position: a tie'),
+    pair('notes-minor', 3, 0.8, 0.75, 'tie', 'Tie: the judge flipped its pick when the order was swapped.'),
     pair('notes-breaking', 1, 0.75, 0.45, 'a', 'Gives the migration step B leaves out.'),
     pair('notes-breaking', 2, 0.7, 0.5, 'a', 'Keeps the summary to one line.'),
     pair('notes-breaking', 3, 0.6, 0.65, 'b', 'B links the issue; A does not.'),
@@ -67,8 +76,8 @@ const lift = {
   at: 1_766_090_000_000,
   evalId: 'mxjz80-a1c4',
   judgeModel: null,
-  a: side('release-notes@9f12aa40', 'release-notes', 0.66, 5, 37_100, 6),
-  b: side('none', null, 0.38, 2, 29_300, 0),
+  a: side('release-notes@9f12aa40', 'release-notes', 0.66, 5, 37_100, 6, 288_000, 371_000),
+  b: side('none', null, 0.38, 2, 29_300, 0, 236_000, 402_000),
   triggers: { a: { recall: 0.67, specificity: 1, cases: 4 }, b: { recall: null, specificity: null, cases: 4 } },
   pairs: [],
   scoreDelta: 0.28,

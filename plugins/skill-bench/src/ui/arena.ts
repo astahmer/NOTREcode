@@ -74,59 +74,87 @@ const sideB = 'var(--notre-color-fg-muted)'
 
 const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
+  heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold', color: 'fg' }),
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
-    padding: 2,
+    gap: 2.5,
+    padding: 2.5,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
+    phone: { padding: 1.75, gap: 2 },
   }),
-  versus: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
-    alignItems: 'start',
-    gap: 2,
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.5 },
-  }),
-  side: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
-  sideEnd: css.class({ textAlign: 'end', alignItems: 'flex-end', phone: { textAlign: 'start', alignItems: 'flex-start' } }),
+  hero: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  heroLine: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.25, rowGap: 0.5 }),
+  headline: css.class({ fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug', fontVariantNumeric: 'tabular-nums' }),
+  note: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, margin: 0, fontSize: 'sm', color: 'fg-muted', lineHeight: 'tight', maxWidth: '80ch' }),
+  noteMark: css.class({ flexShrink: 0, width: '8px', height: '8px', borderRadius: 'full', backgroundColor: 'success' }),
+  cautionMark: css.class({ backgroundColor: 'warning' }),
+  caption: css.class({ fontSize: 'sm', color: 'fg-muted' }),
   label: css.class({ fontSize: 'xs', fontWeight: 'medium', letterSpacing: 'open', textTransform: 'uppercase', color: 'fg-subtle' }),
-  player: css.class({ fontFamily: 'mono', fontSize: 'md', fontWeight: 'semibold', overflowWrap: 'anywhere' }),
-  big: css.class({ fontSize: 'xl', fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums', lineHeight: 'tight' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
-  vs: css.class({ alignSelf: 'center', color: 'fg-subtle', fontSize: 'sm', fontWeight: 'medium', phone: { display: 'none' } }),
+  player: css.class({ display: 'inline-flex', minWidth: 0, maxWidth: '100%', fontFamily: 'mono', fontSize: 'md', fontWeight: 'semibold' }),
+  playerName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  playerHash: css.class({ flexShrink: 0, whiteSpace: 'nowrap' }),
+  nowrap: css.class({ whiteSpace: 'nowrap' }),
+  facts: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   verdict: css.class({
     display: 'inline-flex',
-    alignSelf: 'flex-start',
     alignItems: 'center',
-    gap: 0.75,
     paddingBlock: 0.5,
-    paddingInline: 1.25,
+    paddingInline: 1.5,
     borderRadius: 'full',
-    fontSize: 'sm',
-    fontWeight: 'medium',
+    fontSize: 'base',
+    fontWeight: 'semibold',
+    whiteSpace: 'nowrap',
   }),
-  wins: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
-  unclear: css.class({ backgroundColor: 'bg-muted', color: 'fg-muted' }),
-  summary: css.class({ margin: 0, fontSize: 'sm', color: 'fg', lineHeight: 'normal', maxWidth: '72ch' }),
-  gauges: css.class({ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
-  gauge: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
-  track: css.class({ position: 'relative', height: '10px', borderRadius: 'full', backgroundColor: 'bg-muted' }),
-  middle: css.class({ position: 'absolute', top: '-3px', bottom: '-3px', width: '1px', backgroundColor: 'border-strong' }),
-  interval: css.class({ position: 'absolute', top: 0, bottom: 0, borderRadius: 'full', backgroundColor: 'accent-subtle' }),
+  winsA: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+  winsB: css.class({ backgroundColor: 'bg-muted', color: 'fg' }),
+  unclear: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
+  table: css.class({ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  labelCol: css.class({ width: '40%', phone: { width: '36%' } }),
+  th: css.class({
+    paddingBlock: 0.75,
+    paddingInline: 1,
+    textAlign: 'end',
+    verticalAlign: 'bottom',
+    fontWeight: 'normal',
+    overflow: 'hidden',
+    phone: { paddingInline: 0.5 },
+  }),
+  rowHead: css.class({ paddingBlock: 0.75, paddingInlineEnd: '8px', textAlign: 'start', fontWeight: 'normal', color: 'fg-muted' }),
+  cell: css.class({
+    paddingBlock: 0.75,
+    paddingInline: 1,
+    textAlign: 'end',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    phone: { paddingInline: 0.5 },
+  }),
+  row: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  same: css.class({ color: 'fg-subtle' }),
+  better: css.class({ fontWeight: 'semibold' }),
+  score: css.class({ fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug' }),
+  sideHead: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25, minWidth: 0 }),
+  gauges: css.class({ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 3, phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 } }),
+  gauge: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  gaugeTitle: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', color: 'fg-muted' }),
+  gaugeValue: css.class({ color: 'fg', fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  track: css.class({ position: 'relative', height: '12px', borderRadius: 'full', backgroundColor: 'bg-muted' }),
+  middle: css.class({ position: 'absolute', top: '-4px', bottom: '-4px', width: '2px', marginInlineStart: '-1px', backgroundColor: 'fg-subtle' }),
+  band: css.class({ position: 'absolute', top: 0, bottom: 0, borderRadius: 'full', backgroundColor: 'accent', opacity: 0.45 }),
+  whisker: css.class({ position: 'absolute', top: '-3px', bottom: '-3px', width: '2px', marginInlineStart: '-1px', backgroundColor: 'accent-ink' }),
   point: css.class({
     position: 'absolute',
-    top: '-2px',
-    width: '14px',
-    height: '14px',
-    marginInlineStart: '-7px',
+    top: '-3px',
+    width: '18px',
+    height: '18px',
+    marginInlineStart: '-9px',
     borderRadius: 'full',
-    borderWidth: '2px',
+    borderWidth: '3px',
     borderStyle: 'solid',
     borderColor: 'bg-raised',
     backgroundColor: 'accent-ink',
@@ -135,20 +163,34 @@ const styles = {
   pairs: css.class({ display: 'flex', flexDirection: 'column', gap: 0, margin: 0, padding: 0, listStyle: 'none' }),
   pair: css.class({
     display: 'grid',
-    gridTemplateColumns: 'minmax(8rem, 14rem) minmax(0, 1fr) 4.5rem',
+    gridTemplateColumns: 'minmax(8rem, 13rem) minmax(0, 1fr) 5.5rem',
     alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1,
+    columnGap: 2,
+    rowGap: 0.5,
+    paddingBlock: 1.25,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr) 4.5rem', rowGap: 0.75 },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr) auto' },
   }),
-  task: css.class({ fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere', phone: { gridColumn: '1 / -1' } }),
-  bars: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  task: css.class({ fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere', phone: { gridRow: 1 } }),
+  reason: css.class({ gridColumn: '2 / -1', fontSize: 'sm', color: 'fg-muted', lineHeight: 'tight', phone: { gridColumn: '1 / -1' } }),
+  bars: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, phone: { gridColumn: '1 / -1' } }),
   bar: css.class({ display: 'grid', gridTemplateColumns: '1rem minmax(0, 1fr) 2.5rem', alignItems: 'center', gap: 0.75, fontSize: 'xs' }),
   barTrack: css.class({ height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   barFill: css.class({ height: '100%', borderRadius: 'full' }),
   barValue: css.class({ textAlign: 'end', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
-  chip: css.class({ justifySelf: 'end', fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  chip: css.class({
+    justifySelf: 'end',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    borderRadius: 'full',
+    fontSize: 'xs',
+    fontWeight: 'semibold',
+    whiteSpace: 'nowrap',
+    phone: { gridRow: 1, gridColumn: 2 },
+  }),
+  chipA: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+  chipB: css.class({ backgroundColor: 'bg-muted', color: 'fg' }),
+  chipTie: css.class({ backgroundColor: 'transparent', color: 'fg-muted', borderWidth: '1px', borderStyle: 'dashed', borderColor: 'border-strong' }),
   board: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
   standing: css.class({
     display: 'grid',
@@ -159,17 +201,20 @@ const styles = {
     paddingInline: 0.5,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
+  standingBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   rank: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
   rating: css.class({ fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums' }),
   matchRow: css.class({
     display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    gap: 1,
+    flexDirection: 'column',
+    gap: 0.25,
     width: '100%',
     paddingBlock: 1,
-    paddingInline: 1,
-    border: 'none',
+    paddingInline: 1.25,
+    borderWidth: '0',
+    borderInlineStartWidth: '3px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
     borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg',
@@ -179,8 +224,9 @@ const styles = {
     minHeight: '36px',
     touch: { minHeight: '44px' },
     '&:hover': { backgroundColor: 'bg-hover' },
-    '&[aria-current="true"]': { backgroundColor: 'bg-active' },
+    '&[aria-current="true"]': { backgroundColor: 'bg-active', borderColor: 'accent' },
   }),
+  matchPlayers: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 0.75, minWidth: 0 }),
 }
 
 const ArenaModel = Schema.Struct({
@@ -196,39 +242,117 @@ const ArenaDef = Html.component({ name: 'SkillArena', model: ArenaModel, message
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(micros < 10_000 ? 4 : 2)}`
 const signed = (value: number) => `${value >= 0 ? '+' : '−'}${Math.abs(value).toFixed(2)}`
-const percent = (value: number) => `${Math.round(value * 100)} %`
+const percent = (value: number) => `${Math.round(value * 100)} %`
 /** A position on a track as a percentage of its width, clamped to it. */
 const at = (value: number, low: number, high: number) => `${Math.min(100, Math.max(0, ((value - low) / (high - low)) * 100)).toFixed(2)}%`
 
 type MatchValue = typeof Match.Type
 type SideValue = MatchValue['a']
 
-const sideFacts = (side: SideValue, trigger: MatchValue['triggers']['a']) =>
-  [
-    `${side.passed}/${side.runs} passed`,
-    dollars(side.costMicros),
-    TextKit.tokens(side.inputTokens + side.outputTokens),
-    TextKit.duration({ millis: side.millis }),
-    ...(side.skill === null ? [] : [`loaded ${side.loaded}/${side.runs}`]),
-    ...(trigger.recall === null ? [] : [`trigger recall ${percent(trigger.recall)}`]),
-    ...(trigger.specificity === null ? [] : [`stays out ${percent(trigger.specificity)}`]),
-  ].join(' · ')
+/** A player as its name and `@hash8`: the name gives way first, so two versions of one skill stay told apart. */
+const playerView = ArenaDef.fragment((h, _model: ArenaModel, player: string, hashOnly = false) => {
+  if (player === 'none') return h.span.class(styles.player).children(h.span.class(styles.playerName).children('no skill'))
+  const at_ = player.lastIndexOf('@')
+  return h.span
+    .class(styles.player)
+    .attr('title', player)
+    .children(
+      at_ < 0 || !hashOnly ? h.span.class(styles.playerName).children(at_ < 0 ? player : player.slice(0, at_)) : [],
+      at_ < 0 ? [] : h.span.class(styles.playerHash).children(player.slice(at_)),
+    )
+})
 
-const sideView = ArenaDef.fragment(
-  (
-    h,
-    _model: ArenaModel,
-    input: { readonly label: string; readonly side: SideValue; readonly trigger: MatchValue['triggers']['a']; readonly end: boolean; readonly color: string },
-  ) =>
-    h.div
+/** Two versions of one skill: the name once, then only the hashes tell the sides apart. */
+const sharedSkill = (match: MatchValue) => (match.a.skill !== null && match.a.skill === match.b.skill ? match.a.skill : null)
+const shortName = (match: MatchValue, side: SideValue) =>
+  side.player === 'none' ? 'no skill' : sharedSkill(match) === null ? side.player : side.player.slice(side.player.lastIndexOf('@'))
+
+/** The lead line: who won and by how much, the interval and the pairs behind it, and whether the judge agrees. */
+const heroNote = (match: MatchValue) => {
+  if (match.verdict === 'unclear') return { text: match.summary, caution: true }
+  const judgeOpen = match.winRate !== null && (match.winRateLow ?? 0) <= 0.5 && (match.winRateHigh ?? 1) >= 0.5
+  if (judgeOpen)
+    return { text: 'Score difference significant · judge preference not yet (its interval crosses 50 %): more pairs would settle it.', caution: true }
+  return {
+    text:
+      match.winRate === null
+        ? 'Score difference significant · scored only, no judge compared the pairs.'
+        : 'Score difference significant · the judge’s picks agree.',
+    caution: false,
+  }
+}
+
+const sideHead = ArenaDef.fragment(
+  (h, model: ArenaModel, input: { readonly label: string; readonly side: SideValue; readonly color: string; readonly hashOnly: boolean }) =>
+    h.th
+      .attr('scope', 'col')
       .attr('data-arena-side', input.label)
-      .class(input.end ? `${styles.side} ${styles.sideEnd}` : styles.side)
+      .class(styles.th)
       .children(
-        h.span.class(styles.label).style({ color: input.color }).children(`Side ${input.label}`),
-        h.span.class(styles.player).children(input.side.player === 'none' ? 'no skill' : input.side.player),
-        h.span.class(styles.big).children(input.side.score.toFixed(2)),
-        h.span.class(styles.facts).children(sideFacts(input.side, input.trigger)),
+        h.div
+          .class(styles.sideHead)
+          .children(
+            h.span.class(styles.label).style({ color: input.color }).children(`Side ${input.label}`),
+            playerView(h, model, input.side.player, input.hashOnly),
+            h.span.class(styles.score).children(input.side.score.toFixed(2)),
+          ),
       ),
+)
+
+type Metric = { readonly id: string; readonly label: string; readonly a: string; readonly b: string; readonly better: 'a' | 'b' | null }
+
+const metricsOf = (match: MatchValue): ReadonlyArray<Metric> => {
+  const { a, b } = match
+  const higher = (x: number, y: number): Metric['better'] => (x === y ? null : x > y ? 'a' : 'b')
+  const lower = (x: number, y: number): Metric['better'] => (x === y ? null : x < y ? 'a' : 'b')
+  const rate = (value: number | null) => (value === null ? '—' : percent(value))
+  const loads = (side: SideValue) => (side.skill === null ? '—' : `${side.loaded}/${side.runs}`)
+  return [
+    { id: 'passed', label: 'Runs passed', a: `${a.passed}/${a.runs}`, b: `${b.passed}/${b.runs}`, better: higher(a.passed / a.runs, b.passed / b.runs) },
+    { id: 'loaded', label: 'Skill loaded', a: loads(a), b: loads(b), better: null },
+    { id: 'recall', label: 'Trigger recall', a: rate(match.triggers.a.recall), b: rate(match.triggers.b.recall), better: null },
+    { id: 'specificity', label: 'Trigger specificity', a: rate(match.triggers.a.specificity), b: rate(match.triggers.b.specificity), better: null },
+    { id: 'cost', label: 'Cost', a: dollars(a.costMicros), b: dollars(b.costMicros), better: lower(a.costMicros, b.costMicros) },
+    {
+      id: 'tokens',
+      label: 'Tokens',
+      a: TextKit.tokens(a.inputTokens + a.outputTokens),
+      b: TextKit.tokens(b.inputTokens + b.outputTokens),
+      better: lower(a.inputTokens + a.outputTokens, b.inputTokens + b.outputTokens),
+    },
+    { id: 'time', label: 'Time', a: TextKit.duration({ millis: a.millis }), b: TextKit.duration({ millis: b.millis }), better: lower(a.millis, b.millis) },
+  ].filter(metric => metric.a !== '—' || metric.b !== '—')
+}
+
+const metricsTable = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =>
+  h.table.class(styles.table).children(
+    h.thead.children(
+      h.tr.children(
+        h.td
+          .class(`${styles.labelCol} ${styles.rowHead}`)
+          .style({ verticalAlign: 'bottom' })
+          .children(
+            sharedSkill(match) === null ? 'Score (0–1)' : [h.div.class(styles.caption).children(`Two versions of ${sharedSkill(match)}`), 'Score (0–1)'],
+          ),
+        sideHead(h, model, { label: 'A', side: match.a, color: sideA, hashOnly: sharedSkill(match) !== null }),
+        sideHead(h, model, { label: 'B', side: match.b, color: sideB, hashOnly: sharedSkill(match) !== null }),
+      ),
+    ),
+    h.tbody.children(
+      ...metricsOf(match).map(metric => {
+        const tone = (side: 'a' | 'b') => (metric.a === metric.b ? styles.same : metric.better === side ? styles.better : '')
+        return h.tr
+          .key(metric.id)
+          .attr('data-arena-metric', metric.id)
+          .class(styles.row)
+          .children(
+            h.th.attr('scope', 'row').class(styles.rowHead).children(metric.label),
+            h.td.class(`${styles.cell} ${tone('a')}`).children(metric.a),
+            h.td.class(`${styles.cell} ${tone('b')}`).children(metric.b),
+          )
+      }),
+    ),
+  ),
 )
 
 const gauge = ArenaDef.fragment(
@@ -250,16 +374,18 @@ const gauge = ArenaDef.fragment(
       .attr('data-arena-gauge', input.id)
       .class(styles.gauge)
       .children(
-        h.span.class(styles.facts).children(`${input.title} `, h.strong.children(input.value)),
+        h.div.class(styles.gaugeTitle).children(h.span.children(input.title), h.span.class(styles.gaugeValue).children(input.value)),
         h.div
           .class(styles.track)
           .attr('role', 'img')
           .attr('aria-label', `${input.title} ${input.value}`)
           .children(
             h.span
-              .class(styles.interval)
+              .class(styles.band)
               .style({ insetInlineStart: at(input.low, ...input.range), insetInlineEnd: `calc(100% - ${at(input.high, ...input.range)})` }),
             h.span.class(styles.middle).style({ insetInlineStart: '50%' }),
+            h.span.class(styles.whisker).style({ insetInlineStart: at(input.low, ...input.range) }),
+            h.span.class(styles.whisker).style({ insetInlineStart: at(input.high, ...input.range) }),
             h.span.class(styles.point).style({ insetInlineStart: at(input.mean, ...input.range) }),
           ),
         h.div.class(styles.ends).children(...input.ends.map(end => h.span.children(end))),
@@ -277,28 +403,50 @@ const bar = ArenaDef.fragment((h, _model: ArenaModel, input: { readonly label: s
 )
 
 const winnerText = (winner: 'a' | 'b' | 'tie' | null) => (winner === null ? 'not judged' : winner === 'tie' ? 'tie' : `${winner.toUpperCase()} wins`)
+const winnerChip = (winner: 'a' | 'b' | 'tie' | null) => (winner === 'a' ? styles.chipA : winner === 'b' ? styles.chipB : styles.chipTie)
 
-const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =>
-  h.article
+const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
+  const note = heroNote(match)
+  const lead = match.verdict === 'b' ? -match.scoreDelta : match.scoreDelta
+  const winner = match.verdict === 'b' ? match.b : match.a
+  return h.article
     .attr('data-arena-match', match.id)
     .class(styles.card)
     .children(
-      h.div
-        .class(styles.versus)
-        .children(
-          sideView(h, model, { label: 'A', side: match.a, trigger: match.triggers.a, end: false, color: sideA }),
-          h.span.class(styles.vs).attr('aria-hidden', 'true').children('vs'),
-          sideView(h, model, { label: 'B', side: match.b, trigger: match.triggers.b, end: true, color: sideB }),
+      h.div.class(styles.hero).children(
+        h.div.class(styles.heroLine).children(
+          h.span
+            .attr('data-arena-verdict', match.verdict)
+            .class(`${styles.verdict} ${match.verdict === 'unclear' ? styles.unclear : match.verdict === 'a' ? styles.winsA : styles.winsB}`)
+            .children(match.verdict === 'unclear' ? 'Unclear' : `${match.verdict.toUpperCase()} wins`),
+          h.span
+            .class(styles.headline)
+            .children(
+              match.verdict === 'unclear' ? `${signed(match.scoreDelta)} points, not beyond chance` : `${shortName(match, winner)} by ${signed(lead)} points`,
+            ),
+          h.span
+            .class(styles.facts)
+            .children(
+              h.span.class(styles.nowrap).children(`of 1 · 95 % [${signed(match.scoreDeltaLow)}, ${signed(match.scoreDeltaHigh)}]`),
+              ' · ',
+              h.span
+                .class(styles.nowrap)
+                .children(TextKit.plural({ count: match.pairs.length || match.a.runs, one: match.pairs.length === 0 ? 'run' : 'pair' })),
+            ),
         ),
-      h.span
-        .attr('data-arena-verdict', match.verdict)
-        .class(`${styles.verdict} ${match.verdict === 'unclear' ? styles.unclear : styles.wins}`)
-        .children(match.verdict === 'unclear' ? 'Unclear' : `${match.verdict.toUpperCase()} wins`),
-      h.p.class(styles.summary).children(match.summary),
+        h.p
+          .attr('data-arena-note', note.caution ? 'caution' : 'clear')
+          .class(styles.note)
+          .children(
+            h.span.class(note.caution ? `${styles.noteMark} ${styles.cautionMark}` : styles.noteMark).attr('aria-hidden', 'true'),
+            h.span.children(note.text),
+          ),
+      ),
+      metricsTable(h, model, match),
       h.div.class(styles.gauges).children(
         gauge(h, model, {
           id: 'delta',
-          title: 'Score, A − B',
+          title: 'Score difference, A − B (95 % bootstrap)',
           value: `${signed(match.scoreDelta)} [${signed(match.scoreDeltaLow)}, ${signed(match.scoreDeltaHigh)}]`,
           low: match.scoreDeltaLow,
           high: match.scoreDeltaHigh,
@@ -310,21 +458,21 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
           ? h.span.class(styles.facts).children('Win rate: no pair was judged (a match without a judge scores only).')
           : gauge(h, model, {
               id: 'win',
-              title: 'A’s win rate',
+              title: 'A’s win rate by the judge (95 % Wilson)',
               value: `${percent(match.winRate)} [${percent(match.winRateLow ?? 0)}, ${percent(match.winRateHigh ?? 1)}]`,
               low: match.winRateLow ?? 0,
               high: match.winRateHigh ?? 1,
               mean: match.winRate,
               range: [0, 1],
-              ends: ['0 %', '50 %', '100 %'],
+              ends: ['0 %', '50 % chance', '100 %'],
             }),
       ),
       h.span
         .class(styles.facts)
         .children(
           [
-            match.mode === 'installed' ? 'installed: found by description' : 'inline: in the prompt',
-            match.model ?? 'default model',
+            match.mode === 'installed' ? 'Skill installed, found by its description' : 'Skill inlined in the prompt',
+            `agent ${match.model ?? 'default model'}`,
             ...(match.judgeModel === null ? [] : [`judge ${match.judgeModel} ${dollars(match.judgeCostMicros)}`]),
             ...(match.dry ? ['dry'] : []),
           ].join(' · '),
@@ -332,7 +480,7 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
       match.pairs.length === 0
         ? []
         : h.div.class(styles.section).children(
-            h.h3.class(styles.heading).children('Each task'),
+            h.h3.class(styles.heading).children('Each task: rubric score per side, then the blind judge’s pick'),
             h.ul
               .attr('data-arena-pairs', '')
               .class(styles.pairs)
@@ -341,7 +489,7 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
                   h.li
                     .key(`${pair.task}#${pair.attempt}`)
                     .attr('data-arena-pair', `${pair.task}#${pair.attempt}`)
-                    .attr('title', pair.reason)
+                    .attr('data-winner', pair.winner ?? 'none')
                     .class(styles.pair)
                     .children(
                       h.span.class(styles.task).children(`${pair.task} #${pair.attempt}`),
@@ -351,17 +499,18 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
                           bar(h, model, { label: 'A', score: pair.aScore, color: sideA }),
                           bar(h, model, { label: 'B', score: pair.bScore, color: sideB }),
                         ),
-                      h.span.class(styles.chip).children(winnerText(pair.winner)),
+                      h.span.class(`${styles.chip} ${winnerChip(pair.winner)}`).children(winnerText(pair.winner)),
+                      pair.reason === '' ? [] : h.span.class(styles.reason).children(pair.reason),
                     ),
                 ),
               ),
           ),
-    ),
-)
+    )
+})
 
 const leaderboard = ArenaDef.fragment((h, model: ArenaModel) =>
   h.div.class(styles.section).children(
-    h.h2.class(styles.heading).children('Leaderboard'),
+    h.h2.class(styles.heading).children('Leaderboard (Elo, from 1000)'),
     h.ol
       .attr('data-arena-leaderboard', '')
       .class(styles.board)
@@ -374,9 +523,9 @@ const leaderboard = ArenaDef.fragment((h, model: ArenaModel) =>
             .children(
               h.span.class(styles.rank).children(`${index + 1}`),
               h.span
-                .class(styles.side)
+                .class(styles.standingBody)
                 .children(
-                  h.span.class(styles.player).children(row.player === 'none' ? 'no skill' : row.player),
+                  playerView(h, model, row.player),
                   h.span
                     .class(styles.facts)
                     .children(`${row.wins} W · ${row.losses} L · ${row.ties} T · ${TextKit.plural({ count: row.matches, one: 'match', many: 'matches' })}`),
@@ -404,15 +553,15 @@ const matchList = ArenaDef.fragment((h, model: ArenaModel) =>
               .class(styles.matchRow)
               .on('click', () => ArenaMessage.ClickedMatch({ id: row.id }))
               .children(
-                h.span.class(styles.player).children(`${row.a} vs ${row.b}`),
+                h.span.class(styles.matchPlayers).children(playerView(h, model, row.a), h.span.class(styles.facts).children('vs'), playerView(h, model, row.b)),
                 h.span
                   .class(styles.facts)
                   .children(
                     [
-                      row.verdict === 'unclear' ? 'unclear' : `${row.verdict.toUpperCase()} wins`,
+                      row.verdict === 'unclear' ? 'unclear' : `${(row.verdict === 'a' ? row.a : row.b).replace(/^.*@/, '@')} wins`,
                       `Δ ${signed(row.scoreDelta)}`,
                       ...(row.winRate === null ? [] : [`win ${percent(row.winRate)}`]),
-                      TextKit.plural({ count: row.runs, one: 'run' }),
+                      `${TextKit.plural({ count: Math.round(row.runs / 2), one: 'run' })} a side`,
                       ...(row.dry ? ['dry'] : []),
                     ].join(' · '),
                   ),
