@@ -15,6 +15,7 @@ import workIsland, {
   CopyValue,
   LoadBoard,
   LoadHistory,
+  MoveItem,
   ReadOpening,
   ResolveAsk,
   WatchDays,
@@ -437,6 +438,86 @@ describe('Workstreams panel', () => {
         .toHaveText('#4')
         .expect(Locator.attr('data-work-source'))
         .toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-19 (ask mq6g47q2): drag a queued item to reorder its plan, with the context column's grip and the AI
+  // accounts' drop edge.
+  it.effect('scene: a queued row drags by its grip within its plan, reorders at once, and puts the order back when the write fails', () =>
+    Effect.gen(function* () {
+      const plan = { id: 'pn000007', title: 'Queue' } as const
+      const queued: ReadonlyArray<BoardRow> = [
+        row({ id: 'qa000001', text: 'First', stage: 'queued', plan, path: 'plans/work/queue.md', line: 6 }),
+        row({ id: 'qa000002', text: 'Second', stage: 'queued', plan, path: 'plans/work/queue.md', line: 8 }),
+        row({ id: 'qa000003', text: 'Third', stage: 'queued', plan, path: 'plans/work/queue.md', line: 9 }),
+      ]
+      const dragOf = (id: string) => Locator.attr('data-work-drag', id)
+      const placeOf = (id: string) => Locator.inside(Locator.attr('data-work-row', id), Locator.attr('data-work-place'))
+      const s = yield* workScene()
+      s.resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
+        .expect(Locator.inside(dragOf('qa000001'), Locator.attr('data-work-grip')))
+        .toExist()
+        .fire(dragOf('qa000003'), 'dragstart')
+        .expect(dragOf('qa000003'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(dragOf('qa000001'), 'dragover', { x: 10, y: 40, width: 400, height: 48 })
+        .expect(dragOf('qa000001'))
+        .toHaveAttribute('data-drop-edge', 'after')
+        .fire(dragOf('qa000001'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(dragOf('qa000001'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .fire(dragOf('qa000003'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(dragOf('qa000003'))
+        .toHaveAttribute('data-drop-edge', false)
+        .drop(dragOf('qa000001'), { data: { 'application/x-notrecode-work-item': '/dev/notrecode:qa000003' }, y: 4, height: 48 })
+        .expectExact(MoveItem.make({ root: '/dev/notrecode', id: 'qa000003', target: 'qa000001', edge: 'before' }))
+        .expect(placeOf('qa000003'))
+        .toHaveText('#1')
+        .expect(placeOf('qa000001'))
+        .toHaveText('#2')
+        .expect(dragOf('qa000001'))
+        .toHaveAttribute('data-drop-edge', false)
+        .keepPending(MoveItem)
+        .fire(dragOf('qa000003'), 'dragend', { dropped: true })
+        .expect(dragOf('qa000003'))
+        .toHaveAttribute('data-dragging', false)
+        .resolve(MoveItem, WorkMessage.MoveFailed({ message: 'the asks file could not be read or written' }))
+        .expect(placeOf('qa000003'))
+        .toHaveText('#3')
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText(/could not be read or written/u)
+        // A row of another stage is no drop target: only a queued row reorders.
+        .expect(dragOf('tm000002'))
+        .toBeAbsent()
+
+      const other = yield* workScene()
+      other
+        .resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(
+          LoadBoard,
+          WorkMessage.Loaded({
+            board: { ...board, rows: [...queued, row({ id: 'qb000001', text: 'Elsewhere', stage: 'queued', path: 'plans/work/files.md', line: 3 })] },
+            now,
+          }),
+        )
+        .fire(dragOf('qa000002'), 'dragstart')
+        .fire(dragOf('qb000001'), 'dragover', { x: 10, y: 4, width: 400, height: 48 })
+        .expect(dragOf('qb000001'))
+        .toHaveAttribute('data-drop-edge', false)
+        .drop(dragOf('qb000001'), { data: { 'application/x-notrecode-work-item': '/dev/notrecode:qa000002' }, y: 4, height: 48 })
+      assert.isFalse(
+        other.pending.some(entry => entry.command.name === 'work-island/MoveItem'),
+        'another plan’s row never takes the drop',
+      )
+      // A written move reads the board again: the file's lines, not the guess, number the rows.
+      s.drop(dragOf('qa000002'), { data: { 'application/x-notrecode-work-item': '/dev/notrecode:qa000001' }, y: 40, height: 48 })
+        .expectExact(MoveItem.make({ root: '/dev/notrecode', id: 'qa000001', target: 'qa000002', edge: 'after' }))
+        .resolve(MoveItem, WorkMessage.Moved())
+        .expectExact(LoadBoard.make({ window: '7d' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
     }),
   )
 
@@ -1003,9 +1084,11 @@ describe('Workstreams panel', () => {
         .toHaveText('waiting 2d')
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'ak000003'), Locator.attr('data-work-row-chips')), Locator.attr('data-work-age')))
         .toBeAbsent()
-        // Inside its own group a queued row draws no stage glyph: the header says it.
+        // Inside its own group a queued row draws no stage glyph, the header says it: its cell holds the drag grip alone.
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-status')), Locator.attr('aria-hidden')))
-        .toBeAbsent()
+        .toHaveCount(1)
+        .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000003'), Locator.attr('data-work-status')), Locator.attr('data-work-grip')))
+        .toExist()
         .expect(Locator.inside(Locator.inside(Locator.attr('data-work-row', 'tm000002'), Locator.attr('data-work-status')), Locator.attr('aria-hidden')))
         .toExist()
         // A queued row with no date ends on its bare rank in the age slot (council round 16), never among the chips.

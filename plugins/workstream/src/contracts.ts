@@ -471,6 +471,21 @@ export const workstreamAsksClose = defineOperation({
   error: WorkstreamFailure,
 })
 
+export const workstreamItemsMove = defineOperation({
+  id: 'workstream.items.move',
+  kind: 'mutation',
+  description:
+    "Reorders a plan's queue, as dragging a queued row in Work does: moves item `id`, with its indented description, right before or after item `target` of the same work file; every other line stays. Runs only when the user asked.",
+  input: Schema.Struct({
+    root: Root,
+    id: WorkId.annotate({ description: 'The item to move: the `^id` at the end of its line.' }),
+    target: WorkId.annotate({ description: 'The item it lands next to, in the same work file.' }),
+    edge: Schema.Literals(['before', 'after']).annotate({ description: 'Which side of `target` it lands on.' }),
+  }),
+  output: Schema.Struct({ path: Schema.String, line: Schema.Int }),
+  error: WorkstreamFailure,
+})
+
 export const workstreamAsksMerge = defineOperation({
   id: 'workstream.asks.merge',
   kind: 'mutation',
@@ -952,5 +967,6 @@ export const operations = [
   workstreamAsksList,
   workstreamAsksDecide,
   workstreamAsksClose,
+  workstreamItemsMove,
   workstreamAsksMerge,
 ] as const
