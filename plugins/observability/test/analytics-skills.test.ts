@@ -98,7 +98,7 @@ describe('analytics.skills', () => {
     }).pipe(Effect.provide(services())),
   )
 
-  it.effect('keeps the most loaded first up to the limit and windows by since', () =>
+  it.effect('keeps the most loaded first up to the limit and windows by since and until', () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       yield* seeded([
@@ -118,6 +118,12 @@ describe('analytics.skills', () => {
       assert.deepStrictEqual(
         windowed.skills.map(row => [row.skill, row.loads]),
         [['verify-notrecode', 1]],
+      )
+      // A past range ends at until: only the unslop loads, none of the later ones.
+      const past = yield* kernel.invoke(analyticsSkills, { since: now - 4 * hour, until: now - 2 * hour })
+      assert.deepStrictEqual(
+        past.skills.map(row => [row.skill, row.loads]),
+        [['unslop', 2]],
       )
     }).pipe(Effect.provide(services())),
   )

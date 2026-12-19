@@ -564,7 +564,8 @@ export class LoadSkills extends Command.Service<LoadSkills>()('usage/LoadSkills'
       return ({ key, filters }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const answer = yield* client.invokeById('analytics.skills', { since: windowOf(filters, now).from, limit: 200 })
+          const window = windowOf(filters, now)
+          const answer = yield* client.invokeById('analytics.skills', { since: window.from, until: window.to, limit: 200 })
           const decoded = yield* decodeSkills(answer)
           const installed = yield* client.invokeById('skills.list', {}).pipe(
             Effect.flatMap(decodeInstalled),

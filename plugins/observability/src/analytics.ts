@@ -76,6 +76,7 @@ const hourMillis = 3_600_000
 
 /** The hour bucket a window starts in: the totals are hourly, so a window starts on the hour. */
 const hourOf = (since: number | undefined) => (since === undefined ? null : Math.floor(since / hourMillis))
+const untilHourOf = (until: number | undefined) => (until === undefined ? null : Math.ceil(until / hourMillis))
 
 /** A span's seconds the way a person reads them: microseconds to milliseconds, to the microsecond. */
 const toMs = (micros: number | null) => (micros === null ? null : Math.round(micros) / 1_000)
@@ -187,7 +188,7 @@ export const operationAnalytics =
       const kernel = yield* Kernel
       const invocation = yield* CurrentInvocation
       const sinceHour = hourOf(input.since)
-      const untilHour = input.until === undefined ? null : Math.ceil(input.until / hourMillis)
+      const untilHour = untilHourOf(input.until)
       const [rows, called, countedSince] = yield* Effect.all([
         totals({
           sinceHour,
@@ -248,6 +249,8 @@ const SkillStats = Schema.Struct({
 const SkillsQuery = Schema.Struct({
   /** Epoch milliseconds, inclusive, rounded down to the hour: only loads that started since. */
   since: Schema.optionalKey(Count),
+  /** Epoch milliseconds, exclusive, rounded up to the hour: only loads that started before. */
+  until: Schema.optionalKey(Count),
   /** How many of the totalled skills to answer. Default 20. */
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
 })
@@ -273,7 +276,7 @@ export const analyticsSkills = defineOperation({
 /** The operation one skill load is recorded as: the skills plugin owns it, this plugin only reads its totals. */
 const skillLoadOperation = 'skills.loaded'
 
-const SkillRequest = Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), limit: Schema.Int })
+const SkillRequest = Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number), limit: Schema.Int })
 
 const SkillRow = Schema.Struct({
   skill: Schema.String,
@@ -297,9 +300,13 @@ export const skillAnalytics =
           SUM(CASE WHEN caller = 'human' THEN 0 ELSE calls END) AS "byAgents", SUM(failures) AS failures, MAX(last_us) AS "lastUs"
         FROM trace_hourly
         WHERE operation_id = ${skillLoadOperation} AND subject != '' AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
+          AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         GROUP BY subject ORDER BY loads DESC, skill ASC LIMIT ${query.limit}`,
     })
-    return Effect.all([totals({ sinceHour: hourOf(input.since), limit: input.limit ?? 20 }).pipe(Effect.mapError(storeError)), countedSinceOf(sql)]).pipe(
+    return Effect.all([
+      totals({ sinceHour: hourOf(input.since), untilHour: untilHourOf(input.until), limit: input.limit ?? 20 }).pipe(Effect.mapError(storeError)),
+      countedSinceOf(sql),
+    ]).pipe(
       Effect.map(([rows, countedSince]) => ({
         skills: rows.map(row => ({
           skill: row.skill,
