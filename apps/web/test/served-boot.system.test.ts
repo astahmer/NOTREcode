@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Page } from '@playwright/test'
-import { Deferred, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schema } from 'effect'
 import { mintOwnerLink, platform, servedBundle, setupLeft, startServe } from '@notrecode/web-testing'
 
 /**
@@ -18,7 +18,7 @@ const composer = (page: Page) => page.getByRole('combobox', { name: 'Message' })
 describe('web: the served page boots on one connection', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'a reload with a kept session opens one WebSocket before the composer, and a revoked session reloads to sign-in',
+      'a reload with a kept session opens one WebSocket before the composer, and a session revoked elsewhere sends the open page to sign-in',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -46,32 +46,26 @@ describe('web: the served page boots on one connection', () => {
           yield* Effect.promise(() => composer(page).waitFor({ state: 'visible', timeout: 0 }))
 
           const sockets: Array<string> = []
-          // The session watch's own read, on whichever connection the page holds: it must not cost a socket.
-          const checked = yield* Deferred.make<void>()
+          // The session watch asks nothing on its own while the session holds: the server pushes a revoke instead.
           let checks = 0
           page.on('websocket', socket => {
             sockets.push(socket.url())
             socket.on('framesent', frame => {
               const text = String(frame.payload)
-              if (!text.includes('"operation":"threads.list"') || !text.includes('{"limit":1}')) return
-              checks += 1
-              if (checks === 2) Deferred.doneUnsafe(checked, Effect.void)
+              if (text.includes('"operation":"threads.list"') && text.includes('{"limit":1}')) checks += 1
             })
           })
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => composer(page).waitFor({ state: 'visible', timeout: 0 }))
           assert.strictEqual(sockets.length, 1, `one connection before the composer, got ${sockets.length}: ${sockets.join(', ')}`)
-          // Two of its intervals pass on that same connection and no second socket opens (it used to open one per check,
-          // about every 5 s for as long as the page stayed open).
-          const twoChecks = yield* Deferred.await(checked).pipe(Effect.timeoutOption('30 seconds'))
-          assert.isTrue(Option.isSome(twoChecks), "the session watch checked twice on the page's connection")
-          assert.strictEqual(sockets.length, 1, `the page holds its one connection, got ${sockets.length}: ${sockets.join(', ')}`)
 
-          // The owner ends this browser's session from another client: the next load cannot enter the app.
+          // The owner ends this browser's session from another client: the open page closes its socket, finds the
+          // session refused on its reconnect and goes to sign-in without a reload and without waiting for a poll.
           const stored = yield* Schema.decodeUnknownEffect(Stored)(
             yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session'))),
           )
           const owner = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+          assert.strictEqual(checks, 0, 'no session check ran before the revoke')
           const revoked = yield* Effect.promise(() =>
             fetch(`${serve.url}/invoke/web.revoke`, {
               method: 'POST',
@@ -80,10 +74,8 @@ describe('web: the served page boots on one connection', () => {
             }),
           )
           assert.strictEqual(revoked.status, 200, 'web.revoke ends the session')
-          yield* Effect.promise(() => page.reload())
+          // The fallback check waits 5 minutes, longer than this test may run: reaching sign-in proves the push.
           yield* Effect.promise(() => page.locator('#login').waitFor({ state: 'visible', timeout: 0 }))
-          const words = yield* Effect.promise(() => page.locator('#login').innerText())
-          assert.include(words, 'no longer accepts this session', 'the sign-in screen says why')
           const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session')))
           assert.isNull(kept, 'the dead session is forgotten')
         }).pipe(Effect.scoped),

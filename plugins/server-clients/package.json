@@ -22,6 +22,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@notrecode/web-auth": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
