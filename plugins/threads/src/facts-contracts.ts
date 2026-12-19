@@ -121,6 +121,20 @@ export const threadsCounts = defineOperation({
   error: ReadError,
 })
 
+/** Puts the caller's place at the end of every thread they have unread (the Unread preset's Mark all read); others' places stay. */
+export const threadsMarkAllRead = defineOperation({
+  id: 'threads.markAllRead',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    "Marks every thread the caller has unread as read, as the thread list's Mark all read does: the caller's own places, another reader's stay. `project` marks that project's threads only. Runs only when the user asked.",
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` marks the threads with no project." }),
+  }),
+  output: Schema.Struct({ marked: Schema.Number }),
+  error: ReadError,
+})
+
 /**
  * The facts the thread list places a row by (`thread-sections.ts`), for every unarchived thread at once: the threads
  * plugin answers its marks, parent, settle and messages in one read; the agent loop fills `state`, `waitingOn` and `empty`

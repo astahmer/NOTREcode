@@ -418,6 +418,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "threads.import",
   "threads.list",
   "threads.mark",
+  "threads.markAllRead",
   "threads.model",
   "threads.mute",
   "threads.purge",
@@ -1300,6 +1301,7 @@ export interface ExposedOperations {
   readonly "threads.import": { readonly kind: "mutation"; readonly input: { readonly document: ThreadsExportOutput; readonly asNew: true }; readonly output: ThreadsArchiveOutput }
   readonly "threads.list": { readonly kind: "query"; readonly input: { readonly project?: string; readonly includeArchived?: boolean; readonly parent?: string; readonly roots?: boolean; readonly limit?: number; readonly cursor?: string; readonly localOnly?: boolean }; readonly output: { readonly threads: ReadonlyArray<ThreadsArchiveOutput>; readonly next: string | null; readonly empty: ReadonlyArray<string> } }
   readonly "threads.mark": { readonly kind: "mutation"; readonly input: { readonly thread: string; readonly pinned?: boolean; readonly done?: boolean; readonly snoozedUntil?: number | "Infinity" | "-Infinity" | "NaN" | null; readonly unread?: true }; readonly output: { readonly thread: string; readonly pinned: boolean; readonly done: boolean; readonly snoozedUntil: number | "Infinity" | "-Infinity" | "NaN" | null } }
+  readonly "threads.markAllRead": { readonly kind: "mutation"; readonly input: { readonly project?: string }; readonly output: { readonly marked: number | "Infinity" | "-Infinity" | "NaN" } }
   readonly "threads.model": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly current: Current | null; readonly changes: ReadonlyArray<{ readonly from: Current | null; readonly to: Current; readonly reason: "initial" | "selected" | "effort" | "failover" | "restored"; readonly by: string | null; readonly detail: string | null; readonly runId: string | null; readonly via?: { readonly machine: string; readonly account: string | null }; readonly seq: number; readonly at: number }>; readonly parent: { readonly threadId: string; readonly kind: string; readonly model: Current | null } | null; readonly origin: "own" | "inherited" | "overridden" } }
   readonly "threads.mute": { readonly kind: "mutation"; readonly input: { readonly thread?: string; readonly target: string; readonly muted: boolean }; readonly output: { readonly changed: boolean; readonly muted: boolean } }
   readonly "threads.purge": { readonly kind: "mutation"; readonly input: { readonly threads: ReadonlyArray<string>; readonly confirm: true }; readonly output: { readonly purged: ReadonlyArray<string>; readonly skipped: ReadonlyArray<{ readonly thread: string; readonly reason: "not-found" | "not-archived" }> } }

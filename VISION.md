@@ -544,6 +544,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 177. ◐ A thread's own views (files, review, browser, preview, portals, checkpoints, branch map and the rest) open from the thread itself, its header icons and its ⋯ › Views, never from the new tab or the rail's list of views, and a link to one still opens it. missing: portals, problems, media, a running preview and checkpoints as cards beside the thread when they have something; approval mode in the composer and archive holds in the archive confirm.
 178. ◐ Pair a phone opens on an address the phone reaches, never on this machine's loopback: a running Tailscale serve of this server, then the tailnet address, then a Wi-Fi address I allowed; a Tailscale / Wi-Fi picker shows only when there are several, with none one press turns on Tailscale serve, and the code shows only the host, never its one-time token. Wi-Fi comes first; with LAN listening off one press is the consent that turns it on and restarts onto the local network, and Tailscale stays one press away. missing: the phone's own camera scan on a real device.
 
+179. ◐ The thread list's Filters popover has Mark all read: every unread thread of the list (the picked project, or all) turns read at the press, for the caller only, and comes back unread with the reason if the write fails. missing: landing.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.

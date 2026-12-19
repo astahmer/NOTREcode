@@ -360,6 +360,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
   /** `threads.mark` failed: the optimistic facts roll back to what the row showed before. */
   MarkFailed: { threadId: Schema.String, mark: Schema.String, message: Schema.String },
+  /** Mark all read in the filters popover: every unread row reads at the press, `threads.markAllRead` writes it. */
+  ReadAll: {},
+  MarkedAllRead: {},
+  /** `threads.markAllRead` failed: the rows it read put their unread back. */
+  MarkAllReadFailed: { message: Schema.String },
   /** A thread tab's own pin toggled (`page.tab.pin`): the list applies the pin at once, then reads the facts again. */
   RemotePinned: { threadId: Schema.String, pinned: Schema.Boolean },
   CopyLink: { threadId: Schema.String },
@@ -779,6 +784,28 @@ export class MarkThread extends Command.Service<MarkThread>()('thread-list-islan
           Effect.catch(error =>
             Effect.succeed(ThreadListMessage.MarkFailed({ threadId, mark, message: `Could not mark the thread: ${describeError(error)}` })),
           ),
+        )
+    }),
+  )
+}
+
+/** Mark all read: the caller's every unread thread of the project the list shows (`''`: every project). */
+export class MarkAllRead extends Command.Service<MarkAllRead>()('thread-list-island/MarkAllRead', {
+  args: { project: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ project }) =>
+        Effect.gen(function* () {
+          const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+          yield* client.invoke(contracts.threadsMarkAllRead, project === '' ? {} : { project: serverProject(project) })
+
+          return ThreadListMessage.MarkedAllRead()
+        }).pipe(
+          Effect.catch(error => Effect.succeed(ThreadListMessage.MarkAllReadFailed({ message: `Could not mark the threads read: ${describeError(error)}` }))),
         )
     }),
   )
@@ -2588,6 +2615,30 @@ const makeThreadList = (compact: boolean) =>
           error: message,
         })
       },
+      ReadAll: $ => {
+        const reads = Object.values($.model.facts).filter(fact => fact.unread)
+        const pending = Object.fromEntries(reads.map(fact => [fact.thread, { mark: 'read', before: fact, unread: false }]))
+        return $.evolve({
+          filtersOpen: false,
+          facts: { ...$.model.facts, ...Object.fromEntries(reads.map(fact => [fact.thread, { ...fact, unread: false }])) },
+          pendingMarks: { ...$.model.pendingMarks, ...pending },
+          counts: $.model.counts === null ? null : { ...$.model.counts, unread: 0 },
+        }).run(MarkAllRead.make({ project: $.model.project }))
+      },
+      MarkedAllRead: $ =>
+        $.evolve({
+          pendingMarks: Record.filter($.model.pendingMarks, pending => pending.mark !== 'read'),
+          factsVersion: $.model.factsVersion + 1,
+        }),
+      MarkAllReadFailed: ($, { message }) => {
+        const rolledBack = Object.values($.model.pendingMarks).filter(pending => pending.mark === 'read')
+        return $.evolve({
+          facts: { ...$.model.facts, ...Object.fromEntries(rolledBack.map(pending => [pending.before.thread, pending.before])) },
+          pendingMarks: Record.filter($.model.pendingMarks, pending => pending.mark !== 'read'),
+          factsVersion: $.model.factsVersion + 1,
+          error: message,
+        })
+      },
       RemotePinned: ($, { threadId, pinned }) => {
         const current = $.model.facts[threadId]
         if (current === undefined || current.pinned === pinned) return $.evolve({ factsVersion: $.model.factsVersion + 1 })
@@ -2974,10 +3025,12 @@ const makeThreadList = (compact: boolean) =>
           { value: 'none', label: 'No grouping' },
         ] as const
         const selectable = model.filter !== 'archived' && model.threads.length > 0
+        const readable = (counts?.unread ?? 0) > 0 || unreadOf(model.facts).length > 0
         const items = [
           ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
           ...sorts.map(sort => ({ value: `sort:${sort.value}`, label: sort.label })),
           ...groups.map(group => ({ value: `group:${group.value}`, label: group.label })),
+          ...(readable ? [{ value: 'read-all', label: 'Mark all read' }] : []),
           ...(selectable ? [{ value: 'select', label: model.selecting ? 'Done selecting' : 'Select threads' }] : []),
         ]
         const picked = (value: string): ThreadListMessage | undefined => {
@@ -2985,6 +3038,7 @@ const makeThreadList = (compact: boolean) =>
           if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ChoseFilter({ filter: option })
           if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
+          if (value === 'read-all') return ThreadListMessage.ReadAll()
           return value === 'select' ? ThreadListMessage.ToggledSelecting() : undefined
         }
         const current = presets.find(preset => preset.value === model.filter)?.label ?? 'All threads'
@@ -3054,9 +3108,21 @@ const makeThreadList = (compact: boolean) =>
                     menu
                       .radioGroup({ element: h.div, value: `group:${model.group}` })
                       .children(...groups.map(group => radio(menu, `group:${group.value}`, group.label, null, false))),
+                    ...(readable || selectable ? [menu.separator(h.div.class(styles.menuSeparator))] : []),
+                    ...(readable
+                      ? [
+                          menu
+                            .item({ element: h.div, value: 'read-all' })
+                            .class(styles.menuEntry)
+                            .attr('data-list-option', 'read-all')
+                            .children(
+                              h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true'),
+                              h.span.class(styles.menuLabel).children('Mark all read'),
+                            ),
+                        ]
+                      : []),
                     ...(selectable
                       ? [
-                          menu.separator(h.div.class(styles.menuSeparator)),
                           menu
                             .item({ element: h.div, value: 'select' })
                             .class(styles.menuEntry)
@@ -4382,6 +4448,7 @@ export const ThreadListLandingNoDeps = makeThreadList(true)
 const commandLayers = [
   LoadThreadsPage.layer,
   MarkThread.layer,
+  MarkAllRead.layer,
   CopyLink.layer,
   SearchThreads.layer,
   ArchiveThread.layer,

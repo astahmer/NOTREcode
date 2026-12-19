@@ -91,6 +91,13 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'threads.markAllRead',
+    cli: { capabilities: [] },
+    render: { _tag: 'Text', lines: ['marked {marked} read'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'threads.facts',
     cli: { capabilities: [] },
     render: {
