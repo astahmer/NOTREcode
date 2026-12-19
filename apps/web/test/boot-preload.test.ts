@@ -32,7 +32,7 @@ describe('web boot preload', () => {
           for (const imported of chunks.find(chunk => chunk.fileName === fileName)?.imports ?? []) load(imported)
         }
         for (const entry of chunks.filter(chunk => chunk.isEntry)) load(entry.fileName)
-        for (const module of ['/threads/src/ui/composer-component.ts', '/web/shell-actions.ts', '/web-auth/src/web/session.ts', '/web/shell/tips-host.ts']) {
+        for (const module of ['/threads/src/ui/composer-component.ts', '/web-auth/src/web/session.ts', '/web/shell/tips-host.ts']) {
           const chunk = chunkOf(chunks, module)
           assert.isDefined(chunk, `${module} is in a chunk`)
           assert.isFalse(initial.has(chunk?.fileName ?? ''), `${module} still loads lazily, not with the page`)
@@ -41,9 +41,11 @@ describe('web boot preload', () => {
             assert.isTrue(links.has(imported) || initial.has(imported), `index.html preloads ${imported}, which ${module} imports`)
         }
         // What draws after the composer stays off the list, and so does a view nobody opens on load (the whiteboard's
-        // editor is megabytes): a cold phone would download them before the composer.
+        // editor is megabytes, the palette and its command catalog load with its first open): a cold phone would download
+        // them before the composer.
+        const notOnLoad = ['/threads/src/ui/timeline-component.ts', '/web/shell-actions.ts', '/web/ui-control/run-command.ts', '/web/views/palette-component.ts']
         const later = chunks.filter(chunk =>
-          chunk.modules.some(entry => entry.id.endsWith('/threads/src/ui/timeline-component.ts') || entry.id.includes('/@excalidraw/')),
+          chunk.modules.some(entry => notOnLoad.some(module => entry.id.endsWith(module)) || entry.id.includes('/@excalidraw/')),
         )
         assert.isNotEmpty(later)
         for (const chunk of later) assert.isFalse(links.has(chunk.fileName), `${chunk.fileName} is not preloaded`)

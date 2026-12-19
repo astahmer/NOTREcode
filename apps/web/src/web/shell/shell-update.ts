@@ -35,6 +35,7 @@ import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-lay
 import { type AgentChoice, ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
+import { WebKeys } from '../ui-control/key-bindings.ts'
 import { Regions } from './regions.ts'
 import { StatusItems } from './status-items.ts'
 import { contextCardsRegion } from '../views/context-arrangement.ts'
@@ -176,7 +177,7 @@ export const makeShellActions = (load: Effect.Effect<PageActions>): ShellActions
   return {
     load: Effect.suspend(() =>
       cached === undefined
-        ? Effect.all({ actions: load, commands: Effect.promise(() => import('../ui-control/run-command.ts')) }).pipe(
+        ? Effect.all({ actions: load, commands: Effect.promise(() => import('../ui-control/run-command.ts')) }, { concurrency: 'unbounded' }).pipe(
             Effect.tap(loaded =>
               Effect.sync(() => {
                 cached = loaded
@@ -787,9 +788,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     )
   }
 
-  /** Before the actions' chunk arrives (the first moments after boot), the keys answer as the frame would bind them. */
+  /**
+   * Before the actions' chunk arrives (it loads with the first palette open or the first key), ⌘K and Escape answer as
+   * the frame would bind them; any other bound key runs its command once the chunk is here (`page-run`).
+   */
   const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
+    const bound = [...WebKeys.bindings, ...WebKeys.contributed(registry.pageCommands()).bindings].find(binding => binding.keys === keys)
+    if (bound !== undefined) return opened(model, runCommand(model, { id: bound.command, input: {} }), from)
     return update(model, model.palette.open || model.composerPopover !== '' ? ShellMessage.DismissedOverlays() : ShellMessage.ClosedSidebar())
   }
 

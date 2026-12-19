@@ -123,8 +123,6 @@ const bootModules = [
   '/apps/web/src/web/shell/tips-host.ts',
   '/apps/web/src/web/shell/panel-badge-counts.ts',
   '/apps/web/src/web/shell/row-press.ts',
-  '/apps/web/src/web/shell-actions.ts',
-  '/apps/web/src/web/ui-control/run-command.ts',
   '/apps/web/src/web/views/column-handle-component.ts',
   '/plugins/threads/src/ui/composer-component.ts',
   '/plugins/threads/src/ui/composer-tray-component.ts',

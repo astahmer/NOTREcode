@@ -623,15 +623,18 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           }).pipe(Effect.catch(error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) })))),
         )
       }),
-      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K.
-      // The shell actions' chunk, fetched once right after boot: the palette lists them from the first ⌘K. The palette's
-      // own body loads with it: a lazy child that loads on the first open painted an empty dialog for the seconds a dev
-      // server (or a cold chunk) takes, which is the "palette opens empty right after a turn" a person sees.
-      Subscription.make(
-        'shell-actions',
-        Stream.fromEffect(
-          options.shellActions.load.pipe(Effect.andThen(Effect.promise(() => PaletteChild.preload())), Effect.as(ShellMessage.LoadedShellActions())),
-        ),
+      // The shell actions' chunk and the palette's body load with the first open (⌘K, its button, a command), never at
+      // boot: most loads never open the palette. Until they are in, the frame draws the body's loading shapes. They are
+      // fetched together, the tools body too, which the body would otherwise ask for only once it runs.
+      Subscription.make('shell-actions', model.palette.open, open =>
+        open
+          ? Stream.fromEffect(
+              Effect.all(
+                [options.shellActions.load, Effect.promise(() => PaletteChild.preload()), Effect.promise(() => import('../views/palette-tools-body.ts'))],
+                { concurrency: 'unbounded', discard: true },
+              ).pipe(Effect.as(ShellMessage.LoadedShellActions())),
+            )
+          : Stream.empty,
       ),
       // A palette row's or a key's command waiting on the actions' chunk: once it is here, the update runs it.
       Subscription.make('page-run', JSON.stringify(model.pageRun), () =>
