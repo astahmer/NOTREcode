@@ -485,11 +485,12 @@ interface ListInput {
   includeArchived?: boolean
   project?: string
   parent?: string
+  roots?: boolean
 }
 
 /**
  * One `threads.list` input: the page size, the cursor when there is one, and `includeArchived` only for the Archived
- * view. Built field by field so an absent field stays absent instead of arriving as an explicit `undefined`.
+ * view, every other view reading roots only. Built field by field so an absent field stays absent instead of arriving as an explicit `undefined`.
  */
 const listInput = (options: {
   readonly cursor?: string | undefined
@@ -499,6 +500,8 @@ const listInput = (options: {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
   if (options.includeArchived === true) input.includeArchived = true
+  // Subagents come with the row that opens them (`readChildPage`): a busy lead's children must not fill the first page.
+  else input.roots = true
   // `''` is the threads with no project (the picker's No project), so only an absent project is left out.
   if (options.project !== undefined) input.project = options.project
   return input

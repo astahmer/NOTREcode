@@ -376,10 +376,22 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       ),
     )
 
-  const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined; readonly parent?: string | undefined }) =>
+  const filter = (input: {
+    readonly project?: string | undefined
+    readonly includeArchived?: boolean | undefined
+    readonly parent?: string | undefined
+    readonly roots?: boolean | undefined
+  }) =>
     sql.and([
       ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
       ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
+      // A child of an archived or missing parent stays a root: no opened row would ever read it.
+      ...(input.roots === true
+        ? [
+            sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
+                WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL)`,
+          ]
+        : []),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -605,6 +617,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly project?: string | undefined
       readonly includeArchived?: boolean | undefined
       readonly parent?: string | undefined
+      readonly roots?: boolean | undefined
       readonly limit: number
       readonly cursor?: string | undefined
     }) =>

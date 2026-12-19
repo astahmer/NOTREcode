@@ -10,7 +10,7 @@ import { createThread, database, watchThreads } from './harness.ts'
 const pageIds = (page: { readonly threads: ReadonlyArray<{ readonly id: string }> }): ReadonlyArray<string> => page.threads.map(thread => thread.id)
 
 /** Walks every page through `next`, so a cursor that skips or repeats a thread fails the caller's assertion. */
-const walk = (kernel: KernelShape, input: { readonly limit: number; readonly includeArchived?: boolean; readonly parent?: string }) =>
+const walk = (kernel: KernelShape, input: { readonly limit: number; readonly includeArchived?: boolean; readonly parent?: string; readonly roots?: boolean }) =>
   Effect.gen(function* () {
     const pages: Array<ReadonlyArray<string>> = []
     let cursor: string | null = null
@@ -151,6 +151,28 @@ describe('threads.list pagination', () => {
       )
       assert.notInclude(pages.flat(), unrelated.id)
       assert.notInclude(pages.flat(), parent.id)
+    }).pipe(Effect.provide(database)),
+  )
+
+  // Owner 2026-12-19: a lead's 30 fresh subagents filled the list's first page, so its Pinned and Idle sections drew
+  // nothing; the feed reads roots and each opened row reads its own children.
+  it.effect('`roots` pages only the threads with no live parent, so subagents never crowd a page', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const lead = yield* createThread(kernel, { title: 'lead' })
+      const gone = yield* createThread(kernel, { title: 'archived parent' })
+      const children = yield* Effect.forEach(['a', 'b', 'c'], title => createThread(kernel, { title }))
+      const stray = yield* createThread(kernel, { title: 'child of an archived parent' })
+      const other = yield* createThread(kernel, { title: 'other root' })
+      yield* Effect.forEach(children, child => kernel.invoke(threadsLink, { threadId: child.id, parentId: lead.id, kind: 'subagent' }))
+      yield* kernel.invoke(threadsLink, { threadId: stray.id, parentId: gone.id, kind: 'subagent' })
+      yield* kernel.invoke(threadsArchive, { thread: gone.id })
+      const pages = yield* walk(kernel, { limit: 2, roots: true })
+      assert.sameMembers(pages.flat(), [lead.id, stray.id, other.id])
+      assert.deepStrictEqual(
+        pages.map(page => page.length),
+        [2, 1],
+      )
     }).pipe(Effect.provide(database)),
   )
 })
