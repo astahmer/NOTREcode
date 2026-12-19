@@ -136,6 +136,8 @@ const ClaudeLine = Schema.Union([
     parent_tool_use_id: parentToolUseId,
     // Each block is decoded on its own (`decodeClaudeBlock`), so one the protocol does not know leaves the others.
     message: Schema.Struct({
+      /** `<synthetic>` on the CLI's own error notice (a spend limit, an API error), which the failed `result` repeats. */
+      model: Schema.optionalKey(Schema.String),
       content: Schema.Array(Schema.Json),
       /** The request this message answers: its prompt is the CLI's context at that call. */
       usage: Schema.optionalKey(
@@ -315,6 +317,8 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
     if (value.model !== undefined) events.push({ _tag: 'Model', model: value.model })
     return Option.some(events)
   }
+  // Posting the notice as an answer would make the turn look like it spoke, and a refused account would never be retried.
+  if (value.type === 'assistant' && value.message.model === '<synthetic>') return Option.some([])
   if (value.type === 'assistant') {
     // A subagent's work is not the agent's answer (what it found comes back on its `Agent` call): it is kept apart, under
     // that call, as its own transcript. Its thinking is left out, as the CLI prints it redacted.

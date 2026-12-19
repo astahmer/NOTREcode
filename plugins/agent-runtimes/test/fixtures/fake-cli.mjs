@@ -37,17 +37,20 @@ const claude = prompt => {
     process.exitCode = 1
     return
   }
-  // A profile named `spend-limited` answers like a Team seat past its overage cap: no rate-limit event, only the text.
+  // A profile named `spend-limited` answers like a Team seat past its overage cap: no rate-limit event, the text as a
+  // `<synthetic>` assistant message (what Claude Code prints for an API error, 2026-12-19), then the failed result.
   if (profile.endsWith('/spend-limited')) {
+    const spent =
+      "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)"
     write({ type: 'system', subtype: 'init', session_id: 'sess-spend', model: 'claude-sonnet-4-5' })
     write({
-      type: 'result',
-      subtype: 'success',
-      is_error: true,
-      result:
-        "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)",
+      type: 'assistant',
       session_id: 'sess-spend',
+      parent_tool_use_id: null,
+      message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: spent }] },
+      error: 'rate_limit',
     })
+    write({ type: 'result', subtype: 'success', is_error: true, result: spent, session_id: 'sess-spend' })
     process.exitCode = 1
     return
   }
