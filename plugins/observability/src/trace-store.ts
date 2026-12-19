@@ -251,7 +251,7 @@ const toStoreError = (error: { readonly message: string }) => new TraceStoreErro
 export const makeTraceStore = Effect.fn('trace store make')(function* (options: TraceStoreOptions = {}) {
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'observability-traces', migrations })
-  const maxSpans = Math.max(1, options.maxSpans ?? 20_000)
+  const maxSpans = Math.max(1, options.maxSpans ?? 5_000)
   const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 7 * 24 * 3_600_000)
   const maxTotalsAgeMillis = Math.max(1, options.maxTotalsAgeMillis ?? 400 * 24 * 3_600_000)
   const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))

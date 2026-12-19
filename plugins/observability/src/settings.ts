@@ -9,9 +9,9 @@ export const TracingSettings = Schema.Struct({
   store: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(Schema.Boolean),
-      /** Spans kept, newest first. Default 20000. */
+      /** Spans kept, newest first. Default 5000. */
       maxSpans: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 10_000_000 }))).annotate({
-        description: 'Spans kept, newest first. Default 20000.',
+        description: 'Spans kept, newest first. Default 5000.',
       }),
       /** Spans older than this are deleted. Default 168 (7 days). */
       maxAgeHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 365 }))).annotate({
