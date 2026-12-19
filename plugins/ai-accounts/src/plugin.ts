@@ -28,6 +28,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
 import { entries as accountsRows } from './exposures.ts'
+import { guardHookContributions, guardHookExposures } from './codex-guard-hook.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import { accountsImportFrom } from './import-contracts.ts'
 import { importFromDsh, importFromExposure } from './import-dsh.ts'
@@ -73,6 +74,7 @@ import {
   accountsModelSettingsUpdate,
   accountsRecovery,
   accountsClearRefusal,
+  guardHookOperations,
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
@@ -206,6 +208,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     version: '0.1.0',
     operations: [
       ...accountsOperations,
+      ...guardHookOperations,
       accountsImportFrom,
       ...accountPanelOperations,
       ...provisionOperations,
@@ -1128,6 +1131,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
         contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
+        ...guardHookContributions(store),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
@@ -1197,7 +1201,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               }),
           }),
         ),
-        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
+        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, ...guardHookExposures, importFromExposure] })),
         // The harness catalog's accounts rows, next to their operations since wave 6c: marked `harnessDefault` so
         // `mcp.defaultExposures: false` still drops them.
         whenLoaded(exposeTools({ name: 'ai-accounts-catalog', defaults: true, entries: accountsRows })),

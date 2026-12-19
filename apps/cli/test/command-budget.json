@@ -860,6 +860,7 @@
     "accounts models": "the fixture cannot answer the accounts.models operation (not registered in this boot)",
     "accounts quota": "the fixture cannot answer the accounts.quota operation (not registered in this boot)",
     "accounts refresh": "the fixture cannot answer the accounts.refresh operation (not registered in this boot)",
+    "accounts guard-hook": "the fixture cannot answer the accounts.guardHook operation (not registered in this boot)",
     "accounts status": "the fixture cannot answer the accounts.status operation (not registered in this boot)",
     "presets show": "the fixture cannot answer id",
     "agents events": "the fixture cannot answer handle",

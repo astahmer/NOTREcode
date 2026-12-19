@@ -1,6 +1,19 @@
+import { CodexGuardHookStatus } from '@notrecode/agent-runtime-contracts/accounts'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
-import { Account, AccountId, AccountKind, AccountRef, AccountsError, AccountView, Count, Millis } from './contracts.ts'
+import {
+  Account,
+  AccountId,
+  AccountKind,
+  AccountNotFound,
+  AccountRef,
+  AccountsError,
+  AccountStoreFailure,
+  AccountView,
+  Count,
+  InvalidAccount,
+  Millis,
+} from './contracts.ts'
 
 /**
  * The AI accounts panel's operations: renaming and ordering an account, its model curation, and the accounts routing
@@ -190,3 +203,49 @@ export const accountPanelOperations = [
   accountsRecovery,
   accountsClearRefusal,
 ] as const
+
+/** One Codex account's guard hook, as Codex reports it for that account's home. */
+export const GuardHookAnswer = Schema.Struct({
+  account: AccountId,
+  codexHome: Schema.String,
+  ...CodexGuardHookStatus.fields,
+})
+
+const GuardHookError = Schema.Union([AccountNotFound, InvalidAccount, AccountStoreFailure])
+
+const accountField = AccountId.annotate({ description: 'The Codex account id, as `notre accounts list` prints it.' })
+
+export const accountsGuardHook = defineOperation({
+  id: 'accounts.guardHook',
+  kind: 'query',
+  description:
+    "Whether a Codex account's home trusts notrecode's guard hook, as Codex itself reports it: until it does, Codex skips the hook and the account's turns run with the shell guard off. Starts a short-lived `codex app-server`; writes nothing.",
+  input: Schema.Struct({ account: accountField }),
+  output: GuardHookAnswer,
+  error: GuardHookError,
+})
+
+export const accountsGuardHookTrust = defineOperation({
+  id: 'accounts.guardHook.trust',
+  kind: 'mutation',
+  description:
+    "Trusts notrecode's guard hook in a Codex account's home, through Codex's own app-server (it writes `hooks.state` in that home's config.toml), so the account's turns run with the shell guard on. Only a person at this installation may run it, and only when they asked.",
+  input: Schema.Struct({ account: accountField }),
+  output: GuardHookAnswer,
+  error: GuardHookError,
+})
+
+export const accountsGuardHookRevoke = defineOperation({
+  id: 'accounts.guardHook.revoke',
+  kind: 'mutation',
+  description:
+    "Revokes the trust a Codex account's home gives notrecode's guard hook, removing only the entries trusted for notrecode's current hook command; the account's turns then run with the shell guard off. Requires confirm: true. Only a person at this installation may run it, and only when they asked.",
+  input: Schema.Struct({ account: accountField, confirm: Schema.Literal(true) }),
+  output: GuardHookAnswer,
+  error: GuardHookError,
+})
+
+/** Kept beside the panel's other operations so the panel imports them without the server's guards. */
+export const guardHookOperations = [accountsGuardHook, accountsGuardHookTrust, accountsGuardHookRevoke] as const
+
+export type GuardHookAnswer = typeof GuardHookAnswer.Type
