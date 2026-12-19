@@ -138,6 +138,11 @@ export const AccountView = Schema.Struct({
   auth: Schema.NullOr(AuthStatus),
   /** The last quota read, or null before the first one. */
   quota: Schema.NullOr(Quota),
+  /**
+   * When `accounts.refresh` would next re-read this account through its CLI (a past time: due now); null while it reads
+   * nothing (turned off, or spent with no known end). A view refreshes then instead of on a timer.
+   */
+  readDueAt: Schema.NullOr(Millis),
 })
 export type AccountView = typeof AccountView.Type
 

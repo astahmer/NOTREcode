@@ -57,6 +57,7 @@ const view = (id: string, kind: 'codex' | 'claude', auth: AuthState | null): Acc
     createdAt: 0,
   },
   auth: auth === null ? null : { account: id, state: auth, method: null, detail: '', checkedAt: 0 },
+  readDueAt: null,
   quota: null,
 })
 

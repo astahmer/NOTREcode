@@ -59,7 +59,7 @@ const spentWindow = (resetsAt: number): QuotaWindow => ({
   windowMinutes: 300,
 })
 
-const view = (accountId: string, reading: Quota | null): AccountView => ({ account: account(accountId), auth: null, quota: reading })
+const view = (accountId: string, reading: Quota | null): AccountView => ({ account: account(accountId), auth: null, quota: reading, readDueAt: null })
 
 /**
  * A stand-in for the `accounts.list` the source reads: the next answer per call, the last one repeated. It contributes

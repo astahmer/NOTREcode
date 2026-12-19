@@ -112,10 +112,14 @@ const offKey = 'ai-accounts.statusBarOff'
 const defaultOff: OffMode = 'hide'
 
 const Message = UiSchema.TaggedEnum({
-  /** `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). */
+  /**
+   * `edits`: the count of the page's own preference changes when the read started (`Model.prefsEdits`). `dueAt`: the
+   * earliest `readDueAt` of the accounts, null when none would be read.
+   */
   Loaded: {
     chips: Schema.Array(Chip),
     now: Schema.Number,
+    dueAt: Schema.NullOr(Schema.Number),
     thread: Schema.String,
     prefs: Prefs,
     edits: Schema.Number,
@@ -127,8 +131,8 @@ const Message = UiSchema.TaggedEnum({
   /** A run started or ended for a thread an account serves (`accounts.watch` `working`): only the counts move. */
   WorkingChanged: {},
   LoadedWorking: { working: Schema.Array(Schema.Struct({ account: Schema.String, count: Schema.Number })) },
-  /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
-  Ticked: {},
+  /** A minute passed, or the person came back: the readings are refreshed once one is due, else only the clock moves. */
+  Ticked: { now: Schema.Number },
   /** The budget rules on accounts, as sentences: read apart from the chips (budgets may be off). */
   LoadedRules: { rules: Schema.Array(AccountRule) },
   /** A press on a chip: the cards open against the bar, or close when they are open for that chip. */
@@ -205,8 +209,10 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
       const prefs = Option.getOrElse(Option.flatMap(valueOf(0), Schema.decodeUnknownOption(Prefs)), () => defaultPrefs)
       const bar = Option.getOrElse(Option.flatMap(valueOf(1), Schema.decodeUnknownOption(BarMode)), () => defaultBar)
       const off = Option.getOrElse(Option.flatMap(valueOf(2), Schema.decodeUnknownOption(OffMode)), () => defaultOff)
+      const due = views.flatMap(view => (view.readDueAt === null ? [] : [view.readDueAt]))
       return Message.Loaded({
         now,
+        dueAt: due.length === 0 ? null : Math.min(...due),
         thread,
         prefs,
         bar,
@@ -968,6 +974,8 @@ const styles = {
 const Model = Schema.Struct({
   chips: Schema.Array(Chip),
   now: Schema.Number,
+  /** When the next reading is due (`Loaded.dueAt`): a tick before it asks the server nothing. */
+  dueAt: Schema.NullOr(Schema.Number),
   /** The account cards are open, against the chip in `cardsFor`. */
   open: Schema.Boolean,
   cardsFor: Schema.String,
@@ -1130,14 +1138,21 @@ export type QuotaChip = Chip
 
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
-/** A minute is the countdown's grain, while the page is visible; the refresh re-reads only accounts whose reading outlived the plugin's quota TTL. */
-export const refreshTicks = visibleTick('60 seconds').pipe(Stream.map(() => Message.Ticked()))
+const ticked = Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => Message.Ticked({ now })))
+
+/**
+ * A minute is the countdown's grain, while the page is visible. Idle for 5 minutes, a tick that refreshed every minute
+ * re-read nothing 4 times in 5 (the readings outlive the plugin's TTLs) yet sent the whole list back each time: a tick
+ * now refreshes only once the server's `readDueAt` passed.
+ */
+export const refreshTicks = visibleTick('60 seconds').pipe(ticked)
 
 export const AccountStatusNoDeps = StatusDef.make({
   init: $ =>
     $.set({
       chips: [],
       now: 0,
+      dueAt: null,
       open: false,
       cardsFor: '',
       tip: '',
@@ -1160,10 +1175,11 @@ export const AccountStatusNoDeps = StatusDef.make({
     }).run(LoadAccounts.make({ edits: 0 }), LoadRules.make(), RefreshAccounts.make({ edits: 0 })),
   update: {
     // A read that started before the page's last change answers with the preferences that change replaced.
-    Loaded: ($, { chips, now, thread, prefs, edits, bar, off }) =>
+    Loaded: ($, { chips, now, dueAt, thread, prefs, edits, bar, off }) =>
       $.evolve({
         chips,
         now,
+        dueAt,
         thread,
         prefs: edits === $.model.prefsEdits ? prefs : $.model.prefs,
         bar: bar ?? defaultBar,
@@ -1205,7 +1221,8 @@ export const AccountStatusNoDeps = StatusDef.make({
         : $.evolve({ prefs: $.model.pending, pending: null, prefsEdits: $.model.prefsEdits + 1 }).run(SavePrefs.make({ prefs: $.model.pending })),
     Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false }),
     Refreshed: $ => $.run(LoadAccounts.make({ edits: $.model.prefsEdits })),
-    Ticked: $ => $.run(RefreshAccounts.make({ edits: $.model.prefsEdits })),
+    Ticked: ($, { now }) =>
+      $.model.dueAt !== null && now >= $.model.dueAt ? $.evolve({ now }).run(RefreshAccounts.make({ edits: $.model.prefsEdits })) : $.evolve({ now }),
     WorkingChanged: $ => $.run(LoadWorking.make()),
     LoadedWorking: ($, { working }) =>
       $.evolve({ chips: $.model.chips.map(chip => ({ ...chip, working: working.find(entry => entry.account === chip.id)?.count ?? 0 })) }),
@@ -1236,7 +1253,7 @@ export const AccountStatusNoDeps = StatusDef.make({
   subscriptions: () => [
     Subscription.make('tick', refreshTicks),
     // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
-    Subscription.make('shown', pageShown.pipe(Stream.map(() => Message.Ticked()))),
+    Subscription.make('shown', pageShown.pipe(ticked)),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
     // A write anywhere (the AI accounts panel, the CLI, an agent, another page) shows here at once: the accounts' own
     // writes, and the settings the bar draws from. A reading that only moved its time changes no chip.

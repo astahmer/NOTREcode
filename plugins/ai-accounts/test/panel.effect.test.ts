@@ -34,6 +34,7 @@ const view = (id: string, over: Partial<AccountView['account']> = {}, signedIn =
     ...over,
   },
   auth: { account: id, state: signedIn ? 'authenticated' : 'unauthenticated', method: signedIn ? 'chatgpt' : null, detail: '', checkedAt: 1_767_225_600_000 },
+  readDueAt: null,
   quota: null,
 })
 

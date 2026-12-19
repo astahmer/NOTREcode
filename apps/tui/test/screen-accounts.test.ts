@@ -54,6 +54,7 @@ const claudeMax: AccountView = {
     createdAt: 1_700_000_000_000,
   },
   auth: null,
+  readDueAt: null,
   quota: null,
 }
 
@@ -70,6 +71,7 @@ const signedIn: AuthStatus = {
 const refreshed: AccountView = {
   ...claudeMax,
   auth: signedIn,
+  readDueAt: null,
   quota: {
     account: 'claude-max',
     state: 'known',

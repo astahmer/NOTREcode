@@ -23,6 +23,7 @@ const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pi
     createdAt: 0,
   },
   auth: null,
+  readDueAt: null,
   quota: null,
   ...patch,
 })

@@ -208,6 +208,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     account: stored.account,
     auth: state.auth,
     quota: effectiveQuota(state, now),
+    readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
   })
 
   const list = Effect.fn('accounts list')(function* (filter: { readonly kind?: AccountKind; readonly host?: string; readonly enabled?: boolean }) {
@@ -1178,13 +1179,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
   })
 
-  const stale = (checkedAt: number | undefined, ttl: number, now: number) => checkedAt === undefined || now - checkedAt >= ttl
-
-  /** Older than the TTL, or a plan window reset since it was read: the reading describes a period that is over. */
-  const quotaStale = (quota: Quota | null, now: number) =>
-    quota === null ||
-    stale(quota.checkedAt, deps.settings.quotaTtlMs, now) ||
-    quota.windows.some(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt && window.resetsAt <= now)
+  /** When a reading goes stale: past the TTL, or when a plan window resets since it was read (the period it describes is over). */
+  const quotaStaleAt = (quota: Quota | null) =>
+    quota === null
+      ? 0
+      : Math.min(
+          quota.checkedAt + deps.settings.quotaTtlMs,
+          ...quota.windows.flatMap(window =>
+            planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > quota.checkedAt ? [window.resetsAt] : [],
+          ),
+        )
+  const quotaStale = (quota: Quota | null, now: number) => quotaStaleAt(quota) <= now
 
   /**
    * Which CLI reads would bring an account up to date; none for an account that stays exhausted anyway. A driver's quota
@@ -1200,7 +1205,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const keyed = driverOf(stored.account) === null || (stored.account.kind === 'copilot' && stored.account.secret !== null)
     const statusTtl =
       keyed && (state.auth?.state === 'authenticated' || state.auth?.state === 'unverified') ? deps.settings.keyStatusTtlMs : deps.settings.statusTtlMs
-    const statusDue = awaitingSignIn.has(stored.account.id) || stale(state.auth?.checkedAt, statusTtl, now)
+    const statusDueAt = awaitingSignIn.has(stored.account.id) || state.auth === null ? 0 : state.auth.checkedAt + statusTtl
+    const statusDue = statusDueAt <= now
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
     const readable =
@@ -1208,7 +1214,13 @@ export const makeAccounts = (deps: AccountsDeps) => {
         ? stored.account.host === localHost && (isMistralApi(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
-    return { status: statusDue && !exhausted, quota: quotaDue }
+    // Nothing is read while the account is spent: the next read waits for the spend to lift (null: no known end).
+    const heldUntil = exhausted ? (effective?.exhaustedUntil ?? (state.exhaustedUntil !== null && state.exhaustedUntil > now ? state.exhaustedUntil : null)) : undefined
+    const dueAt =
+      heldUntil !== undefined
+        ? heldUntil
+        : Math.max(now, Math.min(statusDueAt, readable && state.auth?.state !== 'unauthenticated' ? quotaStaleAt(state.quota) : Number.POSITIVE_INFINITY))
+    return { status: statusDue && !exhausted, quota: quotaDue, dueAt }
   }
 
   const permits = Semaphore.makeUnsafe(refreshConcurrency)

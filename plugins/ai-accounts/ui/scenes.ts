@@ -132,6 +132,7 @@ const account = (fields: {
       createdAt: readAt,
     },
     auth: { account: fields.id, state: 'authenticated', method: 'subscription', detail: 'Signed in.', plan: fields.plan, checkedAt: readAt },
+    readDueAt: null,
     quota: {
       account: fields.id,
       state: 'known',
