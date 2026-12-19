@@ -361,8 +361,8 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
     ])
     return filter.latestPerThread === true
-      ? sql`SELECT ${columns} FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
-          WHERE thread_rank = 1 ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+      ? sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
+          WHERE thread_rank = 1) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
       : sql`SELECT ${columns} FROM runs WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
   }
   const query =
