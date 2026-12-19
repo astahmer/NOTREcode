@@ -29,7 +29,7 @@ describe('agy arguments', () => {
     })
     assert.deepStrictEqual(args.slice(4), [
       '--model',
-      'gemini-4-neon-high',
+      'gemini-4-neon',
       '--effort',
       'high',
       '--add-dir',
@@ -39,6 +39,12 @@ describe('agy arguments', () => {
       '--conversation',
       conversation,
     ])
+  })
+
+  it('a chosen effort replaces the one the model id names, which agy would refuse as a conflict', () => {
+    const turn = { prompt: 'hi', sessionId: null, fullAccess: false, model: 'claude-opus-5-5-medium' }
+    assert.deepStrictEqual(antigravityProtocol.args({ ...turn, effort: 'low' }).slice(4), ['--model', 'claude-opus-5-5', '--effort', 'low'])
+    assert.deepStrictEqual(antigravityProtocol.args(turn).slice(4), ['--model', 'claude-opus-5-5-medium'])
   })
 
   it('skips the permission check only on a full-access thread', () => {

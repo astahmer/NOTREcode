@@ -118,13 +118,20 @@ const antigravityEvents = (line: string): Option.Option<ReadonlyArray<ExternalEv
  * `--print` takes the next argument as its value, so a prompt that starts with `-` stays a prompt.
  * A headless turn cannot ask, so agy denies a tool it would ask about; only a full-access thread skips that check.
  */
+const effortSuffix = /-(?:none|low|medium|high|xhigh|max)$/
+
+/** agy refuses an id that names one effort beside `--effort` naming another, so a chosen effort takes the id's place. */
+const modelArgs = (input: ExternalProtocolArgs) => {
+  if (input.effort == null) return input.model == null ? [] : ['--model', input.model]
+  return [...(input.model == null ? [] : ['--model', input.model.replace(effortSuffix, '')]), '--effort', input.effort]
+}
+
 const antigravityArgs = (input: ExternalProtocolArgs) => [
   '--print',
   input.prompt,
   '--output-format',
   'stream-json',
-  ...(input.model == null ? [] : ['--model', input.model]),
-  ...(input.effort == null ? [] : ['--effort', input.effort]),
+  ...modelArgs(input),
   ...(input.fullAccess ? ['--dangerously-skip-permissions'] : []),
   ...(input.directories ?? []).flatMap(directory => ['--add-dir', directory]),
   ...(input.sessionId === null ? [] : ['--conversation', input.sessionId]),
