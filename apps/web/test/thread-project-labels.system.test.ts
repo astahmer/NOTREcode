@@ -111,8 +111,8 @@ const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [d
 const headerSelector = (project: string) => `#threads [data-project="${project}"] > div > button[aria-controls]`
 const headerOf = (page: Page, project: string) => page.locator(headerSelector(project))
 
-/** The folder name a header draws: the chevron is the first span, the label the second, the count the third. */
-const labelOf = (page: Page, project: string) => Effect.promise(() => headerOf(page, project).locator('span').nth(1).innerText())
+/** The folder name a header draws after the project's mark: the label carries the raw path as its tip. */
+const labelOf = (page: Page, project: string) => Effect.promise(() => headerOf(page, project).locator(`span[data-tip="${project}"]`).innerText())
 
 const expanded = (page: Page, project: string) => Effect.promise(() => headerOf(page, project).getAttribute('aria-expanded'))
 
@@ -162,16 +162,23 @@ describe('two project folders with the same name in the thread list', () => {
             assert.notStrictEqual(alphaLabel, betaLabel, 'the two headers read differently with no hover')
             assert.include(alphaLabel, 'alpha', 'the distinguishing parent is the one the header shows')
             assert.include(betaLabel, 'beta', 'each group keeps only the suffix it needs')
+            // Each header leads with its project's mark (a favicon, or a two-letter badge for a folder without one).
+            yield* seeAttached(page, `${headerSelector(alpha)} [data-project-mark]`)
+            yield* seeAttached(page, `${headerSelector(beta)} [data-project-mark]`)
             yield* paths.shoot(page, `g2-project-labels/01-desktop-${scheme}-groups.png`)
           }
 
-          // The project filter lists both `web` folders by name, each with the parent that tells it apart, muted after it.
-          yield* Effect.promise(() => page.locator('#thread-project').click())
+          // The View menu's Project submenu lists both `web` folders by name, each with the parent that tells it apart,
+          // muted after it.
+          yield* Effect.promise(() => page.locator('#thread-filters').click())
+          yield* Effect.promise(() => page.locator('[data-list-option="view:project"]').click())
           yield* seeText(page, '#thread-project-menu', '· alpha')
           yield* seeText(page, '#thread-project-menu', '· beta')
           yield* paths.shoot(page, 'g2-project-labels/01b-desktop-dark-filter.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('#thread-project-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
+          if (yield* Effect.promise(() => page.locator('#thread-filters-menu').isVisible())) yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
 
           yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
           yield* Effect.promise(() => page.locator('[data-wb-root][data-phone]').waitFor({ timeout: 0 }))

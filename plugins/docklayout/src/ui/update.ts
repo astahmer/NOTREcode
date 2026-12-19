@@ -314,13 +314,17 @@ const mediaChanges = (query: string) =>
 /**
  * A press anywhere in an unfocused group focuses it (VS Code's editor groups), from the document's capture phase: Effect UI
  * hands a press only to the innermost element with a handler, so a group's own `pointerdown` never hears a press on a
- * body that has one (a thread's timeline), and the page kept following the thread focused before.
+ * body that has one (a thread's timeline), and the page kept following the thread focused before. This stream reaches
+ * the update after the click that follows the press, so the press carries the opens drawn when it landed: a sidebar row
+ * whose click opened a tab left the focus, and the address, on the sidebar.
  */
-const groupPresses = callbackStream<string>(emit => {
+const groupPresses = callbackStream<{ readonly group: string; readonly opens: number }>(emit => {
   const listener = (event: PointerEvent) => {
     const group = event.target instanceof Element ? event.target.closest('[data-wb-group][data-active-group="false"]') : null
     const id = group?.getAttribute('data-wb-group')
-    if (typeof id === 'string' && id !== '') emit(id)
+    // `-1`: drawn outside the layout's root, so no count to compare; the press focuses as before.
+    const opens = Number(group?.closest('[data-wb-opens]')?.getAttribute('data-wb-opens') ?? -1)
+    if (typeof id === 'string' && id !== '') emit({ group: id, opens })
   }
   document.addEventListener('pointerdown', listener, true)
   return () => document.removeEventListener('pointerdown', listener, true)
@@ -574,6 +578,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       closing: null,
       menuText: '',
       dropped: null,
+      opens: 0,
       maxTabs: 8,
     },
     commands: [LoadLayout.make()],
@@ -788,7 +793,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
    */
   const open = (opened: LayoutModel, asked: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
-    const model = opened.menu === null ? opened : { ...opened, menu: null }
+    const model = { ...opened, menu: null, opens: opened.opens + 1 }
     const message = canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) }
     const key = identity(message)
     const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
@@ -1171,6 +1176,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       ResizedDockStack: message => commit(model, Layouts.resizeDockStack(model.layout, { side: message.side, split: message.split })),
       FocusedGroup: message =>
         model.layout.active === message.group ? step(model) : commit(model, Layouts.focusGroup(model.layout, { group: message.group })),
+      // A tab opened since the press (by its own click) keeps the focus.
+      PressedGroup: message =>
+        model.layout.active === message.group || (message.opens !== -1 && model.opens !== message.opens)
+          ? step(model)
+          : commit(model, Layouts.focusGroup(model.layout, { group: message.group })),
       PressedSplitter: message => {
         const sizes = branchSizes(model.layout, message.path)
         return step({
@@ -1394,7 +1404,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       ),
       Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
-      Subscription.make('docklayout-group-focus', groupPresses.pipe(Stream.map(group => wrap(LayoutMessage.FocusedGroup({ group }))))),
+      Subscription.make('docklayout-group-focus', groupPresses.pipe(Stream.map(press => wrap(LayoutMessage.PressedGroup(press))))),
       // A press that becomes a drag keeps its listeners: a restart would drop the moves still waiting on the first load.
       Subscription.make(
         'docklayout-gesture',

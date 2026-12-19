@@ -463,6 +463,7 @@ export const makePortableThreadsPlugin = (
                   return {
                     ...emptyFacts(thread),
                     parent: yield* store.parentOf(thread),
+                    subagents: yield* store.childCountOf(thread),
                     empty: newest === undefined,
                     unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
                     pinned: marks.pinned,
@@ -785,6 +786,8 @@ export const makePortableThreadsPlugin = (
               const seq = input.seq ?? null
               yield* ThreadLineage.refuseCycle(store, { thread: input.threadId, parent: input.parentId })
               yield* store.link({ thread: input.threadId, parent: input.parentId, kind: input.kind, seq, at: yield* Clock.currentTimeMillis })
+              // Both rows moved without a write of their own: the live lists read where the child now sits and its parent's count.
+              yield* Effect.forEach([input.threadId, input.parentId], id => Effect.flatMap(store.getThread(id), publishThread), { discard: true })
 
               return { threadId: input.parentId, kind: input.kind, seq }
             }),

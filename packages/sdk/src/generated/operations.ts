@@ -331,6 +331,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "projectScripts.stop",
   "projects.add",
   "projects.browse",
+  "projects.icons",
   "projects.list",
   "projects.move",
   "projects.remove",
@@ -1212,6 +1213,7 @@ export interface ExposedOperations {
   readonly "projectScripts.stop": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly process: Process } }
   readonly "projects.add": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: ProjectsAddOutput }
   readonly "projects.browse": { readonly kind: "query"; readonly input: { readonly path?: string }; readonly output: { readonly directory: string; readonly parent: string | null; readonly home: string; readonly filter: string; readonly folders: ReadonlyArray<{ readonly name: string; readonly path: string; readonly repository: boolean }>; readonly truncated: boolean } }
+  readonly "projects.icons": { readonly kind: "query"; readonly input: { readonly paths: ReadonlyArray<string> }; readonly output: { readonly icons: ReadonlyArray<{ readonly path: string; readonly icon: string | null }> } }
   readonly "projects.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly projects: ReadonlyArray<ProjectsAddOutput> } }
   readonly "projects.move": { readonly kind: "mutation"; readonly input: { readonly path: string; readonly before?: string }; readonly output: { readonly path: string; readonly order: ReadonlyArray<string> } }
   readonly "projects.remove": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: { readonly path: string; readonly removed: boolean } }

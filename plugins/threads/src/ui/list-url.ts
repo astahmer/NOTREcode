@@ -1,3 +1,5 @@
+import { Command, Component } from '@effect/ui'
+import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
@@ -13,28 +15,76 @@ const picks: Stream.Stream<void> = Stream.callback<void>(queue => {
 })
 
 /** The thread list's order: newest first (the default), oldest first, or by title. */
-export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
+export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title', 'title-desc'])
 export type ThreadSort = typeof ThreadSort.Type
 
 /**
- * Which threads the list draws (DSH's presets): every unarchived one (the default), the ones a turn works on, the
- * unread ones, the done ones, or the archived ones.
+ * One kind of thread the View menu's Show can tick (owner 2026-12-18: "done + settled + archived", every part of the
+ * filter customizable): the ones waiting on the person (a question, an approval, a failed last turn), the ones a turn
+ * works on, the unread ones, the idle ones not done, the ones marked done, the ones settled by themselves (no write for
+ * `threads.settleAfterHours`, not marked), or the archived ones. Any ticked ones combine: a row shows when it is any of them.
  */
-export const ThreadFilter = Schema.Literals(['all', 'working', 'unread', 'done', 'archived'])
+export const ThreadFilter = Schema.Literals(['needs-you', 'working', 'unread', 'idle', 'done', 'settled', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
-/** How the list groups its rows: DSH's state sections (the default), one group per project, one per machine, or none. */
+/** Between the values of one URL field that holds several (`p.threads.filter`, `p.threads.project`). */
+const separator = '|'
+
+const listOf = (value: string): ReadonlyArray<string> => [...new Set(value.split(separator).filter(each => each !== ''))]
+
+const toggled = (list: ReadonlyArray<string>, value: string): string =>
+  (list.includes(value) ? list.filter(each => each !== value) : [...list, value]).join(separator)
+
+/**
+ * What the list's `filter` and `project` fields hold: several Show states and several projects, `|`-separated, none for
+ * every unarchived thread of every project. An address written before (one preset, `all`, one project) reads the same.
+ */
+export class ListScope {
+  /** The Show states ticked, in the menu's order; none shows every unarchived thread. */
+  static states(filter: string): ReadonlyArray<ThreadFilter> {
+    const ticked = listOf(filter)
+    return ThreadFilter.literals.filter(state => ticked.includes(state))
+  }
+
+  /** The projects picked (a path, or the projectless marker); none shows every project. */
+  static projects(project: string): ReadonlyArray<string> {
+    return listOf(project)
+  }
+
+  /** `filter` with `state` ticked or unticked. */
+  static toggleState(filter: string, state: ThreadFilter): string {
+    return toggled(ListScope.states(filter), state)
+  }
+
+  /** `project` with `path` picked or unpicked. */
+  static toggleProject(project: string, path: string): string {
+    return toggled(ListScope.projects(project), path)
+  }
+
+  /** Whether the list asks `threads.list` for archived threads: Archived is ticked. */
+  static showsArchived(filter: string): boolean {
+    return ListScope.states(filter).includes('archived')
+  }
+
+  /** Whether only archived threads show: nothing a batch can pick. */
+  static onlyArchived(filter: string): boolean {
+    const states = ListScope.states(filter)
+    return states.length === 1 && states[0] === 'archived'
+  }
+}
+
+/** How the list groups its rows: by state (the default), one group per project, one per machine, or one plain list. */
 export const ThreadGroup = Schema.Literals(['state', 'project', 'host', 'none'])
 export type ThreadGroup = typeof ThreadGroup.Type
 
 /**
- * The list's own URL state (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`): its search, order, preset,
- * grouping and project (`''` for every project), so a link, a reload and Back land on the same list.
+ * The list's own URL state (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`): its search, order, Show states,
+ * grouping and projects (`ListScope`, `''` for every one), so a link, a reload and Back land on the same list.
  */
 export const listUrl = PanelUrl.make({
   plugin: 'threads',
-  fields: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
-  defaults: { q: '', sort: 'recent', filter: 'all', group: 'state', project: '' },
+  fields: { q: Schema.String, sort: ThreadSort, filter: Schema.String, group: ThreadGroup, project: Schema.String },
+  defaults: { q: '', sort: 'recent', filter: '', group: 'state', project: '' },
 })
 
 /** The list's URL state with every default filled in. */
@@ -58,10 +108,10 @@ export class ListUrl {
   }
 
   /**
-   * Picks a project (`''` for every project) or a preset for every view that follows the list, the list included: a
+   * Picks projects (`''` for every project) or Show states for every view that follows the list, the list included: a
    * history entry, as the list's own picker writes, then the views hear it through `changes`.
    */
-  static pick(changes: Partial<Pick<ListUrlState, 'project' | 'filter'>>): void {
+  static pick(changes: Partial<ListScopeFields>): void {
     listUrl.writeShared(changes, 'push')
     for (const listener of pickListeners) listener()
   }
@@ -69,3 +119,122 @@ export class ListUrl {
   /** Back and Forward, and a project or a preset another view picked. */
   static readonly changes: Stream.Stream<unknown> = Stream.merge(listUrl.changes, picks)
 }
+
+/** What a saved view and the remembered scope hold: the Show states, the projects, the order and the grouping, never the search. */
+const ScopeFields = Schema.Struct({ filter: Schema.String, project: Schema.String, sort: ThreadSort, group: ThreadGroup })
+export type ListScopeFields = typeof ScopeFields.Type
+
+/** A scope the person saved under a name, offered at the top of the View menu. */
+export const SavedView = Schema.Struct({ name: Schema.String, ...ScopeFields.fields })
+export type SavedView = typeof SavedView.Type
+
+/**
+ * The list's scope this device keeps (owner 2026-12-18, "everything customizable"): the last one the person picked or
+ * went Back to, which the dock's list opened with none in its address starts on, and the saved views. Device-local like
+ * the Display switches (`list-display.ts`); the address still carries the scope, so a link with a Show, a project, a
+ * sort or a grouping lands on the list it names. All threads newest first is the address with none, so a link to it
+ * starts on the remembered scope.
+ *
+ * Two keys, and the views read one by one: a view a later release no longer reads drops alone, and never takes the
+ * others or the last scope with it.
+ */
+const lastKept = deviceStore('notrecode.thread-list.last-scope', Schema.NullOr(ScopeFields), null)
+const viewsKept = deviceStore('notrecode.thread-list.views', Schema.Array(Schema.Unknown), [])
+const isSavedView = Schema.is(SavedView)
+
+/** The most views kept: the menu stays one screen tall. */
+const mostViews = 12
+
+/** The daily switch is "this project" (round 1 and 2 councils, 2026-12-18): the last three picked sit in the menu itself. */
+const recentKept = deviceStore('notrecode.thread-list.recent-projects', Schema.Array(Schema.String), [])
+const mostRecentProjects = 3
+
+export class ListViews {
+  /** The scope fields of a list state. */
+  static scopeOf(state: ListScopeFields): ListScopeFields {
+    return { filter: state.filter, project: state.project, sort: state.sort, group: state.group }
+  }
+
+  /** Whether two scopes list the same threads the same way: the ticks compare as sets. */
+  static same(left: ListScopeFields, right: ListScopeFields): boolean {
+    const set = (values: ReadonlyArray<string>) => [...values].sort().join('\n')
+    return (
+      left.sort === right.sort &&
+      left.group === right.group &&
+      set(ListScope.states(left.filter)) === set(ListScope.states(right.filter)) &&
+      set(ListScope.projects(left.project)) === set(ListScope.projects(right.project))
+    )
+  }
+
+  /** Whether `scope` is the list's default one: every thread, newest first, grouped by state. */
+  static isDefault(scope: ListScopeFields): boolean {
+    return ListViews.same(scope, ListViews.scopeOf(listUrl.defaults))
+  }
+
+  /** The views kept on this device, read again each time: another tab or list may have saved one since. */
+  static read(): ReadonlyArray<SavedView> {
+    return viewsKept.read().filter(isSavedView)
+  }
+
+  /**
+   * Keeps the address's scope as the one a list with none starts on. Called by the person's own picks and by Back and
+   * Forward, never by `ListUrl.write` itself: a write the list makes on its own (a new folder groups by project) or
+   * another plugin's write is not a scope the person chose.
+   */
+  static remember(): void {
+    lastKept.write(ListViews.scopeOf(ListUrl.read()))
+  }
+
+  /**
+   * A list opened with no scope in its address starts on the last one picked on this device, written to the address so
+   * a reload and a link keep it.
+   */
+  static restore(): void {
+    const last = lastKept.read()
+    if (last === null || !ListViews.isDefault(ListViews.scopeOf(ListUrl.read())) || ListViews.isDefault(last)) return
+    listUrl.writeShared(last, 'replace')
+  }
+
+  /** `views` with `scope` added under `name`, unless the same scope is kept already or the list is full. */
+  static saved(views: ReadonlyArray<SavedView>, scope: ListScopeFields, name: string): ReadonlyArray<SavedView> {
+    if (views.some(view => ListViews.same(view, scope)) || ListViews.full(views)) return views
+    return [...views, { name, ...ListViews.scopeOf(scope) }]
+  }
+
+  /** Whether no other view fits: the menu stays one screen tall. */
+  static full(views: ReadonlyArray<SavedView>): boolean {
+    return views.length >= mostViews
+  }
+
+  /** `views` with the one that lists `scope` named `name`, in its place. */
+  static renamed(views: ReadonlyArray<SavedView>, scope: ListScopeFields, name: string): ReadonlyArray<SavedView> {
+    return views.map(view => (ListViews.same(view, scope) ? { ...view, name } : view))
+  }
+
+  /** The projects last picked on this device, newest first: the View menu offers them one click away. */
+  static recentProjects(): ReadonlyArray<string> {
+    return recentKept.read()
+  }
+
+  /** Keeps `path` first among the recent projects and returns them. */
+  static usedProject(path: string): ReadonlyArray<string> {
+    const recent = [path, ...recentKept.read().filter(each => each !== path)].slice(0, mostRecentProjects)
+    recentKept.write(recent)
+    return recent
+  }
+
+  /** `views` with `view` put back at `index` (its Undo), unless its scope is kept again already or the list is full. */
+  static restored(views: ReadonlyArray<SavedView>, view: SavedView, index: number): ReadonlyArray<SavedView> {
+    if (views.some(each => ListViews.same(each, view)) || ListViews.full(views)) return views
+    return [...views.slice(0, index), view, ...views.slice(index)]
+  }
+
+  /** `views` without the one that lists `scope`. */
+  static removed(views: ReadonlyArray<SavedView>, scope: ListScopeFields): ReadonlyArray<SavedView> {
+    return views.filter(view => !ListViews.same(view, scope))
+  }
+}
+
+export const RememberListViews = Command.make('RememberThreadListViews', { args: { views: Schema.Array(SavedView) } }, ({ views }) =>
+  Effect.sync(() => viewsKept.write(views)).pipe(Effect.as(Component.noop)),
+)

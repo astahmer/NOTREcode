@@ -10,11 +10,11 @@ import { ListUrl } from '../src/ui/list-url.ts'
 import { LoadThreadsPage, ReadClock, RowPrefetch, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 
 /**
- * The list's own look stays its own: a picked project without a plugin in `threads.list-head` keeps the project picker,
- * Add project and the filters, and draws no project head (that is a layout plugin's).
+ * The list's own look stays its own: a picked project without a plugin in `threads.list-head` keeps the View menu, its
+ * Project submenu (the project picker) and Add project, and draws no project head (that is a layout plugin's).
  */
 describe('a picked project with no list head', () => {
-  it.effect('keeps the picker and the filters, and draws no channel head', () =>
+  it.effect('keeps the View menu and its Project submenu, and draws no channel head', () =>
     Effect.gen(function* () {
       // The list opens on the project, as a link or the rail leaves it.
       ListUrl.write({ project: '/h/dev/notrecode' })
@@ -22,8 +22,8 @@ describe('a picked project with no list head', () => {
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      s.expect(Locator.attr('id', 'thread-project')).toHaveCount(1)
       s.expect(Locator.attr('id', 'thread-filters')).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', 'view:project'))).toHaveCount(1)
       s.expect(Locator.attr('id', 'thread-project-head')).toBeAbsent()
       s.expect(Locator.attr('id', 'thread-archived-row')).toBeAbsent()
     }),

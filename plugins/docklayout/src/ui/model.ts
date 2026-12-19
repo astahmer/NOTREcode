@@ -118,6 +118,11 @@ export const LayoutModel = Schema.Struct({
    * is not a click on it. The next press clears it, since a real click always starts with one.
    */
   dropped: Schema.NullOr(Schema.String),
+  /**
+   * Opens so far (not saved): a press's group focus (`PressedGroup`) carries the count it saw, so an open its own click
+   * made meanwhile keeps the focus on the tab it opened.
+   */
+  opens: Schema.Int,
 })
 export type LayoutModel = typeof LayoutModel.Type
 
@@ -184,6 +189,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** Shows a tab without moving the caret: something drawn in it (a title field) takes the focus instead. */
   ShowedTab: { panel: Schema.String },
   FocusedGroup: { group: Schema.String },
+  /** A press anywhere in an unfocused group, with the opens counted when it landed (`LayoutModel.opens`), `-1` unknown. */
+  PressedGroup: { group: Schema.String, opens: Schema.Int },
   /** A rail item clicked: shows its panel, or collapses the dock when it is the one already shown. */
   ClickedRail: { panel: Schema.String },
   /** One rail edit (`RailEdit`): a drop, Organize rail, a folder's popover or an agent's `page.rail.*`. */

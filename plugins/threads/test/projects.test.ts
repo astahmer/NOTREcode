@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { threadsArchive } from '../src/contracts.ts'
-import { byPlacement, projectsAdd, projectsBrowse, projectsList, projectsMove, projectsRemove } from '../src/projects-contracts.ts'
+import { byPlacement, projectsAdd, projectsBrowse, projectsIcons, projectsList, projectsMove, projectsRemove } from '../src/projects-contracts.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database } from './harness.ts'
@@ -88,6 +88,36 @@ describe('projects', () => {
       const unknown = yield* Effect.flip(kernel.invoke(projectsMove, { path: path.join(home, 'nowhere') }))
       assert.strictEqual(unknown._tag, 'ProjectUnavailable')
       assert.include(unknown._tag === 'ProjectUnavailable' ? unknown.hint : '', 'notre projects list')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('icons: the first favicon a known folder holds, as a data URL; none, too large or unknown answers null', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const fs = yield* FileSystem.FileSystem
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const harness = path.join(home, 'dev', 'harness')
+      const notes = path.join(home, 'dev', 'notes')
+      yield* fs.makeDirectory(path.join(harness, 'public'))
+      yield* fs.writeFileString(path.join(harness, 'public', 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
+      // A file over 100 KB is a build artefact, not a favicon: it is never carried.
+      yield* fs.makeDirectory(path.join(home, 'dev', 'big'))
+      yield* fs.writeFile(path.join(home, 'dev', 'big', 'favicon.png'), new Uint8Array(200 * 1024))
+      yield* kernel.invoke(projectsAdd, { path: harness })
+      yield* kernel.invoke(projectsAdd, { path: notes })
+      yield* kernel.invoke(projectsAdd, { path: path.join(home, 'dev', 'big') })
+
+      const answer = yield* kernel.invoke(projectsIcons, { paths: [harness, notes, path.join(home, 'dev', 'big'), path.join(home, 'dev')] })
+      assert.deepStrictEqual(
+        answer.icons.map(each => [each.path, each.icon]),
+        [
+          [harness, `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}`],
+          [notes, null],
+          [path.join(home, 'dev', 'big'), null],
+          [path.join(home, 'dev'), null],
+        ],
+        'a folder that is not a known project is never read',
+      )
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

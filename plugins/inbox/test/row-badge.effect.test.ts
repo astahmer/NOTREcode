@@ -8,7 +8,7 @@ import { Configure, MarkRead, RowBadgeMessage, RowBadgeNoDeps } from '../src/ui/
 import { rowBadge } from '../src/ui-metadata.ts'
 
 /**
- * The thread row's unread pill, owned by the inbox (audit finding 9): the thread list draws `thread.row.badges` and
+ * The thread row's unread count (read aloud, no pill), owned by the inbox (audit finding 9): the thread list draws `thread.row.badges` and
  * knows nothing of the inbox. The behaviours the list had, one assertion each:
  *
  * 1. the pill counts the reader's unread rows about the row's thread, live, and says how many are unread;

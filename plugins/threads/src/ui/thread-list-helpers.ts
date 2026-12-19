@@ -41,29 +41,31 @@ export interface ThreadProjectGroup {
   readonly collapsed: boolean
 }
 
-/** The rows in the order the list's `sort` asks for: newest first, oldest first, or by title. */
-const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> =>
-  [...threads].sort(
-    sort === 'oldest'
-      ? (left, right) => left.updatedAt - right.updatedAt
-      : sort === 'title'
-        ? (left, right) => left.title.localeCompare(right.title)
-        : (left, right) => right.updatedAt - left.updatedAt,
-  )
+type ThreadOrder = (left: Thread, right: Thread) => number
+const byTitle: ThreadOrder = (left, right) => left.title.localeCompare(right.title)
+const byTitleDesc: ThreadOrder = (left, right) => right.title.localeCompare(left.title)
+
+/** The rows in the order the list's `sort` asks for: newest first, oldest first, or by title either way. */
+const threadOrders = {
+  recent: (left, right) => right.updatedAt - left.updatedAt,
+  oldest: (left, right) => left.updatedAt - right.updatedAt,
+  title: byTitle,
+  'title-desc': byTitleDesc,
+} satisfies Record<ThreadSort, ThreadOrder>
+const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> => [...threads].sort(threadOrders[sort])
 
 /**
  * The rows a run works on, in an order a message or a running/waiting flip never changes (owner, 2026-12-13): newest
  * started first, oldest started first, or by title. `updatedAt` moves on every message, so it would shuffle the rows a
  * person is watching; `createdAt` does not, so only a thread starting or ending its run moves a row.
  */
-const orderActive = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> =>
-  [...threads].sort(
-    sort === 'oldest'
-      ? (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id)
-      : sort === 'title'
-        ? (left, right) => left.title.localeCompare(right.title)
-        : (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id),
-  )
+const activeOrders = {
+  recent: (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id),
+  oldest: (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+  title: byTitle,
+  'title-desc': byTitleDesc,
+} satisfies Record<ThreadSort, ThreadOrder>
+const orderActive = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> => [...threads].sort(activeOrders[sort])
 
 /**
  * The threads the list draws for its `filter`: every unarchived one, the ones the caller has not read, or the archived

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Schedule } from 'effect'
-import { fill, notreCli, openSession, openThreads, platform, press, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { fill, notreCli, openSession, openThreads, platform, press, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A working thread's subagents under its row in the thread list, in the real app at 1280 and 390 px (owner 2026-12-11,
@@ -134,8 +134,12 @@ describe('web: a working thread lists its subagents under its row', () => {
             }
 
             yield* fs.writeFileString(gate(viewport), '')
-            // A phone left the list for the subagent's thread: the rows settle there whether shown or not.
-            if (viewport.touch !== true) yield* seeAttached(page, '[data-row-subagents="0"]')
+            // A phone left the list for the subagent's thread: the rows settle there whether shown or not. The row folds
+            // once its turn ends (it only opened because it ran), so its lines go with it.
+            if (viewport.touch !== true)
+              yield* Effect.promise(() =>
+                page.waitForFunction(() => document.querySelectorAll('#threads [data-row-subagent]').length === 0, null, { timeout: 45_000 }),
+              )
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

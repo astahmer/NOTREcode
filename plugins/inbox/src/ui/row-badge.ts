@@ -1,15 +1,15 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { srOnly } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
 import { InboxEvent, inboxMarkRead, RepeatedAsks } from '../contracts.ts'
 import { threadInbox } from './inbox-feed.ts'
 
 /**
- * DSH's "2 notified" on a thread row: the reader's unread inbox rows about that thread, live (`inbox.watch`). A slot item
+ * The reader's unread inbox rows about a thread, live (`inbox.watch`), counted for a screen reader only. A slot item
  * of `thread.row.badges`, which the thread list draws on each row with `{ threadId, inPanel, selected }`.
  *
  * A thread open in a panel is being read, so its notices wear no badge (`inPanel`). The thread the person picked in the
@@ -97,26 +97,6 @@ const watch = (threadId: string) =>
     Stream.catch(error => Stream.make(RowBadgeMessage.Failed({ message: `Notices unavailable (${describeError(error)}).` }))),
   )
 
-const styles = {
-  /** A quiet count beside the row's title: the title keeps the row's width, the words live in the label and tooltip. */
-  badge: css.class({
-    flex: 'none',
-    boxSizing: 'border-box',
-    minWidth: '18px',
-    paddingInline: 0.75,
-    borderRadius: 'full',
-    textAlign: 'center',
-    backgroundColor: 'bg-hover',
-    color: 'fg',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    // A phone's count is filled, as Slack's and Mail's are: the eye finds it without reading (visual council round 2).
-    phone: { backgroundColor: 'accent', color: 'bg', fontWeight: 'semibold' },
-  }),
-}
-
 const Model = Schema.Struct({ params: Schema.NullOr(RowParams), unread: Schema.Array(Unread), error: Schema.String })
 
 const Def = Html.component({ name: 'InboxRowBadge', model: Model, message: RowBadgeMessage, events: IslandEvents })
@@ -145,11 +125,12 @@ export const RowBadgeNoDeps = Def.make({
     const counted = model.params?.inPanel === true ? model.unread.filter(row => row.waits) : model.unread
     const count = new Set(counted.map(row => row.fold)).size
     if (count === 0 || model.params === null) return h.span.attr('hidden', '')
+    // No pill (owner 2026-12-17, the Doop sidebar): the row's bold title shows it is unread; the count is for a screen reader.
     return h.span
       .attr('data-part', 'unread')
       .attr('aria-label', `${count} unread`)
-      .attr('data-tip', model.error === '' ? `${count} unread notices about this thread` : model.error)
-      .class(styles.badge)
+      .attr('data-error', model.error === '' ? undefined : model.error)
+      .class(srOnly)
       .children(count > 99 ? '99+' : String(count))
   },
 })
