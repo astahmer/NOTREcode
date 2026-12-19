@@ -130,6 +130,8 @@ export const questionDockItem = {
   slot: 'thread.composer.dock',
   id: 'questions.dock',
   rank: 450,
+  // A new thread asked nothing yet: its page neither draws the dock nor loads the card (`threadScope`, thread-regions.ts).
+  when: [{ param: 'scope', not: 'draft' }],
   title: 'Questions',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
 } satisfies UiContribution
