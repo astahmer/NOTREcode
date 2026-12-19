@@ -23,6 +23,9 @@
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
+  "devDependencies": {
+    "happy-dom": "catalog:"
+  },
   "notrecode": {
     "id": "agent-presets",
     "tui": [

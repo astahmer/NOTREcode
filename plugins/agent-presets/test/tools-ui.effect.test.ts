@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Identity } from '@notrecode/web-plugin/identity'
 import { Effect } from 'effect'
-import { Load, Message, Retry, ThreadToolsNoDeps } from '../src/ui/tools.ts'
+import { Load, LoadPresets, Message, Retry, ThreadToolsNoDeps } from '../src/ui/tools.ts'
 
 const presets = [
   { id: 'designer', name: 'Designer', tools: { deny: ['vcs.push'], rules: [{ tool: 'shell.run' }, { tool: 'vcs.rebase' }] } },
@@ -41,7 +41,7 @@ describe('the composer agent menu', () => {
   it.effect('lists the agent profiles with the default first, details each one’s policy, and a pick runs the thread as it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
-      s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', agents, presets, current: 'default' }))
+      s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', agents, current: 'default' }))
       const trigger = Locator.attr('id', 'thread-tools-t-1')
       // The tile is decoration: the label beside it carries the name (owner d22#1099: "Agent" until a role is picked).
       s.expect(Locator.attr('data-part', 'tools-label')).toHaveText('Agent')
@@ -62,6 +62,9 @@ describe('the composer agent menu', () => {
       )
       // The default agent's policy is All tools.
       s.expect(Locator.attr('data-agent-policy', 'all')).toHaveText('All tools.')
+      // The open menu's details name each policy: the presets are read with the first open, never for a closed chip.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'thread-tools-t-1' }))
+      s.expectExact(LoadPresets.make()).resolve(LoadPresets, Message.PresetsLoaded({ presets }))
       s.childEmit(Menu, 'thread-tools', MenuEvents.Highlighted({ value: 'designer', reason: 'pointer' }))
       s.expect(Locator.attr('data-agent-detail', 'designer')).toHaveText(
         /^UI, copy and visual polish from screenshots\.\s*Designer: All tools but vcs\.push\. Refuses 2 kinds of call\.$/u,
@@ -86,7 +89,7 @@ describe('the composer agent menu', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
       s.expectExact(Load.make())
-        .resolve(Load, Message.Loaded({ thread: '', agents, presets, current: 'designer' }))
+        .resolve(Load, Message.Loaded({ thread: '', agents, current: 'designer' }))
         .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
       s.expect(Locator.attr('id', 'thread-tools')).toHaveText('Designer')
     }),
@@ -104,7 +107,7 @@ describe('the composer agent menu', () => {
       s.expectExact(Retry.make({ attempt: 1 }))
       s.childEmit(Menu, 'thread-tools', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'thread-tools' }))
       s.expectExact(Retry.make({ attempt: 1 }), Load.make())
-        .resolve(Load, Message.Loaded({ thread: '', agents, presets, current: 'reviewer' }))
+        .resolve(Load, Message.Loaded({ thread: '', agents, current: 'reviewer' }))
         .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
       s.expect(trigger).toHaveText('Reviewer')
       // The press read them already: the waited read that was still out reads nothing more.
@@ -128,7 +131,7 @@ describe('the composer agent menu', () => {
       failed.expectExact(Retry.make({ attempt: 2 })).resolve(Retry, Message.Retried())
       failed
         .expectExact(Load.make())
-        .resolve(Load, Message.Loaded({ thread: '', agents, presets, current: 'reviewer' }))
+        .resolve(Load, Message.Loaded({ thread: '', agents, current: 'reviewer' }))
         .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
       failed.expect(Locator.attr('data-part', 'tools-problem')).toBeAbsent()
       failed.expect(Locator.attr('id', 'thread-tools')).toHaveAttribute('aria-label', 'Agent for this thread: Reviewer')
