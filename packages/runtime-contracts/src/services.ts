@@ -170,6 +170,12 @@ export interface PluginControlShape {
   readonly prepareSource: (directory: string) => Effect.Effect<void, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>
   /** Re-reads both files, resolves the built-ins and installed plugin sources, and swaps one generation. */
   readonly apply: Effect.Effect<GenerationInfo, PluginApplyFailed>
+  /**
+   * False once this server handed its address to a successor and only drains its runs; true again after a rollback, and
+   * always true in a process that serves nothing. Work that acts for the installation (following lands, restarting) stops
+   * while it is false, so a draining server never restarts the one that replaced it.
+   */
+  readonly holdsAddress: Effect.Effect<boolean>
 }
 
 export class PluginControl extends Context.Service<PluginControl, PluginControlShape>()('notrecode/runtime/PluginControl') {}

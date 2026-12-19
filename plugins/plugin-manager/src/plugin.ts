@@ -561,7 +561,12 @@ export const makePluginManagerPlugin = (options: {
       // setup's loops and its old `autoRestart`: only the generation that serves follows lands and restarts.
       const ownGeneration = yield* Effect.cached(Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id)))
       yield* Effect.forkScoped(ownGeneration)
-      const stillServes = Effect.flatMap(ownGeneration, own => Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id === own)))
+      const servingGeneration = Effect.flatMap(ownGeneration, own =>
+        Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id === own)),
+      )
+      // A server that handed its address to a successor keeps its kernel to drain its runs; with none left it looks idle,
+      // so without this it would pull the next land and restart the successor (2026-12-19 06:50).
+      const stillServes = Effect.zipWith(servingGeneration, control.holdsAddress, (serving, holds) => serving && holds)
       const scheduleRestart = (applied: UpdateApplied) =>
         Effect.gen(function* () {
           if (autoRestart === 'off' || !restartsAfter(applied)) return
