@@ -215,7 +215,7 @@ describe('the context column', () => {
     }),
   )
 
-  it.effect('draws a card’s declared tabs, opens on the first with rows and keeps each column’s pick its own', () =>
+  it.effect('draws a card’s declared tabs, opens on its first tab even when it is empty, and keeps each column’s pick its own', () =>
     Effect.gen(function* () {
       const row = (label: string) => ({ ...subagents.rows[0]!, label, state: null, since: null })
       const questions = card('agent-loop.questions', {
@@ -230,12 +230,13 @@ describe('the context column', () => {
       const scene = yield* loaded([questions])
       const other = yield* loaded([questions])
       scene.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveText('Unanswered0')
-      scene.expect(Locator.attr('data-card-tab', 'answered')).toHaveAttribute('aria-selected', 'true')
+      scene.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveAttribute('aria-selected', 'true')
+      scene.expect(Locator.attr('data-part', 'context-row')).toHaveCount(0)
       scene.childEmit(cardTabsChild.component, 'context-card-tabs:agent-loop.questions', cardTabsChild.selected('all'))
       scene.expect(Locator.attr('data-card-tab', 'all')).toHaveAttribute('aria-selected', 'true')
       scene.expect(Locator.attr('data-part', 'context-row')).toHaveCount(2)
-      other.expect(Locator.attr('data-card-tab', 'answered')).toHaveAttribute('aria-selected', 'true')
-      other.expect(Locator.attr('data-part', 'context-row')).toHaveCount(1)
+      other.expect(Locator.attr('data-card-tab', 'unanswered')).toHaveAttribute('aria-selected', 'true')
+      other.expect(Locator.attr('data-part', 'context-row')).toHaveCount(0)
     }),
   )
 

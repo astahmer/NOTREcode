@@ -168,7 +168,7 @@ const ContextColumnModel = Schema.Struct({
   copied: Schema.String,
   /** The rows whose words are unfolded whole (`rowKey`), by a press on them. */
   unfolded: Schema.Array(Schema.String),
-  /** The tab each card with tabs shows, by card id; a card absent shows its first tab with rows. */
+  /** The tab each card with tabs shows, by card id; a card absent shows its first declared tab, empty or not. */
   tabs: Schema.Record(Schema.String, Schema.String),
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
   answeredInPlace: Schema.Boolean,
@@ -1586,7 +1586,7 @@ const bodyView = (
   },
 ) => {
   const tabs = card.tabs ?? []
-  const tab = tabs.find(each => each.value === options.tabs[card.id]) ?? tabs.find(each => each.rows.length > 0) ?? tabs[0]
+  const tab = tabs.find(each => each.value === options.tabs[card.id]) ?? tabs[0]
   const listed = tab === undefined ? card.rows : tab.rows
   const shown = listed.slice(0, rowsShown)
   const besideOf = (label: string) => card.actions.filter(action => action.beside === label)
