@@ -387,17 +387,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ),
       )
 
-      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
       /** Before a local Claude turn, the profile trusts the folders the person trusts in their own Claude. */
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
           ? carryClaudeTrust(account.profileDir).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
           : Effect.void
 
-      const leaseFor = (account: Account, host: string): ExternalAccountLease =>
+      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
+      const leaseFor = (account: Account, host: string): Effect.Effect<ExternalAccountLease> =>
         host === localHost
-          ? { account: account.id, environment: accounts.leaseEnvironmentOf(account) }
-          : { account: account.id, environment: accounts.leaseEnvironmentOf(account), host }
+          ? Effect.map(accounts.ownsProfile(account), ownsHome => ({ account: account.id, environment: accounts.leaseEnvironmentOf(account), ownsHome }))
+          : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host })
 
       interface StrictLeaseInput {
         readonly threadId: string
@@ -482,7 +482,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
             accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false }).pipe(
               Effect.tap(selection => prepareLease(selection.account, host)),
-              Effect.map((selection): StrictAnswer => ({ _tag: 'Lease', lease: leaseFor(selection.account, host) })),
+              Effect.flatMap(selection => leaseFor(selection.account, host)),
+              Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
               Effect.catch(error =>
                 error._tag === 'NoAccountAvailable'
                   ? Effect.succeed(noStrictAnswer(error.skipped, null))
@@ -931,7 +932,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 accounts.refreshInBackground({ kind, host }).pipe(
                   Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false })),
                   Effect.tap(selection => prepareLease(selection.account, host)),
-                  Effect.map((selection): ExternalAccountLease => leaseFor(selection.account, host)),
+                  Effect.flatMap(selection => leaseFor(selection.account, host)),
                   Effect.result,
                 )
               const local = yield* leaseAt(localHost)

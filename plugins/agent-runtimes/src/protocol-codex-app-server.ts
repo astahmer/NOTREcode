@@ -761,6 +761,7 @@ export const runCodexAppServerTurn = Effect.fn('codex app server turn run')(func
         cwd: request.cwd,
         environment: Record.map(request.environment, value => value ?? undefined),
         extendEnv: true,
+        ownsHome: request.ownsHome === true,
       })
       const server = yield* codexAppServerThread({
         spawner,

@@ -1503,6 +1503,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               extraArgs: deps.args,
               cwd: root.root,
               environment: { ...leasedEnvironment, ...instructions },
+              ownsHome: leased.ownsHome === true,
               protocol: deps.protocol,
               prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
               images,

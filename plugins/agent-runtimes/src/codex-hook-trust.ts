@@ -40,11 +40,13 @@ const refusedTrust = (message: string) =>
  * one with a warning, which would let every command past the guard. Codex alone knows the hash, so this asks a
  * short-lived `codex app-server` with the turn's own flags (`hooks/list`) and lets it write the trust of the session-flag
  * hooks it lists (`config/batchWrite` on `hooks.state`), the way Codex's own hook review does. Only the hook flags go to that server: Codex keys a session-flag hook by its event and position, not by the other
- * flags. A trusted hook costs one listing (about 0.1 s); nothing else in the account's config changes.
+ * flags. A trusted hook costs one listing (about 0.1 s); nothing else in the account's config changes. Only a home
+ * notrecode made (`ownsHome`) is written on its own: the person's own `~/.codex`, an adopted home or a turn with no
+ * account is never touched here, and runs with the guard off until the person trusts the hook.
  */
 export const ensureCodexHookTrust = Effect.fn('codex hook trust')(function* (launch: CodexLaunch) {
   const hookArgs = codexShellHookArgs(launch.gateway)
-  if (hookArgs.length === 0) return { trusted: 0 }
+  if (hookArgs.length === 0 || !launch.ownsHome) return { trusted: 0 }
   const timeout = Duration.millis(launch.timeoutMs ?? 20_000)
   return yield* Effect.scoped(
     Effect.gen(function* () {

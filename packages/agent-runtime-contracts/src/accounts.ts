@@ -38,6 +38,12 @@ export const ExternalAccountLease = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   /** A strict lease whose official CLI does not report quota (`unreported`), or whose quota read failed or is stale (`unknown`). */
   quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])),
+  /**
+   * true: the account plugin made this profile directory (its real path is under the plugin's own profiles root), so a
+   * launch may write the CLI's config there on its own (Codex's hook trust). Absent: the home is the person's, adopted or
+   * inherited, and only the person's explicit action writes to it.
+   */
+  ownsHome: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 

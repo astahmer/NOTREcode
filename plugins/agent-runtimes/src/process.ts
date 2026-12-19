@@ -262,6 +262,8 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
   readonly cwd: string
   /** Selects the account's CLI profile: a string sets a variable, null removes an inherited one. */
   readonly environment: Record.ReadonlyRecord<string, string | null>
+  /** The lease's `ownsHome`: notrecode made the profile, so a launch may write the CLI's config there. */
+  readonly ownsHome?: boolean
   readonly protocol: ExternalProtocol
   readonly prompt: string
   readonly sessionId: string | null
@@ -933,6 +935,7 @@ export const runExternalProcess = <E>(
           cwd: request.cwd,
           environment,
           extendEnv: false,
+          ownsHome: request.ownsHome === true,
         })
       const exit = request.keeper === undefined ? yield* direct : yield* kept(request.keeper)
       const unhandledLines = yield* Ref.get(unhandled)
