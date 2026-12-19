@@ -123,7 +123,7 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
       return ({ host }) =>
         Effect.gen(function* () {
           const listed = yield* HostCall.typed(client, host, projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))
-          const info = yield* HostCall.call(client, { host, operation: 'runtime.info', input: {} }).pipe(Effect.option)
+          const info = yield* HostCall.call(client, { host, operation: 'runtime.info', input: {}, readOnly: true }).pipe(Effect.option)
           const server = info._tag === 'Some' ? decodeInfo(info.value) : undefined
           const home = yield* HostCall.typed(client, host, projectsBrowse, { path: '~' }).pipe(
             Effect.map(result => result.home),
