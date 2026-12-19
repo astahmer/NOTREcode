@@ -384,16 +384,16 @@ export class LoadPickedIds extends Command.Service<LoadPickedIds>()('id-picker/L
       const read = (kind: IdKind) => {
         switch (kind) {
           case 'model':
-            return client.invokeById('models.list', {}).pipe(Effect.map(modelRows), Effect.orElseSucceed(noItems))
+            return client.invokeById('models.list', {}, { readOnly: true }).pipe(Effect.map(modelRows), Effect.orElseSucceed(noItems))
           case 'account':
-            return client.invokeById('accounts.list', {}).pipe(Effect.map(accountRows), Effect.orElseSucceed(noItems))
+            return client.invokeById('accounts.list', {}, { readOnly: true }).pipe(Effect.map(accountRows), Effect.orElseSucceed(noItems))
           case 'secret':
-            return client.invokeById('secrets.list', {}).pipe(Effect.map(secretRows), Effect.orElseSucceed(noItems))
+            return client.invokeById('secrets.list', {}, { readOnly: true }).pipe(Effect.map(secretRows), Effect.orElseSucceed(noItems))
         }
       }
       // The model `vision.look` runs while `vision.model` is unset: the picker reads that default, never a guess of its own.
       const readVisionDefault = () =>
-        client.invokeById('models.recommend', { vision: true }).pipe(
+        client.invokeById('models.recommend', { vision: true }, { readOnly: true }).pipe(
           Effect.map(answer => defaultsRow(answer)),
           Effect.orElseSucceed((): Readonly<Record<string, string>> => ({})),
         )

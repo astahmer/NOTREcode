@@ -38,7 +38,7 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
       const client = yield* KernelClient
 
       const fromContract = (operation: string) =>
-        client.invokeById('operations.contracts', { ids: [operation] }).pipe(
+        client.invokeById('operations.contracts', { ids: [operation] }, { readOnly: true }).pipe(
           Effect.flatMap(Schema.decodeUnknownEffect(ContractManifestSchema)),
           Effect.map(manifest =>
             manifest.operations.flatMap((contract): ReadonlyArray<PaletteTool> => [

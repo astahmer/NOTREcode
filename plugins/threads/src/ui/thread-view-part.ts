@@ -1225,7 +1225,7 @@ class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
       const client = yield* KernelClient
 
       return ({ host, project }) =>
-        HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` } }).pipe(
+        HostCall.call(client, { host, operation: 'projects.browse', input: { path: `${project.replace(/\/+$/u, '')}/` }, readOnly: true }).pipe(
           Effect.flatMap(decodeFolderListing),
           Effect.map(listed => {
             const wanted = project.replace(/\/+$/u, '')
