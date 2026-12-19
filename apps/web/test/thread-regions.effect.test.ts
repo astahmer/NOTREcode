@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
 import { UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { Effect, Schema } from 'effect'
+import { threadHeaderChannels } from '@notrecode/web-plugin/thread-header-channels'
+import { Effect, Layer, Schema } from 'effect'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import type { SceneFixtureEntry } from '../../../tooling/ui-scenes/contracts.ts'
+import { KernelClient } from '../src/web/kernel-client.ts'
+import { ThreadContext } from '../src/web/views/thread-context-component.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { ThreadRegions, threadCoreItems, threadRegionExtra } from '@notrecode/threads/web/thread-regions'
@@ -240,4 +245,96 @@ describe('the thread panel’s region items as data', () => {
     assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.composerDock, runId: 'r-1' }), {})
     assert.deepStrictEqual(threadRegionExtra({ name: ThreadRegions.body, runId: 'r-1' }), {})
   })
+})
+
+/** A thread in plan mode at 42 % of its window, as `agent.context` reports it with `summary: true`. */
+const planReport = {
+  agent: 'build',
+  model: 'scene/model',
+  system: '',
+  messages: [],
+  tools: [],
+  estimatedTokens: 420,
+  through: 3,
+  instructions: [],
+  memory: null,
+  mode: 'plan',
+  breakdown: [{ section: 'history', tokens: 420, percent: 42, prefix: false }],
+  window: { size: 1000, used: 420, percent: 42, compactAt: 800 },
+  prefix: { tokens: 0, hash: 'h', ancestors: 0 },
+  cache: null,
+  cacheBreak: null,
+  compaction: { enabled: true, wouldRun: false, prune: { results: 0, tokens: 0 }, summarize: { messages: 0, throughSeq: null, tokens: 0 } },
+}
+
+const quotaResumeOn = {
+  settings: [
+    {
+      key: 'agent-runtimes.quotaResume',
+      plugin: 'agent-runtimes',
+      value: true,
+      source: 'thread',
+      default: false,
+      hasDefault: true,
+      modified: true,
+      layers: [],
+      apply: 'live',
+      scopes: ['installation', 'project', 'thread'],
+      secret: false,
+      description: '',
+      note: null,
+    },
+  ],
+}
+
+/** The meter, the plan chip and the auto-retry chip of one thread, each its own component as the row mounts them. */
+const mountContextParts = (input: { readonly panel: string; readonly threadId: string; readonly fixtures: ReadonlyArray<SceneFixtureEntry> }) =>
+  Effect.gen(function* () {
+    const scene = yield* SceneKernel.make({ scene: 'thread-context-quota', fixtures: input.fixtures })
+    const kernel = Layer.succeed(KernelClient, KernelClient.of(scene.client))
+    threadHeaderChannels.of(input.panel).publish({ scope: '', threadId: input.threadId, runId: '', runActive: false })
+    const element = yield* Effect.acquireRelease(
+      Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+      created => Effect.sync(() => created.remove()),
+    )
+    for (const part of ['plan', 'quota', 'meter'] as const) {
+      const host = element.appendChild(document.createElement('span'))
+      host.setAttribute('data-part-host', part)
+      yield* BrowserHost.mountEffect(ThreadContext, { panel: input.panel, part }, host, { head: false }).pipe(Effect.provide(kernel))
+    }
+
+    return element
+  })
+
+describe('the composer row’s auto-retry chip', () => {
+  // Without config (or with agent-runtimes off, the setting unregistered) `config.get` refuses: the meter and plan mode
+  // must still draw from `agent.context`, and only the chip stays out.
+  it.effect('a setting it cannot read hides the chip only: the meter and the plan chip still draw', () =>
+    Effect.gen(function* () {
+      const element = yield* mountContextParts({
+        panel: 'p-quota-unread',
+        threadId: 't-quota-unread',
+        fixtures: [{ operation: 'agent.context', reply: { ok: true, output: planReport } }],
+      })
+      yield* appeared(element, '[data-part-host="meter"] [data-percent="42"]')
+      yield* appeared(element, '[data-part-host="plan"] #plan-toggle')
+      assert.isNull(element.querySelector('#quota-toggle'), 'no auto-retry chip without a readable setting')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('a thread whose setting is on draws the chip pressed', () =>
+    Effect.gen(function* () {
+      const element = yield* mountContextParts({
+        panel: 'p-quota-on',
+        threadId: 't-quota-on',
+        fixtures: [
+          { operation: 'agent.context', reply: { ok: true, output: planReport } },
+          { operation: 'config.get', reply: { ok: true, output: quotaResumeOn } },
+        ],
+      })
+      const chip = yield* appeared(element, '[data-part-host="quota"] #quota-toggle')
+      assert.strictEqual(chip.getAttribute('aria-pressed'), 'true')
+      assert.isNotNull(element.querySelector('[data-part-host="meter"] [data-percent="42"]'))
+    }).pipe(Effect.scoped),
+  )
 })
