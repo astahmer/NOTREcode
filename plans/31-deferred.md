@@ -859,6 +859,23 @@ The owner asked for the plan only: no migration is built. "Export" here is a mig
 | Zuul-style speculative parallel batches and a predicted-time admission | DEFERRED | Batch halving on timeout and recorded gate times cover the current failure; speculation and admission models need per-file data the book is only starting to hold (council round 2). |
 | Seed the lander's system timing book from main-system's durations      | DEFERRED | The first gate of each file times it; a seed needs main-system's book copied to every lander on each run.                                                                            |
 
+## Project pictures (views-and-projects VP17, 2026-12-18)
+
+| Item                                                                | Status   | Why                                                                                                                                                    |
+| ------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Refresh a detected project picture without a server restart         | DEFERRED | Detection reads each folder once per server start and keeps the answer in memory; a watcher or a stamp check waits until someone misses a new logo.    |
+| `notre projects set-image <path> --file logo.png`                   | DEFERRED | The generated CLI has no file flag; a data URL (`--image "data:image/png;base64,$(base64 -w0 logo.png)"`) works today, a hand-written flag can follow. |
+| Serve project pictures by hash instead of inline in `projects.list` | DEFERRED | Up to 256 KB per project travels with every list read; participants' avatars already fetch by hash, measure the list size first.                       |
+| Hide a detected picture for one project                             | DEFERRED | Remove image clears only a set picture; a found one goes only with `detectProjectImages: false`, for every project.                                    |
+
+## Bubbles in the layout (views-and-projects VP18, 2026-12-18)
+
+| Item                                                                | Status   | Why                                                                                                                                                               |
+| ------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Palette rows to add or remove one project from the layout's bubbles | DEFERRED | `page.layout.projects` takes the whole list; a palette row cannot compute the list minus one. The bubbles' `+` and menu cover a person; an agent passes the list. |
+| A CLI verb for the bubble list alone                                | DEFERRED | `notre docklayout set` writes the whole document today; a narrower verb waits until someone scripts bubbles outside the page.                                     |
+| Carry a removed view's projects into a layout preset                | DEFERRED | Pre-release: views had no users, so their tables are dropped, not migrated (AGENTS.md, pre-release rule).                                                         |
+
 ## Landing gate time (2026-12-18)
 
 | Item                                                                                                        | Status   | Why                                                                                                                                                                            |
