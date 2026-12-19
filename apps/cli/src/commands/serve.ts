@@ -263,17 +263,25 @@ const refusedPublicBind = (host: string) =>
  * (stored as a secret in the home, never printed), so the command works from instinct. A public bind with no tokens still
  * refuses, and names the copyable credential path instead of asking anyone to hand-edit JSON. Returns the address to bind.
  */
-export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly host: string; readonly home: string }, CliFailure, CliRequirements> =>
+export const prepareServe = (
+  options: ServeOptions,
+): Effect.Effect<{ readonly host: string; readonly explicitHost: string | undefined; readonly home: string }, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const paths = yield* runtimePaths({ project: null })
     const store = yield* ConfigStores.file({ home: paths.home })
     const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
     const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
-    const host = options.host ?? ServerBind.host(hints.server)
+    // A successor's `--host` is a word its predecessor forwarded, and an older build forwarded its own bind every time: the
+    // predecessor's record says whether a person gave one.
+    const explicitHost =
+      options.successor === true
+        ? Option.getOrUndefined(Option.flatMap(yield* served.recorded(paths.home), record => Option.fromUndefinedOr(record.explicitHost)))
+        : options.host
+    const host = explicitHost ?? ServerBind.host(hints.server)
     const offRefusal = LocalSignIn.off({ plugins: { builtin: hints.plugins?.builtin ?? {} } }) ? LocalSignIn.remoteBindRefusal(host) : undefined
     if (offRefusal !== undefined) return yield* cliErrors.failure(offRefusal.problem, offRefusal.hint, 'config_invalid')
-    if (Array.isReadonlyArrayNonEmpty(hints.server?.tokens ?? [])) return { host, home: paths.home }
+    if (Array.isReadonlyArrayNonEmpty(hints.server?.tokens ?? [])) return { host, explicitHost, home: paths.home }
     if (!OwnerTokens.isConnectableHost(host))
       return yield* cliErrors.failure(
         `server.tokens is empty and ${host} is neither loopback nor a tailnet address, so nobody could connect`,
@@ -287,7 +295,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
         `server: minted ${ensured.token} for ${ensured.participant.id} (stored in ${path.join(paths.home, 'secrets')}, mode 0600; never printed)`,
       )
 
-    return { host, home: paths.home }
+    return { host, explicitHost, home: paths.home }
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /**
@@ -501,7 +509,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     const restart = yield* serveHandoff.restartWith({
       home: prepared.home,
       address,
-      host: options.host,
+      host: prepared.explicitHost,
       ownerPipe: Option.isSome(pipeLoss),
       hot,
       profile,
@@ -567,7 +575,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           // Record the address before announcing: `notre web login` in another terminal, a launcher or a test that reacts to
           // the printed URL must find where the page answers.
           const servedVersion = Option.getOrUndefined(yield* served.versionOf(kernel.invokeEncoded('installation.version', {})))
-          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion, pinnedHost: options.host })
+          yield* served.record({ home: runtime.config.home, url: running.url, hot, version: servedVersion, explicitHost: prepared.explicitHost })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
           const lanOrigins = yield* lanOriginsOf({ kernel, runtime })
@@ -594,7 +602,16 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
           return yield* Effect.raceFirst(
             Effect.scoped(stopWhenAsked),
             Effect.scoped(
-              serveHandoff.whenHandedOff({ kernel, runtime, url: running.url, out, draining, hot, version: servedVersion, pinnedHost: options.host }),
+              serveHandoff.whenHandedOff({
+                kernel,
+                runtime,
+                url: running.url,
+                out,
+                draining,
+                hot,
+                version: servedVersion,
+                explicitHost: prepared.explicitHost,
+              }),
             ),
           ).pipe(
             Effect.ensuring(

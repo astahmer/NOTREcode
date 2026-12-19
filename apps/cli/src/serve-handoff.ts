@@ -160,13 +160,13 @@ const rollBack = (options: {
   readonly successor: number
   readonly hot: boolean
   readonly version: string | undefined
-  readonly pinnedHost: string | undefined
+  readonly explicitHost: string | undefined
 }) =>
   Effect.gen(function* () {
     const home = options.runtime.config.home
     yield* options.runtime.rebind
     yield* served.reclaim(home)
-    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version, pinnedHost: options.pinnedHost })
+    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version, explicitHost: options.explicitHost })
     yield* Ref.set(options.draining, false)
     titleProcess(`notre serve :${portOf(options.url)}`)
     yield* options.out.status(
@@ -209,7 +209,7 @@ const whenHandedOff = (options: {
   readonly draining: Ref.Ref<boolean>
   readonly hot: boolean
   readonly version: string | undefined
-  readonly pinnedHost: string | undefined
+  readonly explicitHost: string | undefined
 }) =>
   Effect.gen(function* () {
     const host = yield* Host

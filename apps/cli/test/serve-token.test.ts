@@ -303,6 +303,34 @@ describe('notre serve with an empty server.tokens', () => {
 const Endpoints = Schema.Struct({ url: Schema.String, wsUrl: Schema.String })
 const decodeEndpoints = Schema.decodeUnknownSync(Schema.fromJsonString(Endpoints))
 
+/** A scratch home with LAN listening turned on and the one token entry a LAN bind needs. */
+const lanHome = Effect.gen(function* () {
+  const dirs = yield* scratch
+  const stored = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['secrets', 'set', 'LAN_SERVE_TOKEN'], stdin: 'placeholder-lan-bind-token' })
+  assert.isTrue(stored.success, stored.output)
+  const entry = [{ token: 'secret:LAN_SERVE_TOKEN', participant: { id: 'lan-operator', kind: 'human' } }]
+  for (const [key, value] of [
+    ['server.tokens', JSON.stringify(entry)],
+    ['server.lan.enabled', 'true'],
+  ] as const) {
+    const written = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', key, value] })
+    assert.isTrue(written.success, written.output)
+  }
+
+  return dirs
+})
+
+/** What a non-terminal `notre serve` (serve.log) prints up to its `web UI:` line. */
+const linesUntilWebUi = (cli: { readonly nextLine: Effect.Effect<string> }) =>
+  Effect.gen(function* () {
+    const lines: Array<string> = []
+    for (;;) {
+      const line = yield* cli.nextLine.pipe(Effect.timeout('20 seconds'))
+      lines.push(line)
+      if (line.startsWith('web UI: ')) return lines
+    }
+  })
+
 describe('notre serve: the endpoints it bound, read by a person and by a script', () => {
   live(
     '--json prints the declared {url, wsUrl} for an ephemeral bind, and the one-use link stays off the stream',
@@ -373,29 +401,9 @@ describe('notre serve: the endpoints it bound, read by a person and by a script'
     'a LAN bind prints the Wi-Fi address a phone opens, not the wildcard it bound, into serve.log',
     () =>
       Effect.gen(function* () {
-        const dirs = yield* scratch
-        const stored = yield* runCliIn({
-          home: dirs.home,
-          project: dirs.project,
-          args: ['secrets', 'set', 'LAN_SERVE_TOKEN'],
-          stdin: 'placeholder-lan-bind-token',
-        })
-        assert.isTrue(stored.success, stored.output)
-        const entry = [{ token: 'secret:LAN_SERVE_TOKEN', participant: { id: 'lan-operator', kind: 'human' } }]
-        for (const [key, value] of [
-          ['server.tokens', JSON.stringify(entry)],
-          ['server.lan.enabled', 'true'],
-        ] as const) {
-          const written = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['config', 'set', key, value] })
-          assert.isTrue(written.success, written.output)
-        }
+        const dirs = yield* lanHome
         const cli = yield* startCli({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'], terminal: false })
-        const lines: Array<string> = []
-        for (;;) {
-          const line = yield* cli.nextLine.pipe(Effect.timeout('20 seconds'))
-          lines.push(line)
-          if (line.startsWith('web UI: ')) break
-        }
+        const lines = yield* linesUntilWebUi(cli)
         yield* cli.stop
         const printed = lines.join('\n')
         const lan = lines.find(line => line.startsWith('lan '))
@@ -405,6 +413,29 @@ describe('notre serve: the endpoints it bound, read by a person and by a script'
         assert.strictEqual(new URL(lines[0] ?? '').host, wifi, 'the page endpoint is the Wi-Fi address')
         assert.include(lines.find(line => line.startsWith('web UI: ')) ?? '', `http://${wifi}`)
         assert.notInclude(printed, '#login=', 'serve.log still carries no one-use code')
+      }),
+    60_000,
+  )
+
+  live(
+    'a successor binds the LAN when its predecessor recorded no --host of its own, whatever --host an older build forwarded',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* lanHome
+        // An older build restarted with `--host <its own bind>` every time: that word is no owner's pin.
+        const cli = yield* startCli({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['serve', '--successor', '--host', '127.0.0.1', '--port', '0'],
+          terminal: false,
+        })
+        const lines = yield* linesUntilWebUi(cli)
+        const record = yield* fs.readFileString(path.join(dirs.home, 'servers', 'served.json'))
+        yield* cli.stop
+        assert.notMatch(lines[0] ?? '', /^http:\/\/127\.0\.0\.1:/u, `server.lan.enabled binds the LAN: ${lines.join('\n')}`)
+        assert.notInclude(record, '127.0.0.1', 'the record pins no host for the next restart')
       }),
     60_000,
   )

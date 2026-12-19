@@ -109,7 +109,7 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
       ? yield* startSuccessor({
           home,
           url: options.live.url,
-          host: options.live.pinnedHost,
+          host: options.live.explicitHost,
           previousPid: options.live.pid,
           hot: options.hot,
           profile: options.profile,

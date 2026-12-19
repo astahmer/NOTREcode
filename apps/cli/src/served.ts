@@ -42,8 +42,12 @@ export const ServedAddress = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   /** The service unit that runs this server (`notre serve install`), which a takeover keeps it under (`./serve-unit.ts`). */
   unit: Schema.optionalKey(Schema.String),
-  /** The `--host` it was started with, which `notre serve --restart` keeps; absent when it bound what the config names. */
-  pinnedHost: Schema.optionalKey(Schema.String),
+  /**
+   * The `--host` a person started it with (a successor inherits its predecessor's), which `notre serve --restart` keeps;
+   * absent when it bound what the config names. Not the `pinnedHost` an earlier build wrote: that build also recorded the
+   * `--host` an older predecessor forwarded on every restart, which pinned loopback over `server.lan.enabled`.
+   */
+  explicitHost: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -96,7 +100,7 @@ const record = (options: {
   readonly url: string
   readonly hot?: boolean
   readonly version?: string | undefined
-  readonly pinnedHost?: string | undefined
+  readonly explicitHost?: string | undefined
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -117,7 +121,7 @@ const record = (options: {
       build,
       hot: options.hot === true,
       version: options.version ?? versionLabel,
-      ...(options.pinnedHost === undefined ? {} : { pinnedHost: options.pinnedHost }),
+      ...(options.explicitHost === undefined ? {} : { explicitHost: options.explicitHost }),
       ...Option.match(yield* configOption('NOTRECODE_SERVE_UNIT'), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
@@ -200,7 +204,7 @@ export interface LiveServer {
   readonly version: string | undefined
   /** The service unit that runs it, `undefined` when none does. */
   readonly unit: string | undefined
-  readonly pinnedHost: string | undefined
+  readonly explicitHost: string | undefined
 }
 
 /** The live `notre serve` of this home, `None` when none recorded one or it no longer answers. */
@@ -225,7 +229,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       hot: address.value.hot === true,
       version: address.value.version,
       unit: address.value.unit,
-      pinnedHost: address.value.pinnedHost,
+      explicitHost: address.value.explicitHost,
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 
