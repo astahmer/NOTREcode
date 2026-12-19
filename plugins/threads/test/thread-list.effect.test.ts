@@ -1426,7 +1426,7 @@ describe('the thread list keyboard walk', () => {
         ThreadListMessage.LoadedFacts({
           facts: [
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
-            { ...fact('sub', false), parent: 'lead' },
+            { ...fact('sub', false), state: 'working', parent: 'lead' },
           ],
         }),
       )
@@ -1494,6 +1494,8 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-slot-item', 'delegation.row')).toHaveCount(1)
+      s.expect(Locator.attr('data-thread', 'sub-b')).toBeAbsent()
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'sub-b')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-a')).toBeAbsent()
       s.expect(Locator.attr('data-thread', 'sub-c')).toBeAbsent()
@@ -1518,6 +1520,7 @@ describe("a thread's sub-threads in the list", () => {
         }),
       )
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-child-of', 'lead')).toHaveCount(8)
       s.expect(Locator.attr('data-thread', 'sub-01')).toExist()
       s.expect(Locator.attr('data-thread', 'sub-06')).toExist()
@@ -1537,6 +1540,38 @@ describe("a thread's sub-threads in the list", () => {
     }).pipe(Effect.scoped),
   )
 
+  // Owner 2026-12-19: the pinned orchestrator ("164 subagents") opened to rows finished 6 m to 5 h ago. An opened row
+  // draws its running and waiting subagents; the finished ones wait behind "Show N finished", and the count stays whole.
+  it.effect('scene: an opened row draws its running subagents and keeps the finished ones behind Show N finished', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('run', 8), thread('ask', 7), thread('old-a', 6), thread('old-b', 5)], { facts: 'pending' })
+      s.subscription(
+        Subscription.keyOf('facts', ['ask,lead,old-a,old-b,run', 0]),
+        ThreadListMessage.LoadedFacts({
+          facts: [
+            { ...fact('lead', false), pinned: true, subagents: 164 },
+            { ...fact('run', false), state: 'working', parent: 'lead' },
+            { ...fact('ask', false), state: 'waiting', parent: 'lead' },
+            { ...fact('old-a', false), parent: 'lead' },
+            { ...fact('old-b', false), parent: 'lead' },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('aria-label', 'Show 164 subagent threads of lead')).toExist()
+      s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
+      s.expect(Locator.attr('data-thread', 'run')).toExist()
+      s.expect(Locator.attr('data-thread', 'ask')).toExist()
+      s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 162 finished')
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'old-a')).toExist()
+      s.expect(Locator.attr('data-thread', 'old-b')).toExist()
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveAttribute('aria-expanded', 'true')
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
+      s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+
   // Owner 2026-12-17: a sub-thread's own chevron flipped and drew none of its subagents.
   it.effect("scene: a sub-thread's chevron opens its own subagents under it", () =>
     Effect.gen(function* () {
@@ -1549,7 +1584,9 @@ describe("a thread's sub-threads in the list", () => {
       )
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(Locator.attr('data-thread', 'grandchild')).toBeAbsent()
+      s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.click(Locator.attr('data-row-children', 'sub')).resolve(RememberListFolds, Component.noop)
+      s.click(Locator.attr('data-row-children-finished', 'sub'))
       s.expect(Locator.attr('data-child-of', 'sub')).toHaveAttribute('data-thread', 'grandchild')
     }).pipe(Effect.scoped),
   )
@@ -1562,7 +1599,7 @@ describe('the thread list remembers what was folded on this device', () => {
       globalThis.localStorage.clear()
       const facts = [
         { ...fact('lead', false), state: 'working' as const, activity: 'Thinking' },
-        { ...fact('sub', false), parent: 'lead' },
+        { ...fact('sub', false), state: 'working' as const, parent: 'lead' },
         fact('quiet', false),
       ]
       const first = yield* loadedScene([thread('lead', 3), thread('sub', 2), thread('quiet', 1)])

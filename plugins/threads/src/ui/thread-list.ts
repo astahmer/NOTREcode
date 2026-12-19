@@ -323,6 +323,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledChildren: { threadId: Schema.String },
   /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
   ShowMoreChildren: { threadId: Schema.String },
+  ToggledFinishedChildren: { threadId: Schema.String },
   ReceivedChildren: { parent: Schema.String, threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String) },
   ChildrenFailed: { parent: Schema.String, message: Schema.String },
   SubagentWindow: { shown: Schema.Number, more: Schema.Number },
@@ -1939,6 +1940,8 @@ const ThreadListDef = Html.component({
     expandedParents: Schema.Array(Schema.String),
     /** Each opened row's subagent page; dropped when the row folds, so it holds the opened rows only. */
     childPages: Schema.Record(Schema.String, ChildPage),
+    /** The opened rows that draw their finished subagents too; folding the row hides them again. */
+    finishedShown: Schema.Array(Schema.String),
     subagentsShown: Schema.Number,
     subagentsMore: Schema.Number,
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
@@ -2034,6 +2037,7 @@ const makeThreadList = (compact: boolean) =>
         filtersOpen: false,
         expandedParents: readListFolds().expandedParents,
         childPages: {},
+        finishedShown: [],
         subagentsShown: defaultSubagentsShown,
         subagentsMore: defaultSubagentsMore,
         facts: {},
@@ -2359,8 +2363,15 @@ const makeThreadList = (compact: boolean) =>
           : [...$.model.expandedParents, threadId].slice(-maxOpenedParents)
         // A fold drops the row's page and an opening reads a fresh one: what changed while it was folded shows.
         const childPages = Record.remove($.model.childPages, threadId)
-        return $.evolve({ expandedParents, childPages }).run(RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }))
+        const finishedShown = $.model.finishedShown.filter(id => id !== threadId)
+        return $.evolve({ expandedParents, childPages, finishedShown }).run(
+          RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents } }),
+        )
       },
+      ToggledFinishedChildren: ($, { threadId }) =>
+        $.evolve({
+          finishedShown: $.model.finishedShown.includes(threadId) ? $.model.finishedShown.filter(id => id !== threadId) : [...$.model.finishedShown, threadId],
+        }),
       ShowMoreChildren: ($, { threadId }) => {
         const page = $.model.childPages[threadId]
         if (page === undefined || page.loading) return $.evolve({})
@@ -2664,6 +2675,10 @@ const makeThreadList = (compact: boolean) =>
           .sort((left, right) => Number(busy(right.id)) - Number(busy(left.id)) || right.updatedAt - left.updatedAt)
       /** Every subagent a row's chevron opens to: its running ones (the row's own list) and its loaded or counted threads. */
       const childCount = (threadId: string) => Math.max(childrenOf(threadId).length, model.facts[threadId]?.subagents ?? 0)
+      const finishedCount = (threadId: string) => Math.max(0, childCount(threadId) - childrenOf(threadId).filter(child => busy(child.id)).length)
+      /** An opened row nests its running subagents; its finished ones only once "Show N finished" opened them (owner 2026-12-19). */
+      const visibleNestedOf = (threadId: string) =>
+        model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => busy(child.id))
 
       /** One project's list would repeat the same avatar on every row: it tells rows apart only across projects. */
       const spansProjects = new Set(model.threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))).size > 1
@@ -3557,10 +3572,30 @@ const makeThreadList = (compact: boolean) =>
 
       /** The subagents drawn under a row while it is opened: running first, then the latest, `web.subagentsShown` of them. */
       const shownChildren = (threadId: string) => model.childPages[threadId]?.shown ?? model.subagentsShown
-      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? nestedOf(thread.id).slice(0, shownChildren(thread.id)) : [])
+      const expandedChildren = (thread: Thread) =>
+        model.expandedParents.includes(thread.id) ? visibleNestedOf(thread.id).slice(0, shownChildren(thread.id)) : []
       const hidesChildren = (thread: Thread) =>
         model.expandedParents.includes(thread.id) &&
-        (nestedOf(thread.id).length > shownChildren(thread.id) || (model.childPages[thread.id]?.next ?? null) !== null)
+        (visibleNestedOf(thread.id).length > shownChildren(thread.id) ||
+          (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
+      const holdsFinished = (thread: Thread) => model.expandedParents.includes(thread.id) && finishedCount(thread.id) > 0
+
+      /** Opens or folds an opened row's finished subagents, after its running ones. */
+      const finishedChildren = (thread: Thread, depth: number) => {
+        const open = model.finishedShown.includes(thread.id)
+        return h.li
+          .key(`finished-${thread.id}`)
+          .class(classes(styles.nested, depth > 0 && styles.nestedDeeper))
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(classes(styles.childrenMore, phoneTargets))
+              .attr('data-row-children-finished', thread.id)
+              .attr('aria-expanded', open ? 'true' : 'false')
+              .on('click', ThreadListMessage.ToggledFinishedChildren({ threadId: thread.id }))
+              .children(open ? 'Hide finished' : `Show ${finishedCount(thread.id)} finished`),
+          )
+      }
 
       /** Show more under an opened row's last drawn subagent, while some are left. */
       const moreChildren = (thread: Thread, depth: number) =>
@@ -3585,14 +3620,32 @@ const makeThreadList = (compact: boolean) =>
         thread: Thread,
         parent?: string,
         depth = 0,
-      ): ReadonlyArray<{ readonly thread: Thread; readonly parent: string | undefined; readonly depth: number; readonly more: boolean }> => [
-        { thread, parent, depth, more: false },
-        ...expandedChildren(thread).flatMap(child => openedTree(child, thread.id, depth + 1)),
-        ...(hidesChildren(thread) ? [{ thread, parent, depth, more: true }] : []),
-      ]
+      ): ReadonlyArray<{
+        readonly thread: Thread
+        readonly parent: string | undefined
+        readonly depth: number
+        readonly line: 'row' | 'finished' | 'more'
+      }> => {
+        const children = expandedChildren(thread)
+        const running = children.filter(child => busy(child.id))
+        const finished = children.filter(child => !busy(child.id))
+        return [
+          { thread, parent, depth, line: 'row' },
+          ...running.flatMap(child => openedTree(child, thread.id, depth + 1)),
+          ...(holdsFinished(thread) ? [{ thread, parent, depth, line: 'finished' as const }] : []),
+          ...finished.flatMap(child => openedTree(child, thread.id, depth + 1)),
+          ...(hidesChildren(thread) ? [{ thread, parent, depth, line: 'more' as const }] : []),
+        ]
+      }
 
       const withChildren = (thread: Thread) =>
-        openedTree(thread).map(entry => (entry.more ? moreChildren(entry.thread, entry.depth) : row(entry.thread, entry.parent, entry.depth)))
+        openedTree(thread).map(entry =>
+          entry.line === 'more'
+            ? moreChildren(entry.thread, entry.depth)
+            : entry.line === 'finished'
+              ? finishedChildren(entry.thread, entry.depth)
+              : row(entry.thread, entry.parent, entry.depth),
+        )
 
       /**
        * A group's threads in the order it draws them: the ones a run works on first. Every row of the Active section is
@@ -3603,7 +3656,7 @@ const makeThreadList = (compact: boolean) =>
 
       /** A group's rows in the order it draws them, each opened row before its subagents. */
       const rowsIn = (threads: ReadonlyArray<Thread>, section?: Section) =>
-        inOrder(threads, section).flatMap(thread => openedTree(thread).flatMap(entry => (entry.more ? [] : [entry.thread])))
+        inOrder(threads, section).flatMap(thread => openedTree(thread).flatMap(entry => (entry.line === 'row' ? [entry.thread] : [])))
 
       /** Where a row belongs outside the sections (`threads.counts`' rules): under its loaded parent, its missing parent's group, or a draft. */
       const placeOf = (thread: Thread) =>
@@ -3900,7 +3953,7 @@ const makeThreadList = (compact: boolean) =>
       /** Right expands a row's subagent threads (then steps into the first), Left folds them or goes back to the parent. */
       const treeMove = (thread: Thread, key: string) => {
         if (key !== 'ArrowRight' && key !== 'ArrowLeft') return undefined
-        const children = nestedOf(thread.id)
+        const children = visibleNestedOf(thread.id)
         const expanded = model.expandedParents.includes(thread.id)
         if (key === 'ArrowRight') {
           if (childCount(thread.id) === 0) return undefined
