@@ -102,7 +102,7 @@ describe('the inbox bell', () => {
       s.expect(Locator.attr('data-inbox-row', 'n2')).toBeAbsent()
       s.expect(Locator.attr('data-inbox-filter', 'for-you')).toHaveAttribute('aria-selected', 'true')
       s.expect(Locator.attr('data-inbox-filter', 'for-you')).toHaveText('For you2')
-      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action1')
+      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action')
       s.expect(Locator.attr('data-inbox-filter', 'agents')).toHaveText('Agents2')
       s.click(Locator.attr('data-inbox-filter', 'needs-action')).resolve(List, BellMessage.Listed({ filter: 'needs-action', rows: rows.slice(0, 1), now }))
       s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveAttribute('aria-selected', 'true')
@@ -110,6 +110,27 @@ describe('the inbox bell', () => {
       s.click(Locator.attr('data-inbox-filter', 'agents')).resolve(List, BellMessage.Listed({ filter: 'agents', rows: [], now }))
       s.expect(Locator.text('No finished turns.')).toExist()
       s.click(Locator.attr('data-inbox-read-all')).resolve(Write, BellMessage.Done())
+    }),
+  )
+
+  it.effect('Mark read and Mark all read flip the rows and the badge before the write answers, and a failed write counts again and says so (owner 2026-12-19)', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted(true)
+      s.childEmit(Menu, 'inbox-menu', opened).resolve(List, BellMessage.Listed({ filter: 'for-you', rows, now }))
+      s.click(Locator.attr('data-inbox-read', 'n1'))
+      s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(0)
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('4')
+      s.expect(Locator.attr('data-inbox-filter', 'needs-action')).toHaveText('Needs action')
+      s.resolve(Write, BellMessage.Unwritten({ message: 'The inbox is locked. Try again, or open the Notifications panel.' }))
+        .resolve(Count, BellMessage.Counted({ unread: 5, forYou: 2, needsAction: 1, agents: 2 }))
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toHaveText('5')
+      s.expect(Locator.attr('role', 'alert')).toHaveText(/The inbox is locked\./u)
+      s.click(Locator.attr('data-inbox-filter', 'needs-action')).resolve(List, BellMessage.Listed({ filter: 'needs-action', rows: rows.slice(0, 1), now }))
+      s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(1)
+      s.click(Locator.attr('data-inbox-read-all'))
+      s.expect(Locator.attr('aria-label', 'Unread')).toHaveCount(0)
+      s.expect(Locator.attr('data-badge', 'open-notifications')).toBeAbsent()
+      s.resolve(Write, BellMessage.Done())
     }),
   )
 
