@@ -17,6 +17,7 @@ import {
   type Message,
   messagesWatch,
   ModelChanges,
+  threadsArchive,
   threadsCreate,
   threadsGet,
   threadsLink,
@@ -27,7 +28,7 @@ import {
 import { threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
-import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { subagentsCard } from '../src/ui-metadata.ts'
 import {
@@ -1419,6 +1420,70 @@ describe('a child nothing will wake', () => {
           [backgroundFixture],
           { stalledMinutes: 0.002 },
         )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in).
+    20_000,
+  )
+})
+
+describe('a child nobody waits on', () => {
+  // 2026-12-19: archived children, and children whose runtime never started a run, woke their coordinator as
+  // "Subagent stalled (no run, idle 31 min)".
+  it.live(
+    'is not reported as stalled when archived or when its runtime never started a run',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const sweeps = yield* Queue.unbounded<number>()
+        const stalledMillis = 600
+        const recording = Tracer.make({
+          span: options => {
+            if (options.name === 'delegation stalled sweep') Queue.offerUnsafe(sweeps, Number(options.startTime / 1_000_000n))
+            return new Tracer.NativeSpan(options)
+          },
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const stallsOn = (thread: string) =>
+              Effect.map(kernel.invoke(messagesList, { thread, limit: 50 }), page => page.messages.filter(message => textOf(message).includes('— stalled')))
+            const turnsOn = (thread: string) => Effect.map(kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread }), runs => runs.length)
+
+            const archivedParent = yield* kernel.invoke(threadsCreate, { title: 'archived child' })
+            yield* kernel.invoke(messagesSend, { thread: archivedParent.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
+            yield* kernel.invoke(agentRun, { threadId: archivedParent.id, agent: 'coordinator', wait: true })
+            const [archived] = yield* kernel.invoke(agentChildren, { threadId: archivedParent.id })
+            yield* kernel.invoke(threadsArchive, { thread: archived?.threadId ?? '' })
+            const archivedTurns = yield* turnsOn(archivedParent.id)
+
+            const runlessParent = yield* kernel.invoke(threadsCreate, { title: 'runless child' })
+            const coordinator = agent('agent:coordinator', { scope: { thread: runlessParent.id }, correlationId: 'none' })
+            const runless = yield* kernel
+              .invoke(agentDelegate, { threadId: runlessParent.id, tasks: [{ task: 'Task: review', model: 'claude-code/claude-opus-5-5', title: 'review' }] })
+              .pipe(Effect.provideService(CurrentInvocation, coordinator))
+            assert.lengthOf(yield* kernel.invoke(runsList, { threadId: runless.children[0]?.threadId ?? '' }), 0, 'the runtime started no run')
+
+            // Two sweeps that start past the bound: the first may already run when it is crossed, the second sees every child idle.
+            const bound = (yield* Clock.currentTimeMillis) + stalledMillis
+            yield* Stream.fromQueue(sweeps).pipe(
+              Stream.filter(startedAt => startedAt > bound),
+              Stream.take(2),
+              Stream.runDrain,
+              Effect.timeout('10 seconds'),
+            )
+
+            assert.lengthOf(yield* stallsOn(archivedParent.id), 0, 'an archived child is not reported as stalled')
+            assert.strictEqual(yield* turnsOn(archivedParent.id), archivedTurns, 'nor does it wake its coordinator')
+            assert.lengthOf(yield* stallsOn(runlessParent.id), 0, 'a child that never had a run is not reported as stalled')
+            assert.strictEqual(yield* turnsOn(runlessParent.id), 0, 'nor does it wake its coordinator')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [backgroundFixture, claudeRuntime(asked)],
+          { stalledMinutes: stalledMillis / 60_000 },
+        ).pipe(Effect.provideService(Tracer.Tracer, recording))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in).
     20_000,

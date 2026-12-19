@@ -1286,6 +1286,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               )
               const idleSince = Math.max(row.created_at, ...runs.map(run => run.updatedAt))
               if (due || now - idleSince < stalledMillis) return
+              // Nobody waits on an archived child, and one that never had a run has no work to stall: neither wakes the
+              // coordinator (2026-12-19). An archived child is closed for good; a runless one stays open for a later run.
+              const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
+              if (child.archivedAt !== null) {
+                yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
+                return
+              }
+              if (runs.length === 0) return
               const own = runs.find(run => run.runId === row.run_id)
               if (own !== undefined && RunStates.isTerminal(own.state)) {
                 yield* report({ parentThreadId: row.parent_thread, runIds: [row.run_id] })
