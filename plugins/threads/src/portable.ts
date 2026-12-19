@@ -969,6 +969,7 @@ export const makePortableThreadsPlugin = (
                 order: input.order ?? 'asc',
                 limit: limit + 1,
                 correlationId: input.correlationId,
+                extension: input.extension,
               })
 
               const messages = rows.slice(0, limit)

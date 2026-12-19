@@ -2,10 +2,10 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
 import { type Message, messagesList, type ThreadModel } from './contracts.ts'
 import { LineageVisibility, ThreadLineage } from './lineage.ts'
-import { ModelChanges, type ModelRef, type RecordedModelChange } from './model-changes.ts'
+import { ModelChanges, modelChangePartKind, type ModelRef, type RecordedModelChange } from './model-changes.ts'
 import type { ThreadsStore } from './store.ts'
 
-/** A model history is a bounded read: at most this many pages of 500 messages. */
+/** A model history is a bounded read: at most this many pages of 500 model changes. */
 const pages = 20
 
 /**
@@ -17,7 +17,7 @@ const messagesOf = Effect.fn('messages of')(function* (thread: string) {
   const all: Array<Message> = []
   let cursor: number | undefined
   for (let page = 0; page < pages; page++) {
-    const read = yield* kernel.invoke(messagesList, cursor === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor })
+    const read = yield* kernel.invoke(messagesList, { thread, limit: 500, extension: modelChangePartKind, ...(cursor === undefined ? {} : { cursor }) })
     all.push(...read.messages)
     if (read.next === null) break
     cursor = read.next

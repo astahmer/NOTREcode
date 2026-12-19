@@ -2,6 +2,7 @@ import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { Effect, Match, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@notrecode/storage'
+import { modelChangePartKind } from './model-changes.ts'
 import type { SqlError } from 'effect/sql/SqlError'
 import {
   type Message,
@@ -151,7 +152,20 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE TABLE thread_purges (id TEXT PRIMARY KEY, purged_at INTEGER NOT NULL) WITHOUT ROWID`),
     ),
   },
+  {
+    // The few messages that change a thread's model (`threads.model`): without it each read scanned every part of the thread.
+    id: '013-messages-model-changes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE INDEX messages_model_changes ON messages (thread_id, seq) WHERE parts LIKE '%"${sql.literal(modelChangePartKind)}"%'`),
+    ),
+  },
 ]
+
+/**
+ * `parts LIKE '%"agent.model"%'`, written out rather than bound: SQLite plans a partial index only for the very term in its
+ * WHERE, and a bound pattern is not. A kind that is not a plain dotted name is bound, never written into the SQL.
+ */
+const plainKind = /^[a-z][a-z0-9.-]*$/
 
 const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number })))
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -317,6 +331,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const messageFields = sql.literal(messageColumns)
   /** The extra `AND` a page filtered by correlation id adds, or nothing when it asks for the whole thread. */
   const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
+  // The LIKE skips parsing the JSON of every message without the kind's name in it; the EXISTS is the exact check.
+  const extensionKey = (kind: string | undefined) =>
+    kind === undefined
+      ? sql.literal('')
+      : sql`AND ${plainKind.test(kind) ? sql.literal(`parts LIKE '%"${kind}"%'`) : sql`parts LIKE ${`%${JSON.stringify(kind)}%`}`} AND EXISTS (SELECT 1 FROM json_each(parts) part
+          WHERE json_extract(part.value, '$._tag') = 'Extension' AND json_extract(part.value, '$.kind') = ${kind})`
   const oneThread = (thread: string) => (rows: ReadonlyArray<Thread>) => {
     const [first] = rows
     return first ? Effect.succeed(first) : Effect.fail(threadNotFound(thread))
@@ -858,11 +878,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly limit: number
       /** Set only by a page that asks for one idempotency key (`messages.list`); every other read takes the thread. */
       readonly correlationId?: string | undefined
+      readonly extension?: string | undefined
     }) =>
       messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ORDER BY seq ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ORDER BY seq DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ORDER BY seq ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND seq < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension)} ORDER BY seq DESC LIMIT ${input.limit}`,
       ),
   }
 }

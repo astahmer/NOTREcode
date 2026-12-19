@@ -76,7 +76,11 @@ import { rolldown } from 'rolldown'
 // methods). It ends the 1 513 `messages.list` calls / 693 MB in 5 min the live server measured; every view's read runs it.
 // 82 400 → 82 200 (2026-12-19): the status-sync line's runs.watch `kinds` filter cost 44 B (82 220); it moved to
 // `runs.watchLifecycle`, a server-side operation the client never bundles, and the client measures 82 176 B gz on this Mac.
-const budgetGzipBytes = 82_200
+// 82 200 → 82 300 (2026-12-19): the slow-ops line measures 82 209 B gz on this Mac against main@origin 3d6cea12's 82 176
+// (+33), with the same 149 modules in the chunk: runs.list's `runIds` (one read for many child runs' states instead of a
+// runs.get each) and threads' messages `extension` filter (threads.model through an index). Their descriptions were cut
+// from +77; the fields themselves are contract Schemas the client decodes, so no lazy split applies.
+const budgetGzipBytes = 82_300
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
