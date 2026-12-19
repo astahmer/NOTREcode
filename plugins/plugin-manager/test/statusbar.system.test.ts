@@ -103,10 +103,11 @@ describe('web: status bar update chip and rail foot', () => {
             yield* Effect.promise(() => expect(pair).toBeVisible())
             yield* Effect.promise(() => expect(page.getByRole('button', { name: 'Settings', exact: true }).first()).toBeVisible())
             yield* shoot('04-rail-foot')
-            // Owner round 35 #2: the QR opens dshfiles' popover with the code drawn inline, minted on the open.
+            // Owner round 35 #2: the QR opens dshfiles' popover. This server binds loopback only, so it draws no code a
+            // phone could not open and says so instead (share-pairing, 2026-12-19).
             yield* Effect.promise(() => pair.click())
-            yield* seeVisible(page, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)
-            yield* Effect.promise(() => expect(page.locator('[data-pair-phone="link"]')).toContainText('#login='))
+            yield* seeVisible(page, '[data-pair-phone="popover"] [data-pair-phone="unreachable"]', 15_000)
+            yield* Effect.promise(() => expect(page.locator('[data-pair-phone="qr"]')).toHaveCount(0))
             yield* shoot('05-pair-phone')
             yield* Effect.promise(() => page.close())
           }

@@ -26,6 +26,12 @@ interface DoctorReportView {
   readonly findings: ReadonlyArray<DoctorFindingView>
 }
 
+/** web-auth's `web.origins` answer, as much of it as this plugin reads and writes back. */
+interface OriginsView {
+  readonly origins: ReadonlyArray<{ readonly reach: 'internet' | 'tailnet' | 'lan'; readonly origin: string }>
+  readonly enable: ReadonlyArray<{ readonly reach: 'internet' | 'tailnet' | 'lan'; readonly operation: string }>
+}
+
 const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'fail' =>
   findings.some(finding => finding.status === 'fail') ? 'fail' : findings.some(finding => finding.status === 'warn') ? 'warn' : 'ok'
 
@@ -104,6 +110,31 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
       })
       yield* Effect.addFinalizer(() => serve.stopStarted)
 
+      // web-auth's `web.origins`, by id: the serve URL joins the tailnet origins when another origin took the public slot,
+      // and with no tailnet origin at all, a connected Tailscale offers `tailscale.serve.start` as the one click.
+      const servedOrigins: EachContribution = contributeEach({
+        select: operation => operation.id === 'web.origins',
+        build: () => ({
+          phase: 'finalize',
+          name: 'tailscale-serve',
+          map: (answer: OriginsView) =>
+            serve.status().pipe(
+              Effect.map((status): OriginsView => {
+                const served = status.entries.find(entry => entry.mine)?.url
+                if (served !== undefined && answer.origins.some(entry => entry.origin === served)) return answer
+                if (served !== undefined) {
+                  const before = answer.origins.filter(entry => entry.reach === 'internet')
+                  const after = answer.origins.filter(entry => entry.reach !== 'internet')
+                  return { ...answer, origins: [...before, { reach: 'tailnet', origin: served }, ...after] }
+                }
+                if (answer.origins.some(entry => entry.reach === 'tailnet')) return answer
+                return { ...answer, enable: [...answer.enable, { reach: 'tailnet', operation: tailscaleServeStart.id }] }
+              }),
+              Effect.orElseSucceed(() => answer),
+            ),
+        }),
+      })
+
       // web-auth's `web.publicOrigin`, selected by id so this plugin loads without it: while `tailscale serve` proxies this
       // installation, the tailnet reaches it at that https URL, so every copied page link (the pairing QR first) uses it.
       // An origin the owner or a running tunnel already named wins.
@@ -129,6 +160,7 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
         contribute(tailscaleServeStop).impl({ name: 'tailscale-cli', run: input => serve.stop(input) }),
         doctorFinding,
         servedOrigin,
+        servedOrigins,
         suggestMachines({ machines: Effect.map(tailnet, status => status.machines), notrePort: settings.notrePort }),
         fleetCandidatesFromTailnet(tailnet),
         ...taildropChannel({ runCli, timeoutSeconds: settings.timeoutSeconds }),

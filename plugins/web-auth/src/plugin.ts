@@ -20,6 +20,8 @@ import {
   webDenyAccess,
   webExtend,
   webPublicOrigin,
+  webOrigins,
+  type OriginReach,
   webGuestLogin,
   webGuestRevoke,
   webGuestSessions,
@@ -48,6 +50,10 @@ export interface WebAuthPluginOptions extends WebAuthSettings {
   readonly address?: Effect.Effect<Option.Option<string>> | undefined
   /** `server.host` and `server.port`, read at call time: the last fallback when the bound address is unknown. */
   readonly server?: Effect.Effect<{ readonly host: string; readonly port: number }> | undefined
+  /** This machine's interface addresses (`Host.networkAddresses`), read only for a wildcard bind. Omitted: none. */
+  readonly networkAddresses?:
+    | Effect.Effect<ReadonlyArray<{ readonly address: string; readonly family: 'IPv4' | 'IPv6'; readonly internal: boolean }>>
+    | undefined
   /** The server's exposure (`server.expose` + `@default`), for the missing-`@ui` warning. Omitted means unknown. */
   readonly exposure?: Effect.Effect<ReadonlyArray<string>> | undefined
   /**
@@ -115,6 +121,23 @@ const tailnet = (host: string): boolean => {
   const octets = /^(\d{1,3})\.(\d{1,3})\./u.exec(host)
   return octets !== null && octets[1] === '100' && Number(octets[2]) >= 64 && Number(octets[2]) <= 127
 }
+
+/** RFC 1918 and `.local` names: a phone on the same Wi-Fi reaches them, nobody else does. */
+const localNetwork = (host: string): boolean => {
+  if (host.endsWith('.local')) return true
+  const octets = /^(\d{1,3})\.(\d{1,3})\./u.exec(host)
+  if (octets === null) return false
+  const [first, second] = [Number(octets[1]), Number(octets[2])]
+  return first === 10 || (first === 192 && second === 168) || (first === 172 && second >= 16 && second <= 31)
+}
+
+const reachOf = (origin: string): OriginReach => {
+  const host = new URL(origin).hostname
+  return tailnet(host) ? 'tailnet' : localNetwork(host) ? 'lan' : 'internet'
+}
+
+/** Best first: the internet, the tailnet, then the local network; one entry per origin. */
+const reachOrder: ReadonlyArray<OriginReach> = ['internet', 'tailnet', 'lan']
 
 const namedInsecureOrigin = (url: URL, allow: ReadonlyArray<string>): boolean =>
   allow.some(entry => {
@@ -213,6 +236,22 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: webOrigins.id,
+      title: 'Where a phone reaches this server',
+      cli: { path: ['web', 'origins'], capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'origins',
+        columns: [
+          { label: 'reach', value: '{reach}' },
+          { label: 'origin', value: '{origin}' },
+        ],
+        empty: 'only this machine opens the page.',
+        after: ['{@count|no:next: `notre tailscale serve start` puts it on your tailnet, or `notre tunnel start --remote` on the internet}'],
+      },
+    },
+    {
+      _tag: 'Tool',
       operation: webExtend.id,
       cli: { path: ['web', 'extend'], positional: ['id'], flags: { days: 'days' }, capabilities: [] },
       render: { _tag: 'Text', lines: ['{id}: expires {expiresAt|time}.'] },
@@ -302,6 +341,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
       webApproveAccess,
       webDenyAccess,
       webPublicOrigin,
+      webOrigins,
     ],
     setup: Effect.gen(function* () {
       const settings = resolveWebAuthOptions(yield* Schema.decodeUnknownEffect(WebAuthOptions)(options))
@@ -357,6 +397,42 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           }
           return yield* wildcardRefusal()
         })
+
+      /** The bound port, for the addresses a wildcard bind answers on. */
+      const boundPort = Effect.gen(function* () {
+        const bound = options.address === undefined ? Option.none<string>() : yield* options.address
+        if (Option.isSome(bound)) {
+          const at = bound.value.lastIndexOf(':')
+          if (at !== -1) return Number(bound.value.slice(at + 1))
+        }
+
+        return options.server === undefined ? undefined : (yield* options.server).port
+      })
+
+      /** Every origin another machine opens this server at: the public one, then what the bind answers on. Never loopback. */
+      const listOrigins = Effect.gen(function* () {
+        const candidates: Array<string> = []
+        const published = yield* publicOrigin
+        if (published !== undefined) candidates.push(published)
+        const bound = options.address === undefined ? Option.none<string>() : yield* options.address
+        const boundHost = Option.isSome(bound) ? hostOf(bound.value) : options.server === undefined ? undefined : (yield* options.server).host
+        const port = yield* boundPort
+        if (boundHost !== undefined && port !== undefined && !loopback(boundHost)) {
+          if (!wildcardHosts.has(boundHost)) candidates.push(`http://${boundHost.includes(':') ? `[${boundHost}]` : boundHost}:${String(port)}`)
+          else if (options.networkAddresses !== undefined)
+            for (const entry of yield* options.networkAddresses)
+              if (entry.family === 'IPv4' && !entry.internal) candidates.push(`http://${entry.address}:${String(port)}`)
+        }
+        const resolved = yield* Effect.forEach(candidates, candidate => Effect.option(resolveOrigin(candidate, settings.allowInsecureOrigins)))
+        const accepted = [...new Set(resolved.flatMap(answer => (Option.isSome(answer) ? [answer.value.origin] : [])))]
+          .filter(origin => !loopback(new URL(origin).hostname))
+          .map(origin => ({ reach: reachOf(origin), origin }))
+
+        return {
+          origins: reachOrder.flatMap(reach => accepted.filter(entry => entry.reach === reach)),
+          enable: [],
+        }
+      }).pipe(Effect.withSpan('web origins'))
 
       const mintLink = (input: { readonly ttlSeconds?: number | undefined; readonly sessionDays?: number | undefined; readonly origin?: string | undefined }) =>
         Effect.gen(function* () {
@@ -737,6 +813,7 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
 
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
+        contribute(webOrigins).impl({ name: 'web', run: () => listOrigins }),
         contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: settings.publicUrl?.replace(/\/+$/u, '') ?? null }) }),
         contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
         contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),

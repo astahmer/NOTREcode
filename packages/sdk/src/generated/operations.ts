@@ -488,6 +488,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.fetch",
   "web.login",
   "web.open",
+  "web.origins",
   "web.providers",
   "web.publicOrigin",
   "web.revoke",
@@ -1368,6 +1369,7 @@ export interface ExposedOperations {
   readonly "web.fetch": { readonly kind: "query"; readonly input: { readonly url: string; readonly format?: "markdown" | "text" | "raw"; readonly maxChars?: number; readonly fresh?: boolean }; readonly output: { readonly url: string; readonly finalUrl: string; readonly status: number; readonly contentType: string; readonly title: string | null; readonly format: "markdown" | "text" | "raw"; readonly content: string; readonly bytes: number; readonly truncated: boolean; readonly redirects: ReadonlyArray<string>; readonly cache: "miss" | "hit" | "revalidated"; readonly untrusted: true } }
   readonly "web.login": { readonly kind: "mutation"; readonly input: { readonly ttlSeconds?: number; readonly sessionDays?: number; readonly origin?: string }; readonly output: { readonly link: string; readonly qr: string; readonly expiresAt: number; readonly warnings: ReadonlyArray<string> } }
   readonly "web.open": { readonly kind: "mutation"; readonly input: { readonly server: string }; readonly output: { readonly link: string; readonly expiresAt: number } }
+  readonly "web.origins": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origins: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly origin: string }>; readonly enable: ReadonlyArray<{ readonly reach: "internet" | "tailnet" | "lan"; readonly operation: string }> } }
   readonly "web.providers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly name: string; readonly operation: string; readonly configured: boolean; readonly setup: string }> }
   readonly "web.publicOrigin": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly origin: string | null } }
   readonly "web.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: WebExtendOutput }

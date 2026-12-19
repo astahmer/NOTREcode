@@ -23,6 +23,19 @@ const webPublicOrigin = defineOperation({
   output: Schema.Struct({ origin: Schema.NullOr(Schema.String) }),
 })
 
+const Reach = Schema.Literals(['internet', 'tailnet', 'lan'])
+
+/** web-auth's `web.origins`, by id and shape. */
+const webOrigins = defineOperation({
+  id: 'web.origins',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    origins: Schema.Array(Schema.Struct({ reach: Reach, origin: Schema.String })),
+    enable: Schema.Array(Schema.Struct({ reach: Reach, operation: Schema.String })),
+  }),
+})
+
 const fixture = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -34,7 +47,7 @@ const host = (options: { readonly serverPort: number; readonly publicUrl: string
   definePlugin({
     id: 'host-fixture',
     version: '1.0.0',
-    operations: [configResolve, webPublicOrigin],
+    operations: [configResolve, webPublicOrigin, webOrigins],
     setup: Effect.succeed([
       contribute(configResolve).impl({
         name: 'fixture',
@@ -48,15 +61,21 @@ const host = (options: { readonly serverPort: number; readonly publicUrl: string
           }),
       }),
       contribute(webPublicOrigin).impl({ name: 'web', run: () => Effect.succeed({ origin: options.publicUrl }) }),
+      contribute(webOrigins).impl({
+        name: 'web',
+        run: () => Effect.succeed({ origins: options.publicUrl === null ? [] : [{ reach: 'internet' as const, origin: options.publicUrl }], enable: [] }),
+      }),
     ]),
   })
 
-const originWith = (options: { readonly serverPort: number; readonly publicUrl: string | null }) =>
+const kernelWith = (options: { readonly serverPort: number; readonly publicUrl: string | null }) =>
   Effect.gen(function* () {
     const fake = yield* fakeTailscale({ status: yield* fixture('status.json'), serveStatus: yield* fixture('serve-status.json') })
-    const kernel = yield* makeKernel([host(options), makeTailscalePlugin({ binary: fake.binary, timeoutSeconds: 5 })])
-    return (yield* kernel.invoke(webPublicOrigin, {})).origin
+    return yield* makeKernel([host(options), makeTailscalePlugin({ binary: fake.binary, timeoutSeconds: 5 })])
   })
+
+const originWith = (options: { readonly serverPort: number; readonly publicUrl: string | null }) =>
+  Effect.flatMap(kernelWith(options), kernel => Effect.map(kernel.invoke(webPublicOrigin, {}), answer => answer.origin))
 
 describe('web.publicOrigin with tailscale serve', () => {
   it.live('names the tailnet https URL that serves this installation instead of nothing', () =>
@@ -76,6 +95,28 @@ describe('web.publicOrigin with tailscale serve', () => {
   it.live('keeps an origin the owner set by hand', () =>
     Effect.scoped(originWith({ serverPort: 7340, publicUrl: 'https://studio.example.com' })).pipe(
       Effect.map(origin => assert.strictEqual(origin, 'https://studio.example.com')),
+      Effect.provide(NodeServices.layer),
+    ),
+  )
+
+  it.live('web.origins lists the serve URL after an origin set by hand', () =>
+    Effect.scoped(Effect.flatMap(kernelWith({ serverPort: 7340, publicUrl: 'https://studio.example.com' }), kernel => kernel.invoke(webOrigins, {}))).pipe(
+      Effect.map(answer =>
+        assert.deepStrictEqual(answer, {
+          origins: [
+            { reach: 'internet', origin: 'https://studio.example.com' },
+            { reach: 'tailnet', origin: 'https://box-a.tail0000.ts.net:8444' },
+          ],
+          enable: [],
+        }),
+      ),
+      Effect.provide(NodeServices.layer),
+    ),
+  )
+
+  it.live('web.origins offers tailscale.serve.start when nothing serves this installation on the tailnet', () =>
+    Effect.scoped(Effect.flatMap(kernelWith({ serverPort: 7341, publicUrl: null }), kernel => kernel.invoke(webOrigins, {}))).pipe(
+      Effect.map(answer => assert.deepStrictEqual(answer, { origins: [], enable: [{ reach: 'tailnet', operation: 'tailscale.serve.start' }] })),
       Effect.provide(NodeServices.layer),
     ),
   )
