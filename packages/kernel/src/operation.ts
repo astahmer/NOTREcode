@@ -67,6 +67,8 @@ export interface OperationDef<I, O, E, K extends Kind> {
    * stream or a subscription, latency statistics list it apart from the calls someone waits on.
    */
   readonly openEnded?: boolean
+  /** Error tags that end a call as planned (a run body that pauses until a signal), so its span is not a failure. */
+  readonly outcomes?: ReadonlyArray<string>
   /**
    * The reads this write can change, as operation ids or `prefix.*` patterns. A client that shares reads in flight
    * keeps every other one; absent, a write ends them all.

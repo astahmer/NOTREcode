@@ -42,8 +42,9 @@ class ExportingSpan extends Tracer.NativeSpan {
       endTimeNanos: endTime,
       // Marked, so durations leave out a call its caller stopped waiting for (a card's timeout) instead of timing the wait.
       attributes: interrupted(exit) ? new Map([...this.attributes, ['exit.interrupted', true]]) : new Map(this.attributes),
+      // `exit.outcome`: the operation ended with an error it names as a planned outcome (see `Operation.outcomes`).
       // A subscriber closing its stream interrupts it: that is how it ends, not a failure (Effect's OTLP tracer agrees).
-      status: exit._tag === 'Success' || Cause.hasInterruptsOnly(exit.cause) ? 'ok' : 'error',
+      status: exit._tag === 'Success' || Cause.hasInterruptsOnly(exit.cause) || this.attributes.has('exit.outcome') ? 'ok' : 'error',
     })
   }
 }

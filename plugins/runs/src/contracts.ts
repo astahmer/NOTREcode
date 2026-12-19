@@ -1308,6 +1308,7 @@ export const runsBody = defineOperation({
   id: 'runs.body',
   kind: 'mutation',
   openEnded: true,
+  outcomes: ['RunSuspended'],
   description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when the user asked.',
   seam: true,
   input: Schema.Struct({ runId: Schema.String, kind: Schema.String, input: Schema.Json }),

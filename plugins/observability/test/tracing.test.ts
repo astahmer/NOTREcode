@@ -39,6 +39,27 @@ const waitPlugin = definePlugin({
   setup: Effect.succeed([contribute(waitForever).impl({ name: 'never', run: () => Effect.never })]),
 })
 
+class Paused extends Schema.TaggedError<Paused>()('Paused', {}) {}
+class Broken extends Schema.TaggedError<Broken>()('Broken', {}) {}
+
+const pauseOrBreak = defineOperation({
+  id: 'pause.or-break',
+  kind: 'mutation',
+  outcomes: ['Paused'],
+  input: Schema.Struct({ pause: Schema.Boolean }),
+  output: Schema.Void,
+  error: Schema.Union([Paused, Broken]),
+})
+
+const pausePlugin = definePlugin({
+  id: 'pause',
+  version: '1.0.0',
+  operations: [pauseOrBreak],
+  setup: Effect.succeed([
+    contribute(pauseOrBreak).impl({ name: 'scripted', run: input => (input.pause ? Effect.fail(new Paused()) : Effect.fail(new Broken())) }),
+  ]),
+})
+
 describe('tracingPlugin', () => {
   it.effect('wraps every operation, including nested ones, in a span with participant, scope and correlation', () =>
     Effect.gen(function* () {
@@ -105,6 +126,21 @@ describe('tracingPlugin', () => {
       assert.deepStrictEqual(
         spans.map(span => [span.name, span.status, span.attributes.get('exit.interrupted')]),
         [['op wait.forever', 'ok', true]],
+      )
+    }),
+  )
+
+  it.effect('an error the operation names as an outcome keeps an ok status; any other fails', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, pausePlugin])
+      for (const pause of [true, false]) yield* Effect.exit(kernel.invoke(pauseOrBreak, { pause }).pipe(Effect.provideService(Tracer.Tracer, tracer)))
+      assert.deepStrictEqual(
+        spans.map(span => [span.status, span.attributes.get('exit.outcome')]),
+        [
+          ['ok', 'Paused'],
+          ['error', undefined],
+        ],
       )
     }),
   )
