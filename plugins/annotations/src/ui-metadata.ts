@@ -18,6 +18,8 @@ export const selectionLayer = {
   id: 'annotations.layer',
   after: ['core:timeline'],
   title: 'Annotations',
+  // A new thread has no passage to quote: its page neither draws the layer nor loads it (`threadScope`, thread-regions.ts).
+  when: [{ param: 'scope', not: 'draft' }],
   source: { _tag: 'Island', module: '@notrecode/annotations/ui/layer' },
 } satisfies UiContribution
 
@@ -30,6 +32,8 @@ export const composerChip = {
   // The drafts' words lead the row, the images follow (DSH's order).
   before: ['core:files'],
   title: 'Annotations',
+  // Annotations belong to a thread with turns: a new thread's composer neither draws the chip nor loads it.
+  when: [{ param: 'scope', not: 'draft' }],
   source: { _tag: 'Island', module: '@notrecode/annotations/ui/chip' },
 } satisfies UiContribution
 
