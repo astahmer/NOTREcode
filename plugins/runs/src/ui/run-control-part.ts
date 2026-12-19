@@ -5,7 +5,6 @@ import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { scopedId } from '@notrecode/web-plugin/id-scope'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
-import { makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
 import type { RunControlEvents } from './run-control-component.ts'
 import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { Decided, type RunControlCall, runControlChannels, RunControlFacts, WaitingQuestion } from '@notrecode/web-plugin/run-control'
@@ -470,16 +469,13 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
   })
 }
 
-/** This tab's stream outlives the shell's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
-const liveStreams = makeKeptStreams<RunControlMessage>({ grace: '5 seconds' })
-
+/** This tab's stream outlives the shell's Subscription restarts (`StreamOptions.linger`, plans/17 WB5). */
 const watchRun = (runId: string): Stream.Stream<RunControlMessage, never, KernelClient> =>
-  liveStreams.stream(
-    `run:${runId}`,
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
-      Stream.map(event => RunControlMessage.ReceivedRunEvent({ event })),
-      Stream.catch(error => Stream.make(failed(error))),
-    ),
+  Stream.unwrap(
+    KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId }, { linger: { key: 'run-control', duration: '5 seconds' } }))),
+  ).pipe(
+    Stream.map(event => RunControlMessage.ReceivedRunEvent({ event })),
+    Stream.catch(error => Stream.make(failed(error))),
   )
 
 /** One element on start (the views may have loaded before the subscription did), then one per change. */

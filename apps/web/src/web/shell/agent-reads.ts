@@ -62,8 +62,8 @@ const views: AgentReads = {
       ),
     ),
   interrupt: (client, input) => client.invoke(agentInterrupt, input),
-  events: (client, input) =>
-    client.stream(agentEvents, input).pipe(
+  events: (client, input, options) =>
+    client.stream(agentEvents, input, options).pipe(
       Stream.filter(isAgentProgress),
       Stream.map(delivery => ({ cursor: delivery.cursor, event: delivery.event })),
     ),

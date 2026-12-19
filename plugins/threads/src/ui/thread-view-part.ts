@@ -35,7 +35,6 @@ import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { directStreams, makeKeptStreams } from '@notrecode/web-plugin/kept-streams'
 import {
   CallGroups,
   type Item,
@@ -424,7 +423,7 @@ export const ThreadViewModel = Schema.Struct({
   find: FindState,
   /**
    * Playback (`replay/player.ts`): the tab is a recording, not a live session. Its streams are read directly instead of
-   * through `kept-streams.ts`, which exists to survive a live tab collection's restarts.
+   * through `StreamOptions.linger`, which exists to survive a live tab collection's restarts.
    */
   replay: Schema.Boolean,
   /** The folder the new thread will run in (the composer's folder chip, `threads.create`'s `project`); `''` is the server's own. */
@@ -2814,47 +2813,39 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
 }
 
 /**
- * A thread tab's live streams outlive the shell's Subscription restarts (`kept-streams.ts`, plans/17 WB5): `agent.events`
- * chunks sent while a stream restarted were lost.
+ * A thread tab's live streams outlive the shell's Subscription restarts (`StreamOptions.linger`, plans/17 WB5):
+ * `agent.events` chunks sent while a stream restarted were lost. A replay reads the recorded stream itself: nothing
+ * lingers across a restart the archive never recorded.
  */
-const liveStreams = makeKeptStreams<ThreadViewMessage>({ grace: '5 seconds' })
-
-/** A replay reads the recorded stream itself: nothing is kept across a restart the archive never recorded. */
-const readStream = (
-  replay: boolean,
-  key: string,
-  source: Stream.Stream<ThreadViewMessage, never, KernelClient>,
-): Stream.Stream<ThreadViewMessage, never, KernelClient> => (replay ? directStreams.stream(key, source) : liveStreams.stream(key, source))
+const lingerFor = (replay: boolean, key: string) => (replay ? {} : { linger: { key, duration: Duration.seconds(5) } })
 
 /**
  * `prefix` is the panel's (`subscriptions`): each panel counts its own opens, so a thread another panel showed a moment
  * ago under the same count must not hand this panel that panel's queue, whose snapshot was already read there.
  */
 const watchMessages = (threadId: string, opened: number, replay: boolean, prefix = '') =>
-  readStream(
-    replay,
-    `${prefix}messages:${threadId}:${opened}`,
-    Stream.unwrap(
-      KernelClient.use(client =>
-        // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
-        // recorded before paging stays replayable byte for byte.
-        Effect.succeed(client.stream(messagesWatch, replay ? { thread: threadId } : { thread: threadId, tail: timelinePage })),
+  Stream.unwrap(
+    KernelClient.use(client =>
+      // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
+      // recorded before paging stays replayable byte for byte.
+      Effect.succeed(
+        client.stream(
+          messagesWatch,
+          replay ? { thread: threadId } : { thread: threadId, tail: timelinePage },
+          lingerFor(replay, `${prefix}messages:${opened}`),
+        ),
       ),
-    ).pipe(
-      Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
-      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
     ),
+  ).pipe(
+    Stream.map(event => ThreadViewMessage.ReceivedMessages({ event })),
+    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
-// Kept streams are queues, not broadcasts: panels sharing a thread must each receive its terminal events.
+// Each panel lingers under its own key: panels sharing a thread must each receive its terminal events.
 const watchAgent = (threadId: string, replay: boolean, prefix = '') =>
-  readStream(
-    replay,
-    `${prefix}agent:${threadId}`,
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(agentReads.of().events(client, { threadId })))).pipe(
-      Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
-      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
-    ),
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(agentReads.of().events(client, { threadId }, lingerFor(replay, `${prefix}agent`))))).pipe(
+    Stream.map(({ event }) => ThreadViewMessage.ReceivedAgentEvent({ event })),
+    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
 /**
@@ -2997,14 +2988,10 @@ const readThreadAgent = (threadId: string): Stream.Stream<ThreadViewMessage, nev
  * without it the composer kept Stop and Steer after the answer landed.
  */
 const watchRun = (runId: string, replay: boolean, prefix: string) =>
-  readStream(
-    replay,
-    `${prefix}run:${runId}`,
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
-      Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
-      Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
-      Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
-    ),
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId }, lingerFor(replay, `${prefix}run`))))).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.map(() => ThreadViewMessage.RunSettled({ runId })),
+    Stream.catch(error => Stream.make(ThreadViewMessage.Failed({ message: describeError(error) }))),
   )
 
 /** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
@@ -3409,7 +3396,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
  * delivery order is the recording's rather than a fiber scheduler's.
  */
 export const Recording = {
-  /** The opening slice of a recording: a fresh view, marked so its streams are read directly (`kept-streams.ts`). */
+  /** The opening slice of a recording: a fresh view, marked so its streams are read directly, never lingering. */
   open: (
     current: ThreadViewModel,
     threadId: string,

@@ -98,6 +98,13 @@ export interface StreamOptions extends RequestOptions {
    * its own stream once the shared one has sent anything.
    */
   readonly replay?: boolean
+  /**
+   * Keeps the stream open for `duration` after its last reader leaves, so a view mounted again under the same `key` (a
+   * panel's id) reads on from where the last reader stopped, what arrived meanwhile included, with no new request.
+   * Only readers passing the same key share it. Off by default: a stream that holds something for the person (presence
+   * on `messages.watch`) outlives its view while it lingers.
+   */
+  readonly linger?: { readonly key: string; readonly duration: Duration.Input }
 }
 
 /** A guess at what one read answers once a write succeeds: `update` maps its last answer to the expected one. */
@@ -253,9 +260,18 @@ interface Shared {
   readonly replayable: number
   readonly listeners: Set<Queue.Queue<unknown, SharedError | Cause.Done>>
   fiber: Fiber.Fiber<void, SharedError> | undefined
+  /** `StreamOptions.linger`: how long the request outlives its last listener. */
+  readonly linger: Duration.Input | undefined
+  /**
+   * What arrived while no listener read, for the next one; `undefined` while one reads. A linger timer stops the request
+   * only while the array it parked is still there.
+   */
+  parked: Array<unknown> | undefined
 }
 
 const shareHistory = 128
+/** Elements a lingering stream holds for the view mounted again; past it the view opens its own. */
+const lingerBacklog = 4096
 /** Answers kept for `remembered`: enough for every view of a page, never the whole session. */
 const rememberedAnswers = 128
 
@@ -794,6 +810,10 @@ export const connect = Effect.fn('client connect')(function* (
         Effect.suspend(() => {
           if (shared.history !== undefined && shared.history.push(element) > shared.replayable) {
             shared.history = undefined
+            if (shared.linger === undefined && requests.get(key) === shared) requests.delete(key)
+          }
+          if (shared.parked !== undefined && shared.parked.push(element) > lingerBacklog) {
+            shared.parked.length = 0
             if (requests.get(key) === shared) requests.delete(key)
           }
           return Effect.forEach(Array.from(shared.listeners), listener => Queue.offer(listener, element), { discard: true })
@@ -820,6 +840,7 @@ export const connect = Effect.fn('client connect')(function* (
      * answer is buffered for its `runHead`, whose subscription may end before the pump offers it.
      */
     readonly rendezvous: boolean
+    readonly linger?: Duration.Input | undefined
   }): Stream.Stream<unknown, SharedError> =>
     Stream.unwrap(
       Effect.uninterruptible(
@@ -828,16 +849,34 @@ export const connect = Effect.fn('client connect')(function* (
           const key = options.key
           const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(options.rendezvous ? 0 : window)
           const existing = requests.get(key)
-          const shared: Shared = existing ?? { history: [], replayable: options.replay ? shareHistory : 0, listeners: new Set(), fiber: undefined }
-          const missed = Array.from(shared.history ?? [])
+          const shared: Shared = existing ?? {
+            history: [],
+            replayable: options.replay ? shareHistory : 0,
+            listeners: new Set(),
+            fiber: undefined,
+            linger: options.linger,
+            parked: undefined,
+          }
+          const missed = [...(shared.history ?? []), ...(shared.parked ?? [])]
+          shared.parked = undefined
           shared.listeners.add(listener)
+          const stop = Effect.suspend(() => {
+            if (requests.get(key) === shared) requests.delete(key)
+            return shared.fiber === undefined ? Effect.void : Fiber.interrupt(shared.fiber)
+          })
           yield* Effect.addFinalizer(() =>
             Effect.suspend(() => {
               shared.listeners.delete(listener)
               Queue.shutdownUnsafe(listener)
               if (shared.listeners.size > 0 || shared.fiber === undefined) return Effect.void
-              if (requests.get(key) === shared) requests.delete(key)
-              return Fiber.interrupt(shared.fiber)
+              if (shared.linger === undefined || requests.get(key) !== shared) return stop
+              const parked: Array<unknown> = []
+              shared.parked = parked
+              return Effect.sleep(shared.linger).pipe(
+                Effect.andThen(Effect.suspend(() => (shared.parked === parked ? stop : Effect.void))),
+                Effect.forkIn(scope),
+                Effect.asVoid,
+              )
             }),
           )
           if (existing === undefined) {
@@ -997,9 +1036,13 @@ export const connect = Effect.fn('client connect')(function* (
         const replay = requestOptions?.replay === true
         // A replaying stream and one that does not never share: the key says which.
         const key = `${replay ? 'replay' : 'live'}\n${sharingKey(operation.id, encoded)}`
-        return (shareable ? join({ requests: feeds, key, source, replay, rendezvous: true }) : source).pipe(
-          Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))),
-        )
+        const linger = requestOptions?.linger
+        // A lingering stream is shared only under its own key, never with a stream that does not linger.
+        return (
+          shareable
+            ? join({ requests: feeds, key: linger === undefined ? key : `${linger.key}\n${key}`, source, replay, rendezvous: true, linger: linger?.duration })
+            : source
+        ).pipe(Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))))
       }),
     ).pipe(Stream.catchTag('OperationFailed', failure => Stream.fromEffect(operationError(operation, failure, contractsMatch(operation)))))
 

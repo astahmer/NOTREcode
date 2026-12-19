@@ -215,7 +215,7 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/replay/transport.ts' && argument === 'operation') ||
   // The page's client forwards every call to the transport, holding the ones a newer server's contract refuses.
   (file === 'apps/web/src/web/kernel-client.ts' && argument === 'operation') ||
-  // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.
+  // `client.stream(operation, input, { linger })` names its linger key; the key is not an operation id.
   (file === 'plugins/threads/src/ui/thread-view-part.ts' && argument === 'key') ||
   // The composer's `/` menu: a plugin's `ComposerCommand` (`ui.contributions`) names the operation its row runs.
   (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation') ||

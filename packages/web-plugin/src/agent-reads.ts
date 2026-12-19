@@ -1,4 +1,4 @@
-import type { TransportClient } from '@notrecode/transport/client'
+import type { StreamOptions, TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
 
 /**
@@ -194,7 +194,11 @@ export interface AgentReads {
     input: { readonly runId: string; readonly force?: boolean },
   ): Effect.Effect<{ readonly runId: string; readonly state: string }, unknown>
   /** A thread's live turn progress (`agent.events`), without the lag notices the panel draws nothing for. */
-  events(client: TransportClient, input: { readonly threadId?: string; readonly runId?: string }): Stream.Stream<AgentProgress, unknown>
+  events(
+    client: TransportClient,
+    input: { readonly threadId?: string; readonly runId?: string },
+    options?: Pick<StreamOptions, 'linger'>,
+  ): Stream.Stream<AgentProgress, unknown>
   /** The configured agents (`agents.list`). */
   agents(client: TransportClient, input: { readonly includeModels?: boolean }): Effect.Effect<ReadonlyArray<AgentRow>, unknown>
   /** The agent a thread's next turn runs unless the caller names one (`agents.ofThread`). */

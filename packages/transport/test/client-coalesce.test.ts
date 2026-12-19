@@ -339,6 +339,40 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    it.effect('a lingering stream is read on by its view mounted again: no Cancel, one subscription, nothing lost in between', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const linger = { key: 'panel-1', duration: '1 minute' } as const
+        assert.deepStrictEqual(yield* Stream.runCollect(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(1))), [0], 'the snapshot')
+        yield* Queue.take(t.feedStarted)
+        yield* PubSub.publish(t.bus, 1)
+        yield* PubSub.publish(t.bus, 2)
+        assert.deepStrictEqual(
+          yield* Stream.runCollect(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(2))),
+          [1, 2],
+          'the view mounted again reads on from where the last one stopped',
+        )
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+        assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
+
+        const other = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' }, { linger: { key: 'panel-2', duration: '1 minute' } })))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Ref.get(t.feeds), 2, 'another panel never reads this panel’s stream')
+        yield* Fiber.interrupt(other)
+      }),
+    )
+
+    it.effect('a lingering stream nobody mounts again is cancelled once its time is up', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const linger = { key: 'panel-1', duration: '20 millis' } as const
+        yield* Stream.runDrain(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(1)))
+        assert.strictEqual(yield* Queue.take(t.feedEnded), 'f', 'the server sees the stream end')
+        yield* Stream.runDrain(t.client.stream(feed, { key: 'f' }, { linger }).pipe(Stream.take(1)))
+        assert.strictEqual(yield* Ref.get(t.feeds), 2, 'a mount after it ended opens a new subscription')
+      }),
+    )
+
     it.effect('a stream with its own correlation id is not shared', () =>
       Effect.gen(function* () {
         const t = yield* start

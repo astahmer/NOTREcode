@@ -74,7 +74,6 @@
     "./code-block-actions": "./src/code-block-actions.ts",
     "./approval-views": "./src/approval-views.ts",
     "./panel-channel": "./src/panel-channel.ts",
-    "./kept-streams": "./src/kept-streams.ts",
     "./id-scope": "./src/id-scope.ts",
     "./palette-command": "./src/palette-command.ts",
     "./composer-requests": "./src/composer-requests.ts",
