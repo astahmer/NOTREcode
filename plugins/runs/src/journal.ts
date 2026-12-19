@@ -4,6 +4,7 @@ import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalRemember } from './approval.ts'
 import { JournalError, RunEventBody, StaleEpoch, RunStates } from './contracts.ts'
+import { StoredView } from './run-machine.ts'
 import { CompensationState, RunState, StoppedBy } from './run-schemas.ts'
 
 const statements = (...texts: ReadonlyArray<string>): Migration['run'] =>
@@ -194,19 +195,36 @@ const RunRow = Schema.Struct({
 })
 export type RunRow = typeof RunRow.Type
 
-/** The columns a run's list summary reads: a list never decodes the pinned plugins or the output, most of a row's bytes. */
-const RunSummaryRow = Schema.Struct({
+/**
+ * The columns a run's list summary reads: a list never decodes the pinned plugins, the output or the input, most of a
+ * row's bytes, and decodes every row's lifecycle in the one pass over the list (a sync decode per row is a fiber each).
+ */
+const summaryFields = {
   run_id: RunRow.fields.run_id,
   kind: RunRow.fields.kind,
   thread_id: RunRow.fields.thread_id,
-  input: RunRow.fields.input,
-  snapshot: RunRow.fields.snapshot,
+  snapshot: StoredView,
   created_at: RunRow.fields.created_at,
   updated_at: RunRow.fields.updated_at,
   parent_run_id: RunRow.fields.parent_run_id,
   compensation: RunRow.fields.compensation,
   compensation_error: RunRow.fields.compensation_error,
   timeout_millis: RunRow.fields.timeout_millis,
+}
+
+/** What a summary shows of a run's input, read in SQL: a turn's agent and model, and the fleet worker it is bound to. */
+const inputFacts = {
+  agent_id: `CASE WHEN json_type(input, '$.agent') = 'text' THEN json_extract(input, '$.agent') END`,
+  agent_model: `CASE WHEN json_type(input, '$.model') = 'text' THEN json_extract(input, '$.model')
+    WHEN json_type(input, '$.selectedModel') = 'text' THEN json_extract(input, '$.selectedModel') END`,
+  host: `CASE WHEN json_type(input, '$.execution.workerId') = 'text' THEN json_extract(input, '$.execution.workerId') END`,
+}
+
+const RunSummaryRow = Schema.Struct({
+  ...summaryFields,
+  agent_id: Schema.NullOr(Schema.String),
+  agent_model: Schema.NullOr(Schema.String),
+  host: Schema.NullOr(Schema.String),
 })
 export type RunSummaryRow = typeof RunSummaryRow.Type
 
@@ -327,7 +345,9 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
   const sql = yield* SqlClient.SqlClient
   const now = Clock.currentTimeMillis
 
-  const summaryColumns = sql.literal(Object.keys(RunSummaryRow.fields).join(', '))
+  const summaryColumns = sql.literal(
+    [...Object.keys(summaryFields), ...Object.entries(inputFacts).map(([column, expression]) => `${expression} AS ${column}`)].join(', '),
+  )
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),

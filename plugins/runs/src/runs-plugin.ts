@@ -79,7 +79,7 @@ import { buildTimeline } from './timeline.ts'
 import { RunRecords } from './records.ts'
 import { journalOrder, replayRun } from './replay.ts'
 import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type RunSummaryRow, type SignalRow } from './journal.ts'
-import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machine.ts'
+import { type LifecycleView, type MachineEvent, RunLifecycle, viewOf } from './run-machine.ts'
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
@@ -144,8 +144,8 @@ const decodeTurnAgent = Schema.decodeUnknownOption(
 /** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
 const decodeRunHost = Schema.decodeUnknownOption(Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) }))
 
-const summary = (row: RunSummaryRow): RunSummary => {
-  const view = RunLifecycle.read(row.snapshot)
+/** A run's list summary from its row and lifecycle; a list row brings its input's agent and worker already read. */
+const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): RunSummary => {
   const base: SummaryFields = {
     runId: row.run_id,
     kind: row.kind,
@@ -161,11 +161,32 @@ const summary = (row: RunSummaryRow): RunSummary => {
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
   if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
   if (view.stoppedBy !== null) base.stoppedBy = view.stoppedBy
-  const turn = decodeTurnAgent(row.input)
-  if (Option.isSome(turn)) base.agent = { id: turn.value.agent, model: turn.value.model ?? turn.value.selectedModel ?? null }
-  const bound = decodeRunHost(row.input)
-  if (Option.isSome(bound) && bound.value.execution !== undefined) base.host = bound.value.execution.workerId
+  if (row.agent_id !== null) base.agent = { id: row.agent_id, model: row.agent_model }
+  if (row.host !== null) base.host = row.host
   return base
+}
+
+/** One full row's summary: its input decoded here, the way a list reads it in SQL (`RunSummaryRow`). */
+const summary = (row: RunRow): RunSummary => {
+  const turn = decodeTurnAgent(row.input)
+  const bound = decodeRunHost(row.input)
+  return summaryOf(
+    {
+      run_id: row.run_id,
+      kind: row.kind,
+      thread_id: row.thread_id,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      parent_run_id: row.parent_run_id,
+      compensation: row.compensation,
+      compensation_error: row.compensation_error,
+      timeout_millis: row.timeout_millis,
+      agent_id: Option.isSome(turn) ? turn.value.agent : null,
+      agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
+      host: Option.isSome(bound) ? (bound.value.execution?.workerId ?? null) : null,
+    },
+    RunLifecycle.read(row.snapshot),
+  )
 }
 
 /** The event a parent's child wait listens for. */
@@ -2687,7 +2708,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 latestPerThread: input.latestPerThread,
               })
 
-              return rows.map(summary)
+              return rows.map(row => summaryOf(row, viewOf(row.snapshot)))
             }),
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
