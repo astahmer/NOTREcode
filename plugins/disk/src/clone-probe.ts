@@ -12,6 +12,7 @@
 
 import { Effect, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { DiskRootUsage } from './walk.ts'
 
 const helper = String.raw`
 import ctypes, json, os, struct, sys
@@ -156,15 +157,23 @@ export const probeClones = (input: { readonly paths: ReadonlyArray<string>; read
   }).pipe(Effect.withSpan('disk clones probe', { attributes: { roots: input.paths.length } }))
 
 /**
- * A root's walk with its clone-shared bytes moved from unique to shared: the bytes the filesystem says another file
- * also holds. A root the probe did not answer keeps the walk's numbers.
+ * A root's walk corrected by the probe. Bytes the walk left to it (`node_modules` on a volume that clones) are added
+ * back: the probe's single-link bytes over the whole root minus the ones the walk saw. Then the clone-shared bytes move
+ * from unique to shared. A root the probe did not answer keeps the walk's numbers, incomplete if it deferred any.
  */
-export const withClones = <Usage extends { readonly root: { readonly path: string }; readonly uniqueBytes: number; readonly sharedBytes: number }>(
-  usage: Usage,
-  probed: ReadonlyMap<string, ClonedRoot>,
-): Usage => {
+export const withClones = (usage: DiskRootUsage, probed: ReadonlyMap<string, ClonedRoot>): DiskRootUsage => {
   const clones = probed.get(usage.root.path)
-  if (clones === undefined) return usage
-  const shared = Math.min(usage.uniqueBytes, Math.max(0, clones.allocatedBytes - clones.privateBytes - clones.unknownBytes))
-  return { ...usage, uniqueBytes: usage.uniqueBytes - shared, sharedBytes: usage.sharedBytes + shared }
+  if (clones === undefined) return usage.dependenciesDeferred ? { ...usage, complete: false } : usage
+  const dependencies = usage.dependenciesDeferred ? Math.max(0, clones.allocatedBytes - usage.singleLinkBytes) : 0
+  const uniqueBytes = usage.uniqueBytes + dependencies
+  const shared = Math.min(uniqueBytes, Math.max(0, clones.allocatedBytes - clones.privateBytes - clones.unknownBytes))
+  return {
+    ...usage,
+    sizeBytes: usage.sizeBytes + dependencies,
+    uniqueBytes: uniqueBytes - shared,
+    sharedBytes: usage.sharedBytes + shared,
+    singleLinkBytes: usage.singleLinkBytes + dependencies,
+    roles: { ...usage.roles, dependencies: usage.roles.dependencies + dependencies },
+    dependenciesDeferred: false,
+  }
 }

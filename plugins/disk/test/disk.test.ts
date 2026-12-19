@@ -243,7 +243,9 @@ describe('the disk plugin', () => {
         assert.strictEqual(row.state, 'stale')
         assert.strictEqual(usage.volume.floorBytes, Math.max(15 * gib, Math.round((460 * gib * 5) / 100)))
         assert.strictEqual(usage.scan.state, 'done')
-        assert.isAtLeast(usage.scan.files, 2)
+        // A volume that clones leaves node_modules to the clone probe, so the walk itself may stat only the checkout file.
+        assert.isAtLeast(usage.scan.files, 1)
+        assert.isTrue(row.complete)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

@@ -426,6 +426,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             sharedBytes: usage.sharedBytes,
             roles: usage.roles,
             lastWriteAt: usage.lastWriteMs,
+            complete: usage.complete,
           }))
         return withLiveness(threads, rows, now)
       }
@@ -469,18 +470,18 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const startedAt = WallClock.currentTimeMillis()
           yield* Ref.set(scanState, { state: 'running', startedAt })
           const [roots, rows, titles, caches] = yield* Effect.all([resolveRoots(), processes(), titleMap(), knownCaches()], { concurrency: 'unbounded' })
-          const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles }).pipe(
+          const walkAccuracy = yield* accuracyOf()
+          const clones = walkAccuracy.accuracy === 'estimated'
+          const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles, deferDependencies: clones }).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path),
           )
-          const walkAccuracy = yield* accuracyOf()
           // A volume that clones: ask the filesystem which blocks each root alone holds, so unique bytes are what a removal frees.
-          const probed =
-            walkAccuracy.accuracy === 'estimated'
-              ? yield* probeClones({ paths: walk.roots.map(usage => usage.root.path) }).pipe(
-                  Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-                )
-              : new Map()
+          const probed = clones
+            ? yield* probeClones({ paths: walk.roots.map(usage => usage.root.path) }).pipe(
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              )
+            : new Map()
           const measuredRoots = walk.roots.map(usage => withClones(usage, probed))
           const everyRootProbed = walk.roots.length > 0 && walk.roots.every(usage => (probed.get(usage.root.path)?.unknownBytes ?? 1) === 0)
           const accuracy = everyRootProbed ? { accuracy: 'exact' as const, uncertainty: null } : walkAccuracy
@@ -490,7 +491,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             elapsedMs: now - startedAt,
             files: walk.files,
             dirs: walk.dirs,
-            truncated: walk.truncated,
+            truncated: measuredRoots.some(usage => !usage.complete),
             accuracy: accuracy.accuracy,
             uncertainty: accuracy.uncertainty,
             roots: measuredRoots,
@@ -715,6 +716,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (snapshot === undefined) return { state: 'unknown' as const, by: null, pid: null }
           const thread = snapshot.threads.find(row => row.path === at)
           if (thread === undefined) return { state: 'idle' as const, by: null, pid: null }
+          if (!thread.complete) return { state: 'unknown' as const, by: null, pid: null }
           const wroteRecently = thread.lastWriteAt !== null && WallClock.currentTimeMillis() - thread.lastWriteAt < settings.liveWriteMs
           if (wroteRecently)
             return {

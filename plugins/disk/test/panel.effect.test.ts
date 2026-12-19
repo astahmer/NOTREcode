@@ -44,6 +44,7 @@ const thread = (id: string, title: string, unique: number, total: number) => ({
   sharedBytes: total - unique,
   roles: { checkout: total / 4, dependencies: total / 2, scratch: total / 8, artifacts: total / 8 },
   lastWriteAt: 1_700_000_000_000,
+  complete: true,
 })
 
 const usageFixture = (): DiskUsage =>

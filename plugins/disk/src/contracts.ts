@@ -49,6 +49,9 @@ export const DiskThread = Schema.Struct({
   sharedBytes: Bytes.annotate({ description: 'Bytes another root also holds; deleting this root alone frees none of them.' }),
   roles: RoleBytes,
   lastWriteAt: Schema.NullOr(Millis),
+  complete: Schema.Boolean.annotate({
+    description: 'False when the walk could not measure the whole workspace: its bytes are a floor and it is not reclaimed until measured.',
+  }),
 })
 export type DiskThread = typeof DiskThread.Type
 
@@ -78,7 +81,7 @@ const DiskScan = Schema.Struct({
     description: 'One per root: how old its numbers are. The header shows the oldest.',
   }),
   errors: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })),
-  truncated: Schema.Boolean.annotate({ description: 'True when the walk stopped at its file budget; the totals are a floor, not the whole tree.' }),
+  truncated: Schema.Boolean.annotate({ description: 'True when a root stopped at its file budget; that root’s totals are a floor, not the whole tree.' }),
   accuracy: Schema.Literals(['exact', 'estimated']).annotate({
     description: '`estimated` when the volume shares bytes the walk cannot see (APFS or btrfs clones), so unique sizes are an upper bound.',
   }),
@@ -200,7 +203,9 @@ const DiskConfig = Schema.Struct({
   scan: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Walk the roots in the background while somebody reads. Default on.' }),
   staleAfterMs: Schema.optionalKey(Bytes).annotate({ description: 'Show the snapshot as stale after this long. Default 10 minutes.' }),
   liveWriteMs: Schema.optionalKey(Bytes).annotate({ description: 'A root written this recently counts as live. Default 10 minutes.' }),
-  maxFiles: Schema.optionalKey(Bytes).annotate({ description: 'Stop a walk after this many files and mark it partial. Default 2 000 000.' }),
+  maxFiles: Schema.optionalKey(Bytes).annotate({
+    description: 'Stop measuring one root after this many files and mark that root incomplete; every other root keeps its own budget. Default 2 000 000.',
+  }),
   includeCaches: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Measure the shared caches notrecode knows (the pnpm store, the compile cache). Default on.',
   }),

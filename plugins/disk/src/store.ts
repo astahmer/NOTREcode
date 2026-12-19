@@ -82,6 +82,9 @@ const RootUsageSchema = Schema.Struct({
   roles: RoleBytesSchema,
   lastWriteMs: Schema.NullOr(Schema.Number),
   files: Schema.Number,
+  complete: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  dependenciesDeferred: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  singleLinkBytes: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 
 const ThreadRowSchema = Schema.Struct({
@@ -97,6 +100,7 @@ const ThreadRowSchema = Schema.Struct({
   sharedBytes: Schema.Number,
   roles: RoleBytesSchema,
   lastWriteAt: Schema.NullOr(Schema.Number),
+  complete: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 })
 
 const StoreRowSchema = Schema.Struct({

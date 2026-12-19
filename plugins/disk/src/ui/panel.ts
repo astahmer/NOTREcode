@@ -478,12 +478,20 @@ type DiskModel = typeof DiskModel.Type
 
 const DiskDef = Html.component({ name: 'Storage', model: DiskModel, message: DiskMessage, events: IslandEvents })
 
+const reclaimTips = {
+  running: 'Frees after the turn',
+  unknown: 'Unconfirmed: no writer recorded',
+  idle: 'Frees when it goes',
+  stale: 'Frees when it goes',
+} satisfies Record<DiskThread['state'], string>
+
 const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, maxTotal: number) => {
   const reclaimable = Math.max(0, thread.uniqueBytes)
   const total = Math.max(1, thread.sizeBytes)
   // Every bar shares one scale (the largest workspace), so a short row cannot look as comparable as a full one.
   const widthShare = Math.max(2, Math.round((thread.sizeBytes / Math.max(1, maxTotal)) * 100))
   const uniqueShare = Math.round((thread.uniqueBytes / total) * 100)
+  const atLeast = thread.complete ? '' : '≥ '
   return h.li
     .key(thread.thread)
     .class(styles.row)
@@ -495,11 +503,8 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
         h.span
           .class(styles.number)
           .attr('data-disk-reclaimable', '')
-          .attr(
-            'data-tip',
-            thread.state === 'running' ? 'Frees after the turn' : thread.state === 'unknown' ? 'Unconfirmed: no writer recorded' : 'Frees when it goes',
-          )
-          .children(thread.state === 'running' || thread.state === 'unknown' ? `${bytes(reclaimable)}?` : bytes(reclaimable)),
+          .attr('data-tip', thread.complete ? reclaimTips[thread.state] : 'Not fully measured')
+          .children(`${atLeast}${bytes(reclaimable)}${thread.state === 'running' || thread.state === 'unknown' ? '?' : ''}`),
       ),
       h.div
         .class(styles.splitTrack)
@@ -528,7 +533,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
         h.span
           .class(styles.meta)
           .children(
-            `${thread.state} · ${bytes(thread.sizeBytes)} total`,
+            `${thread.state} · ${atLeast}${bytes(thread.sizeBytes)} total`,
             thread.sharedBytes === 0 ? '' : ` · ${bytes(thread.sharedBytes)} shared`,
             ` · ${thread.blocked ?? `last write ${minutesAgo(thread.lastWriteAt)}`}`,
           ),
@@ -784,8 +789,8 @@ export const DiskNoDeps = DiskDef.make({
     const safePaths = new Set(model.safe.map(copy => copy.path))
     const reclaimable = usage.threads.filter(thread => safePaths.has(thread.path)).reduce((sum, thread) => sum + Math.max(0, thread.uniqueBytes), 0)
     const underFloor = usage.volume.availableBytes < usage.volume.floorBytes
-    const measured = usage.threads.filter(thread => thread.sizeBytes > 0)
-    const empty = usage.threads.filter(thread => thread.sizeBytes === 0)
+    const measured = usage.threads.filter(thread => thread.sizeBytes > 0 || !thread.complete)
+    const empty = usage.threads.filter(thread => thread.sizeBytes === 0 && thread.complete)
     const listed = model.showEmpty ? usage.threads : measured
     const maxTotal = Math.max(...usage.threads.map(row => row.sizeBytes), 1)
     const cleanups = usage.gone.length + (usage.scan.errors.length === 0 ? 0 : 1)

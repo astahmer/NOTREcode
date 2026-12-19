@@ -21,6 +21,11 @@ export interface DiskRootUsage {
   readonly roles: RoleBytes
   readonly lastWriteMs: number | null
   readonly files: number
+  /** False when the root hit its file budget: its bytes are a floor and its last write is unknown. */
+  readonly complete: boolean
+  /** True when its `node_modules` folders were left to the clone probe; `singleLinkBytes` is what the walk itself saw. */
+  readonly dependenciesDeferred: boolean
+  readonly singleLinkBytes: number
 }
 
 /**
@@ -36,8 +41,13 @@ export interface DiskLink {
 
 export interface DiskWalkInput {
   readonly roots: ReadonlyArray<DiskRoot>
-  /** Stop adding files after this many and mark the walk partial. Default 2 000 000. */
+  /** Stop adding files to one root after this many and mark that root incomplete; the next root still gets its own. Default 2 000 000. */
   readonly maxFiles?: number | undefined
+  /**
+   * Leave `node_modules` folders unwalked. On a volume that clones, pnpm's copies are clones holding almost no bytes of
+   * their own, yet they are most of a copy's files: the clone probe measures them in bulk far faster than a stat each.
+   */
+  readonly deferDependencies?: boolean | undefined
   /** How many files are measured at once. Default 16. */
   readonly concurrency?: number | undefined
   /** Called after each root finishes, for a progress line. */
@@ -132,7 +142,6 @@ export const walkRoots = (input: DiskWalkInput) =>
     const seenByRoot = new Map<string, Set<string>>()
     let files = 0
     let dirs = 0
-    let truncated = false
 
     const noteError = (where: string, reason: string): void => {
       if (errors.length < MAX_ERRORS) errors.push({ path: where, reason })
@@ -144,8 +153,11 @@ export const walkRoots = (input: DiskWalkInput) =>
       const roleBytes = emptyRoles()
       const seenLinks = new Set<string>()
       let sizeBytes = 0
+      let singleLinkBytes = 0
       let lastWriteMs: number | null = null
       let rootFiles = 0
+      let complete = true
+      let dependenciesDeferred = false
       const exists = yield* fs.exists(root.path).pipe(Effect.orElseSucceed(() => false))
       // A thread workspace whose folder is gone is not a walk error: `disk.usage` lists it as a record to forget.
       if (!exists) {
@@ -154,7 +166,7 @@ export const walkRoots = (input: DiskWalkInput) =>
       }
 
       const stack: Array<{ dir: string; segments: ReadonlyArray<string> }> = [{ dir: root.path, segments: [] }]
-      while (stack.length > 0 && !truncated) {
+      while (stack.length > 0 && complete) {
         const current = stack.pop()
         if (current === undefined) break
         dirs += 1
@@ -166,7 +178,12 @@ export const walkRoots = (input: DiskWalkInput) =>
         )
         const ordinaryFiles = entries.filter(entry => entry.type === 'File')
         for (const entry of entries) {
-          if (entry.type === 'Directory') stack.push({ dir: path.join(current.dir, entry.name), segments: [...current.segments, entry.name] })
+          if (entry.type !== 'Directory') continue
+          if (input.deferDependencies === true && entry.name === 'node_modules') {
+            dependenciesDeferred = true
+            continue
+          }
+          stack.push({ dir: path.join(current.dir, entry.name), segments: [...current.segments, entry.name] })
         }
         const measured = yield* Effect.forEach(
           ordinaryFiles,
@@ -188,8 +205,8 @@ export const walkRoots = (input: DiskWalkInput) =>
         )
         for (const file of measured) {
           if (file === null) continue
-          if (files >= maxFiles) {
-            truncated = true
+          if (rootFiles >= maxFiles) {
+            complete = false
             break
           }
           files += 1
@@ -203,6 +220,7 @@ export const walkRoots = (input: DiskWalkInput) =>
           }
           if (linked && file.key !== null) seenLinks.add(file.key)
           sizeBytes += file.bytes
+          if (!linked) singleLinkBytes += file.bytes
           roleBytes[file.role] += file.bytes
           // jj rewrites .jj/working_copy whenever any command snapshots the workspace, so it says nothing about a session.
           const mtime = current.segments[0] === '.jj' ? null : file.mtime
@@ -227,8 +245,11 @@ export const walkRoots = (input: DiskWalkInput) =>
         sharedBytes: linked.shared,
         externalBytes: linked.external,
         roles: { ...roleBytes },
-        lastWriteMs,
+        lastWriteMs: complete ? lastWriteMs : null,
         files: rootFiles,
+        complete,
+        dependenciesDeferred,
+        singleLinkBytes,
       }
       usages.push(usage)
       if (input.onRoot !== undefined) yield* input.onRoot(usage)
@@ -259,7 +280,7 @@ export const walkRoots = (input: DiskWalkInput) =>
       dirs,
       elapsedMs: WallClock.currentTimeMillis() - startedAt,
       errors,
-      truncated,
+      truncated: usages.some(usage => !usage.complete),
     } satisfies DiskWalk
   }).pipe(Effect.withSpan('disk walk'))
 
