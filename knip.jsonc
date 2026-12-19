@@ -88,6 +88,8 @@
         "tooling/ci-provider/explain.ts",
         // `node tooling/toolchain-pin/main.ts` holds CI's jj pin to the jj floor (`pnpm run lint`).
         "tooling/toolchain-pin/main.ts",
+        // `node tooling/dependency-pins/main.ts` refuses a dependency spec that is not one release (`pnpm run lint`).
+        "tooling/dependency-pins/main.ts",
         // `node tooling/cli-exposed-snapshot/main.ts` regenerates the exposed operations `notre --help` lists before a boot.
         "tooling/cli-exposed-snapshot/main.ts",
         // `node tooling/whats-new/main.ts` writes the What's new notes from landed `Whats-New:` trailers (docs/catalog/changes).

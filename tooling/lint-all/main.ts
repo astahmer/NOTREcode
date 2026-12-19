@@ -19,6 +19,7 @@ const steps: ReadonlyArray<LintStep> = [
   { name: 'unused', command: ['node', '--run', 'lint:unused'] },
   { name: 'boundaries', command: ['node', '--run', 'lint:boundaries'] },
   { name: 'toolchain-pin', command: ['node', 'tooling/toolchain-pin/main.ts'] },
+  { name: 'dependency-pins', command: ['node', 'tooling/dependency-pins/main.ts'] },
   { name: 'plans', command: ['node', '--run', 'plans:check'] },
   // `apps/cli` holds only the bootstrap commands: a tree rule, so it runs as a lint step instead of a vitest file.
   { name: 'commands', command: ['node', '--run', 'commands:check'] },
