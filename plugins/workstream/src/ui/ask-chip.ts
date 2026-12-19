@@ -11,8 +11,8 @@ import { AskState } from '../markdown.ts'
 import { workPanel } from '../ui-metadata.ts'
 
 /**
- * An ask a message names (`ask:nvcqa71p`, `ask00003`, a plan line's `^nvcqa71p`): its state's mark and the id as written.
- * The hover card holds the owner's words, the state, the commits on trunk and the threads on it; a click opens
+ * An ask a message names (`ask:nvcqa71p`, `ask00003`, a plan line's `^nvcqa71p`): its state's mark and its title.
+ * The hover card holds the id, the owner's words, the state, the commits on trunk and the threads on it; a click opens
  * Workstreams on the ask. A slot item of `markdown.inline:ask`, `markdown.inline:id` and `markdown.inline:code`; an id
  * `workstream.asks.get` finds no ask for stays what it was, text or code.
  */
@@ -115,6 +115,7 @@ export const AskChipNoDeps = Def.make({
       open: model.open,
       attr: 'data-ask-chip',
       id: model.askId,
+      label: found.title,
       state: found.state,
       glyph: mark.glyph,
       glyphClass: mark.tone,

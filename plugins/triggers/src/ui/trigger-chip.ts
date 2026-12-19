@@ -10,8 +10,8 @@ import { triggersGet } from '../contracts.ts'
 import { triggersPanel } from '../ui-metadata.ts'
 
 /**
- * A trigger id a message names (`trg_ae18f58e`, bare or as inline code): a mark for whether it is on, then the id as
- * written, as the ask and land chips keep theirs. The hover card names the trigger and says what fires it, how often it
+ * A trigger id a message names (`trg_ae18f58e`, bare or as inline code): a mark for whether it is on, then its name,
+ * as thread and run chips show theirs. The hover card names the trigger, keeps its id and says what fires it, how often it
  * fired and when last; a click opens the Triggers panel on that trigger's history. A slot item of `markdown.inline:id`
  * and `markdown.inline:code`; an id `triggers.get` finds nothing for stays what it was, text or code.
  */
@@ -89,6 +89,7 @@ export const TriggerChipNoDeps = Def.make({
       open: model.open,
       attr: 'data-trigger-chip',
       id: model.triggerId,
+      label: found.name,
       state,
       glyph: '⏱',
       ...(found.enabled ? {} : { glyphClass: styles.off }),

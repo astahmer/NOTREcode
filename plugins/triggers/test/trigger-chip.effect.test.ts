@@ -13,7 +13,8 @@ import { LoadHistory, LoadThreadTitles, LoadTriggers, TriggersMessage, TriggersN
 /**
  * Owner, 2026-12-18: a trigger id a message names (`trg_ae18f58e`) was raw text. The timeline offers a bare prefixed id
  * to `markdown.inline:id` and inline code to `markdown.inline:code`; the trigger chip there reads `triggers.get`, names
- * the trigger and opens it in the Triggers panel, or stays what it was when no trigger answers.
+ * the trigger and opens it in the Triggers panel, or stays what it was when no trigger answers. Owner, 2026-12-19: the
+ * chip reads the trigger's name, not `trg_…`, as thread and run chips read theirs; the id stays in the hover card.
  */
 describe('a trigger id in a message', () => {
   it('is offered to the chip only when it is a trigger id, bare or as code', () => {
@@ -27,7 +28,7 @@ describe('a trigger id in a message', () => {
     for (const value of ['trg_ae18f58', 'trg_ae18f58e0', 'run_ae18f58e', 'ae18f58e', 'trg_AE18F58E']) assert.isFalse(draws(value), value)
   })
 
-  it.effect('keeps the id, names the trigger in its hover card and opens it in the Triggers panel', () =>
+  it.effect('shows the trigger name, keeps the id in its hover card and opens it in the Triggers panel', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggerChipNoDeps, {})
       s.resolve(ReadParams, Message.Params({ triggerId: 'trg_ae18f58e', code: false }))
@@ -35,12 +36,12 @@ describe('a trigger id in a message', () => {
       s.expect(Locator.tag('span')).toHaveText('trg_ae18f58e')
       const nightly = { name: 'nightly-review', enabled: true, summary: 'cron 0 3 * * *', fires: 4, lastFiredAt: Date.UTC(2026, 11, 18, 3, 0) }
       s.resolve(Resolve, Message.Resolved({ found: nightly }))
-      s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveText('⏱trg_ae18f58e')
+      s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveText('⏱nightly-review')
       s.expect(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).toHaveAttribute('data-ref-state', 'on')
       s.childEmit(PreviewCard, 'trigger-card', PreviewCardEvents.RequestedOpen({ triggerId: null, reason: 'trigger-hover' }))
       s.expectExact(Resolve.make({ triggerId: 'trg_ae18f58e' }))
       s.resolve(Resolve, Message.Resolved({ found: nightly }))
-      s.expect(Locator.attr('data-trigger-chip-card', 'trg_ae18f58e')).toHaveText(/^nightly-reviewStateon/u)
+      s.expect(Locator.attr('data-trigger-chip-card', 'trg_ae18f58e')).toHaveText(/^nightly-reviewtrg_ae18f58eStateon/u)
       s.expect(Locator.attr('data-ref-fact', 'Last')).toHaveText('Last2026-12-18 03:00')
       s.click(Locator.attr('data-trigger-chip', 'trg_ae18f58e')).emitted(IslandEvents.OpenPanel({ kind: 'triggers', params: { triggerId: 'trg_ae18f58e' } }))
     }),
