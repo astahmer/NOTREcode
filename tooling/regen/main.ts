@@ -5,6 +5,7 @@ import { Host } from '@notrecode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GateCache } from '../gate-cache/cache.ts'
+import { requireInstalled } from '../install-check/missing-links.ts'
 import { cacheInputsOf, type Generated, generated, isConflicted } from './generated.ts'
 import { type CheckVerdict, verdictOf } from './verdict.ts'
 
@@ -219,7 +220,8 @@ const program = Effect.gen(function* () {
       hint: `Use one of: ${generated.map(entry => entry.name).join(', ')}; or a path such as ${generated[1]?.paths[0] ?? 'docs/reference/operations.md'}.`,
     })
   const entries = options.only.length === 0 ? generated : generated.filter(entry => options.only.some(value => selects(value, entry)))
+  yield* requireInstalled(checkout)
   return yield* options.check ? check({ root, checkout, entries, noCache: options.noCache }) : regenerate({ root, checkout, entries })
-}).pipe(Effect.catchTag('RegenFailed', error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
+}).pipe(Effect.catchTag(['RegenFailed', 'StaleInstall'], error => Console.error(`${error.message}\n${error.hint}`).pipe(Effect.andThen(Effect.fail(error)))))
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)
