@@ -532,7 +532,11 @@ const read = <E>(
     Effect.catchCause(() => Effect.succeed([])),
   )
 
-/** Each card's declared watch, read with its query's input: the card's id once per event; a watch that fails ends quietly. */
+/**
+ * Each card's declared watch, read with its query's input: the card's id once per event after the first; a watch that
+ * fails ends quietly. A watch opens with the state now (`inbox.watch`'s snapshot, `annotations.watch`'s drafts), which
+ * the column's own read already has: passed on, it read the cards again half a second after mounting.
+ */
 const changes = <E>(
   stream: (operation: string, input: Schema.Json) => Stream.Stream<unknown, E>,
   cards: ReadonlyArray<ContextCard>,
@@ -544,6 +548,7 @@ const changes = <E>(
       if (watch === undefined) return []
       return [
         stream(watch, input({ card, threadId, since: null })).pipe(
+          Stream.drop(1),
           Stream.map(() => ({ card: `${card.plugin}.${card.id}` })),
           Stream.catchCause(() => Stream.empty),
         ),
