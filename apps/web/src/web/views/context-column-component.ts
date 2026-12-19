@@ -460,6 +460,8 @@ const styles = {
   }),
   chevron: css.class(iconBox, { transition: 'transform 120ms ease-out', '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' } }),
   icon: css.class(iconBox),
+  // A labelled verb's icon is in its button's own ink, as the kit's buttons draw theirs: the page on a primary's fill.
+  actionIcon: css.class(iconBox, { color: 'inherit' }),
   cardTitle: css.class({ flex: 'none', color: 'fg' }),
   cardSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
   settled: css.class({ width: '12px', height: '12px', marginRight: 0.5, verticalAlign: '-2px' }),
@@ -1419,7 +1421,7 @@ const actionView = (
       .attr('data-tip-side', iconOnly ? 'left' : undefined),
     { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: action.command, input: action.input, intent }) },
   ).children(
-    icon !== undefined && h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
+    icon !== undefined && h.span.class(classes(iconOnly ? styles.icon : styles.actionIcon, icon)).attr('aria-hidden', 'true'),
     iconOnly ? h.span.class(styles.actionLabelHidden).children(action.title) : action.title,
   )
   if (!opensPanel(action.command) || !action.places) return button
