@@ -32,6 +32,16 @@ describe('the render engine a timeline needs', () => {
     )
   })
 
+  it('says how far away a future stamp is, as a quota reset reads', () => {
+    assert.deepStrictEqual(
+      text(
+        { _tag: 'Text', lines: [{ each: 'rows', lines: ['resets {at|until}'] }] },
+        { rows: [{ at: now + 3 * 3_600_000 }, { at: now - 60_000 }, { at: at(25, 8) }] },
+      ),
+      ['resets in 3h', 'resets now', 'resets Dec 25'],
+    )
+  })
+
   it('prints one heading per run of rows that share it, and the rows under it in the order given', () => {
     const rows = [
       { at: at(12, 17, 30), title: 'Today one' },

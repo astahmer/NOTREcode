@@ -49,3 +49,34 @@ describe('accounts quota says how old its reading is', () => {
     assert.include(lines, new Date(checkedAt).toISOString())
   })
 })
+
+describe('accounts list --brief', () => {
+  const now = Date.UTC(2026, 11, 19, 12)
+  const briefOf = (output: ReadonlyArray<unknown>) => {
+    const entry = entries.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'accounts.list')
+    const spec = entry?._tag === 'Tool' ? entry.brief : undefined
+    return spec === undefined ? [] : (renderOutput({ spec, output, now })?.lines ?? []).map(line => line.text)
+  }
+  const account = { id: 'claude-lm', kind: 'claude', host: 'local', enabled: true }
+
+  it('prints one line per account: what is left of the session and the week, when each resets, and a hold', () => {
+    const [read, held, unread] = briefOf([
+      {
+        account,
+        auth: null,
+        quota: { ...quota, checkedAt: now - 5 * 60_000 },
+        left: { session: { percent: 79, resetsAt: now + 2 * 3_600_000 }, week: { percent: 40.5, resetsAt: now + 3 * 86_400_000 } },
+      },
+      {
+        account: { ...account, id: 'codex-alex2', enabled: false },
+        auth: null,
+        quota: { ...quota, exhausted: true, exhaustedUntil: now + 3_600_000, checkedAt: now - 5 * 60_000 },
+        left: { session: { percent: 0, resetsAt: null }, week: null },
+      },
+      { account: { ...account, id: 'mistral-1' }, auth: null, quota: null },
+    ])
+    assert.strictEqual(read, 'claude-lm          on  session 79% in 2h · week 40.5% in 3d · read 5m ago')
+    assert.strictEqual(held, 'codex-alex2        off session 0% · week - · exhausted · back in 1h · read 5m ago')
+    assert.strictEqual(unread, 'mistral-1          on  session - · week - · never read')
+  })
+})

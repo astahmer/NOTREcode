@@ -132,6 +132,13 @@ export const Quota = Schema.Struct({
 })
 export type Quota = typeof Quota.Type
 
+/** What is left of one plan window and when it resets. */
+const WindowLeft = Schema.Struct({ percent: Percent, resetsAt: Schema.NullOr(Millis) })
+
+/** What is left of the session and the week, read from the quota's first window of each kind; null without one. */
+export const QuotaLeft = Schema.Struct({ session: Schema.NullOr(WindowLeft), week: Schema.NullOr(WindowLeft) })
+export type QuotaLeft = typeof QuotaLeft.Type
+
 export const AccountView = Schema.Struct({
   account: Account,
   /** The last status check, or null before the first one. */
@@ -143,6 +150,8 @@ export const AccountView = Schema.Struct({
    * nothing (turned off, or spent with no known end). A view refreshes then instead of on a timer.
    */
   readDueAt: Schema.NullOr(Millis),
+  /** The session and weekly windows of `quota` as what is left; the reads that list accounts set it. */
+  left: Schema.optionalKey(QuotaLeft),
 })
 export type AccountView = typeof AccountView.Type
 

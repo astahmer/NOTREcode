@@ -11,7 +11,7 @@ import { TextKit } from './text.ts'
  * - `{path}` reads a dotted path (`{note.id}`) from the current row, falling back to the enclosing rows and the output;
  *   `{@count}` is the length of the list being rendered, `{@index}` the row's position from 1.
  * - `{path|format|format:arg}` pipes the value through formats: `time` (ISO from epoch milliseconds), `ago` (how long
- *   ago, `5m ago`, `Nov 27` past a week), `day` (a timeline's day heading: `Today`, `Yesterday`, `Dec 12`), `fixed:N`,
+ *   ago, `5m ago`, `Nov 27` past a week), `until` (how far ahead, `in 3h`, `now` once passed), `day` (a timeline's day heading: `Today`, `Yesterday`, `Dec 12`), `fixed:N`,
  *   `dollars` (micro-dollars), `bytes` (binary units: `1.5 KiB`, `17.5 GiB`), `join[:sep]`, `count[:field]` (array length, or how many have `field` truthy), `json`,
  *   `default:text` (when empty), `yes:text` / `no:text` (when truthy / falsy), `present:text` / `missing:text`,
  *   `unless:value` (empty when equal), `first` / `last` (an array's element), `pick:path` (a field of an object value),
@@ -163,6 +163,8 @@ const format = (value: Json | undefined, spec: string, now: number): Json | unde
       return typeof value === 'number' ? new Date(value).toISOString() : value
     case 'ago':
       return typeof value === 'number' ? TextKit.age({ now, at: value, style: 'detail' }) : value
+    case 'until':
+      return typeof value === 'number' ? TextKit.until({ now, at: value }) : value
     case 'day':
       return typeof value === 'number' ? TextKit.day({ now, at: value }) : value
     case 'fixed':

@@ -28,6 +28,7 @@ import {
   NoAccountAvailable,
   type ObservedWindow,
   type Quota,
+  type QuotaLeft,
   type QuotaWindow,
   accountsRank,
   type SelectInput,
@@ -99,6 +100,27 @@ const currentWindows = (windows: ReadonlyArray<QuotaWindow>, now: number) => win
 
 const remainingOf = (windows: ReadonlyArray<QuotaWindow>) =>
   windows.length === 0 ? null : Math.max(0, 100 - Math.max(...windows.map(window => window.usedPercent)))
+
+/** A window whose reset passed is a period that is over: all of it is left, until a reading names the next reset. */
+const windowLeft = (window: QuotaWindow | undefined, now: number) => {
+  if (window === undefined) return null
+  if (window.resetsAt !== null && window.resetsAt <= now) return { percent: 100, resetsAt: null }
+  return { percent: Math.max(0, Math.round((100 - window.usedPercent) * 10) / 10), resetsAt: window.resetsAt }
+}
+
+const quotaLeft = (quota: Quota | null, now: number): QuotaLeft | undefined =>
+  quota === null
+    ? undefined
+    : {
+        session: windowLeft(
+          quota.windows.find(window => window.kind === 'session'),
+          now,
+        ),
+        week: windowLeft(
+          quota.windows.find(window => window.kind === 'weekly'),
+          now,
+        ),
+      }
 
 /**
  * The stored quota evaluated at `now`, with the runtime's own exhaustion folded in. A spent window holds the account
@@ -204,12 +226,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
       ),
     )
 
-  const view = (stored: StoredAccount, state: AccountState, now: number): AccountView => ({
-    account: stored.account,
-    auth: state.auth,
-    quota: effectiveQuota(state, now),
-    readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
-  })
+  const view = (stored: StoredAccount, state: AccountState, now: number): AccountView => {
+    const quota = effectiveQuota(state, now)
+    const left = quotaLeft(quota, now)
+    return {
+      account: stored.account,
+      auth: state.auth,
+      quota,
+      readDueAt: stored.account.enabled ? readsDue(stored, state, now).dueAt : null,
+      ...(left === undefined ? {} : { left }),
+    }
+  }
 
   const list = Effect.fn('accounts list')(function* (filter: { readonly kind?: AccountKind; readonly host?: string; readonly enabled?: boolean }) {
     const found = yield* deps.store.list(filter)
