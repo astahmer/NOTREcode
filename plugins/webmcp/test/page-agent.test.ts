@@ -64,18 +64,22 @@ const model = {}
 type Message = { readonly _tag: 'Paired'; readonly id: string } | { readonly _tag: 'Ended'; readonly error: string }
 
 describe('an idle paired tab', () => {
-  it.effect('calls webmcp.tab once to pair, then nothing until a request arrives, which it still answers', () =>
+  it.effect('calls webmcp.tab once to pair and builds no controller, then nothing until a request arrives, which it still answers', () =>
     Effect.gen(function* () {
       const kernel = yield* makeBareKernel([makeWebMcpPlugin()]).pipe(Effect.provide(Layer.mergeAll(Path.layer, FileSystem.layerNoop({}))))
       const calls = new Map<string, number>()
       const paired = yield* Deferred.make<string>()
+      let built = 0
       const agent = pageAgent<Message, object>({
         model: () => model,
         holds: () => true,
         autoPairing: () => false,
         openKinds: () => [],
-        actions: () => [],
-        controller: () => Effect.succeed({ state: () => ({ visible: true }), run: () => Effect.void }),
+        controller: () =>
+          Effect.sync(() => {
+            built += 1
+            return { actions: () => [], state: () => ({ visible: true }), run: () => Effect.void }
+          }),
         paired: pairing => ({ _tag: 'Paired', id: pairing.id }),
         ended: error => ({ _tag: 'Ended', error }),
       })
@@ -88,10 +92,12 @@ describe('an idle paired tab', () => {
       // Six idle minutes, past the five-minute abandonment, one twelve-second step at a time as a long poll would take them.
       for (let step = 0; step < 30; step++) yield* TestClock.adjust('12 seconds')
       assert.strictEqual(calls.get(webmcpTab.id), 1, 'only the Open: an idle tab sends no webmcp.tab')
+      assert.strictEqual(built, 0, 'a paired tab loads its page actions and controller with the first agent request, not at pairing')
 
       const answer = yield* as(credential())(kernel.invoke(pageCallOp, { pairing, tool: 'page.state' }))
       assert.deepInclude(JSON.parse(answer.text), { visible: true }, 'the pushed request reached the tab and it answered')
       assert.strictEqual(calls.get(webmcpTab.id), 3, 'the request cost one Claim and one Finish')
+      assert.strictEqual(built, 1, 'the first request built the controller')
     }).pipe(Effect.scoped),
   )
 })

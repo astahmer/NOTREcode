@@ -14,7 +14,9 @@ export interface TabPairing {
 }
 
 /** The page as a controller over the glue's own dispatch: what an agent reads and the command runner a click takes too. */
-export interface PageController {
+export interface PageController<Message> {
+  /** The page actions an agent may run now; `command` is the typed command one stands for. */
+  readonly actions: () => ReadonlyArray<PageAction<Message> & { readonly command?: string }>
   /**
    * `page.state` at `renderRevision`: what the user sees (never drafts, tokens or message bodies) and the typed frame the
    * controller last published.
@@ -37,9 +39,11 @@ export interface PageAgentHost<Message, Model> {
   readonly autoPairing: () => boolean
   /** The panel kinds the layout shows: the view `tools.surface` lists operations for. */
   readonly openKinds: () => ReadonlyArray<string>
-  /** The page actions an agent may run now; `command` is the typed command one stands for. */
-  readonly actions: () => ReadonlyArray<PageAction<Message> & { readonly command?: string }>
-  readonly controller: (dispatch: (messages: ReadonlyArray<Message>) => Effect.Effect<void>) => Effect.Effect<PageController>
+  /**
+   * The page's actions and controller, built on the tab's first agent request: a tab that pairs itself on load
+   * (`webmcp.autoPair`) loads neither until an agent asks for its tools.
+   */
+  readonly controller: (dispatch: (messages: ReadonlyArray<Message>) => Effect.Effect<void>) => Effect.Effect<PageController<Message>>
   readonly paired: (pairing: TabPairing) => Message
   readonly ended: (error: string) => Message
 }
@@ -156,31 +160,34 @@ export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): 
           const before = host.model()
           return Queue.offerAll(dispatched, messages).pipe(Effect.andThen(applied({ model: host.model, before })), Effect.andThen(note))
         })
-      /** The page as a controller: an agent's `page.<name>` call and a person's click take the same path through it. */
-      const controller = yield* host.controller(dispatch)
-      const state = () => controller.state(renderRevision)
-      /** A catalogue command runs through the controller, so an agent's call decodes, checks and settles as a click's. */
-      const page: PageCall<Message> = { dispatch, state, command: controller.run }
-      const reads = { document: () => globalThis.document, state, renderRevision: () => renderRevision, wait }
-      /**
-       * The page's tools as they stand now: `page.state`, then every shell action and plugin page command an agent may run
-       * (a typed command, called through the controller), then the layout's own actions, which run their Messages.
-       */
-      const actionTools = () => [
-        WebMcpBridge.stateTool(page.state),
-        ...host.actions().map(action => {
-          const command = action.command
-          return WebMcpBridge.pageTool(command === undefined ? { action, page } : { action, page, command })
+      /** What the tab registers, built with the controller on the first agent request and kept for the pairing. */
+      const tools = yield* Effect.cached(
+        Effect.map(host.controller(dispatch), controller => {
+          const state = () => controller.state(renderRevision)
+          /** The page as a controller: an agent's `page.<name>` call and a person's click take the same path through it. */
+          const page: PageCall<Message> = { dispatch, state, command: controller.run }
+          const reads = { document: () => globalThis.document, state, renderRevision: () => renderRevision, wait }
+          /**
+           * The page's tools as they stand now: `page.state`, then every shell action and plugin page command an agent may
+           * run (a typed command, called through the controller), then the layout's own actions, which run their Messages.
+           */
+          const actionTools = () => [
+            WebMcpBridge.stateTool(page.state),
+            ...controller.actions().map(action => {
+              const command = action.command
+              return WebMcpBridge.pageTool(command === undefined ? { action, page } : { action, page, command })
+            }),
+          ]
+          const pageReads = PageReads.readTools(reads)
+          // Point at UI: waits on the person's click, so a page action (the click is their consent), not a read.
+          const pick = PagePick.tool(reads)
+          /** Page actions and `page.state` under the page actions policy, the reads under their own. */
+          return (access: { readonly pageActions: boolean; readonly reads: boolean }) => [
+            ...(access.pageActions ? [...actionTools(), pick] : []),
+            ...(access.reads ? pageReads : []),
+          ]
         }),
-      ]
-      const pageReads = PageReads.readTools(reads)
-      // Point at UI: waits on the person's click, so a page action (the click is their consent), not a read.
-      const pick = PagePick.tool(reads)
-      /** What the tab registers now: page actions and `page.state` under the page actions policy, the reads under their own. */
-      const registered = (access: { readonly pageActions: boolean; readonly reads: boolean }) => [
-        ...(access.pageActions ? [...actionTools(), pick] : []),
-        ...(access.reads ? pageReads : []),
-      ]
+      )
       const refusal = (message: string): TabResult => ({ _tag: 'Refused', message })
       const run = (dispatch: TabDispatch): Effect.Effect<TabResult, unknown> =>
         Effect.gen(function* () {
@@ -191,7 +198,7 @@ export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): 
           if (dispatch._tag === 'List') {
             const view = [...new Set(host.openKinds())]
             const listed = access.operations ? (yield* client.invoke(toolsSurface, { channel: 'webmcp', surface: access.surface, view })).tools : []
-            const local = registered(access)
+            const local = (yield* tools)(access)
             const catalog = listed.map(tool =>
               WebMcpBridge.operationTool({ tool, kernel: { invoke: () => Effect.die('Diagnostic WebMCP callbacks cannot invoke the kernel') } }),
             )
@@ -205,7 +212,7 @@ export const pageAgent = <Message, Model>(host: PageAgentHost<Message, Model>): 
             }
           }
           if (!access.pageActions && !access.reads) return refusal('Page actions and page reads are off for this tab.')
-          const tool = registered(access).find(tool => tool.name === dispatch.tool)
+          const tool = (yield* tools)(access).find(tool => tool.name === dispatch.tool)
           if (tool === undefined) return refusal('This action is not available to automation. Use its in-page control, or list the paired tools again.')
           const answer = yield* Effect.promise(() => tool.execute(dispatch.input))
 
