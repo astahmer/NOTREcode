@@ -17,6 +17,7 @@
     "@effect/ui-kit": "catalog:",
     "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
