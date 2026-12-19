@@ -16,7 +16,6 @@
     "packages/runtime/src/index.ts": "plugin entry `@notrecode/runtime` forwards values from 27 modules; 190 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "packages/runtime/src/secrets.ts": "internal module 1 whole module(s) with `export *`; its importers need rewriting to the forwarded modules: not done in this line",
     "packages/runtime/src/settings.ts": "internal module 1 whole module(s) with `export *`; its importers need rewriting to the forwarded modules: not done in this line",
-    "packages/sdk/src/bundled.ts": "internal module forwards values from 2 modules; its importers need rewriting to the forwarded modules: not done in this line",
     "packages/sdk/src/errors.ts": "internal module forwards values from 3 modules; its importers need rewriting to the forwarded modules: not done in this line",
     "packages/sdk/src/index.ts": "plugin entry `@notrecode/sdk` forwards values from 2 modules and 1 whole module(s) with `export *`; 120 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "packages/sdk/src/remote.ts": "package subpath `@notrecode/sdk/client` forwards values from 5 modules and 1 whole module(s) with `export *`; 21 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
