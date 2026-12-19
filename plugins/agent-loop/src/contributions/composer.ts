@@ -79,6 +79,7 @@ export const composerDomain: ContributionDomain = {
             slash: 'context',
             title: 'Context',
             description: 'What the next model call sends and how much of the window it fills',
+            icon: 'gauge',
             section: 'commands',
             run: { _tag: 'Operation', operation: 'agent.context', input: { threadId: '{threadId}' } },
             needsThread: true,

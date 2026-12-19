@@ -353,7 +353,7 @@ export const CopyFact = Command.make('ContextColumnCopyFact', { args: { label: S
  */
 const places = [
   { to: 'main', label: 'Main area', icon: 'tab' },
-  { to: 'beside', label: 'Split right', icon: 'panel' },
+  { to: 'beside', label: 'Split right', icon: 'splitRight' },
   { to: 'left', label: 'Left sidebar', icon: 'sidebar' },
   { to: 'right', label: 'Right sidebar', icon: 'sidebar' },
   { to: 'bottom', label: 'Bottom panel', icon: 'terminal' },
@@ -1829,7 +1829,7 @@ const stripIconView = (
   card: Cards[number],
   options: { readonly threadId: string; readonly id: string; readonly phone: boolean },
 ) => {
-  const icon = iconOf(card.icon) ?? iconMasks.sidebar
+  const icon = iconOf(card.icon) ?? iconMasks.dots
   const failed = card.rows.some(row => markTone(row.state) === 'failed')
   const flag = card.needs !== null ? 'needs' : failed ? 'failed' : undefined
   const name = [card.title, card.needs ?? card.summary ?? ''].filter(each => each !== '').join(': ')

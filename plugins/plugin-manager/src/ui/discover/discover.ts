@@ -996,7 +996,7 @@ const toneOf = (entry: MarketEntry) => viewToneOf(entry.id)
 
 /** The glyph a plugin with no icon of its own wears: its first category's, else a package. */
 const categoryIcons = {
-  ui: 'panel',
+  ui: 'palette',
   agents: 'bot',
   collaboration: 'users',
   vcs: 'branch',

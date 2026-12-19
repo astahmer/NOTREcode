@@ -83,7 +83,7 @@ export const questionsCard = {
     {
       id: 'open-questions',
       title: 'See all questions',
-      icon: 'panel',
+      icon: 'list',
       command: 'page.panel.open',
       input: { kind: 'questions.questions', params: { thread: '{threadId}' } },
       // The header's quiet icon verb (owner 2026-12-19: a row of its own under the tabs read as content). No places menu:

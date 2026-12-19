@@ -53,8 +53,8 @@ import { ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 /** The thread header's panel icons: a quiet group before the ⋯; a phone's header folds them (the palette opens each). */
 const launcherStyles = { strip: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, phone: { display: 'none' } }) }
 
-/** A launcher's icon: the mask class the registry resolved from its view's icon, else the generic panel mask. */
-const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.panel
+/** A launcher's icon: the mask class the registry resolved from its view's icon, else the generic tab mask. */
+const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.tab
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the

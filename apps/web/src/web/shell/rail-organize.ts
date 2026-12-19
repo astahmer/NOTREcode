@@ -38,7 +38,7 @@ const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel
         key: id,
         kind: 'view',
         title: title(panel),
-        icon: registry.kind(panel.kind)?.icon ?? iconMasks.panel,
+        icon: registry.kind(panel.kind)?.icon ?? iconMasks.tab,
         hidden: hidden.includes(id),
         folder,
         index,
@@ -52,7 +52,7 @@ const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel
     const members = entry.folder.panels.flatMap(id => view(id, entry.folder.id, index))
     const first = members[0]
     const name = entry.folder.name !== '' ? entry.folder.name : (first?.title ?? 'Folder')
-    const icon = RailFolderIcons.all.find(each => each.name === entry.folder.icon)?.icon ?? iconMasks.panel
+    const icon = RailFolderIcons.all.find(each => each.name === entry.folder.icon)?.icon ?? iconMasks.folder
     return [{ key: entry.folder.id, kind: 'folder', title: name, icon, hidden: false, folder: '', index, unavailable: '', section: 'top' }, ...members]
   })
   return [...top, ...foot.flatMap((id, index) => view(id, '', index, 'foot'))]

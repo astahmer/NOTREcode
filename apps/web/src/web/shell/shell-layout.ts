@@ -105,7 +105,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   registry.registerKind({
     id: shellKinds.railOrganize,
     title: 'Organize rail',
-    icon: iconMasks.sidebar,
+    icon: iconMasks.pencil,
     multiple: false,
     paletteLabel: 'Organize rail…',
     opensIn: 'main',

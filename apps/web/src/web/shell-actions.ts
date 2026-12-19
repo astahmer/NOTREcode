@@ -2621,7 +2621,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
     palette: () => [
-      { label: 'Organize rail…', icon: 'sidebar', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
+      { label: 'Organize rail…', icon: 'pencil', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
     ],
   }),
   action({
@@ -2836,7 +2836,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [
       {
         label: 'Status bar items…',
-        icon: 'panel',
+        icon: 'gauge',
         keywords: 'status bar items chips add remove hide show host cpu memory disk',
         input: { open: true },
         onQuery: true,

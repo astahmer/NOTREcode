@@ -283,7 +283,7 @@ describe('Questions panel', () => {
       const view = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1' })
       assert.deepStrictEqual(
         view?.actions.map(action => [action.id, action.title, action.icon, action.head, action.places]),
-        [['open-questions', 'See all questions', 'panel', true, false]],
+        [['open-questions', 'See all questions', 'list', true, false]],
       )
     }),
   )

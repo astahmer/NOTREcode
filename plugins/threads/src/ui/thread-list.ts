@@ -1947,7 +1947,7 @@ const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
         : []),
       ...marks,
       { value: 'rename', label: 'Rename', icon: 'pencil' },
-      { value: 'side', label: 'Show in thread panel', icon: 'panel' },
+      { value: 'side', label: 'Show in thread panel', icon: 'sidebar' },
       { value: 'copy-link', label: 'Copy thread link', icon: 'link' },
     ] satisfies ReadonlyArray<RowMenuEntry>,
     snooze: archived ? null : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
