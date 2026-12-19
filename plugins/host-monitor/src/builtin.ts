@@ -7,6 +7,9 @@ const HostMonitorConfig = Schema.Struct({
   intervalMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 250, maximum: 60_000 }))).annotate({
     description: 'Two reads closer than this share one reading of the machine. Default 1000.',
   }),
+  statusIntervalMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1000, maximum: 300_000 }))).annotate({
+    description: 'How often the status bar items sample the machine while a shown page follows them; they redraw only when a value changes. Default 5000.',
+  }),
   historySize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 }))).annotate({
     description: 'Readings the charts keep, one per read while somebody watches. Default 120.',
   }),
@@ -37,7 +40,17 @@ export const hostMonitorBuiltin = {
     area: 'general' as const,
     name: 'Host monitor',
     capabilities: {
-      operations: ['host.metrics', 'host.processes', 'host.targets', 'host.kill', 'host.limits', 'host.endSurplus', 'peers.host.*', 'harness.processes'],
+      operations: [
+        'host.metrics',
+        'host.status',
+        'host.processes',
+        'host.targets',
+        'host.kill',
+        'host.limits',
+        'host.endSurplus',
+        'peers.host.*',
+        'harness.processes',
+      ],
     },
     permissions: ['process'] as const,
   },

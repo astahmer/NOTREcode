@@ -10,7 +10,7 @@ import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
-import { pageShown, visibleTick } from '@notrecode/web-plugin/visibility'
+import { PageVisibility, pageShown } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   AccountChange,
@@ -1145,7 +1145,7 @@ const ticked = Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now =>
  * re-read nothing 4 times in 5 (the readings outlive the plugin's TTLs) yet sent the whole list back each time: a tick
  * now refreshes only once the server's `readDueAt` passed.
  */
-export const refreshTicks = visibleTick('60 seconds').pipe(ticked)
+export const refreshTicks = PageVisibility.tick('60 seconds').pipe(ticked)
 
 export const AccountStatusNoDeps = StatusDef.make({
   init: $ =>

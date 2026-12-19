@@ -717,7 +717,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"handoff","enabled":true,"conditional":false,"operations":["threads.handoff","handoff.*"]},
   {"id":"host-open","enabled":true,"conditional":false,"operations":["host.editors","host.open","host.openUrl"]},
   {"id":"project-scripts","enabled":true,"conditional":false,"operations":["projectScripts.list","projectScripts.run","projectScripts.stop"]},
-  {"id":"host-monitor","enabled":true,"conditional":false,"operations":["host.metrics","host.processes","host.targets","host.kill","host.limits","host.endSurplus","peers.host.*","harness.processes"]},
+  {"id":"host-monitor","enabled":true,"conditional":false,"operations":["host.metrics","host.status","host.processes","host.targets","host.kill","host.limits","host.endSurplus","peers.host.*","harness.processes"]},
   {"id":"branch-map","enabled":true,"conditional":false,"operations":["branchMap.read","branchMap.counts"]},
   {"id":"advisor","enabled":false,"conditional":false,"operations":["advisor.*"]},
   {"id":"reviews","enabled":true,"conditional":false,"operations":["reviews.*","envelopes.*"]},

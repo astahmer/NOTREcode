@@ -113,6 +113,7 @@ export const hostMonitorExposureEntries = [
       ],
     },
   },
+  { _tag: 'Internal', operation: 'host.status', reason: 'the status bar items’ push feed; host.metrics is the same reading as a tool on every channel' },
   { _tag: 'Internal', operation: 'peers.host.metrics', reason: 'peer seam: a paired installation answers host.metrics for its own machine' },
   { _tag: 'Internal', operation: 'peers.host.processes', reason: 'peer seam: a paired installation answers host.processes for its own machine' },
   // The runtime composition seam the dashboard attributes a claude or codex process to its thread with: each agent
