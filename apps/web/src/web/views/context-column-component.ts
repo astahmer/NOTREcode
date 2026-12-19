@@ -2000,10 +2000,10 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
       ),
       ...(model.loaded
-        ? cards.length === 0
-          ? [emptyView(h)]
-          : model.arranging !== null
-            ? [arrangeView(h, model, model.arranging)]
+        ? model.arranging !== null
+          ? [arrangeView(h, model, model.arranging)]
+          : cards.length === 0
+            ? [emptyView(h)]
             : cardsView(h, model, {
                 threadId: props.threadId,
                 id,

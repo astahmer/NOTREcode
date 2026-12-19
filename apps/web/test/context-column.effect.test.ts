@@ -396,7 +396,19 @@ describe('the context column', () => {
       fresh.expect(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-body'))).toExist()
       fresh
         .click(Locator.inside(Locator.attr('data-context-card', 'agent-loop.questions'), Locator.attr('data-part', 'context-card-head')))
-        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'agent-loop.questions', folded: true, attention: 'needs:1 question waits' } }))
+        .emitted(
+          ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'agent-loop.questions', folded: true, attention: 'needs:1 question waits' } }),
+        )
+    }),
+  )
+
+  // Scratch 2026-12-19: with every card hidden, Arrange drew "Nothing to show" and nothing could be shown again.
+  it.effect('arranges a column whose every card is hidden, so one can be shown again', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where], { arrangement: { order: [], hidden: ['host-open.where'] } })
+      scene.expect(Locator.attr('data-part', 'context-empty')).toExist()
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene.expect(Locator.attr('data-context-arrange', 'host-open.where')).toHaveAttribute('data-hidden', '')
     }),
   )
 
