@@ -29,9 +29,10 @@ const openProjects = (page: Page) =>
     yield* placed(page)
   })
 
-/** Escape closes the submenu, then the View menu. */
+/** Escape closes the submenu, then the View menu; the pointer leaves first, or resting on Project opens it again. */
 const closeView = (page: Page) =>
   Effect.promise(async () => {
+    await page.mouse.move(1270, 790)
     for (let presses = 0; presses < 3 && (await page.locator('#thread-filters-menu').isVisible()); presses++) await page.keyboard.press('Escape')
     await page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 })
   })
@@ -59,7 +60,8 @@ const placed = (page: Page) =>
         return popup !== null && popup.checkVisibility() && width !== '' && width !== '0px'
       },
       null,
-      { timeout: 5_000 },
+      // On a timer: a check per animation frame missed the open submenu here (the frames did not come while it slid in).
+      { timeout: 5_000, polling: 100 },
     ),
   )
 
@@ -128,7 +130,9 @@ describe('web: the thread list project picker', () => {
           yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
           yield* seeText(page, '#threads', 'Alpha task')
 
-          // The keyboard alone: ArrowDown opens the View menu and walks to Project, ArrowRight opens it, Enter picks.
+          // The keyboard alone: ArrowDown opens the View menu and walks to Project, ArrowRight opens it, Enter ticks one.
+          // The pointer leaves the menu's place first: resting on a row with a submenu would open it and take the highlight.
+          yield* Effect.promise(() => page.mouse.move(1270, 790))
           yield* Effect.promise(() => page.locator('#thread-filters').focus())
           yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
           yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ timeout: 5_000 }))
@@ -138,14 +142,19 @@ describe('web: the thread list project picker', () => {
           assert.isTrue(yield* coveredByPopup(page), 'the popup is on top at its centre and at every row')
           yield* arrowTo(page, `[data-project-option="${beta}"][data-highlighted]`, 6)
           yield* Effect.promise(() => page.keyboard.press('Enter'))
-          // A project closes the menu; the View button names it and gives the caret back.
-          yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 }))
+          // A project is a tick (several can be): the menu stays for the next one, the list narrows at once.
+          yield* Effect.promise(() => page.locator('#threads', { hasText: 'Alpha task' }).waitFor({ state: 'detached', timeout: 10_000 }))
+          assert.isTrue(yield* Effect.promise(() => page.locator('#thread-project-menu').isVisible()), 'a tick keeps the submenu open')
+          // Escape closes it, and the View button names the project and has the caret back.
+          yield* closeView(page)
           yield* seeFocus(page, 'thread-filters')
           yield* seeText(page, '#thread-filters', beta.split('/').at(-1) ?? beta)
-          yield* Effect.promise(() => page.locator('#threads', { hasText: 'Alpha task' }).waitFor({ state: 'detached', timeout: 10_000 }))
 
+          // Unticking Beta and ticking Alpha swaps them.
           yield* openProjects(page)
+          yield* Effect.promise(() => page.locator(`[data-project-option="${beta}"]`).click())
           yield* Effect.promise(() => page.locator(`[data-project-option="${alpha}"]`).click())
+          yield* closeView(page)
           yield* seeText(page, '#thread-filters', alpha.split('/').at(-1) ?? alpha)
           yield* Effect.promise(() => page.locator('#threads', { hasText: 'Beta task' }).waitFor({ state: 'detached', timeout: 10_000 }))
           yield* seeText(page, '#threads', 'Alpha task')
