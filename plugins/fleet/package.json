@@ -98,6 +98,60 @@
       {
         "path": [
           "fleet",
+          "hosts"
+        ],
+        "summary": "Every machine the coordinator knows, connected or not, with its state, slots, weight, pause and note.",
+        "module": "./cli/fleet",
+        "export": "fleetHostsCommand",
+        "operations": [
+          "fleet.hosts"
+        ],
+        "capabilities": [],
+        "json": "Hosts",
+        "replaces": [
+          "fleet.hosts"
+        ],
+        "remote": {
+          "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "pause"
+        ],
+        "summary": "Keep new work off a host, for some minutes or until resumed; the work it holds finishes.",
+        "module": "./cli/fleet",
+        "export": "fleetPauseCommand",
+        "operations": [
+          "fleet.hostSet"
+        ],
+        "capabilities": [],
+        "json": "FleetHost",
+        "remote": {
+          "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
+          "resume"
+        ],
+        "summary": "End a host's pause now, so it takes new work again.",
+        "module": "./cli/fleet",
+        "export": "fleetResumeCommand",
+        "operations": [
+          "fleet.hostSet"
+        ],
+        "capabilities": [],
+        "json": "FleetHost",
+        "remote": {
+          "url": "the roster and its pauses live in the running coordinator, so only the server that hosts it can read or change them"
+        }
+      },
+      {
+        "path": [
+          "fleet",
           "run"
         ],
         "summary": "Run one shell command through the coordinator: on an eligible worker or here, whichever it places; the command's own output, then where and how it ended.",

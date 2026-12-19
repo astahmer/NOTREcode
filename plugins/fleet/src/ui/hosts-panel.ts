@@ -447,7 +447,14 @@ const styles = {
     borderColor: 'border',
     backgroundColor: 'bg-raised',
   }),
-  item: css.class({ minWidth: 0, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  item: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'start',
+    minWidth: 0,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  quick: css.class({ marginBlock: 1, marginRight: 2 }),
   row: css.class({
     display: 'grid',
     gridTemplateColumns: '10px minmax(0, 1fr) auto',
@@ -523,6 +530,7 @@ const styles = {
   note: css.class({ color: 'fg', fontSize: 'xs', overflowWrap: 'anywhere' }),
   seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap', marginTop: 0.25 }),
   controls: css.class({
+    gridColumn: '1 / -1',
     display: 'flex',
     flexDirection: 'column',
     gap: 1.5,
@@ -943,6 +951,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               ),
               h.span.class(styles.seen).children(host.connected ? 'now' : host.lastSeenAt === 0 ? '' : ago(host.lastSeenAt, model.now)),
             ),
+          h.button
+            .attr('type', 'button')
+            .attr('aria-label', `${host.paused ? 'Resume' : 'Pause'} ${host.name === '' ? host.id : host.name}`)
+            .attr(host.paused ? 'data-fleet-quick-resume' : 'data-fleet-quick-pause', host.id)
+            .on('click', host.paused ? HostsMessage.Resumed({ host: host.id }) : HostsMessage.Paused({ host: host.id, minutes: 0 }))
+            .class(`${buttonClasses.secondarySm} ${styles.quick}`)
+            .children(host.paused ? 'Resume' : 'Pause'),
           ...(open ? [controls(host)] : []),
         )
     }

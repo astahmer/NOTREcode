@@ -179,6 +179,25 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('pauses and resumes a host with one press on its row, without opening it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(Locator.attr('data-fleet-quick-resume', 'wsl-box'))
+        .toBeAbsent()
+        .click(Locator.attr('data-fleet-quick-pause', 'wsl-box'))
+        .resolve(SetHost.make({ input: { host: 'wsl-box', pauseMinutes: 0 } }), HostsMessage.Changed())
+        .expect(Locator.attr('data-fleet-controls', 'wsl-box'))
+        .toBeAbsent()
+        .click(Locator.attr('data-fleet-quick-resume', 'mac-mini'))
+        .resolve(SetHost.make({ input: { host: 'mac-mini', resume: true } }), HostsMessage.Changed())
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
   it.effect('previews what Forget removes, forgets only once confirmed, and shows the refusal for a connected host', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
