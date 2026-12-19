@@ -38,7 +38,7 @@ import { watchingChip } from './ui-metadata.ts'
  */
 
 const PresenceNotice = Schema.Struct({ thread: Schema.String })
-export const presenceTopic = EventTopic.make({ name: 'presence.changes', schema: PresenceNotice })
+const presenceTopic = EventTopic.make({ name: 'presence.changes', schema: PresenceNotice })
 
 const defaultSession = 'default'
 

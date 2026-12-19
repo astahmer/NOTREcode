@@ -1131,7 +1131,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       return yield* unexpectedReply(session, state)
     }
 
-    let bytes = 0
     for (let index = state.nextChunk; index < chunks.length; index += 1) {
       const planned = chunks[index]
       if (planned === undefined) break
@@ -1153,7 +1152,6 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         if (denial !== undefined) return yield* denial
         return yield* unexpectedReply(session, accepted)
       }
-      bytes += planned.reduce((total, entry) => total + entry.size, 0)
     }
 
     const committed = yield* request(session, requestId => ({ _tag: 'StageCommit', requestId, workspaceId: input.workspaceId, epoch: input.epoch }))

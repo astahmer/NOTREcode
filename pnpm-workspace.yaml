@@ -40,18 +40,18 @@ catalog:
   'ws': 8.23.0
   # The processes supervisor's pty, and an external of the CLI bundle that resolves it from apps/cli (tooling/build-externals.ts).
   '@lydell/node-pty': 1.2.0-beta.18
-  'wrangler': 4.167.0
-  '@cloudflare/workers-types': 5.20261123.1
+  'wrangler': 4.176.0
+  '@cloudflare/workers-types': 5.20261217.1
   '@effect/platform-node': 4.1.7
   '@effect/vitest': 4.1.7
-  '@types/node': 24.19.2
+  '@types/node': 24.19.5
   '@types/ws': 8.18.2
   alchemy: 2.0.0-beta.87
   effect: 4.1.7
-  oxfmt: 0.80.0
-  oxlint: 1.96.0
-  tsrs: 7.1.0-beta.tsrs4
-  typescript: 7.0.2
+  oxfmt: 0.83.0
+  oxlint: 1.98.0
+  tsrs: 7.1.0
+  typescript: 7.1.2
   vitest: 5.1.2
   yaml: 2.9.1
 
@@ -62,39 +62,18 @@ allowBuilds:
   tsrs: true
 
 minimumReleaseAgeExclude:
-  - '@oxfmt/binding-android-arm-eabi@0.80.0'
-  - '@oxfmt/binding-android-arm64@0.80.0'
-  - '@oxfmt/binding-darwin-arm64@0.80.0'
-  - '@oxfmt/binding-darwin-x64@0.80.0'
-  - '@oxfmt/binding-freebsd-x64@0.80.0'
-  - '@oxfmt/binding-linux-arm-gnueabihf@0.80.0'
-  - '@oxfmt/binding-linux-arm-musleabihf@0.80.0'
-  - '@oxfmt/binding-linux-arm64-gnu@0.80.0'
-  - '@oxfmt/binding-linux-arm64-musl@0.80.0'
-  - '@oxfmt/binding-linux-ppc64-gnu@0.80.0'
-  - '@oxfmt/binding-linux-riscv64-gnu@0.80.0'
-  - '@oxfmt/binding-linux-riscv64-musl@0.80.0'
-  - '@oxfmt/binding-linux-s390x-gnu@0.80.0'
-  - '@oxfmt/binding-linux-x64-gnu@0.80.0'
-  - '@oxfmt/binding-linux-x64-musl@0.80.0'
-  - '@oxfmt/binding-openharmony-arm64@0.80.0'
-  - '@oxfmt/binding-win32-arm64-msvc@0.80.0'
-  - '@oxfmt/binding-win32-ia32-msvc@0.80.0'
-  - '@oxfmt/binding-win32-x64-msvc@0.80.0'
-  - oxfmt@0.80.0
-  - '@cloudflare/workerd-darwin-64@1.20261123.1'
-  - '@cloudflare/workerd-darwin-arm64@1.20261123.1'
-  - '@cloudflare/workerd-linux-64@1.20261123.1'
-  - '@cloudflare/workerd-linux-arm64@1.20261123.1'
-  - '@cloudflare/workerd-windows-64@1.20261123.1'
-  - '@cloudflare/workers-types@5.20261123.1'
-  - '@cloudflare/workers-utils@0.57.0'
-  - miniflare@5.20261123.0-beta
-  - workerd@1.20261123.1
-  - wrangler@4.167.0
   - xstate@6.0.0-beta.5
   - psychoscript@0.12.0
   - yumcss@0.2.2
+  - '@tsrs/darwin-arm64@7.1.0'
+  - '@tsrs/darwin-x64@7.1.0'
+  - '@tsrs/linux-arm64-gnu@7.1.0'
+  - '@tsrs/linux-arm64-musl@7.1.0'
+  - '@tsrs/linux-x64-gnu@7.1.0'
+  - '@tsrs/linux-x64-musl@7.1.0'
+  - '@tsrs/win32-arm64@7.1.0'
+  - '@tsrs/win32-x64@7.1.0'
+  - tsrs@7.1.0
 
 patchedDependencies:
   '@effect/ui': patches/@effect__ui@0.0.0.patch

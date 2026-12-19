@@ -139,11 +139,9 @@ const program = Effect.gen(function* () {
     })
   }
 
-  let turn = 0
   const toolShare = options.shape === 'text' ? 0 : options.shape === 'tools' ? 0.9 : 0.55
   while (messages.length < options.messages) {
     post(participant, [{ _tag: 'Text', text: pick(prompts, next) }])
-    turn++
     for (let step = 0; step < 3 && messages.length < options.messages; step++) {
       const tool = next() < toolShare
       if (tool && messages.length + 2 <= options.messages) {
