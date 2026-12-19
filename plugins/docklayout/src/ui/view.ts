@@ -1575,24 +1575,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .on('click', () => (action.disabled === undefined ? action.message : undefined))
         .children(action.icon === undefined ? glyph('more') : h.span.class(styles.glyph, action.icon).attr('aria-hidden', 'true'))
 
-    const actionItems = (actions: ReadonlyArray<PanelHeaderAction<M>>): ReadonlyArray<Out> =>
-      actions.map(action =>
-        h.button
-          .attr('type', 'button')
-          .attr('role', 'menuitem')
-          .class(styles.menuItem)
-          .attr('data-wb-panel-action-item', action.id)
-          .attr('aria-disabled', action.disabled === undefined ? undefined : 'true')
-          .on('click', () => (action.disabled === undefined ? action.message : undefined))
-          .children(
-            h.span
-              .class(styles.icon)
-              .attr('aria-hidden', 'true')
-              .children(action.icon !== undefined && h.span.class(action.icon)),
-            action.title,
-          ),
-      )
-
     /**
      * Layout B: the shown view's actions on its own title row, with a ⋯ for the rest; the body it heads says how many
      * buttons the row keeps room for (`data-wb-title-room`, read by the shared panel header).
@@ -1614,6 +1596,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     h.button
                       .attr('type', 'button')
                       .class(styles.iconButton)
+                      .attr('id', `wb-actions-${panel.id}-button`)
                       .attr('aria-label', `More ${titleOf(panel)} actions`)
                       .attr('aria-haspopup', 'menu')
                       .attr('aria-expanded', String(model.menu === menuKey))
@@ -1622,12 +1605,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
                       .children(glyph('more')),
                   model.menu === menuKey &&
-                    h.div
-                      .attr('role', 'menu')
-                      .class(styles.menu)
-                      .onMount(PlaceMenu())
-                      .attr('aria-label', `${titleOf(panel)} actions`)
-                      .children(actionItems(actions.folded)),
+                    kitMenu({
+                      id: `wb-actions-${panel.id}`,
+                      label: `${titleOf(panel)} actions`,
+                      actions: actions.folded,
+                      entries: [],
+                    }),
                 ),
             )
       return { view, room: slots === 0 ? undefined : String(slots) }
@@ -2303,15 +2286,16 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return popovers.popover(popoverInputs, { ...options, contents: options.open ? options.contents(popoverInputs, popovers) : [] })
     }
 
-    /** A sidebar's ⋯ menu: the kit's Menu from the popovers' lazy chunk, fetched the first time a menu opens. */
-    const sidebarMenu = (options: {
+    /** A ⋯ menu on the kit's Menu, from the popovers' lazy chunk fetched the first time a menu opens; its button's id is `${id}-button`. */
+    const kitMenu = (options: {
       readonly id: string
-      readonly triggerId: string
+      readonly label: string
+      readonly actions: ReadonlyArray<PanelHeaderAction<M>>
       readonly entries: ReadonlyArray<ActionsMenuEntry<M, Hosted<R> | RV>>
     }): Out => {
       const popovers = loadedPopovers(model)
       if (popovers === undefined) return h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))
-      return popovers.actionsMenu(popoverInputs, { ...options, label: 'Sidebar actions' })
+      return popovers.actionsMenu(popoverInputs, options)
     }
 
     const popoverInputs: RailPopoverInputs<M, Hosted<R> | RV> = {
@@ -2544,7 +2528,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 h.button
                   .attr('type', 'button')
                   .class(styles.iconButton)
-                  .attr('id', `wb-menu-button-${group.id}`)
+                  .attr('id', `wb-menu-${group.id}-button`)
                   .attr('aria-label', 'Sidebar actions')
                   .attr('aria-haspopup', 'menu')
                   .attr('aria-expanded', String(model.menu === menuKey))
@@ -2562,19 +2546,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     .on('click', wrap(LayoutMessage.ToggledDock({ side })))
                     .children(glyph('sidebar')),
                 model.menu === menuKey &&
-                  sidebarMenu({
+                  kitMenu({
                     id: `wb-menu-${group.id}`,
-                    triggerId: `wb-menu-button-${group.id}`,
+                    label: 'Sidebar actions',
+                    actions: panelActions.folded,
                     entries: [
-                      ...panelActions.folded.map(action => ({
-                        label: action.title,
-                        icon: h.span
-                          .class(styles.icon)
-                          .attr('aria-hidden', 'true')
-                          .children(action.icon !== undefined && h.span.class(action.icon)),
-                        mark: ['data-wb-panel-action-item', action.id] as const,
-                        message: action.disabled === undefined ? action.message : undefined,
-                      })),
                       ...dockActions[side].filter(offers(shown)).map(item => ({
                         label: item.title,
                         icon: menuIcon(item.action),
