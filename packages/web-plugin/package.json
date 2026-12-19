@@ -42,6 +42,7 @@
     "./focused-thread": "./src/focused-thread.ts",
     "./page-focus": "./src/page-focus.ts",
     "./count-badge": "./src/count-badge.ts",
+    "./notice": "./src/notice.ts",
     "./clipboard": "./src/clipboard.ts",
     "./command-line": "./src/command-line.ts",
     "./page-address": "./src/page-address.ts",
