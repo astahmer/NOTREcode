@@ -65,6 +65,8 @@ export const reviewCardItem = {
   id: 'reviews.card',
   title: 'Review',
   rank: 500,
+  // A new thread changed nothing yet: its page neither draws the card nor loads it (`threadScope`, thread-regions.ts).
+  when: [{ param: 'scope', not: 'draft' }],
   source: { _tag: 'Island', module: '@notrecode/reviews/ui/review-card' },
 } satisfies UiContribution
 
