@@ -97,6 +97,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'tooling/quarantine/test/quarantine.test.ts',
   'tooling/test-leaks/test/serve-owner.test.ts',
   'tooling/url-state-check/test/url-state-check.test.ts',
+  // A ui-kit or ui-devtools user declares @effect/ui: its npm peer 404s and breaks lockfile regeneration (2026-12-19).
+  'tooling/workspace-cycles/test/ui-peer-declared.test.ts',
   'verification/test/feature-map.test.ts',
   // Builds: the bundler reads the modules, the test process never imports them.
   'apps/cli/test/entry-chunk.test.ts',
