@@ -67,7 +67,7 @@
     "apps/web/src/web/views/palette-scopes.ts": 2,
     "apps/web/src/web/views/palette-tools-body.ts": 2,
     "apps/web/src/web/views/queue-component.ts": 3,
-    "apps/web/src/web/views/thread-context-component.ts": 3,
+    "apps/web/src/web/views/thread-context-component.ts": 4,
     "apps/web/src/web/web-settings.ts": 1
   }
 }
