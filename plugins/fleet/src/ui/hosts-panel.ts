@@ -377,40 +377,55 @@ type MeterTone = 'normal' | 'high' | 'full'
 const meterTone = (percentage: number): MeterTone => (percentage >= 90 ? 'full' : percentage >= 65 ? 'high' : 'normal')
 const percent = (share: number) => `${Math.round(share)}%`
 
-/** One row's meters, Beszel's All Systems columns: CPU, memory, load over the cores, disk used, and the slots in use. */
-const metersOf = (reading: HostReading, slots: { readonly outstanding: number; readonly slots: number } | null) => [
-  ...(reading.cpuPercent === null ? [] : [{ kind: 'cpu', label: 'CPU', value: reading.cpuPercent, max: 100, text: percent(reading.cpuPercent) }]),
-  ...(reading.memory === null || reading.memory.totalBytes === 0
-    ? []
-    : [
-        {
-          kind: 'memory',
-          label: 'Memory',
-          value: reading.memory.usedBytes,
-          max: reading.memory.totalBytes,
-          text: percent((reading.memory.usedBytes / reading.memory.totalBytes) * 100),
-        },
-      ]),
-  ...(reading.load === null || reading.host.cores === 0
-    ? []
-    : [{ kind: 'load', label: 'Load', value: reading.load.one, max: reading.host.cores, text: reading.load.one.toFixed(2) }]),
-  ...(reading.disk === null || reading.disk.totalBytes === 0
-    ? []
-    : [
-        {
-          kind: 'disk',
-          label: 'Disk',
-          value: reading.disk.totalBytes - reading.disk.availableBytes,
-          max: reading.disk.totalBytes,
-          text: percent(((reading.disk.totalBytes - reading.disk.availableBytes) / reading.disk.totalBytes) * 100),
-        },
-      ]),
-  ...(slots === null || slots.slots === 0
-    ? []
-    : [{ kind: 'slots', label: 'Slots', value: slots.outstanding, max: slots.slots, text: `${slots.outstanding}/${slots.slots}` }]),
-]
+/**
+ * One row's meters, Beszel's All Systems columns: CPU, memory, load over the cores, disk used, and the slots free. A
+ * column a host cannot fill keeps its cell, empty, so the columns line up down the list; a paused host has no free slot.
+ */
+const meterColumns = [
+  { kind: 'cpu', label: 'CPU' },
+  { kind: 'memory', label: 'Memory' },
+  { kind: 'load', label: 'Load' },
+  { kind: 'disk', label: 'Disk' },
+  { kind: 'slots', label: 'Slots' },
+] as const
+
+const metersOf = (reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null) => {
+  if (reading === null) return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: null }))
+  const measures = {
+    cpu: reading.cpuPercent === null ? null : { value: reading.cpuPercent, max: 100, text: percent(reading.cpuPercent) },
+    memory:
+      reading.memory === null || reading.memory.totalBytes === 0
+        ? null
+        : {
+            value: reading.memory.usedBytes,
+            max: reading.memory.totalBytes,
+            text: percent((reading.memory.usedBytes / reading.memory.totalBytes) * 100),
+          },
+    load: reading.load === null || reading.host.cores === 0 ? null : { value: reading.load.one, max: reading.host.cores, text: reading.load.one.toFixed(2) },
+    disk:
+      reading.disk === null || reading.disk.totalBytes === 0
+        ? null
+        : {
+            value: reading.disk.totalBytes - reading.disk.availableBytes,
+            max: reading.disk.totalBytes,
+            text: percent(((reading.disk.totalBytes - reading.disk.availableBytes) / reading.disk.totalBytes) * 100),
+          },
+    slots: slots === null || slots.slots === 0 ? null : { value: slots.outstanding, max: slots.slots, text: `${Math.max(0, slots.slots - slots.outstanding)}/${slots.slots} free` },
+  }
+  return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: measures[column.kind] }))
+}
 
 const mono = { fontFamily: 'mono', fontSize: 'xs' } as const
+const badge = {
+  paddingInline: 0.75,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  borderRadius: 'sm',
+  fontSize: 'xs',
+  lineHeight: 'tight',
+  whiteSpace: 'nowrap',
+} as const
 // Lucide's copy and check, filled by the text colour: GitHub's and Tailscale's icon in the command's corner.
 const copyIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E")`
 const checkIcon = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")`
@@ -423,7 +438,7 @@ const styles = {
     gap: 2,
     boxSizing: 'border-box',
     width: '100%',
-    maxWidth: '960px',
+    maxWidth: '1120px',
     minWidth: 0,
     marginInline: 'auto',
     padding: 3,
@@ -431,18 +446,11 @@ const styles = {
     fontFamily: 'sans',
     phone: { padding: 1.5 },
   }),
-  header: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }),
+  header: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5 }),
   titleRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
+  add: css.class({ flexShrink: 0 }),
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug' }),
-  count: css.class({
-    paddingInline: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    color: 'fg-muted',
-    fontSize: 'xs',
-  }),
+  count: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   list: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -458,22 +466,27 @@ const styles = {
   }),
   item: css.class({
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    // One width for the action column on every row, this machine's included, so the meters line up down the list.
+    gridTemplateColumns: 'minmax(0, 1fr) 6rem',
     alignItems: 'start',
     minWidth: 0,
+    position: 'relative',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  quick: css.class({ marginBlock: 1, marginRight: 2 }),
+  // A phone sets Pause and Resume beside the name, above the meters: beside the meters they squeeze five columns into a third.
+  quick: css.class({ justifySelf: 'end', minWidth: '5rem', marginBlock: 1, marginRight: 2, phone: { position: 'absolute', top: 0, right: 0 } }),
+  // A table row on a wide screen, Beszel's: the host, then its meters in the same columns on every row; a phone stacks them.
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: '10px minmax(0, 1fr) auto',
+    gridTemplateColumns: '10px minmax(0, 15rem) minmax(0, 1fr)',
     alignItems: 'start',
     columnGap: 1.25,
     rowGap: 0.25,
     boxSizing: 'border-box',
     width: '100%',
     minHeight: '44px',
-    paddingBlock: 1.25,
+    paddingBlock: 1,
     paddingInline: 2,
     borderWidth: 0,
     backgroundColor: 'transparent',
@@ -483,9 +496,11 @@ const styles = {
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
+    phone: { gridTemplateColumns: '10px minmax(0, 1fr)' },
   }),
   rowStatic: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent' } }),
-  dot: css.class({ width: '8px', height: '8px', marginTop: 0.75, borderRadius: 'round' }),
+  // A phone's name line is as tall as the Pause beside it; the dot stays on its middle.
+  dot: css.class({ width: '8px', height: '8px', marginTop: 0.75, borderRadius: 'round', phone: { $raw: { marginTop: '18px' } } }),
   dotTone: {
     success: css.class({ backgroundColor: 'success' }),
     accent: css.class({ backgroundColor: 'accent' }),
@@ -493,21 +508,13 @@ const styles = {
     muted: css.class({ backgroundColor: 'fg-subtle' }),
   } satisfies Record<Tone, string>,
   main: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
-  nameRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  nameRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, minWidth: 0, phone: { $raw: { minHeight: '44px', paddingRight: '6rem' } } }),
   name: css.class({ fontWeight: 'semibold', overflowWrap: 'anywhere' }),
   id: css.class(mono, { color: 'fg-subtle' }),
-  badge: css.class({
-    paddingInline: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'sm',
-    color: 'fg-muted',
-    fontSize: 'xs',
-    lineHeight: 'tight',
-    whiteSpace: 'nowrap',
-  }),
-  badgeWarning: css.class({ color: 'warning-ink' }),
+  // One class per tone: two colour atoms on one badge resolve by stylesheet order, not by the order they are listed.
+  badge: css.class(badge, { color: 'fg-muted' }),
+  badgeWarning: css.class(badge, { color: 'warning-ink' }),
+  badgeAccent: css.class(badge, { color: 'accent-ink' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   meters: css.class({
     display: 'grid',
@@ -517,28 +524,25 @@ const styles = {
     rowGap: 1,
     paddingTop: 0.5,
     '@container (inline-size < 32rem)': { columnGap: 1 },
+    phone: { gridColumn: '2 / -1' },
   }),
   metersStale: css.class({ opacity: 0.5 }),
-  meterCell: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    alignItems: 'baseline',
-    columnGap: 0.75,
-    rowGap: 0.5,
-    minWidth: 0,
-    '@container (inline-size < 32rem)': { gridTemplateColumns: 'minmax(0, 1fr)' },
-  }),
+  meterCell: css.class({ display: 'grid', rowGap: 0.5, minWidth: 0 }),
+  // A phone labels each meter in its cell instead: a header row scrolls away from the hosts below it.
+  columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' } }),
+  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', phone: { display: 'block' } }),
+  columnsHost: css.class({ paddingTop: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
   meterLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums' }),
-  meter: css.class({ gridColumn: '1 / -1', display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  meter: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   meterFill: css.class({ height: '100%' }),
   meterTone: {
     normal: css.class({ backgroundColor: 'success' }),
     high: css.class({ backgroundColor: 'warning' }),
     full: css.class({ backgroundColor: 'danger' }),
   } satisfies Record<MeterTone, string>,
-  note: css.class({ color: 'fg', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap', marginTop: 0.25 }),
+  note: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   controls: css.class({
     gridColumn: '1 / -1',
     display: 'flex',
@@ -875,30 +879,49 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         )
 
     // The Host panel's disk meter, markup and tokens, so the kit meter that replaces both picks this one up too.
-    const meters = (reading: HostReading, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
+    const meters = (reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
       h.div
-        .attr('data-fleet-meters', stale ? 'stale' : '')
+        .attr('data-fleet-meters', reading === null ? 'none' : stale ? 'stale' : '')
         .class(stale ? `${styles.meters} ${styles.metersStale}` : styles.meters)
         .children(
           ...metersOf(reading, slots).map(entry => {
-            const share = entry.max === 0 ? 0 : Math.min(100, Math.max(0, (entry.value / entry.max) * 100))
-            return h.div
-              .attr('data-fleet-meter', entry.kind)
-              .class(styles.meterCell)
-              .children(
-                h.span.class(styles.meterLabel).children(entry.label),
-                h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children(entry.text),
-                h.div
-                  .class(styles.meter)
-                  .attr('role', 'meter')
-                  .attr('aria-label', entry.label)
-                  .attr('aria-valuemin', '0')
-                  .attr('aria-valuemax', String(entry.max))
-                  .attr('aria-valuenow', String(entry.value))
-                  .attr('aria-valuetext', entry.text)
-                  .children(h.span.class(`${styles.meterFill} ${styles.meterTone[meterTone(share)]}`).style({ width: `${Math.round(share)}%` })),
-              )
+            const cell = h.div.attr('data-fleet-meter', entry.kind).class(styles.meterCell)
+            const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
+            const measure = entry.measure
+            if (measure === null)
+              return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
+            const share = measure.max === 0 ? 0 : Math.min(100, Math.max(0, (measure.value / measure.max) * 100))
+            return cell.children(
+              label,
+              h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children(measure.text),
+              h.div
+                .class(styles.meter)
+                .attr('role', 'meter')
+                .attr('aria-label', entry.label)
+                .attr('aria-valuemin', '0')
+                .attr('aria-valuemax', String(measure.max))
+                .attr('aria-valuenow', String(measure.value))
+                .attr('aria-valuetext', measure.text)
+                .children(h.span.class(`${styles.meterFill} ${styles.meterTone[meterTone(share)]}`).style({ width: `${Math.round(share)}%` })),
+            )
           }),
+        )
+
+    // The meter labels once, above the rows, as a table header: every row's meters share these columns.
+    const columnsRow = () =>
+      h.li
+        .key('fleet-columns')
+        .attr('aria-hidden', 'true')
+        .attr('data-fleet-columns', '')
+        .class(styles.item)
+        .children(
+          h.div
+            .class(`${styles.row} ${styles.rowStatic} ${styles.columnsRow}`)
+            .children(
+              h.span(),
+              h.span.class(styles.columnsHost).children('Host'),
+              h.div.class(styles.meters).children(...meterColumns.map(column => h.span.class(styles.meterLabel).children(column.label))),
+            ),
         )
 
     const localRow = (reading: HostReading) =>
@@ -920,9 +943,8 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                       h.span.attr('data-fleet-name', '').class(styles.name).children(reading.host.name),
                       h.span.class(styles.badge).children('This machine'),
                     ),
-                  meters(reading, null),
                 ),
-              h.span.class(styles.seen).children('now'),
+              meters(reading, null),
             ),
         )
 
@@ -956,19 +978,19 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                   ...(host.name === '' ? [] : [h.span.attr('data-fleet-id', '').class(styles.id).children(host.id)]),
                   h.span
                     .attr('data-fleet-status', '')
-                    .class(status.tone === 'warning' ? `${styles.badge} ${styles.badgeWarning}` : styles.badge)
-                    .children(status.label),
-                  ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.badge).children(`×${host.weight}`)]),
+                    .class(status.tone === 'warning' ? styles.badgeWarning : status.tone === 'accent' ? styles.badgeAccent : styles.badge)
+                    .children(kept !== undefined && !host.paused && host.status === 'busy' ? 'Busy' : status.label),
                   ...(kept === undefined || !stale
                     ? []
                     : [
                         h.span
                           .attr('data-fleet-stale', '')
-                          .class(`${styles.badge} ${styles.badgeWarning}`)
+                          .class(styles.badgeWarning)
                           .children(`Stale · read ${ago(kept.at, model.now)}`),
                       ]),
+                  ...(host.connected || host.lastSeenAt === 0 ? [] : [h.span.class(styles.seen).children(ago(host.lastSeenAt, model.now))]),
                 ),
-                ...(kept === undefined ? [] : [meters(kept.reading, { outstanding: host.outstanding, slots: host.slots }, stale)]),
+                ...(host.weight === 1 ? [] : [h.span.attr('data-fleet-weight-badge', '').class(styles.meta).children(`Weight ×${host.weight}`)]),
                 ...(resources === '' ? [] : [h.span.class(styles.meta).children(resources)]),
                 ...(working.length === 0
                   ? []
@@ -980,15 +1002,20 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                     ]),
                 ...(host.note === '' ? [] : [h.span.attr('data-fleet-note', '').class(styles.note).children(host.note)]),
               ),
-              h.span.class(styles.seen).children(host.connected ? 'now' : host.lastSeenAt === 0 ? '' : ago(host.lastSeenAt, model.now)),
+              meters(kept === undefined ? null : kept.reading, kept === undefined || host.paused ? null : { outstanding: host.outstanding, slots: host.slots }, stale),
             ),
-          h.button
-            .attr('type', 'button')
-            .attr('aria-label', `${host.paused ? 'Resume' : 'Pause'} ${host.name === '' ? host.id : host.name}`)
-            .attr(host.paused ? 'data-fleet-quick-resume' : 'data-fleet-quick-pause', host.id)
-            .on('click', host.paused ? HostsMessage.Resumed({ host: host.id }) : HostsMessage.Paused({ host: host.id, minutes: 0 }))
-            .class(`${buttonClasses.secondarySm} ${styles.quick}`)
-            .children(host.paused ? 'Resume' : 'Pause'),
+          // A host that never joined has nothing to stop yet: holding it before its first join stays in the opened row.
+          ...(!host.paused && host.lastSeenAt === 0
+            ? []
+            : [
+                h.button
+                  .attr('type', 'button')
+                  .attr('aria-label', `${host.paused ? 'Resume' : 'Pause'} ${host.name === '' ? host.id : host.name}`)
+                  .attr(host.paused ? 'data-fleet-quick-resume' : 'data-fleet-quick-pause', host.id)
+                  .on('click', host.paused ? HostsMessage.Resumed({ host: host.id }) : HostsMessage.Paused({ host: host.id, minutes: 0 }))
+                  .class(`${buttonClasses.secondarySm} ${styles.quick}`)
+                  .children(host.paused ? 'Resume' : 'Pause'),
+              ]),
           ...(open ? [controls(host)] : []),
         )
     }
@@ -1112,9 +1139,10 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     }
 
     const hosts = model.hosts ?? []
-    const connected = hosts.filter(host => host.connected).length
+    const here = model.local === null ? 0 : 1
+    const connected = hosts.filter(host => host.connected).length + here
     const paused = hosts.filter(host => host.paused).length
-    const counts = [plural(hosts.length, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
+    const counts = [plural(hosts.length + here, 'host'), `${connected} connected`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
     const body =
       model.hosts === null
         ? h.p.attr('role', 'status').class(styles.notice).children('Loading hosts…')
@@ -1127,7 +1155,11 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
           : h.ul
               .attr('aria-label', 'Hosts')
               .class(styles.list)
-              .children(...(model.local === null ? [] : [localRow(model.local)]), ...hosts.map(hostRow))
+              .children(
+                columnsRow(),
+                ...(model.local === null ? [] : [localRow(model.local)]),
+                ...hosts.map(hostRow),
+              )
     return h.div
       .attr('data-fleet-panel', '')
       .class(styles.root)
@@ -1146,7 +1178,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               .attr('type', 'button')
               .attr('data-fleet-add', '')
               .on('click', HostsMessage.JoinAsked())
-              .class(buttonClasses.primary)
+              .class(`${buttonClasses.secondary} ${styles.add}`)
               .children('Add a machine'),
           ),
         ...(model.join === null ? [] : [joinSection(model.join)]),
