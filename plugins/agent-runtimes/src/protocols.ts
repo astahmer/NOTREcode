@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Option, Schema } from 'effect'
 import type { ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
 import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import {
+  antigravityAgentId,
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
@@ -17,6 +18,7 @@ import type {
   ExternalProtocolArgs,
   McpGatewayServer,
 } from '@notrecode/agent-runtime-contracts/protocol'
+import { antigravityProtocol } from './protocol-antigravity.ts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { ensureCodexHookTrust } from './codex-hook-trust.ts'
@@ -28,7 +30,7 @@ import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
 import { cliActivity, codexToolViews } from './tool-views.ts'
 
-export { copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
+export { antigravityProtocol, copilotProtocol, opencodeProtocol, piProtocol, vibeProtocol }
 
 const claudeTextBlock = Schema.Struct({ type: Schema.Literal('text'), text: Schema.String })
 const claudeThinkingBlock = Schema.Struct({ type: Schema.Literal('thinking'), thinking: Schema.String })
@@ -566,7 +568,7 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
 }
 
 /** The built-ins whose CLI takes one of its provider's own model ids, never a `provider/model` pair (OpenCode's does). */
-const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codexAgentId, copilotAgentId, vibeAgentId])
+const nativeModelAgents: ReadonlySet<string> = new Set([claudeCodeAgentId, codexAgentId, copilotAgentId, vibeAgentId, antigravityAgentId])
 
 /**
  * The model id a runtime's CLI takes, from the id `agent.run` was asked for: a picker names a model by its runtime
@@ -959,6 +961,7 @@ export const builtinProtocols: ReadonlyArray<ExternalProtocol> = [
   copilotProtocol,
   vibeProtocol,
   piProtocol,
+  antigravityProtocol,
 ]
 
 /**

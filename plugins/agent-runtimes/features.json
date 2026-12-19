@@ -117,7 +117,7 @@
     {
       "id": "any-cli",
       "title": "Any CLI with a protocol, not just the two built in",
-      "summary": "The spawn/parse core is generic: externalAgentPlugin takes an id, one of the protocols (Claude Code, Codex, OpenCode, Copilot, Vibe, pi) or a provider's own through the Protocols layer, its binary and extra args, so another CLI becomes an agent without forking agent.run. Each protocol maps its own event stream onto text, reasoning, tool calls, tool results and usage, and ignores the lines it does not know.",
+      "summary": "The spawn/parse core is generic: externalAgentPlugin takes an id, one of the protocols (Claude Code, Codex, OpenCode, Copilot, Vibe, pi, Antigravity) or a provider's own through the Protocols layer, its binary and extra args, so another CLI becomes an agent without forking agent.run. Each protocol maps its own event stream onto text, reasoning, tool calls, tool results and usage, and ignores the lines it does not know.",
       "surfaces": ["agent", "server"],
       "operations": ["agent.run", "runs.kinds"],
       "proof": [
@@ -160,6 +160,16 @@
           "kind": "unit",
           "file": "plugins/agent-runtimes/test/protocols-pi.test.ts",
           "test": "gives a thread that is not full-access only the read-only tools"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/antigravity.system.test.ts",
+          "test": "runs in the thread workspace, posts the answer and tool messages, records usage and the conversation"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-runtimes/test/protocols-antigravity.test.ts",
+          "test": "fails with the CLI error, so quota and a lost conversation stay recognizable"
         }
       ]
     },

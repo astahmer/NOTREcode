@@ -1,4 +1,6 @@
 import {
+  antigravityAgentId,
+  antigravityProtocolId,
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
@@ -16,6 +18,7 @@ import type { ExternalRuntimeOptions } from '@notrecode/agent-runtime-contracts/
 import { externalAgentPlugin } from './plugin.ts'
 
 export {
+  antigravityProtocol,
   builtinProtocols,
   claudeCodeProtocol,
   codexProtocol,
@@ -89,5 +92,14 @@ export const piRuntime = (options: ExternalRuntimeOptions = {}) =>
     id: piAgentId,
     description: 'pi through `pi --mode json`, resuming its session per thread and running in the thread workspace.',
     protocol: piProtocolId,
+    ...options,
+  })
+
+/** Google's Antigravity CLI non-interactive (`agy -p --output-format stream-json`), resuming its conversation per notrecode thread. */
+export const antigravityRuntime = (options: ExternalRuntimeOptions = {}) =>
+  externalAgentPlugin({
+    id: antigravityAgentId,
+    description: 'Google Antigravity through `agy -p --output-format stream-json`, resuming its conversation per thread and running in the thread workspace.',
+    protocol: antigravityProtocolId,
     ...options,
   })
