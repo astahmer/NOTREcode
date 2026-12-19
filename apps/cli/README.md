@@ -884,7 +884,9 @@ server through the `serve.restart` operation, with the server's own entry. A bui
 (`dist-swap.ts`) keeps the old server's lazy chunks until it exits.
 
 A server `notre serve install` runs stays under its service across a takeover (`src/serve-unit.ts`): the unit names
-itself in `NOTRECODE_SERVE_UNIT`, which the server records. Under systemd, `notre serve` asks the running server to start
+itself in `NOTRECODE_SERVE_UNIT`, which the server records. The server takes that label and the unit's notification
+socket out of its environment and hands them only to its own successor, so nothing else it starts (an agent's shell, a
+container, a scratch `notre serve`) can record the unit or name its main pid. Under systemd, `notre serve` asks the running server to start
 its successor inside the unit, and once the successor passed its probation the old server hands it the unit's main pid
 (`systemd-notify MAINPID=`, allowed by the unit's `NotifyAccess=all`). A launchd agent cannot hand its process over, so
 `notre serve` restarts the agent (`launchctl kickstart -k`) instead. A unit runs the build it was installed with; `notre
