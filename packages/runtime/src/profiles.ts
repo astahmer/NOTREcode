@@ -90,6 +90,7 @@ import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import { makeHotGate } from './hot-gate.ts'
 import type { ServerControl, ServerHandoff } from './server.ts'
 import { startServerUptime } from './server-uptime.ts'
 import type { MountedRoute } from '@notrecode/transport/http-mount'
@@ -446,6 +447,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           return { fresh, freshInstallation, freshInstallationOnly }
         }).pipe(Effect.provideContext(platform), Effect.mapError(applyFailed))
       const holdsAddress = yield* Ref.make(true)
+      const hotGate = options.hot === true && profile !== 'worker' ? yield* makeHotGate : null
       const pluginControl: PluginControlShape = {
         catalog,
         home: paths.home,
@@ -465,6 +467,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
         prepareSource: directory => Effect.asVoid(preparePluginApiSource(directory)),
         holdsAddress: Ref.get(holdsAddress),
+        hotSources: hotGate,
         operations: Effect.flatMap(Ref.get(kernelRef), kernel => Option.match(kernel, { onNone: () => Effect.succeed([]), onSome: shape => shape.operations })),
         apply: Effect.flatMap(liveConfig.apply({ force: true }), () =>
           Effect.flatMap(Ref.get(kernelRef), kernel => Option.match(kernel, { onNone: () => Effect.fail(notBooted), onSome: shape => shape.generation })),
@@ -892,7 +895,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             )
           })
         // `notre serve --hot`: a built-in's source saved in this checkout reloads here, through the same strict apply.
-        if (options.hot === true && profile !== 'worker') {
+        if (hotGate !== null) {
           const { watchHotBuiltins } = yield* Effect.promise(() => import('./hot-plugins.ts'))
           const path = yield* Path.Path
           const restartForHot = options.server?.restart
@@ -902,6 +905,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             cacheDir: path.join(paths.home, 'cache', 'hot'),
             report: line => Effect.logWarning(line),
             reportHealth,
+            gate: hotGate,
             // A core edit runs the takeover `notre serve --restart` runs: make-before-break, rolled back if the successor dies.
             onCoreEdit:
               restartForHot === undefined

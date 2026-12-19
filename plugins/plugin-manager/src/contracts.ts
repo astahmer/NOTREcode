@@ -560,6 +560,8 @@ export const UpdateApplied = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   count: Schema.Int,
+  /** The paths the update changed; `null` when they could not be listed, which counts as touching everything. */
+  files: Schema.NullOr(Schema.Array(Schema.String)),
   /** The steps the update ran after moving the checkout: the install when the lockfile changed, then the build. */
   ran: Schema.Array(Schema.String),
   /** The step that failed, with its last output lines; `null` when every step ran. */

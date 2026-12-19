@@ -22,10 +22,16 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         branch: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The branch of that remote it follows. Default main.' }),
         autoRestart: Schema.optionalKey(AutoRestart).annotate({
           description:
-            'After an update builds, restart the server onto it: idle (once no run is driving), coalesce (at once when no run is driving, otherwise once runs stop or coalesceMinutes after the last restart, whichever comes first), immediately (turns in progress still finish or move over), or off. Default idle.',
+            'After an update builds, restart the server onto it: idle (once no run is driving), coalesce (at once when no run is driving, otherwise once runs stop or coalesceMinutes after the oldest waiting land, whichever comes first), immediately (turns in progress still finish or move over), or off. Default idle.',
         }),
         coalesceMinutes: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
-          description: 'With autoRestart coalesce: the longest driving runs hold a built update back, counted from the last restart. Default 60.',
+          description: 'With autoRestart coalesce: the longest driving runs hold a built update back, counted from the oldest land waiting for it. Default 60.',
+        }),
+        batchSeconds: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+          description: 'Wait this long after the newest land before restarting, so a train of lands costs one restart. Default 0.',
+        }),
+        minimumUptimeMinutes: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+          description: 'Never restart for a land sooner than this after the server started. Default 0.',
         }),
         autoRestartOn: Schema.optionalKey(AutoRestartOn).annotate({
           description:
