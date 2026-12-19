@@ -92,8 +92,8 @@ const serveTitle = (url: string) => {
 
 /**
  * The one-use login link, minted on demand (`notre web login`). A terminal, and a loopback bind without one (a launcher, an
- * editor task), get the link itself: the owner token was minted here anyway. Any other pipe or log gets the address and
- * the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
+ * editor task), get the link itself: the owner token was minted here anyway. serve.log (a service unit, a successor), any
+ * other pipe or log gets the address and the command instead: a code printed into a file is a credential in a file, and the page's own sign-in screen says so.
  */
 const minted = Effect.fn('cli minted')(function* (kernel: KernelShape) {
   const out = yield* Output
@@ -157,6 +157,8 @@ const announce = Effect.fn('cli announce')(function* (options: {
   readonly page: 'app' | 'setup'
   readonly open: boolean
   readonly opener: BrowserOpener
+  /** This process is a takeover's successor, whose stdout `serve-successor.ts` appends to serve.log. */
+  readonly logged: boolean
 }) {
   const settings = yield* CliSettings
   // Nobody signs in on this machine: the address is the way in, and there is no link to keep out of a log.
@@ -176,7 +178,9 @@ const announce = Effect.fn('cli announce')(function* (options: {
     if (!servedUi) yield* options.out.status(uiExposureHint)
     return
   }
-  if (!settings.json && !terminal && !loopbackUrl(options.url) && !options.open) {
+  // A service unit and a takeover's successor write stdout into serve.log: a file is no terminal, loopback or not.
+  const intoLog = options.logged || (yield* serviceUnit.current) !== undefined
+  if (!settings.json && !terminal && (intoLog || !loopbackUrl(options.url)) && !options.open) {
     yield* options.out.line(`web UI: ${shown} — sign in with: notre web login`)
     if (!servedUi) yield* options.out.status(uiExposureHint)
     return
@@ -556,7 +560,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
             yield* out.status(
               `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
             )
-          yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener })
+          yield* announce({ kernel, runtime, url: running.url, out, page: options.page ?? 'app', open: options.open === true, opener, logged: takeover })
           // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
           // working under their keepers, and the next server adopts them and posts what they produced meanwhile.
           const stopWhenAsked = Effect.gen(function* () {

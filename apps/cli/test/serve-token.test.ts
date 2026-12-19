@@ -215,6 +215,27 @@ describe('notre serve with an empty server.tokens', () => {
   )
 
   live(
+    'under a service unit its stdout is serve.log, so a loopback bind prints the address and `notre web login`, never a code',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const cli = yield* startCli({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['serve', '--port', '0'],
+          terminal: false,
+          env: { NOTRECODE_SERVE_UNIT: 'com.notrecode.serve' },
+        })
+        const line = yield* untilLine(cli, 'web UI: ')
+        assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ — sign in with: notre web login$/u)
+        assert.notInclude(line + (yield* cli.stderr), '#login=', 'a code written into serve.log is a credential in a file')
+        yield* cli.stop
+      }),
+    // One runtime boot, plugin load and bind.
+    60_000,
+  )
+
+  live(
     'on a fresh home the minted owner credential serves the page: ui.contributions and threads.list, and no @ui hint',
     () =>
       Effect.gen(function* () {
