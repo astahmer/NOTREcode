@@ -799,6 +799,29 @@ describe('the thread list saved views', () => {
     }),
   )
 
+  it.effect('scene: a view picked then changed is saved over from the View menu, or kept and saved as a new one', () =>
+    Effect.gen(function* () {
+      const done = { name: 'Done', filter: 'done', project: '', sort: 'recent', group: 'state' } as const
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify([done]))
+      globalThis.history.replaceState(null, '', '/?p.threads.filter=done')
+      const s = yield* loadedScene([thread('a', 2)])
+      // The view drawn as saved: nothing to save.
+      s.expect(Locator.attr('data-list-option', 'saved:update')).toBeAbsent()
+      listOption(s, 'sort:title')
+      // Changed from the view it came from: saved over it, or kept as it was beside a new one (Linear's views).
+      s.expect(Locator.attr('data-list-option', 'saved:update')).toHaveText('Save to “Done”')
+      s.expect(Locator.attr('data-list-option', 'saved:save')).toHaveText('Save as new view')
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveAttribute('data-view-edited', '')
+      listOption(s, 'saved:update')
+      const updated = [{ ...done, sort: 'title' }] as const
+      s.expectExact(RememberListViews.make({ views: updated })).resolve(RememberListViews, Component.noop)
+      globalThis.localStorage.setItem('notrecode.thread-list.views', JSON.stringify(updated))
+      s.expect(Locator.attr('data-list-option', 'saved:update')).toBeAbsent()
+      s.expect(Locator.attr('data-list-option', 'saved:0')).toHaveAttribute('aria-checked', 'true')
+      s.expect(Locator.attr('id', 'thread-filters')).toHaveText('Done')
+    }),
+  )
+
   it.effect('scene: Save this view adds to the views another tab kept since, never over them', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])

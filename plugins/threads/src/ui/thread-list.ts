@@ -400,6 +400,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   PickedView: { index: Schema.Number },
   /** The scope drawn now saved as a view, named for what it shows. */
   SavedCurrentView: {},
+  /** The view picked last saved over with the scope drawn now: its name and place kept. */
+  UpdatedView: {},
   /** A saved view removed from its row's `⋯`. */
   RemovedView: { index: Schema.Number },
   /** The toast's Undo after a saved view was removed: the view back in its place. */
@@ -2042,6 +2044,8 @@ const styles = {
     },
   }),
   viewPick: css.class({ flex: 1, minWidth: 0 }),
+  /** Beside the name of the view the scope came from, once changed: Save to it sits below. */
+  viewEdited: css.class({ flex: 'none', marginInlineStart: 'auto', paddingInlineStart: '8px', color: 'fg-subtle', fontSize: 'xs' }),
   viewMoreWrap: css.class({ display: 'flex', flex: 'none' }),
   /** Unseen until the row is hovered or reached, so ten views are not ten more marks; a finger has no hover. */
   viewMore: css.class({
@@ -2536,6 +2540,8 @@ const ThreadListDef = Html.component({
     /** The saved view being renamed in the field over the search, and the name typed so far. */
     // `tried`: Enter or a press elsewhere came once; an empty name says so only then, as emptying is part of typing.
     viewName: Schema.NullOr(Schema.Struct({ view: SavedView, name: Schema.String, tried: Schema.Boolean })),
+    /** The name of the saved view picked or saved last, which a changed scope can be saved over; `''` when none. */
+    viewBase: Schema.String,
     /** The open submenu: More states, Project or a saved view's `⋯` (`view-<index>`) in the View menu, Sort or Group in Display; `''` when none. */
     viewSubmenu: Schema.String,
     /** The projects last picked on this device, newest first (`ListViews.recentProjects`). */
@@ -2684,6 +2690,7 @@ const makeThreadList = (compact: boolean) =>
         project: ListUrl.read().project,
         views: ListViews.read(),
         viewName: null,
+        viewBase: ListViews.read().find(view => ListViews.same(view, ListUrl.read()))?.name ?? '',
         viewSubmenu: '',
         recentProjects: ListViews.recentProjects(),
         displayOpen: false,
@@ -3050,12 +3057,13 @@ const makeThreadList = (compact: boolean) =>
         const view = $.model.views[index]
         if (view === undefined) return $.evolve({})
         // The view drawn now: picking it again only closes the menu, with no history entry and the picks kept.
-        if (ListViews.same(view, $.model)) return $.evolve({ filtersOpen: false, viewSubmenu: '' })
+        if (ListViews.same(view, $.model)) return $.evolve({ filtersOpen: false, viewSubmenu: '', viewBase: view.name })
         const scope = ListViews.scopeOf(view)
         ListUrl.pick(scope)
         ListViews.remember()
         const next = $.evolve({
           ...scope,
+          viewBase: view.name,
           filtersOpen: false,
           viewSubmenu: '',
           selected: [],
@@ -3074,6 +3082,12 @@ const makeThreadList = (compact: boolean) =>
         return $.evolve({ views, viewName: added === undefined ? null : { view: added, name: added.name, tried: false } }).run(
           RememberListViews.make({ views }),
         )
+      },
+      UpdatedView: $ => {
+        // From the views kept now, by name: another tab may have saved, moved or removed one since.
+        const kept = ListViews.read()
+        const views = ListViews.updated(kept, $.model.viewBase, $.model)
+        return views === kept ? $.evolve({ views }) : $.evolve({ views }).run(RememberListViews.make({ views }))
       },
       RemovedView: ($, { index }) => {
         const kept = ListViews.read()
@@ -3112,10 +3126,11 @@ const makeThreadList = (compact: boolean) =>
         // An empty or taken name saves nothing: the field stays open and says why.
         if (viewNameProblem(kept, editing.view, name) !== '') return $.evolve({ views: kept, viewName: { ...editing, tried: true } })
         const views = ListViews.renamed(kept, editing.view, name)
+        const viewBase = $.model.viewBase === editing.view.name ? name : $.model.viewBase
         // Focus goes back to the view's row, so the keys carry on in the menu that stayed open.
         return name === editing.view.name
           ? $.evolve({ viewName: null, views: kept }).run(focusViewRow(name))
-          : $.evolve({ viewName: null, views }).run(RememberListViews.make({ views }), focusViewRow(name))
+          : $.evolve({ viewName: null, views, viewBase }).run(RememberListViews.make({ views }), focusViewRow(name))
       },
       // Focus goes back to the view's row, as after Enter, so the keys carry on in the menu.
       CancelledViewName: $ => ($.model.viewName === null ? $.evolve({}) : $.evolve({ viewName: null }).run(focusViewRow($.model.viewName.view.name))),
@@ -3127,7 +3142,8 @@ const makeThreadList = (compact: boolean) =>
         const views = ListViews.renamed(kept, editing.view, name)
         // A name that cannot be kept stays in the field with its reason, never dropped unseen (visual council, 2026-12-18).
         if (viewNameProblem(kept, editing.view, name) !== '') return $.evolve({ views: kept, viewName: { ...editing, tried: true } })
-        return name === editing.view.name ? $.evolve({ viewName: null }) : $.evolve({ viewName: null, views }).run(RememberListViews.make({ views }))
+        const viewBase = $.model.viewBase === editing.view.name ? name : $.model.viewBase
+        return name === editing.view.name ? $.evolve({ viewName: null }) : $.evolve({ viewName: null, views, viewBase }).run(RememberListViews.make({ views }))
       },
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
@@ -3783,6 +3799,13 @@ const makeThreadList = (compact: boolean) =>
         const viewActions = ((): ReadonlyArray<{ readonly value: string; readonly label: string; readonly disabled?: boolean; readonly tip?: string }> => {
           // Rename and Remove sit in each view's own `⋯` (visual council 2026-12-18): no actions left over for the drawn one.
           if (editingView !== null || currentView !== -1) return []
+          // Changed from the view picked last: saved over it, or kept as it was beside a new one (Linear's views).
+          const base = model.views.find(view => view.name === model.viewBase)
+          if (base !== undefined && !ListViews.isDefault(model))
+            return [
+              { value: 'saved:update', label: `Save to “${base.name}”` },
+              ...(ListViews.full(model.views) ? [] : [{ value: 'saved:save', label: 'Save as new view' }]),
+            ]
           if (ListViews.full(model.views)) return []
           return [
             ListViews.isDefault(model)
@@ -3827,6 +3850,7 @@ const makeThreadList = (compact: boolean) =>
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
           if (kind === 'saved' && option === 'save') return ThreadListMessage.SavedCurrentView()
+          if (kind === 'saved' && option === 'update') return ThreadListMessage.UpdatedView()
           if (kind === 'viewrename') return ThreadListMessage.BeganViewRename({ index: Number(option) })
           if (kind === 'viewremove') return ThreadListMessage.RemovedView({ index: Number(option) })
           if (kind === 'saved') return ThreadListMessage.PickedView({ index: Number(option) })
@@ -4212,10 +4236,21 @@ const makeThreadList = (compact: boolean) =>
                                     .checkboxItem({ element: h.div, value: `saved:${index}`, checked: index === currentView, closeOnClick: true })
                                     .class(classes(styles.menuEntry, styles.menuPick, styles.viewPick))
                                     .attr('data-list-option', `saved:${index}`)
+                                    // The view the scope came from, changed since: the row says so beside its Save to.
+                                    .attr(
+                                      'data-view-edited',
+                                      viewActions.some(action => action.value === 'saved:update') && view.name === model.viewBase ? '' : undefined,
+                                    )
                                     .attr('data-tip', view.name)
                                     .attr('data-tip-when', 'cut')
                                     .ref(viewRowRef(view.name))
-                                    .children(h.span.class(classes(styles.menuLabel, truncate)).children(view.name), check(menu, `saved:${index}`, 'checkbox')),
+                                    .children(
+                                      h.span.class(classes(styles.menuLabel, truncate)).children(view.name),
+                                      ...(viewActions.some(action => action.value === 'saved:update') && view.name === model.viewBase
+                                        ? [h.span.class(styles.viewEdited).children('Edited')]
+                                        : []),
+                                      check(menu, `saved:${index}`, 'checkbox'),
+                                    ),
                                   viewMore(menu, view, index),
                                 ),
                           ),

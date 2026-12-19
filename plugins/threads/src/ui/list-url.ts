@@ -206,6 +206,15 @@ export class ListViews {
     return views.length >= mostViews
   }
 
+  /**
+   * `views` with the one named `name` listing `scope` instead, in its place; unchanged when none has that name or
+   * another view lists `scope` already.
+   */
+  static updated(views: ReadonlyArray<SavedView>, name: string, scope: ListScopeFields): ReadonlyArray<SavedView> {
+    if (!views.some(view => view.name === name) || views.some(view => view.name !== name && ListViews.same(view, scope))) return views
+    return views.map(view => (view.name === name ? { name, ...ListViews.scopeOf(scope) } : view))
+  }
+
   /** `views` with the one that lists `scope` named `name`, in its place. */
   static renamed(views: ReadonlyArray<SavedView>, scope: ListScopeFields, name: string): ReadonlyArray<SavedView> {
     return views.map(view => (ListViews.same(view, scope) ? { ...view, name } : view))
