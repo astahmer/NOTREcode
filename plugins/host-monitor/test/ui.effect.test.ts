@@ -5,7 +5,7 @@ import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-fie
 import { Effect, Schema } from 'effect'
 import type { HostMetrics, HostProcess, HostTarget } from '../src/contracts.ts'
 import { hostPanel } from '../src/ui-metadata.ts'
-import HostIsland, { EndProcess, EndSurplus, Host, HostMessage, HostNoDeps, hostUrl, LoadHost, LoadTargets } from '../src/ui/host.ts'
+import HostIsland, { EndProcess, EndSurplus, Host, HostMessage, HostNoDeps, hostUrl, LoadHost, LoadTargets, panelDrawn } from '../src/ui/host.ts'
 
 const gib = 1024 ** 3
 
@@ -105,6 +105,7 @@ const opened = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
 
   return s
+    .expectMount(panelDrawn)
     .resolve(hostUrl.reading, hostUrl.defaults)
     .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
     .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
@@ -115,6 +116,7 @@ const withTargets = Effect.gen(function* () {
   const s = yield* HtmlScene.make(HostNoDeps, {})
 
   return s
+    .expectMount(panelDrawn)
     .resolve(hostUrl.reading, hostUrl.defaults)
     .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))
     .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
@@ -153,6 +155,21 @@ describe('Host panel', () => {
         .toBeAbsent()
         .expect(inProcess(501, Locator.attr('data-process-end', '501')))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a panel behind a tab or folded away stops polling, and reads at once when drawn again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      const polling = 'poll:"|notrecode|cpu|"'
+      assert.include(s.subscriptions, polling)
+      s.mounted(panelDrawn, false)
+      assert.notInclude(s.subscriptions, polling)
+      s.expectNone()
+        .mounted(panelDrawn, true)
+        .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: '' }))
+        .resolve(LoadHost, loaded)
+      assert.include(s.subscriptions, polling)
     }),
   )
 
@@ -279,7 +296,8 @@ describe('Host panel', () => {
   it.effect('scene: a link naming a worker opens on it and reads it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostNoDeps, {})
-      s.resolve(hostUrl.reading, { host: 'worker:build-box' })
+      s.expectMount(panelDrawn)
+        .resolve(hostUrl.reading, { host: 'worker:build-box' })
         .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets }))
         .expectExact(LoadHost.make({ host: 'worker:build-box', scope: null, sort: 'cpu', query: '' }))
         .resolve(LoadHost, loaded)
@@ -291,7 +309,8 @@ describe('Host panel', () => {
   it.effect('scene: surplus over a spawn limit shows a notice and one-click End surplus ends it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostNoDeps, {})
-      s.resolve(hostUrl.reading, hostUrl.defaults)
+      s.expectMount(panelDrawn)
+        .resolve(hostUrl.reading, hostUrl.defaults)
         .resolve(LoadTargets, HostMessage.TargetsLoaded({ targets: [targets[0] ?? { _tag: 'Local', name: 'This machine' }] }))
         .expectExact(LoadHost.make({ host: null, scope: null, sort: 'cpu', query: '' }))
         .resolve(LoadHost, loadedSurplus)

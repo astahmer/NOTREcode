@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -9,8 +9,8 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { visibleTick } from '@notrecode/web-plugin/visibility'
-import { Effect, Schema, Stream } from 'effect'
+import { activeTick } from '@notrecode/web-plugin/visibility'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostLimitStatus,
@@ -35,7 +35,7 @@ import { HostFormat } from './format.ts'
  * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
  * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. It polls every two
- * seconds while open and not paused; the history is the server's, so a reopened panel keeps its charts.
+ * seconds while open, drawn and in use (every ten once untouched for 30 s) and not paused; the history is the server's, so a reopened panel keeps its charts.
  *
  * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
  * (read through `peers.call`) and the fleet workers (read through the fleet coordinator). The pick is in the URL, so a
@@ -43,6 +43,9 @@ import { HostFormat } from './format.ts'
  */
 
 const pollEvery = '2 seconds'
+/** The pace once nobody has touched the page for `idleAfter`: the charts still move, at a fifth of the reads. */
+const idlePollEvery = '10 seconds'
+const idleAfter = '30 seconds'
 const rowLimit = 200
 /** Owners listed under "NOTREcode on this machine"; the table's filter reaches the rest. */
 const ownerRows = 20
@@ -76,6 +79,7 @@ export const HostMessage = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   ClickedOwner: { label: Schema.String },
   ClickedPause: {},
+  Drawn: { drawn: Schema.Boolean },
   ClickedEnd: { pid: Schema.Int },
   CancelledEnd: {},
   ConfirmedEnd: { pid: Schema.Int },
@@ -98,13 +102,16 @@ const processesAsk = (input: ViewInput) => {
   return { ...scoped, ...machineOf(input.host) }
 }
 
-/** One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment. */
-const read = (client: KernelClient['Service'], input: ViewInput) =>
+/**
+ * One reading: the machine and the processes, read together so the table and the tiles never disagree on the moment.
+ * `limits: false` leaves the spawn limits out (answered as none), for a poll that already read none configured.
+ */
+const read = (client: KernelClient['Service'], input: ViewInput & { readonly limits: boolean }) =>
   Effect.all(
     [
       client.invoke(hostMetrics, machineOf(input.host)),
       client.invoke(hostProcesses, processesAsk(input)),
-      input.host === null ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
+      input.host === null && input.limits ? client.invoke(hostLimits, {}) : Effect.succeed({ limits: [] }),
     ],
     { concurrency: 'unbounded' },
   ).pipe(
@@ -124,7 +131,7 @@ export class LoadHost extends Command.Service<LoadHost>()('host-monitor/LoadHost
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (input: ViewInput) => read(client, input)
+      return (input: ViewInput) => read(client, { ...input, limits: true })
     }),
   )
 }
@@ -203,6 +210,8 @@ const HostModel = Schema.Struct({
   sort: ProcessSort,
   query: Schema.String,
   paused: Schema.Boolean,
+  /** False while the panel waits behind a tab or is folded away: its view stays, its poll stops. */
+  drawn: Schema.Boolean,
   /** The pid whose End is being asked about on its row; 0 when none. */
   confirming: Schema.Int,
   busy: Schema.Boolean,
@@ -904,6 +913,39 @@ const pickerView = HostDef.fragment((h, model: HostModel) => {
   )
 })
 
+/**
+ * The open panel's readings: every 2 s while someone uses the page, every 10 s once nobody has for 30 s, none while the
+ * page is hidden. The spawn limits are read again only while some are configured; opening the panel or any action reads them.
+ */
+export const pollReadings = (model: HostModel) =>
+  activeTick({ every: pollEvery, idleEvery: idlePollEvery, idleAfter }).pipe(
+    Stream.mapEffect(() =>
+      KernelClient.use(client =>
+        read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query, limits: model.limits.length > 0 }),
+      ),
+    ),
+  )
+
+/** Whether the panel is on screen: a panel behind a tab or folded away has no box, so it stops intersecting. */
+const PanelDrawn = Mount.makeStream('HostPanelDrawn', { args: {} }, (node: Element) =>
+  Stream.callback<boolean>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        if (typeof IntersectionObserver === 'undefined') return undefined
+        const observer = new IntersectionObserver(entries => {
+          const last = entries.at(-1)
+          if (last !== undefined) Queue.offerUnsafe(queue, last.isIntersecting)
+        })
+        observer.observe(node)
+        return observer
+      }),
+      observer => Effect.sync(() => observer?.disconnect()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)
+
+export const panelDrawn = PanelDrawn({}).pipe(Mount.map(drawn => HostMessage.Drawn({ drawn })))
+
 export const HostNoDeps = HostDef.make({
   init: $ =>
     $.set({
@@ -919,6 +961,7 @@ export const HostNoDeps = HostDef.make({
       sort: 'cpu',
       query: '',
       paused: false,
+      drawn: true,
       confirming: 0,
       busy: false,
     }).run(
@@ -950,6 +993,7 @@ export const HostNoDeps = HostDef.make({
     Typed: ($, { value }) => $.evolve({ query: value }).run(ask($.model, { query: value })),
     ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'notrecode' }).run(ask($.model, { scope: 'notrecode', query: label })),
     ClickedPause: $ => $.evolve({ paused: !$.model.paused }),
+    Drawn: ($, { drawn }) => (drawn === $.model.drawn ? $ : drawn ? $.evolve({ drawn }).run(ask($.model)) : $.evolve({ drawn })),
     ClickedEnd: ($, { pid }) => $.evolve({ confirming: pid, notice: '' }),
     CancelledEnd: $ => $.evolve({ confirming: 0 }),
     ConfirmedEnd: ($, { pid }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(EndProcess.make({ pid }))),
@@ -969,16 +1013,9 @@ export const HostNoDeps = HostDef.make({
   subscriptions: ({ model }) => [
     Subscription.make('hostUrl', hostUrl.changes.pipe(Stream.map(values => HostMessage.ReadUrl(values)))),
     // A paired host or a worker that did not answer waits for Retry instead of asking every tick.
-    model.paused || (model.target !== '' && model.error !== '')
+    model.paused || !model.drawn || (model.target !== '' && model.error !== '')
       ? false
-      : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () =>
-          visibleTick(pollEvery).pipe(
-            Stream.drop(1),
-            Stream.mapEffect(() =>
-              KernelClient.use(client => read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query })),
-            ),
-          ),
-        ),
+      : Subscription.make('poll', `${model.target}|${model.scope}|${model.sort}|${model.query}`, () => pollReadings(model)),
   ],
   view: (h, model) => {
     const target = targetOf(model)
@@ -987,6 +1024,7 @@ export const HostNoDeps = HostDef.make({
       .attr('id', 'host-panel')
       .attr('data-panel-page', '')
       .attr('aria-busy', String(model.metrics === null && model.error === ''))
+      .onMount(panelDrawn)
       .class(classes(panelClasses.page, phoneTargets))
       .children(
         PanelParts.header(h, {

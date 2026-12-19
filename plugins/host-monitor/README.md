@@ -31,6 +31,10 @@ Retry, and polling stops until Retry. `worker` on the two readings names a conne
 through fleet's `fleet.readHost`, and the worker samples its own machine over the channel it already holds, without
 pairing. A worker that does not answer shows its error, how to check it and Retry. End is offered only on this machine.
 
+The panel reads every 2 s while it is on screen and in use, every 10 s once nobody touched the page for 30 s (the next
+input reads at once), and not at all while the page is hidden or the panel sits behind another tab. `host.limits` is
+read with the poll only while limits are configured.
+
 ## Owners
 
 `attributeOwners` walks the process tree from what notrecode is known to start: this server (`server`), the processes
