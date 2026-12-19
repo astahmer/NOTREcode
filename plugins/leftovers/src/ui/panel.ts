@@ -83,7 +83,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   },
   LoadedDetail: { id: Schema.String, detail: Schema.NullOr(LeftoverDetail) },
   Previewed: { receipt: LeftoverPreview },
-  Ran: { results: Schema.Array(ActionResult) },
+  Ran: { results: Schema.Array(ActionResult), freedBytes: Schema.optionalKey(Schema.Int) },
   PickedGroup: { value: Schema.String },
   PickedSort: { value: Schema.String },
   PickedReason: { value: Schema.String },
@@ -198,26 +198,27 @@ export class RunLeftovers extends Command.Service<RunLeftovers>()('leftovers/Run
             outcomes: ReadonlyArray<{ readonly id: string; readonly removed: boolean; readonly message: string }>,
           ): ReadonlyArray<ActionResult> => outcomes.map(outcome => ({ id: outcome.id, done: outcome.removed, message: outcome.message }))
           switch (action) {
-            case 'remove':
-              return asResults(
-                yield* client
-                  .invoke(leftoversRemove, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
-                  .pipe(Effect.map(({ outcomes }) => outcomes)),
-              )
+            case 'remove': {
+              const removed = yield* client.invoke(leftoversRemove, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
+              return { results: asResults(removed.outcomes), freedBytes: removed.freedBytes }
+            }
             case 'land':
               return yield* client
                 .invoke(leftoversLand, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
-                .pipe(Effect.map(({ results }) => results))
+                .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
             case 'abandon':
               return yield* client
                 .invoke(leftoversAbandon, { ids: [...ids], confirm, expectedToken: token, idempotencyKey })
-                .pipe(Effect.map(({ results }) => results))
+                .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
             case 'rescue':
-              return yield* client.invoke(leftoversRescue, { ids: [...ids], confirm, expectedToken: token }).pipe(Effect.map(({ results }) => results))
+              return yield* client
+                .invoke(leftoversRescue, { ids: [...ids], confirm, expectedToken: token })
+                .pipe(Effect.map(({ results }) => ({ results, freedBytes: undefined })))
           }
         }).pipe(
           Effect.match({
-            onSuccess: results => PanelMessage.Ran({ results: [...results] }),
+            onSuccess: ran =>
+              PanelMessage.Ran(ran.freedBytes === undefined ? { results: [...ran.results] } : { results: [...ran.results], freedBytes: ran.freedBytes }),
             onFailure: error => PanelMessage.Failed({ message: `That could not be done (${describeError(error)}).` }),
           }),
         )
@@ -1079,7 +1080,7 @@ const holdsWords = (row: ReceiptRow): string =>
 
 const receiptRowView = (h: Html.H<typeof PanelMessage.Type>, row: ReceiptRow) => {
   const holds = holdsWords(row)
-  const freed = row.note ?? (row.bytes === null ? '' : `${bytes(row.bytes)} freed`)
+  const freed = row.note ?? (row.bytes === null ? '' : `frees ${bytes(row.bytes)}`)
   return h.div
     .key(row.key)
     .attr('data-receipt-group', row.title)
@@ -1132,7 +1133,7 @@ const receiptView = (h: Html.H<typeof PanelMessage.Type>, model: typeof PanelMod
             .class(styles.sectionMeta)
             .children(
               [
-                receipt.bytes === null ? null : `${bytes(receipt.bytes)} freed`,
+                receipt.bytes === null ? null : `frees ${bytes(receipt.bytes)}`,
                 receipt.counts.blocked === 0 ? null : `${String(receipt.counts.blocked)} blocked`,
                 receipt.counts.skipped === 0 ? null : `${String(receipt.counts.skipped)} already gone`,
               ]
@@ -1359,13 +1360,18 @@ export const PanelNoDeps = PanelDef.make({
       }),
     LoadedDetail: ($, { id, detail }) => $.evolve({ details: { ...$.model.details, [id]: detail }, busy: false }),
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
-    Ran: ($, { results }) =>
+    Ran: ($, { results, freedBytes }) =>
       $.evolve({
         results,
         receipt: null,
         busy: false,
         selected: [],
-        notice: results.every(result => result.done) ? `${String(results.length)} done.` : (results.find(result => !result.done)?.message ?? ''),
+        notice: [
+          results.every(result => result.done) ? `${String(results.length)} done.` : (results.find(result => !result.done)?.message ?? ''),
+          freedBytes === undefined ? '' : `Freed ${bytes(freedBytes)}.`,
+        ]
+          .filter(part => part !== '')
+          .join(' '),
       }).run(LoadLeftovers.make({ refresh: true })),
     PickedGroup: ($, { value }) => {
       const group = oneOf(groups, value, 'reason')

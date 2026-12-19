@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Leftover, LeftoverPreview } from '../src/contracts.ts'
-import { PanelNoDeps, InspectLeftovers, LoadLeftovers, PanelMessage, PreviewLeftovers, url } from '../src/ui/panel.ts'
+import { PanelNoDeps, InspectLeftovers, LoadLeftovers, PanelMessage, PreviewLeftovers, RunLeftovers, url } from '../src/ui/panel.ts'
 
 /**
  * The Leftovers panel (`src/ui/panel.ts`, owner round 84): one table grouped by the reason a copy needs a decision, the
@@ -319,13 +319,39 @@ describe('the Leftovers panel', () => {
         .expect(Locator.attr('data-receipt-name', ''))
         .toHaveText('system-prompt.md ×3')
         .expect(Locator.attr('data-receipt-freed', ''))
-        .toHaveText('3.0 KiB freed')
+        .toHaveText('frees 3.0 KiB')
         .expect(Locator.attr('data-receipt-repeated', '3'))
         .toHaveCount(1)
       // `0 commits · 0 files` carries nothing: no cell says it.
       s.expect(Locator.attr('data-receipt-holds')).toBeAbsent()
       s.expect(Locator.text('0 commits')).toBeAbsent()
       s.expect(Locator.text('0 files')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a removal reports the free space the volume measurably gained, not the bytes the preview promised', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      const promised: LeftoverPreview = {
+        action: 'remove',
+        steps: ['remove'],
+        items: [
+          { id: safeCopy.id, title: safeCopy.title, path: safeCopy.path ?? null, outcome: 'will', commits: 0, files: 0, bytes: 2_400_000_000, note: null },
+        ],
+        bytes: 2_400_000_000,
+        counts: { will: 1, blocked: 0, skipped: 0 },
+        token: 'workspace:t1:token',
+        blocked: null,
+      }
+      s.click(Locator.attr('data-select', safeCopy.id))
+        .resolve(url.writing, undefined)
+        .click(Locator.attr('data-bulk-action', 'remove'))
+        .resolve(PreviewLeftovers, PanelMessage.Previewed({ receipt: promised }))
+        .click(Locator.attr('data-receipt-run', 'remove'))
+        .resolve(RunLeftovers, PanelMessage.Ran({ results: [{ id: safeCopy.id, done: true, message: 'removed' }], freedBytes: 300_000_000 }))
+        .expect(Locator.attr('data-leftovers-notice', ''))
+        .toHaveText('1 done. Freed 286.1 MiB.')
+        .resolve(LoadLeftovers, loaded(items.filter(item => item.id !== safeCopy.id)))
     }),
   )
 

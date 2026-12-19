@@ -263,7 +263,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           if (Option.isNone(wire)) return new Map<string, number | null>(paths.map(path => [path, null]))
           const decoded = decodeSizes(wire.value)
           if (Option.isNone(decoded)) return new Map<string, number | null>(paths.map(path => [path, null]))
-          return new Map<string, number | null>(decoded.value.sizes.map(size => [size.path, size.sizeBytes] as const))
+          return new Map<string, number | null>(decoded.value.sizes.map(size => [size.path, size.uniqueBytes] as const))
         })
 
       /** Every row with the reasons it needs a decision, what holds it, and what it costs: the scan's facts, judged once. */

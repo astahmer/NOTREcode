@@ -90,7 +90,7 @@ export const DiskMessage = UiSchema.TaggedEnum({
   ClickedReclaimAll: {},
   LoadedSafe: { copies: Schema.Array(SafeCopy) },
   PreviewedAll: { receipt: Schema.NullOr(diskPreview.output), copies: Schema.Array(LeftoverPreview) },
-  RemovedCopies: { removed: Schema.Int, refused: Schema.Array(Schema.String) },
+  RemovedCopies: { removed: Schema.Int, refused: Schema.Array(Schema.String), freedBytes: Schema.NullOr(Schema.Int) },
   ClickedReview: { path: Schema.String },
   ToggledCaveat: {},
   Previewed: { receipt: diskPreview.output },
@@ -237,8 +237,9 @@ export const removeBatches = (input: { readonly client: KernelClient['Service'];
         onSuccess: answer => ({
           removed: answer.outcomes.filter(outcome => outcome.removed).length,
           refused: answer.outcomes.filter(outcome => !outcome.removed).map(outcome => outcome.message),
+          freedBytes: answer.freedBytes ?? null,
         }),
-        onFailure: error => ({ removed: 0, refused: [describeError(error)] }),
+        onFailure: error => ({ removed: 0, refused: [describeError(error)], freedBytes: null }),
       }),
     ),
   ).pipe(
@@ -246,6 +247,7 @@ export const removeBatches = (input: { readonly client: KernelClient['Service'];
       DiskMessage.RemovedCopies({
         removed: answers.reduce((sum, answer) => sum + answer.removed, 0),
         refused: answers.flatMap(answer => answer.refused),
+        freedBytes: answers.some(answer => answer.freedBytes === null) ? null : answers.reduce((sum, answer) => sum + (answer.freedBytes ?? 0), 0),
       }),
     ),
   )
@@ -698,9 +700,10 @@ export const DiskNoDeps = DiskDef.make({
         return $.evolve({ receipt: null, copies: [], busy: false, notice: 'Nothing is safe to reclaim right now.' })
       return $.evolve({ receipt, copies, busy: true, error: '' }).run(askReclaimAll(receipt, copies))
     },
-    RemovedCopies: ($, { removed, refused }) => {
+    RemovedCopies: ($, { removed, refused, freedBytes }) => {
       const receipt = $.model.receipt
-      const next = $.evolve({ copies: [], notice: `Removed ${copyWords(removed)}.`, error: refused[0] ?? '' })
+      const notice = `Removed ${copyWords(removed)}${freedBytes === null ? '' : `, freed ${bytes(freedBytes)}`}.`
+      const next = $.evolve({ copies: [], notice, error: refused[0] ?? '' })
       if (receipt === null || receipt.items.length === 0) return next.evolve({ receipt: null, busy: false }).run(LoadUsage.make(), LoadSafeCopies.make())
       return next.run(Reclaim.make({ kind: 'store-prune', ids: receipt.items.map(item => item.id), expectedFreeBytes: receipt.expectedFreeBytes }))
     },
@@ -774,7 +777,7 @@ export const DiskNoDeps = DiskDef.make({
         )
     const total = usage.volume.totalBytes
     const used = Math.max(0, total - usage.volume.availableBytes)
-    const threadBytes = usage.threads.reduce((sum, thread) => sum + thread.sizeBytes, 0)
+    const threadBytes = usage.threads.reduce((sum, thread) => sum + Math.max(0, thread.uniqueBytes), 0)
     const storeBytes = usage.stores.reduce((sum, store) => sum + store.sizeBytes, 0)
     const otherBytes = Math.max(0, used - threadBytes - storeBytes)
     const share = (value: number) => (total === 0 ? 0 : Math.min(100, (value / total) * 100))
