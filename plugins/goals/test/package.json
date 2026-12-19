@@ -13,6 +13,7 @@
     "@notrecode/config": "workspace:*",
     "@notrecode/decide": "workspace:*",
     "@notrecode/goals": "workspace:*",
+    "@notrecode/guards": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",

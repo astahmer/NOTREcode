@@ -4,7 +4,7 @@ import { budgetsPlugin } from '@notrecode/budgets'
 import { type DecideOutcome, decideAsk } from '@notrecode/decide/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -97,6 +97,8 @@ export const session = <A, E>(input: {
   readonly checks?: ChecksFixture
   /** Answer `decide.ask` with this rule instead of a model turn. */
   readonly judge?: (input: typeof decideAsk.input.Type) => Effect.Effect<'pass' | 'fail'>
+  /** More plugins beside the ones under test: the operations a scenario's guard reads. */
+  readonly plugins?: ReadonlyArray<Plugin>
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
   const extra = [
@@ -164,6 +166,7 @@ export const session = <A, E>(input: {
       goalsPlugin(input.goals),
       ...(input.budgets === true ? [budgetsPlugin({})] : []),
       ...(input.judge === undefined ? [] : [rulesJudge(input.judge)]),
+      ...(input.plugins ?? []),
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))

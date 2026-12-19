@@ -243,14 +243,14 @@ comes before that guard compiles; the guard is then `reads: [{ as: 'prs', op: 'g
 
 ### 6.5 Slices
 
-| #   | Slice                                                                                                              | Status                              |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
-| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed twice, §6.7 and §6.9 |
-| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `OPEN`                              |
-| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `OPEN`                              |
-| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN`                              |
-| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `OPEN`                              |
-| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN`                              |
+| #   | Slice                                                                                                              | Status                                                                          |
+| --- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| C0  | The falsifier (§6.6), run before any code                                                                          | `DONE`: failed twice, §6.7 and §6.9                                             |
+| C1  | Shared clause contract (G2) with the comparisons and quantifiers, the triggers migrated onto it in the same change | `DONE`: `packages/kernel/src/clause.ts`                                         |
+| C2  | `guards` plugin: data, `eval` with tri-state and residual (G1, G3, G4), hand-written guards only, no model         | `DONE`: `plugins/guards`                                                        |
+| C3  | `guards.compile` with fixtures and the deterministic review rendering (G6, G7)                                     | `OPEN`                                                                          |
+| C4  | Consumers: plan `Guard` condition with probe, goal probe and stop, trigger source, `decide` rule (G5)              | `◐`: goal `Guard` done condition; plan step, trigger source, `decide` rule open |
+| C5  | Shadow, memo and revision proposals (G7–G9), and the S5 token meter reading what a guard saved                     | `OPEN`                                                                          |
 
 ### 6.6 Riskiest assumption and its falsifier
 
@@ -429,10 +429,9 @@ counting model and judge calls per scenario:
 | Slice                                                                                                                      | Status                          |
 | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
 | 1. `doneWhen` / `node` / verdict on the goal, probe-first, refusal, suite (§7.2)                                           | landed (`Work-Item: fa36qjta`)  |
-| 2. §6 compiled guards C1, C2, C4 under G2 (a): shared clause contract, guards plugin, a `Guard` done condition             | OPEN                            |
+| 2. §6 compiled guards C1, C2, C4 under G2 (a): shared clause contract, guards plugin, a `Guard` done condition             | landed (`Work-Item: fa36qjta`)  |
 | 3. Judge agreement report on labelled fixtures (non-gating) and the §5.3 PoC numbers                                       | OPEN                            |
 | 4. Durable steps, `Approval` and `Event` conditions through the plan run; one decide function shared with the plans engine | OPEN                            |
 | Tamper guard (an agent editing the checks it is judged by)                                                                 | DEFERRED ([31](31-deferred.md)) |
 
-Resume here: slice 2, C1 (move the triggers' `WhereClause` to a shared contract and extend it, triggers migrated in the
-same change).
+Resume here: slice 3, the judge agreement report on labelled fixtures and the §5.3 PoC numbers (owner to approve first).

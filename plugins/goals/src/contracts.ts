@@ -44,12 +44,18 @@ type ReasonCode = typeof ReasonCode.Type
 export const GoalReason = Schema.Struct({ code: ReasonCode, message: Schema.String })
 export type GoalReason = typeof GoalReason.Type
 
+/** A stored guard (`guards.create`) the goal evaluates with `guards.eval`: reads and clauses, decided with no model. */
+export const GuardCondition = Schema.TaggedStruct('Guard', {
+  guardId: Schema.NonEmptyString.annotate({ description: 'The id `guards.create` returned.' }),
+})
+
 /**
- * A goal's "done when": the plans plugin's mechanical conditions, every one required. `Checks` reads the project's
- * declared checks, `Judge` asks `decide.ask` only once the checks pass. The goal probes them before each round, so a
- * condition that already holds completes it with no model turn, and an agent's `goals.complete` is refused while one fails.
+ * A goal's "done when", every condition required. `Checks` reads the project's declared checks, `Guard` evaluates a
+ * stored guard, and `Judge` asks `decide.ask` only once every check and guard holds. The goal probes them before each
+ * round, so a condition that already holds completes it with no model turn, and an agent's `goals.complete` is refused
+ * while one fails.
  */
-export const DoneCondition = Schema.Union([ChecksCondition, JudgeCondition])
+export const DoneCondition = Schema.Union([ChecksCondition, GuardCondition, JudgeCondition])
 export type DoneCondition = typeof DoneCondition.Type
 const DoneWhen = Schema.Array(DoneCondition).check(Schema.isMinLength(1), Schema.isMaxLength(8))
 
@@ -183,7 +189,7 @@ export const goalsCreate = defineOperation({
     objective: Objective.annotate({ description: 'The concrete completion objective.' }),
     doneWhen: Schema.optionalKey(DoneWhen).annotate({
       description:
-        'Conditions that complete the goal on their own, all required: `{ "_tag": "Checks", "checks"?: [ids] }` (the declared project checks pass) and `{ "_tag": "Judge", "criteria": "…" }` (a judge passes the work, asked only once the checks pass). Probed before every round, so a goal already met costs no turn.',
+        'Conditions that complete the goal on their own, all required: `{ "_tag": "Checks", "checks"?: [ids] }` (the declared project checks pass), `{ "_tag": "Guard", "guardId": "…" }` (a stored guard holds, decided with no model) and `{ "_tag": "Judge", "criteria": "…" }` (a judge passes the work, asked only once the checks and guards pass). Probed before every round, so a goal already met costs no turn.',
     }),
     node: Schema.optionalKey(NodeId).annotate({ description: 'The workstream item the goal serves.' }),
     maxRounds: Schema.optionalKey(Rounds),
