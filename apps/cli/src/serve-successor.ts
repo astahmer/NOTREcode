@@ -2,14 +2,15 @@ import { Host, type HostShape } from '@notrecode/host'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { heapFlags } from './node-flags.ts'
 import { successorHotFlags } from './serve-hot.ts'
 
 /** Node launches the source or bundle entry; a compiled binary launches itself. A serve that runs out of heap writes
  * snapshots of it first, so the next out-of-memory crash names its retainer instead of only its size. */
-const entryWords = (host: HostShape, diagnostics: string) =>
+export const entryWords = (host: HostShape, diagnostics: string) =>
   host.script === undefined || host.script.includes('/$bunfs/') || host.script.includes('/snapshot/')
     ? [host.execPath]
-    : [host.execPath, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
+    : [host.execPath, ...heapFlags, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
 
 /**
  * The successor keeps the port, and the `--host` only when one was given: a bind the config chose is chosen again, so the
