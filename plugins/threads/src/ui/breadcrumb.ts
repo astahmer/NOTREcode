@@ -71,6 +71,11 @@ const nodesOf = (tree: ThreadTree): ReadonlyArray<Node> =>
 const familyReads = 20
 /** `threads.facts` reads at most this many threads at once. */
 const factsPerRead = 100
+/**
+ * The route chip and the mirrored-work follower read the open thread's model and facts as the tab mounts, before this
+ * header's tree answers: an answer that young is the one the header would read.
+ */
+const shared = { maxAge: 2_000 }
 
 /** What the bar shows for the thread: the crumbs before it and the threads its ⌄ lists. */
 export const Lineage = {
@@ -146,14 +151,14 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
                 const listed = lineage === null || !reads.opened ? drawn : [...drawn, ...lineage.siblings, ...lineage.children]
                 reads.opened = true
                 const batches = Lineage.factReads({ ids: [threadId, ...listed.map(node => node.id)] })
-                const facts = Effect.forEach(batches, threads => client.invoke(threadsFacts, { threads }), { concurrency: 'unbounded' }).pipe(
+                const facts = Effect.forEach(batches, threads => client.invoke(threadsFacts, { threads }, shared), { concurrency: 'unbounded' }).pipe(
                   Effect.map(reads => new Map(reads.flatMap(read => read.facts).map(each => [each.thread, each]))),
                   Effect.orElseSucceed(() => new Map<string, Pick<Node, 'state' | 'host' | 'startedAt' | 'endedAt'>>()),
                 )
                 const models = Effect.forEach(
                   Lineage.modelReads({ ids: batches.flat().slice(0, familyReads), current: threadId, known: new Set(known.keys()) }),
                   id =>
-                    client.invoke(threadsModel, { thread: id }).pipe(
+                    client.invoke(threadsModel, { thread: id }, shared).pipe(
                       Effect.map(read => [id, read.current === null ? null : { model: read.current.model, provider: read.current.provider }] as const),
                       // A read that failed stays unknown, so the next one asks again.
                       Effect.orElseSucceed(() => [id, undefined] as const),
