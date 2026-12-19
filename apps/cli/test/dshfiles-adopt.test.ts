@@ -103,7 +103,19 @@ describe('notre checks, questions, turns: adopted from dshfiles', () => {
         assert.include(got.output, '❯ 9|')
         assert.include(got.output, 'src/cart/pricing.test.ts (4 tests')
 
-        const asked = yield* step('questions-ask-expired', 'questions', 'ask', 'Ship the release today?', '--timeout-seconds', '1', '--thread', 't1')
+        // An ask needs a thread somebody could answer in (8b44549d4): make one, and record the command with a stable id.
+        const made = yield* notre('ops', 'run', 'threads.create', '{"title":"Release"}', '--json')
+        assert.isTrue(made.success, made.output)
+        // SAFETY: `--json` prints the operation's `Thread`.
+        const threadId = String((JSON.parse(made.stdout) as { readonly id: string }).id)
+        const askArgs = ['questions', 'ask', '--questions', '[{"question":"Ship the release today?"}]', '--timeout-seconds', '1', '--thread', threadId]
+        const asked = yield* notre(...askArgs)
+        assert.isTrue(asked.success, asked.output)
+        yield* record(
+          'questions-ask-expired',
+          askArgs.map(arg => (arg === threadId ? 't1' : arg)),
+          asked,
+        )
         assert.include(asked.output, 'expired')
         const pending = yield* step('questions-list', 'questions', 'list')
         assert.include(pending.output, 'no open questions')

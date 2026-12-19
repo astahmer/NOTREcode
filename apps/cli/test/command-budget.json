@@ -85,10 +85,6 @@
       "spawns": 0,
       "bytes": 0
     },
-    "threads digest": {
-      "spawns": 0,
-      "bytes": 0
-    },
     "secrets": {
       "spawns": 1,
       "bytes": 0
@@ -105,6 +101,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "threads digest": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "servers list": {
       "spawns": 0,
       "bytes": 0
@@ -118,6 +118,10 @@
       "bytes": 0
     },
     "context": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agent queue list": {
       "spawns": 0,
       "bytes": 0
     },
@@ -158,6 +162,10 @@
       "bytes": 0
     },
     "artifacts media": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "branch-map": {
       "spawns": 0,
       "bytes": 0
     },
@@ -206,6 +214,18 @@
       "bytes": 0
     },
     "delegation activity": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation call-subagents": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation thread-background-jobs": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation thread-subagents": {
       "spawns": 0,
       "bytes": 0
     },
@@ -260,6 +280,10 @@
     "host editors": {
       "spawns": 0,
       "bytes": 0
+    },
+    "host limits": {
+      "spawns": 2,
+      "bytes": 73489
     },
     "host metrics": {
       "spawns": 5,
@@ -357,6 +381,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "models fallbacks get": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "models list": {
       "spawns": 0,
       "bytes": 0
@@ -441,14 +469,6 @@
       "spawns": 0,
       "bytes": 0
     },
-    "presence list": {
-      "spawns": 0,
-      "bytes": 0
-    },
-    "presence visibility": {
-      "spawns": 0,
-      "bytes": 0
-    },
     "presets install-preview": {
       "spawns": 0,
       "bytes": 0
@@ -501,15 +521,19 @@
       "spawns": 0,
       "bytes": 0
     },
+    "questions pending": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "reviews changes": {
       "spawns": 0,
       "bytes": 0
     },
-    "reviews waiting": {
+    "threads changes": {
       "spawns": 0,
       "bytes": 0
     },
-    "threads changes": {
+    "reviews waiting": {
       "spawns": 0,
       "bytes": 0
     },
@@ -585,6 +609,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "threads counts": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "threads diff": {
       "spawns": 0,
       "bytes": 0
@@ -613,7 +641,15 @@
       "spawns": 0,
       "bytes": 0
     },
+    "threads requests": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "threads search": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads seen": {
       "spawns": 0,
       "bytes": 0
     },
@@ -664,10 +700,6 @@
     "trust status": {
       "spawns": 0,
       "bytes": 0
-    },
-    "tunnel status": {
-      "spawns": 1,
-      "bytes": 28995
     },
     "turns summary": {
       "spawns": 0,
@@ -757,9 +789,25 @@
       "spawns": 8,
       "bytes": 158842
     },
+    "workstream proposals": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "workstream thread": {
       "spawns": 0,
       "bytes": 0
+    },
+    "presence list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presence visibility": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "tunnel status": {
+      "spawns": 1,
+      "bytes": 28995
     }
   },
   "targets": {},
@@ -777,6 +825,7 @@
     "ops": "local action (registry listing (contracts only, no runtime boot)): it names no operation, so the fixture counts nothing",
     "ops list": "local action (registry listing (contracts only, no runtime boot)): it names no operation, so the fixture counts nothing",
     "ops describe": "local action (registry + Schema.toJsonSchemaDocument): it names no operation, so the fixture counts nothing",
+    "logs": "cannot tell: processes.follow is not in the shipped exposure snapshot",
     "guide": "local action (static documentation): it names no operation, so the fixture counts nothing",
     "lkg status": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
     "lkg list": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
@@ -786,18 +835,10 @@
     "assist list": "local action (the sessions are credential files under this installation’s own home, so there is nothing for a server to answer): it names no operation, so the fixture counts nothing",
     "worker cache clear": "local action (a worker home is a directory on the machine that serves that worker, which no other installation can see or empty): it names no operation, so the fixture counts nothing",
     "disk": "the first read of the disk snapshot starts a background walk of the home, which spends after the read answers",
-    "branch-map": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "repl": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
-    "chat": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
-    "plugins forget": "cannot tell: plugins.forget is not in the shipped exposure snapshot",
-    "logs": "cannot tell: processes.follow is not in the shipped exposure snapshot",
     "acp": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
-    "accounts provision plan": "cannot tell: accounts.provision.plan is not in the shipped exposure snapshot",
-    "accounts provision approve": "cannot tell: accounts.provision.approve is not in the shipped exposure snapshot",
-    "accounts provision send": "cannot tell: accounts.provision.send is not in the shipped exposure snapshot",
-    "accounts provision list": "cannot tell: accounts.provision.list is not in the shipped exposure snapshot",
-    "accounts provision revoke": "cannot tell: accounts.provision.revoke is not in the shipped exposure snapshot",
+    "agent-runtimes shell-hook": "cannot tell: shell.guard is not in the shipped exposure snapshot",
     "get-help": "cannot tell: devices.pair, devices.confirm, devices.revoke, relay.serve, pairing.offer, pairing.requests, pairing.decide, assist.deliver is not in the shipped exposure snapshot",
     "assist": "cannot tell: devices.pair, relay.serve is not in the shipped exposure snapshot",
     "budgets": "cannot tell: budgets.list, budgets.status is not in the shipped exposure snapshot",
@@ -808,6 +849,8 @@
     "budgets remove": "cannot tell: budgets.list, budgets.remove is not in the shipped exposure snapshot",
     "budgets override": "cannot tell: budgets.list, budgets.override is not in the shipped exposure snapshot",
     "budgets resume": "cannot tell: budgets.list, budgets.resume is not in the shipped exposure snapshot",
+    "chat": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
+    "headless": "cannot tell: agent.run, agent.events, runs.watch, delegation.settled is not in the shipped exposure snapshot",
     "compute providers": "cannot tell: compute.providers is not in the shipped exposure snapshot",
     "compute provision": "cannot tell: compute.provision is not in the shipped exposure snapshot",
     "compute list": "cannot tell: compute.list is not in the shipped exposure snapshot",
@@ -851,17 +894,22 @@
     "runs follow": "cannot tell: runs.watch is not in the shipped exposure snapshot",
     "threads tail": "cannot tell: messages.watch is not in the shipped exposure snapshot",
     "triggers run": "cannot tell: triggers.run is not in the shipped exposure snapshot",
+    "accounts provision list": "cannot tell: accounts.provision.list is not in the shipped exposure snapshot",
     "usage": "the fixture cannot answer groupBy",
     "usage report": "the fixture cannot answer groupBy",
     "plugins info": "the fixture cannot answer id",
     "workspaces recipe": "the fixture cannot answer the workspaces.recipe operation (not registered in this boot)",
     "accounts detect": "the fixture cannot answer the accounts.detect operation (not registered in this boot)",
     "accounts list": "the fixture cannot answer the accounts.list operation (not registered in this boot)",
+    "accounts model-settings": "the fixture cannot answer the accounts.modelSettings operation (not registered in this boot)",
     "accounts models": "the fixture cannot answer the accounts.models operation (not registered in this boot)",
     "accounts quota": "the fixture cannot answer the accounts.quota operation (not registered in this boot)",
+    "accounts recovery": "the fixture cannot answer the accounts.recovery operation (not registered in this boot)",
     "accounts refresh": "the fixture cannot answer the accounts.refresh operation (not registered in this boot)",
     "accounts guard-hook": "the fixture cannot answer the accounts.guardHook operation (not registered in this boot)",
     "accounts status": "the fixture cannot answer the accounts.status operation (not registered in this boot)",
+    "accounts thread": "the fixture cannot answer the accounts.thread operation (not registered in this boot)",
+    "accounts working": "the fixture cannot answer the accounts.working operation (not registered in this boot)",
     "presets show": "the fixture cannot answer id",
     "agents events": "the fixture cannot answer handle",
     "agents show": "the fixture cannot answer id",
@@ -878,15 +926,16 @@
     "compositions diff": "the fixture cannot answer from",
     "config resolve": "the fixture cannot answer key",
     "delegation running": "the fixture cannot answer threads",
-    "delegation thread-background-jobs": "the fixture cannot answer threadId",
-    "delegation thread-subagents": "the fixture cannot answer threadId",
     "disk headroom": "the fixture cannot answer needBytes",
     "disk preview": "the fixture cannot answer kind, ids",
     "docklayout get": "the fixture cannot answer device",
     "drafts get": "the fixture cannot answer draftId",
     "envelopes show": "the fixture cannot answer envelopeId",
+    "fs browse-roots": "the fixture cannot answer the fs.browseRoots operation (not registered in this boot)",
+    "fs open": "the fixture cannot answer the fs.open operation (not registered in this boot)",
     "harness plan fleet": "the fixture cannot answer the harness.fleetPlan operation (not registered in this boot)",
     "harness grants": "the fixture cannot answer the harness.grants operation (not registered in this boot)",
+    "harness install-plan": "the fixture cannot answer the harness.installPlan operation (not registered in this boot)",
     "harness peers": "the fixture cannot answer the harness.peers operation (not registered in this boot)",
     "harness receipts": "the fixture cannot answer the harness.receipts operation (not registered in this boot)",
     "harness plan": "the fixture cannot answer the harness.updatePlan operation (not registered in this boot)",
@@ -904,6 +953,7 @@
     "memory proposals": "the fixture cannot answer the memory.proposals operation (not registered in this boot)",
     "memory search": "the fixture cannot answer the memory.search operation (not registered in this boot)",
     "models limits": "the fixture cannot answer model",
+    "models route get": "the fixture cannot answer target",
     "models routes": "the fixture cannot answer routes",
     "notifications route": "the fixture cannot answer kind",
     "orgs get": "the fixture cannot answer org",
@@ -920,9 +970,11 @@
     "plugins history": "the fixture cannot answer the plugins.history operation (not registered in this boot)",
     "plugins impact": "the fixture cannot answer id",
     "processes count": "the fixture cannot answer the processes.count operation (not registered in this boot)",
+    "processes limits": "the fixture cannot answer the processes.limits operation (not registered in this boot)",
     "processes list": "the fixture cannot answer the processes.list operation (not registered in this boot)",
     "processes probe": "the fixture cannot answer the processes.probe operation (not registered in this boot)",
     "projects clone-progress": "the fixture cannot answer the projects.cloneProgress operation (not registered in this boot)",
+    "questions batch": "the fixture cannot answer callId",
     "releases verify": "the fixture cannot answer the releases.verify operation (not registered in this boot)",
     "review show": "the fixture cannot answer reviewId",
     "reviews mode": "the fixture cannot answer agent, startedBy, project, round",
@@ -936,31 +988,40 @@
     "sessions sources": "the fixture cannot answer the sessions.sources operation (not registered in this boot)",
     "terminal list": "the fixture cannot answer the terminal.list operation (not registered in this boot)",
     "workspaces pr list": "the fixture cannot answer the thread.pullRequest.list operation (not registered in this boot)",
+    "threads facts": "the fixture cannot answer threads",
+    "threads seen-many": "the fixture cannot answer threads",
     "tools describe": "the fixture cannot answer operations",
     "tools surface": "the fixture cannot answer channel",
     "triggers show": "the fixture cannot answer id",
     "tui tools": "the fixture cannot answer pairing",
     "usage dashboard": "the fixture cannot answer from, to",
     "vcs diff": "the fixture cannot answer the vcs.diff operation (not registered in this boot)",
+    "vcs file": "the fixture cannot answer the vcs.file operation (not registered in this boot)",
     "vcs log": "the fixture cannot answer the vcs.log operation (not registered in this boot)",
+    "vcs paths": "the fixture cannot answer the vcs.paths operation (not registered in this boot)",
     "vcs show": "the fixture cannot answer the vcs.show operation (not registered in this boot)",
-    "vision look": "the fixture cannot answer image",
     "watchtower diff": "the fixture cannot answer the watchtower.diff operation (not registered in this boot)",
     "watchtower featuremap": "the fixture cannot answer the watchtower.featuremap operation (not registered in this boot)",
     "watchtower runs": "the fixture cannot answer the watchtower.runs operation (not registered in this boot)",
     "watchtower sources": "the fixture cannot answer the watchtower.sources operation (not registered in this boot)",
     "web fetch": "the fixture cannot answer url",
     "webmcp page": "the fixture cannot answer origin",
+    "workspace read-roots": "the fixture cannot answer the workspace.readRoots operation (not registered in this boot)",
+    "workspaces changes": "the fixture cannot answer the workspaces.changes operation (not registered in this boot)",
     "workspaces diff": "the fixture cannot answer the workspaces.diff operation (not registered in this boot)",
     "workspaces forge": "the fixture cannot answer the workspaces.forgeInspection operation (not registered in this boot)",
     "workspaces path": "the fixture cannot answer the workspaces.get operation (not registered in this boot)",
+    "workspaces landing": "the fixture cannot answer the workspaces.landing operation (not registered in this boot)",
     "workspaces list": "the fixture cannot answer the workspaces.list operation (not registered in this boot)",
+    "workspaces paths": "the fixture cannot answer the workspaces.paths operation (not registered in this boot)",
     "workspaces project": "the fixture cannot answer the workspaces.project operation (not registered in this boot)",
+    "workspaces revision": "the fixture cannot answer the workspaces.revision operation (not registered in this boot)",
     "workspaces start-options": "the fixture cannot answer the workspaces.startOptions operation (not registered in this boot)",
     "workspaces status": "the fixture cannot answer the workspaces.status operation (not registered in this boot)",
     "workstream asks get": "the fixture cannot answer id",
     "workstream changelog": "the fixture cannot answer from",
-    "workstream recap": "the fixture cannot answer from"
+    "workstream recap": "the fixture cannot answer from",
+    "vision look": "the fixture cannot answer image"
   },
   "tolerant": {
     "installation updates": {

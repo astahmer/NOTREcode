@@ -139,6 +139,7 @@ devices.pair
 devices.revoke
 devices.self
 devices.trust
+drafts.append
 drafts.claim
 drafts.create
 drafts.cursor

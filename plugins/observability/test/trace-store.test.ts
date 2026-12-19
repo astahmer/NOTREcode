@@ -43,6 +43,8 @@ describe('local trace store', () => {
         'participant.id': 'agent:builder',
         'participant.kind': 'agent',
         'correlation.id': 'turn-42',
+        // The byte size of the call's output (never its text), recorded on every operation span.
+        'output.bytes': '31',
         'scope.thread': 'th-1',
         'scope.project': 'notrecode',
       })

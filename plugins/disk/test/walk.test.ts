@@ -97,13 +97,17 @@ describe('the disk walk', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('a missing root is reported, never counted', () =>
+  it.effect('a missing non-thread root is reported, never counted; a missing thread root is skipped silently (disk.usage lists it as gone)', () =>
     Effect.gen(function* () {
       const { base, path } = yield* tree
-      const walk = yield* walkRoots({ roots: [{ ...root('gone', path.join(base, 'gone')), path: path.join(base, 'gone') }] })
-      assert.strictEqual(walk.files, 0)
-      assert.strictEqual(walk.errors.length, 1)
-      assert.strictEqual(walk.roots[0]?.sizeBytes, 0)
+      const gone = path.join(base, 'gone')
+      const shared = yield* walkRoots({ roots: [{ ...root('gone', gone), kind: 'other' }] })
+      assert.strictEqual(shared.files, 0)
+      assert.strictEqual(shared.errors.length, 1)
+      assert.strictEqual(shared.roots.length, 0)
+      const thread = yield* walkRoots({ roots: [root('gone', gone)] })
+      assert.strictEqual(thread.errors.length, 0)
+      assert.strictEqual(thread.roots.length, 0)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
