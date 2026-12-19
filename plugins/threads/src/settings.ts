@@ -9,8 +9,8 @@ export const ThreadsConfig = Schema.Struct({
   }),
   settleAfterHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))).annotate({
     description:
-      'Hours without a write before a thread counts as settled: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 24.',
-    default: 24,
+      'Hours without a write before a thread counts as settled: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 6.',
+    default: 6,
   }),
   archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({
     description: 'Days without a write before a thread is archived, total idle. Default 7.',
@@ -38,7 +38,7 @@ export type ThreadsConfig = typeof ThreadsConfig.Type
  * auto-archive off or the thread's own `threads.autoArchive` says no.
  */
 export const threadsOptionsOf = (config: ThreadsConfig) => {
-  const settleAfter = Duration.hours(config.settleAfterHours ?? 24)
+  const settleAfter = Duration.hours(config.settleAfterHours ?? 6)
   return config.autoArchive === false
     ? { settleAfter }
     : {

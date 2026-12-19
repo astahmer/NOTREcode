@@ -134,7 +134,7 @@ export interface ThreadsOptions {
   readonly search?: 'auto' | 'like'
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
-  /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 24 h. */
+  /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
 }
 
@@ -234,7 +234,7 @@ export const makePortableThreadsPlugin = (
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
-      const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(24))
+      const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
       const housekeeping = options.housekeeping
       if (housekeeping !== undefined) {

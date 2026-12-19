@@ -7,7 +7,7 @@ import type { ThreadsStore } from './store.ts'
 
 /** Auto-archive: a thread idle long enough is settled, then archived once the archive threshold (total idle) passes. */
 export interface ThreadsHousekeepingOptions {
-  /** No write for this long and the thread counts as settled, the state `threads.housekeeping` reports. Default 1 day. */
+  /** No write for this long and the thread counts as settled, the state `threads.housekeeping` reports. Default 6 hours. */
   readonly settleAfter: Duration.Input
   /** No write for this long and the sweep archives the thread: total idle, not settle plus this. Default 7 days. */
   readonly archiveAfter: Duration.Input
@@ -25,7 +25,7 @@ export interface ThreadsHousekeepingOptions {
 }
 
 /** The defaults the built-in wires and `threads.housekeeping` reports when no sweeper runs. */
-const defaultHousekeeping = { settleAfter: '24 hours', archiveAfter: '7 days', sweepEvery: '1 hour' } as const
+const defaultHousekeeping = { settleAfter: '6 hours', archiveAfter: '7 days', sweepEvery: '1 hour' } as const
 
 const housekeeper = { id: 'threads:housekeeping', kind: 'service' } as const
 
