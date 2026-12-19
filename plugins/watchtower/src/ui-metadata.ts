@@ -23,14 +23,14 @@ export const watchtowerPanel = {
 /**
  * The status item: `Watchtower · N new` while the last scan found commits the last report does not have, nothing
  * otherwise; a press opens the panel. Data only (`StatusItem`), so the web status bar, the TUI status line and `notre
- * status` draw it alike; with no `watch`, the page reads it every 30 s while visible (one database read).
+ * status` draw it alike; it is read again on each `watchtower.watch` event (a scan, a report, a summary), never on a timer.
  */
 export const watchtowerStatus = {
   _tag: 'StatusItem',
   plugin: 'watchtower',
   id: 'new',
   title: 'Watchtower',
-  query: { operation: 'watchtower.diff', field: 'newCommits' },
+  query: { operation: 'watchtower.diff', field: 'newCommits', watch: 'watchtower.watch' },
   label: ['Watchtower · {count} new'],
   command: { command: 'page.panel.open', input: { kind: 'watchtower' } },
 } satisfies UiContribution

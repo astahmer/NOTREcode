@@ -314,4 +314,17 @@ export const watchtowerRuns = defineOperation({
   error: WatchtowerStorageFailure,
 })
 
-export const watchtowerOperations = [watchtowerSources, watchtowerScan, watchtowerFeaturemap, watchtowerReport, watchtowerDiff, watchtowerRuns]
+export const WatchtowerChange = Schema.Struct({ change: Schema.Literals(['scan', 'report', 'summary']), at: Schema.Number })
+export type WatchtowerChange = typeof WatchtowerChange.Type
+
+export const watchtowerWatch = defineOperation({
+  id: 'watchtower.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'Every write that changes what `watchtower.diff` answers, as it is written (a scan, a report, a model summary): what a live view follows to read it again. Read-only.',
+  input: Schema.Struct({}),
+  output: WatchtowerChange,
+})
+
+export const watchtowerOperations = [watchtowerSources, watchtowerScan, watchtowerFeaturemap, watchtowerReport, watchtowerDiff, watchtowerRuns, watchtowerWatch]
