@@ -20,4 +20,15 @@ describe('the runs exposures’ render specs', () => {
     assert.isBelow(lines[1]?.length ?? 1000, 160)
     assert.include(lines[2] ?? '', 'agent')
   })
+
+  it('runs list names the account and model each turn was routed to', () => {
+    const entry = entries.find(each => each._tag === 'Tool' && each.operation === 'runs.list')
+    if (entry?._tag !== 'Tool' || entry.render === undefined) return assert.fail('runs.list has a render spec')
+    const [, routed, unrouted] = text(entry.render, [
+      { runId: 'run-1', state: 'completed', kind: 'agent', threadId: 'thread', updatedAt: 0, agent: { id: 'claude-code', model: 'claude-code/opus', account: 'claude-lm' } },
+      { runId: 'run-2', state: 'completed', kind: 'fixture', threadId: null, updatedAt: 0 },
+    ])
+    assert.match(routed ?? '', /claude-lm\s+claude-code\/opus/u)
+    assert.match(unrouted ?? '', /fixture\s+-\s+-\s+-/u)
+  })
 })
