@@ -232,7 +232,7 @@ const drawn = {
           onEvent: () => {},
         })
         // The Feed layout, opened with the layout's own button.
-        if (feed) yield* pressUntilShown(box, { press: '#backlog-layout-feed', shows: '#backlog-capture' })
+        if (feed) yield* pressUntilShown(box, { press: '[data-backlog-layout="feed"]', shows: '#backlog-capture' })
       }),
   },
   workstream: {

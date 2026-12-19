@@ -17,6 +17,7 @@ import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { Clock, Context, Effect, Layer, Record, Schema, Stream } from 'effect'
@@ -549,34 +550,6 @@ const styles = {
     // A phone wraps the header (DESIGN.md Phone 7): the layouts and actions on the first row, the search on its own.
     phone: { flexWrap: 'wrap', paddingInline: 1, paddingBlock: 0.5, gap: 0.5, minHeight: '52px' },
     paneCompact: { paddingInline: 1 },
-  }),
-  /** Board, List, Feed: one bordered segment of icon buttons, the pressed one raised. */
-  layouts: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    padding: 0.25,
-    gap: 0.25,
-    borderRadius: 'md',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-  }),
-  layoutButton: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.75,
-    height: '24px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    phone: { height: '40px', paddingInline: 1.5 },
   }),
   /** A word that folds away in a narrow pane, leaving its glyph (the button keeps its aria-label). */
   wideOnly: css.class({ phone: { display: 'none' }, paneCompact: { display: 'none' } }),
@@ -3061,22 +3034,13 @@ const header = (context: Board) => {
     .class(styles.head)
     .children(
       h.h2.class(srOnly).children('Board'),
-      h.div
-        .class(styles.layouts)
-        .attr('role', 'group')
-        .attr('aria-label', 'Layout')
-        .children(
-          ...BoardViews.layouts.map(layout =>
-            h.button
-              .attr('type', 'button')
-              .attr('id', `backlog-layout-${layout}`)
-              .class(styles.layoutButton)
-              .attr('aria-pressed', String(model.view.layout === layout))
-              .attr('aria-label', layoutNames[layout])
-              .on('click', () => BacklogMessage.Viewed({ view: { ...model.view, layout } }))
-              .children(h.span.class(layoutGlyphs[layout]).children(), h.span.class(styles.wideOnly).children(layoutNames[layout])),
-          ),
-        ),
+      PanelParts.segmented(h, {
+        label: 'Layout',
+        value: model.view.layout,
+        options: BoardViews.layouts.map(layout => ({ value: layout, label: layoutNames[layout], icon: layoutGlyphs[layout], labelHidden: 'narrow' })),
+        onPick: layout => BacklogMessage.Viewed({ view: { ...model.view, layout } }),
+        marker: 'data-backlog-layout',
+      }),
       h.div.class(styles.searchBox).children(
         h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true').children(),
         h.input
