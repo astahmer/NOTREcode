@@ -85,7 +85,7 @@ export const PanelModel = Schema.Struct({
 export type PanelModel = typeof PanelModel.Type
 
 /** The kinds `accounts.adopt` finds a login of on this machine. */
-const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity'])
 
 const GuardAction = Schema.Literals(['status', 'trust', 'revoke'])
 type GuardAction = typeof GuardAction.Type

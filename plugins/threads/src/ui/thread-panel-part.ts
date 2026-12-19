@@ -1158,7 +1158,7 @@ const styles = {
     paddingBottom: 1,
     paddingInline: 1,
     // A phone-wide pane keeps every control inside the card's rounded edge, 4 px off the border.
-    '@container (inline-size < 480px)': { paddingInline: 0.5 },
+    '@container (inline-size < 480px)': { paddingInline: 0.5, paddingTop: 0, paddingBottom: 0.5 },
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
   // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the

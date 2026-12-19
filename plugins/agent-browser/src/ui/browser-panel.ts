@@ -4,6 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -331,7 +332,7 @@ const confirmView = BrowserPanelDef.fragment((h, model: BrowserPanelModel) =>
 
 /** One of the panel's empty states, marked by what it stands for so the shell and the tests find it. */
 const emptyView = BrowserPanelDef.fragment((h, kind: 'blank' | 'off' | 'closed' | 'unattached', title: string, text: string) =>
-  h.div.attr('data-browser-empty', kind).children(PanelParts.empty(h, { icon: panelIcons.box, title, text })),
+  h.div.attr('data-browser-empty', kind).children(PanelParts.empty(h, { icon: panelIcons.box, title, text }), HintActions.buttons(h, text)),
 )
 
 /** What the panel's body is: an empty state that names the next step, or the page and what a person can do with it. */

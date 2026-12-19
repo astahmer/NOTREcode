@@ -54,6 +54,8 @@ rsync -a --delete \
   "$repo/" "$snap/"
 find "$snap" \( -name AGENTS.md -o -name CLAUDE.md \) -type f -delete
 rm -rf "${snap:?}/.agents" "${snap:?}/plans"
+CODEX_HOME=$(notre accounts list --json | jq -r --arg home "$HOME/.codex" '[.[] | select(.account.kind == "codex" and .account.enabled and .account.host == "local" and .auth.state == "authenticated" and .account.profileDir != $home and (.quota.exhausted | not))] | max_by(.quota.remainingPercent // -1) | .account.profileDir // empty')
+export CODEX_HOME="${CODEX_HOME:?no enabled, signed-in Codex account with quota left: notre accounts list}"
 
 seat() { # seat <name> <prompt> <answer>
   case $1 in
@@ -76,11 +78,14 @@ done
 ```
 
 1. Opus reads its prompt from stdin, never as an argument; `--allowedTools "Read,Grep,Glob"` keeps it read-only.
-2. Sol runs with `-s read-only`; the Flash command above passes no sandbox flag, so its prompt's "read-only" is the
+2. Sol runs under the CODEX_HOME of the enabled NOTREcode Codex account with the most quota left, never `~/.codex`:
+   a bare `codex exec` spends whoever is signed in there and NOTREcode records none of it; with no such account the
+   script stops.
+3. Sol runs with `-s read-only`; the Flash command above passes no sandbox flag, so its prompt's "read-only" is the
    only guard: run it on the snapshot, never on a workspace.
-3. Model ids change: check `codex`/`claude`/`opencode` for the newest Sol, Opus and Flash before a run and edit the
+4. Model ids change: check `codex`/`claude`/`opencode` for the newest Sol, Opus and Flash before a run and edit the
    three lines.
-4. Answers stay verbatim in `$out`. Remove the snapshot when the verification is done (golden rule 13).
+5. Answers stay verbatim in `$out`. Remove the snapshot when the verification is done (golden rule 13).
 
 ## 3. Verify before acting
 

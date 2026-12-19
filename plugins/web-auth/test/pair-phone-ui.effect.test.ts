@@ -20,12 +20,13 @@ const closed = PopoverEvents.RequestedClose({ reason: 'outside-press' })
 
 const now = 1_764_800_000_000
 
-const code = (input: { reach?: 'tailnet' | 'lan'; host?: string; warnings?: ReadonlyArray<string> } = {}) => ({
+const code = (input: { reach?: 'tailnet' | 'lan'; host?: string; warnings?: ReadonlyArray<string>; plainHttp?: boolean } = {}) => ({
   reach: input.reach ?? 'tailnet',
   host: input.host ?? 'box-a.tail0000.ts.net:8444',
   qr: encodeQr('https://box-a.tail0000.ts.net:8444/#login=abc'),
   expiresAt: now + 10 * 60_000,
   warnings: [...(input.warnings ?? [])],
+  plainHttp: input.plainHttp ?? false,
 })
 
 const pairing = (input: { reaches?: ReadonlyArray<'tailnet' | 'lan'>; warnings?: ReadonlyArray<string> } = {}) => ({
@@ -115,9 +116,18 @@ describe('Pair a phone', () => {
         .toHaveAttribute('aria-checked', 'true')
         .click(HtmlLocator.role('radio', { name: 'Tailscale' }))
         .expectExact(MintPairing.make({ reach: 'tailnet' }))
+        // The press shows at once: the segment moves and the Wi-Fi code dims until Tailscale's arrives.
+        .expect(Locator.attr('data-pair-reach', 'tailnet'))
+        .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-pair-phone', 'qr'))
+        .toHaveAttribute('data-stale', 'true')
+        .expect(Locator.attr('data-pair-phone', 'host'))
+        .toBeAbsent()
         .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices: both, picked: 'tailnet', code: code() }, now }))
         .expect(Locator.attr('data-pair-reach', 'tailnet'))
         .toHaveAttribute('aria-checked', 'true')
+        .expect(Locator.attr('data-pair-phone', 'qr'))
+        .toHaveAttribute('data-stale', 'false')
         .expect(Locator.attr('data-pair-phone', 'host'))
         .toHaveText('box-a.tail0000.ts.net:8444')
     }),
@@ -175,15 +185,45 @@ describe('Pair a phone', () => {
     }),
   )
 
-  it.effect('scene: with no address and nothing to turn on, it names the command that adds one', () =>
+  it('with the Tailscale plugin off, Tailscale is still a choice: its press turns the plugin on, never a command to type', () => {
+    const lanOnly = { origins: [{ reach: 'lan' as const, origin: 'http://192.168.1.44:7340' }], enable: [] }
+    assert.deepStrictEqual(PairingFlow.choices(lanOnly).choices, [
+      { reach: 'lan', operation: null },
+      { reach: 'tailnet', operation: 'plugins.enable' },
+    ])
+  })
+
+  it.effect('scene: plain HTTP over Wi-Fi offers the one press that moves the code to Tailscale, whatever Tailscale needs first', () =>
     Effect.gen(function* () {
+      const wifi = code({ reach: 'lan', host: '192.168.1.44:7340', plainHttp: true })
+      const withChoices = (tailnet: string | null) => ({
+        choices: [
+          { reach: 'lan' as const, operation: null },
+          { reach: 'tailnet' as const, operation: tailnet },
+        ],
+        picked: 'lan' as const,
+        code: wifi,
+      })
       const s = yield* HtmlScene.make(PairPhoneNoDeps, {})
       s.click(HtmlLocator.role('button', { name: 'Show a pairing code' }))
-        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: { choices: [], picked: null, code: null }, now }))
-        .expect(Locator.attr('data-pair-phone', 'next-step'))
-        .toHaveText('notre plugins enable tailscale')
-        .expect(Locator.attr('data-pair-phone', 'qr'))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: withChoices(null), now }))
+        .expect(Locator.attr('data-notice', 'plain-http'))
+        .toHaveAttribute('data-notice-tone', 'warning')
+        .expect(Locator.text('plugins.builtin.web-auth.config.publicUrl'))
         .toBeAbsent()
+        .click(HtmlLocator.role('button', { name: 'Use Tailscale' }))
+        .expectExact(MintPairing.make({ reach: 'tailnet' }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: withChoices(null), now }))
+        .click(HtmlLocator.role('radio', { name: 'Wi-Fi' }))
+        .resolve(MintPairing, PairPhoneMessage.Minted({ pairing: withChoices('tailscale.serve.start'), now }))
+        .click(HtmlLocator.role('button', { name: 'Use Tailscale' }))
+        .expectExact(EnablePairing.make({ operation: 'tailscale.serve.start', reach: 'tailnet' }))
+        .resolve(EnablePairing, PairPhoneMessage.Minted({ pairing: withChoices('plugins.enable'), now }))
+        .click(HtmlLocator.role('button', { name: 'Use Tailscale' }))
+        .expectExact(EnablePairing.make({ operation: 'plugins.enable', reach: 'tailnet' }))
+        .resolve(EnablePairing, PairPhoneMessage.Minted({ pairing: withChoices(null), now }))
+        .click(HtmlLocator.role('button', { name: 'Set public URL' }))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'web-auth.publicUrl' } }))
     }),
   )
 

@@ -165,7 +165,7 @@ const styles = {
 }
 
 /** The kinds in DSH's order, so a group stays where it was when an account of another provider is added. */
-const kindOrder: ReadonlyArray<AccountKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api']
+const kindOrder: ReadonlyArray<AccountKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity', 'api']
 
 const kindNames = {
   claude: 'Claude',
@@ -173,6 +173,7 @@ const kindNames = {
   opencode: 'OpenCode',
   copilot: 'GitHub Copilot',
   vibe: 'Mistral',
+  antigravity: 'Google Antigravity',
   api: 'API keys',
 } satisfies Record<AccountKind, string>
 

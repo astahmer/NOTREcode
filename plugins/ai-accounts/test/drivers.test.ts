@@ -23,6 +23,7 @@ describe('profile environment', () => {
     })
     assert.deepStrictEqual(profileEnvironment('copilot', '/p/d'), { COPILOT_HOME: '/p/d', COPILOT_GITHUB_TOKEN: null, GH_TOKEN: null, GITHUB_TOKEN: null })
     assert.deepStrictEqual(profileEnvironment('vibe', '/p/e'), { VIBE_HOME: '/p/e' })
+    assert.deepStrictEqual(profileEnvironment('antigravity', '/p/f'), {})
   })
 
   it('logs a Vibe account in to its subscription: OIDC on, an inherited API key out, and the profile it names', () => {
@@ -93,6 +94,19 @@ describe('auth status parsing', () => {
     assert.strictEqual(opencode.parse(output(['No authenticated integrations'])).state, 'unauthenticated')
     assert.strictEqual(opencode.parse(output(['● OpenCode Go api'])).state, 'authenticated')
     assert.strictEqual(opencode.parse(output([], 3)).state, 'unknown')
+  })
+
+  it('agy login --status names the signed-in Google account, and exits 1 when signed out', () => {
+    const antigravity = drivers.antigravity.status
+    assert(antigravity !== null)
+    assert.deepStrictEqual(antigravity.args, ['login', '--status'])
+    // The lines Antigravity CLI 1.5.32 prints in each state.
+    const signedIn = antigravity.parse(output(['Signed in as someone@example.com (Google OAuth).']))
+    assert.strictEqual(signedIn.state, 'authenticated')
+    assert.strictEqual(signedIn.method, 'Google OAuth')
+    assert.deepStrictEqual(signedIn.identity, { email: 'someone@example.com' })
+    assert.strictEqual(antigravity.parse(output([], 1, ["Error: not signed in; run 'agy login' to sign in"])).state, 'unauthenticated')
+    assert.strictEqual(antigravity.parse(output([], 2, ['panic'])).state, 'unknown')
   })
 
   it('copilot and vibe have no status command: the driver says so with a recovery path', () => {
@@ -253,6 +267,76 @@ describe('quota parsing', () => {
     const old = Option.getOrThrow(probe.parse(['opencode: HTTP 404 /api/experimental/usage/limits']))
     assert.match(old.unavailable ?? '', /2\.2\.0/)
     assert.match(old.unavailable ?? '', /update opencode/)
+  })
+
+  it('agy usage --json: each group of models is a model window of its own, a disabled bucket is left out', () => {
+    const probe = drivers.antigravity.quota
+    assert(probe !== null)
+    assert.deepStrictEqual(probe.args, ['usage', '--json'])
+    // The reply Antigravity CLI 1.5.32 printed with the Gemini week spent.
+    const reply = JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      response: 'Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-20T21:59:26Z\n',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0, reset_time: '2026-12-20T21:59:26Z' },
+                { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', disabled: true, remaining_fraction: 0.99 },
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                { id: '3p-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.85, reset_time: '2026-12-22T00:39:46Z' },
+                { id: '3p-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.97, reset_time: '2026-12-20T00:38:28Z' },
+              ],
+            },
+          ],
+        },
+      },
+    })
+    assert.isFalse(probe.done(reply))
+    const reading = Option.getOrThrow(probe.parse([reply]))
+    assert.deepStrictEqual(reading.windows, [
+      {
+        id: 'gemini-weekly',
+        label: 'Weekly · Gemini Models',
+        kind: 'model',
+        usedPercent: 100,
+        resetsAt: Date.parse('2026-12-20T21:59:26Z'),
+        windowMinutes: 10_080,
+      },
+      {
+        id: '3p-weekly',
+        label: 'Weekly · Claude and GPT models',
+        kind: 'model',
+        usedPercent: 15,
+        resetsAt: Date.parse('2026-12-22T00:39:46Z'),
+        windowMinutes: 10_080,
+      },
+      {
+        id: '3p-5h',
+        label: 'Session · Claude and GPT models',
+        kind: 'model',
+        usedPercent: 3,
+        resetsAt: Date.parse('2026-12-20T00:38:28Z'),
+        windowMinutes: 300,
+      },
+    ])
+    assert.isNull(reading.unavailable)
+
+    const signedOut = Option.getOrThrow(probe.parse(['Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.']))
+    assert.deepStrictEqual(signedOut.windows, [])
+    assert.match(signedOut.unavailable ?? '', /accounts\.login/)
+    const failed = Option.getOrThrow(probe.parse([JSON.stringify({ status: 'ERROR', error: 'backend unavailable' })]))
+    assert.isTrue(failed.missed)
+    assert.match(failed.unavailable ?? '', /backend unavailable/)
+    assert.isTrue(Option.isNone(probe.parse(['not json'])))
   })
 
   it('Copilot and Vibe expose no sanctioned quota source and say so', () => {

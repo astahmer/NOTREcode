@@ -218,7 +218,9 @@ describe("web: the context column's chrome", () => {
           yield* seeAttached(page, `[data-thread-panel="${thread}"] header #diff-stat`)
           yield* seeAttached(page, `[data-thread-panel="${thread}"] header [data-share="open"]`)
 
-          // 1. The places menu beside Review, the card's first action: it opens towards the conversation, whole.
+          // 1. The places menu beside Review, the card's first action: it opens towards the conversation, whole. A card nobody
+          // opened stays on its one line, its actions with it (`ContextCardFolds`): the person opens Changes first.
+          yield* Effect.promise(() => page.locator(`${changes} [data-part="context-card-head"][aria-expanded="false"]`).click())
           yield* Effect.promise(() => page.locator(`${changes} [data-context-place="review"]`).click())
           yield* assertPlaceRows(page, desktop)
           yield* paths.shoot(page, 'context-chrome/desktop-01-places-menu.png')

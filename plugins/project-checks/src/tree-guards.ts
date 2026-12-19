@@ -39,6 +39,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/web/test/raw-token-debt.test.ts',
   'apps/web/test/shell-actions.test.ts',
   'apps/web/test/slot-catalog.test.ts',
+  // A view that tells a person to run a fix draws it as a Notice with the button (owner, 2026-12-19).
+  'packages/web-plugin/test/notice-convention.test.ts',
   // The stylesheet rules on the recipes, without the quarantined build (2026-12-10: a raw :hover reached main).
   'apps/web/test/stylesheet-rules.test.ts',
   'apps/web/test/theme-tokens.test.ts',

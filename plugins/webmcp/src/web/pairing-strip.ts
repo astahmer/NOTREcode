@@ -2,6 +2,7 @@ import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { classes, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -191,6 +192,7 @@ export const WebMcpStrip = WebMcpStripDef.make({
         .children(
           glyph(h, 'bot'),
           h.span.class(styles.sentence).children(props.error === '' ? 'Pairing this tab…' : props.error),
+          HintActions.buttons(h, props.error),
           h.span.class(styles.spacer),
           textButton(
             h,

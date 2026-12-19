@@ -95,6 +95,23 @@ export const maintainedModelIds = {
    * models", read 2026-12-06), plus the one this harness asks for by default (`agent-runtimes`' `vibeDefaultModel`), and
    * Mistral 5 Flash and Nano as Vibe 3.2's own model list names them (2026-12-18), before the docs list them.
    */
+  /** The ids `agy models` printed for an Antigravity plan on Antigravity CLI 1.5.32 (2026-12-19). */
+  antigravity: [
+    'gemini-4-neon-high',
+    'gemini-4-neon-medium',
+    'gemini-4-neon-low',
+    'gemini-4-carbon-high',
+    'gemini-4-carbon-medium',
+    'gemini-4-carbon-low',
+    'gemini-4-hydrogen-high',
+    'gemini-4-hydrogen-medium',
+    'gemini-4-hydrogen-low',
+    'claude-opus-5-5-high',
+    'claude-opus-5-5-medium',
+    'claude-sonnet-5-5-high',
+    'claude-sonnet-5-5-medium',
+    'claude-sonnet-5-5-low',
+  ],
   vibe: ['mistral-5-0-flash', 'mistral-5-0-nano', 'mistral-large-4-0', 'mistral-medium-latest', 'zai-glm-5-3', 'zai-glm-5-3-flash', 'deepseek-v4-1-flash-1017'],
 } satisfies Readonly<Record<CliKind, ReadonlyArray<string>>>
 

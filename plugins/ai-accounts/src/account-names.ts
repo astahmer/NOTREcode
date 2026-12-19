@@ -12,6 +12,7 @@ const providerLabels = new Map<string, string>([
   ['opencode', 'OpenCode'],
   ['copilot', 'Copilot'],
   ['vibe', 'Vibe'],
+  ['antigravity', 'Antigravity'],
   ['anthropic', 'Anthropic'],
   ['openai', 'OpenAI'],
   ['deepseek', 'DeepSeek'],

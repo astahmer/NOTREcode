@@ -86,6 +86,7 @@ const kindLabels = {
   opencode: 'OpenCode',
   copilot: 'Copilot',
   vibe: 'Mistral Vibe',
+  antigravity: 'Antigravity',
   api: 'API key',
 } satisfies Record.ReadonlyRecord<AccountKind, string>
 const planKinds: ReadonlySet<QuotaWindow['kind']> = new Set(['session', 'weekly', 'monthly'])
@@ -301,17 +302,32 @@ export const makeAccounts = (deps: AccountsDeps) => {
         message: `a remote account needs the profile path on worker ${host}`,
         hint: 'Pass profileDir: an absolute path on that worker (created with mode 0700 through fleet.run).',
       })
+    // agy keeps its Google sign-in in the OS keychain, which every HOME on this machine shares, so a private profile could
+    // not hold a second login: an Antigravity account on this machine is the machine's agy profile.
+    const machineProfile = kind === 'antigravity' && host === localHost && input.profileDir === undefined
+    const agyProfile = deps.settings.defaultProfiles.antigravity
+    if (machineProfile && agyProfile === undefined)
+      return yield* new InvalidAccount({ message: "this machine has no HOME, so agy's profile cannot be found", hint: 'Set HOME, or pass profileDir.' })
+    const requestedProfile = machineProfile ? agyProfile : input.profileDir
+    if (machineProfile && agyProfile !== undefined && !(yield* deps.fs.exists(agyProfile).pipe(Effect.orElseSucceed(() => false))))
+      yield* makePrivateDirectory(agyProfile).pipe(
+        Effect.mapError(
+          () => new InvalidAccount({ message: `could not create agy's profile ${agyProfile}`, hint: 'Run agy login once, then add the account again.' }),
+        ),
+      )
     const existing = yield* deps.store.list({ kind })
     // The default id names what the account is: `<provider>-<label slug>` from the name the caller gave, else the provider
     // and its next number (`claude-1`). A taken id takes a numeric suffix, so creating one never fails on a name.
     const all = yield* deps.store.list({})
     // A CLI home is the account: its login, its sessions and its quota live there, so a second id on it would be the same
     // account counted twice, with runs and quota split between two names.
-    const holder = all.find(each => each.account.host === host && each.account.profileDir !== null && each.account.profileDir === input.profileDir)
+    const holder = all.find(each => each.account.host === host && each.account.profileDir !== null && each.account.profileDir === requestedProfile)
     if (holder !== undefined)
       return yield* new AccountExists({
         account: holder.account.id,
-        hint: `The CLI home ${input.profileDir} is already the account ${holder.account.id}: use that id, or pass another profileDir.`,
+        hint: machineProfile
+          ? `This machine's agy login is already the account ${holder.account.id}: agy keeps one Google sign-in per machine, so sign in to another account with agy login on that account.`
+          : `The CLI home ${requestedProfile} is already the account ${holder.account.id}: use that id, or pass another profileDir.`,
       })
     const taken = new Set(all.map(each => each.account.id))
     const named = input.displayName === undefined ? undefined : { kind, provider: input.provider ?? null }
@@ -331,15 +347,15 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const now = yield* Clock.currentTimeMillis
     let profileDir: string | null = null
     let profileOwned = false
-    if (kind !== 'api' && host === localHost && input.profileDir !== undefined) {
-      if (!(yield* deps.fs.exists(input.profileDir).pipe(Effect.orElseSucceed(() => false))))
+    if (kind !== 'api' && host === localHost && requestedProfile !== undefined) {
+      if (!(yield* deps.fs.exists(requestedProfile).pipe(Effect.orElseSucceed(() => false))))
         return yield* new InvalidAccount({
-          message: `the profile directory ${input.profileDir} does not exist`,
+          message: `the profile directory ${requestedProfile} does not exist`,
           hint: 'Pass an existing CLI config home to adopt it, or omit profileDir to get a new private one.',
         })
-      profileDir = input.profileDir
+      profileDir = requestedProfile
     }
-    if (kind !== 'api' && host === localHost && input.profileDir === undefined) {
+    if (kind !== 'api' && host === localHost && requestedProfile === undefined) {
       profileDir = deps.path.join(deps.settings.profilesRoot, kind, id)
       profileOwned = true
       const created = makePrivateDirectory(deps.settings.profilesRoot).pipe(
@@ -971,7 +987,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         providerAnswer: 'refused',
         checkedAt: now,
       })
-    } else {
+    } else if (driverOf(stored.account)?.quotaPerModel !== true) {
       const state = yield* deps.store.state(stored.account.id)
       const nextReset = [...(state.quota?.windows ?? [])]
         .filter(window => planKinds.has(window.kind) && window.resetsAt !== null && window.resetsAt > now)

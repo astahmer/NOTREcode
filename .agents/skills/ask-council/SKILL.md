@@ -128,18 +128,23 @@ When subagents are unavailable (no slot left, a depth limit, a provider not allo
 yourself from bash instead of waiting. Same seats, read-only, prompt saved to a file first, answers saved verbatim:
 
 ```bash
+CODEX_HOME=$(notre accounts list --json | jq -r --arg home "$HOME/.codex" '[.[] | select(.account.kind == "codex" and .account.enabled and .account.host == "local" and .auth.state == "authenticated" and .account.profileDir != $home and (.quota.exhausted | not))] | max_by(.quota.remainingPercent // -1) | .account.profileDir // empty')
+export CODEX_HOME="${CODEX_HOME:?no enabled, signed-in Codex account with quota left: notre accounts list}"
 codex exec --skip-git-repo-check -s read-only -m gpt-6.3-astra -c model_reasoning_effort=medium "$(cat prompt.txt)" > astra.out 2>&1 &
 claude -p --model claude-opus-5-5 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
 opencode run -m opencode/deepseek-v4.1-flash-free "$(cat prompt.txt)" > flash.out 2>&1 &
 wait
 ```
 
-1. Opus reads the prompt from stdin, never as an argument.
-2. Start the prompt with "Read-only: read and grep only; no edits, builds or tests." (or "Answer from knowledge only; do
+1. Codex runs only under the CODEX_HOME of an enabled NOTREcode account with quota left (the one with the most), never
+   on `~/.codex`: a bare `codex exec` spends whoever is signed in there, and NOTREcode records none of it. No such
+   account: the seat does not run.
+2. Opus reads the prompt from stdin, never as an argument.
+3. Start the prompt with "Read-only: read and grep only; no edits, builds or tests." (or "Answer from knowledge only; do
    not run commands or edit files." when the seat needs no code), and keep the asked answer short (≤ 350 words).
-3. Check the newest model ids before a run (`codex debug models`); the ones above are 2026-12-12's. `gpt-6.3-astra`
+4. Check the newest model ids before a run (`codex debug models`); the ones above are 2026-12-12's. `gpt-6.3-astra`
    needs Codex CLI 0.177 or newer.
-4. An empty or preamble-only answer is a failed seat: retry once, then report it as failed. For an outside read of the
+5. An empty or preamble-only answer is a failed seat: retry once, then report it as failed. For an outside read of the
    whole repository, use [blind-council](../blind-council/SKILL.md), which snapshots it first.
 
 ## Lessons

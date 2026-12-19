@@ -41,7 +41,6 @@
     "packages/runtime-contracts/src/render-formatter-output.ts": 953,
     "packages/runtime-contracts/src/render.ts": 1208,
     "packages/runtime-contracts/src/secret-reference.ts": 986,
-    "packages/runtime-contracts/src/secrets.ts": 916,
     "packages/runtime-contracts/src/setting-controls.ts": 1345,
     "packages/runtime-contracts/src/settings-category.ts": 1390,
     "packages/runtime-contracts/src/settings.ts": 973,

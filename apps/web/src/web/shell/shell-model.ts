@@ -3,6 +3,7 @@ import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
 import { PendingDialog } from '@notrecode/ui-control/dialog'
 import { ThreadModelRoute } from '@notrecode/web-plugin/agent-reads'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
 import { PanelBadgeTone } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
@@ -317,6 +318,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   WebMcpShown: {},
   WebMcpMenuToggled: {},
   WebMcpPairEnded: { error: Schema.String },
+  /** A warning's step button was pressed (`data-hint-action`): the page runs `page.hint.run` with it. */
+  HintPressed: { action: HintActions.HintAction },
+  /** `page.hint.run` takes a step through its operation; the page says what changed, or why it did not. */
+  RanHint: { action: HintActions.HintAction },
   ToggledSidebar: {},
   ClosedSidebar: {},
   OpenedSettings: {},

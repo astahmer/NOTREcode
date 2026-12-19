@@ -82,7 +82,8 @@ describe("web: DSH's add-account flow", () => {
 
           yield* press(page, '[data-add-account="head"]')
           yield* seeText(page, `${dialog} [data-add-step="choose"]`, 'Choose a provider.')
-          for (const kind of ['codex', 'claude', 'copilot', 'vibe', 'opencode']) yield* seeAttached(page, `${dialog} [data-add-provider="${kind}"]`)
+          for (const kind of ['codex', 'claude', 'copilot', 'vibe', 'antigravity', 'opencode'])
+            yield* seeAttached(page, `${dialog} [data-add-provider="${kind}"]`)
           yield* paths.shoot(page, 'ai-accounts-add/add-desktop-01-choose.png')
 
           yield* press(page, `${dialog} [data-add-provider="claude"]`)

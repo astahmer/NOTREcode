@@ -4,6 +4,7 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { phoneTargets } from '@notrecode/web-plugin/design'
@@ -779,6 +780,7 @@ export const DiskNoDeps = DiskDef.make({
           model.error === ''
             ? h.p.attr('data-disk-loading', '').class(panelClasses.note).children('Reading the last walk…')
             : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
+          HintActions.buttons(h, model.error),
         )
     const total = usage.volume.totalBytes
     const used = Math.max(0, total - usage.volume.availableBytes)
@@ -871,6 +873,7 @@ export const DiskNoDeps = DiskDef.make({
             model.caveatOpen && usage.scan.uncertainty !== null ? h.span.class(styles.roles).children(usage.scan.uncertainty) : h.span,
           ),
         model.error === '' ? h.span : h.p.attr('data-disk-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
+        HintActions.buttons(h, model.error),
         model.notice === '' ? h.span : h.p.attr('data-disk-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         cleanups === 0
           ? h.span

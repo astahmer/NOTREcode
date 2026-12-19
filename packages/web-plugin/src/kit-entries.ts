@@ -16,6 +16,7 @@ import { headerChipKit } from './header-chip.kit.ts'
 import { iconsKit } from './icons.kit.ts'
 import type { KitEntry } from './kit.ts'
 import { markdownKit } from './markdown.kit.ts'
+import { noticeKit } from './notice.kit.ts'
 import { panelKit } from './panel.kit.ts'
 import { providerIconKit } from './provider-icon.kit.ts'
 import { qrKit } from './qr.kit.ts'
@@ -45,6 +46,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   countBadgeKit,
   meterBarKit,
   statusDotKit,
+  noticeKit,
   columnHandleKit,
   iconsKit,
   providerIconKit,

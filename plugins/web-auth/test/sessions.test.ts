@@ -338,6 +338,11 @@ describe('web app sessions', () => {
           minted.warnings.some(warning => warning.includes('plain HTTP')),
           minted.warnings.join(' '),
         )
+        // The page draws this one warning with its fix (Use Tailscale): it is named apart from the rest.
+        assert.isDefined(minted.plainHttp)
+        assert.include(minted.warnings, minted.plainHttp)
+        const secure = yield* login(kernel, { origin: 'https://box-a.tail0000.ts.net' })
+        assert.isUndefined(secure.plainHttp)
       }),
     { allowInsecureOrigins: ['192.168.1.10:3000'] },
   )

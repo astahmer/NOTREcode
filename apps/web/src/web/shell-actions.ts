@@ -1,6 +1,7 @@
 import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@notrecode/docklayout/tree'
 import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answers'
 import { viewer } from '@notrecode/web-plugin/viewer'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { GroupAction, LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
@@ -2265,6 +2266,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             ],
       ),
     ],
+  }),
+  action({
+    name: 'hint.run',
+    affects: ['kernel', WebPaths.overlays],
+    paletteless: 'it takes the step a warning or error names, which its own button carries (`HintActions.buttons`)',
+    title: 'Take the step a warning names',
+    description:
+      'Takes one step a warning or error on the page names, as its button does: `ConfigSet` writes the setting (`config.set`), `PluginEnable` turns the plugin on (`plugins.enable`), `ServeRestart` restarts the server (`serve.restart`), `OpenSetting` opens Settings on that setting. The page says what changed. Run only when the user asked.',
+    input: Schema.Struct({ action: HintActions.HintAction }),
+    run: call =>
+      call.input.action._tag === 'OpenSetting'
+        ? [
+            call.m.OpenedSettings(),
+            call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'general', push: call.model.panels.phone }) }),
+            call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Filtered({ value: call.input.action.key }) }),
+          ]
+        : [call.m.RanHint({ action: call.input.action })],
   }),
   action({
     name: 'settings.tab',

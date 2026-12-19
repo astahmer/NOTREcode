@@ -6,6 +6,7 @@ import { HttpClient, HttpClientRequest } from 'effect/http'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
+import { serviceUnit } from './serve-unit.ts'
 import { serversOf } from './servers-config.ts'
 import { sharedServerSlots } from './shared-server/attach.ts'
 import { versionLabel } from './version.ts'
@@ -122,7 +123,7 @@ const record = (options: {
       hot: options.hot === true,
       version: options.version ?? versionLabel,
       ...(options.explicitHost === undefined ? {} : { explicitHost: options.explicitHost }),
-      ...Option.match(yield* configOption('NOTRECODE_SERVE_UNIT'), { onNone: () => ({}), onSome: unit => ({ unit }) }),
+      ...Option.match(Option.fromNullishOr(yield* serviceUnit.current), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)

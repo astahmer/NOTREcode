@@ -180,6 +180,7 @@ const cliNames = new Map<string, string>([
   ['opencode', 'OpenCode'],
   ['copilot', 'Copilot'],
   ['vibe', 'Mistral Vibe'],
+  ['antigravity', 'Antigravity'],
 ])
 
 /** Provisioning behaviour over the receipt table, the accounts table and the pairing registry. */

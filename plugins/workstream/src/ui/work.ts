@@ -4114,10 +4114,14 @@ export const WorkNoDeps = WorkDef.make({
       const rows = $.model.board?.rows ?? []
       const moved = rows.find(each => keyOf(each) === key)
       const onto = rows.find(each => keyOf(each) === target)
-      if ($.model.board === null || moved === undefined || onto === undefined || !droppable($.model, key, target)) return $.evolve({ drag: { ...$.model.drag, over: null } })
-      return $.evolve({ drag: { ...$.model.drag, over: null }, error: '', unmoved: $.model.board, board: { ...$.model.board, rows: reordered({ rows, moved, onto, edge }) } }).run(
-        MoveItem.make({ root: moved.project, id: moved.id, target: onto.id, edge }),
-      )
+      if ($.model.board === null || moved === undefined || onto === undefined || !droppable($.model, key, target))
+        return $.evolve({ drag: { ...$.model.drag, over: null } })
+      return $.evolve({
+        drag: { ...$.model.drag, over: null },
+        error: '',
+        unmoved: $.model.board,
+        board: { ...$.model.board, rows: reordered({ rows, moved, onto, edge }) },
+      }).run(MoveItem.make({ root: moved.project, id: moved.id, target: onto.id, edge }))
     },
     Moved: $ => $.evolve({ unmoved: null }).run(LoadBoard.make({ window: $.model.window })),
     MoveFailed: ($, { message }) => $.evolve({ board: $.model.unmoved ?? $.model.board, unmoved: null, error: message }),

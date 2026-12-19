@@ -6,6 +6,7 @@ import { Effect } from 'effect'
 import type { AgentRuntimesConfig } from './builtin.ts'
 import { entries as catalogRows } from './exposures.ts'
 import {
+  antigravityRuntime,
   claudeCodeRuntime,
   CliLedger,
   codexRuntime,
@@ -97,6 +98,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     homed(commandcodeRuntime({ ...modelOf('commandcode'), ...turnOptions }), false),
     homed(opencodeRuntime({ ...modelOf('opencode'), ...turnOptions, ...setup }), true),
     homed(piRuntime({ ...modelOf('pi'), ...turnOptions, ...setup }), false),
+    homed(antigravityRuntime({ ...modelOf('antigravity'), ...turnOptions, ...setup }), false),
     homed(vibeRuntime({ auth, ...modelOf('vibe'), ...turnOptions, ...setup }), false),
     // The keeper registry these runtimes share: the draining `notre serve` hands their CLI turns over through it.
     keeperPlugin(),

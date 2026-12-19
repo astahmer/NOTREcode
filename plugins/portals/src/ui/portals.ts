@@ -16,6 +16,7 @@ import {
 import { Process, processesList } from '@notrecode/processes/contracts'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
@@ -725,15 +726,17 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
       // A preset past the maximum is not a refusal the panel can make for the plugin: it names the setting instead.
       ...presetsOf(model.maxTtlSeconds)
         .filter(preset => pastMaximum(model.maxTtlSeconds, preset.seconds))
-        .map(preset =>
-          h.p
-            .key(`limit-${String(preset.seconds)}`)
-            .attr('data-portal-limit', String(preset.seconds))
-            .class(panelClasses.note)
-            .children(
-              `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`notre config set ${maxTtlKey} <seconds>\` to extend that far.`,
-            ),
-        ),
+        .flatMap(preset => {
+          const limit = `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`notre config set ${maxTtlKey} ${String(preset.seconds)}\` to extend that far.`
+          return [
+            h.p
+              .key(`limit-${String(preset.seconds)}`)
+              .attr('data-portal-limit', String(preset.seconds))
+              .class(panelClasses.note)
+              .children(limit),
+            HintActions.buttons(h, limit),
+          ]
+        }),
     ),
 )
 

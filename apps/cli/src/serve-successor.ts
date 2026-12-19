@@ -4,6 +4,7 @@ import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result } from 
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 import { heapFlags } from './node-flags.ts'
 import { successorHotFlags } from './serve-hot.ts'
+import { serviceUnit } from './serve-unit.ts'
 
 /** Node launches the source or bundle entry; a compiled binary launches itself. A serve that runs out of heap writes
  * snapshots of it first, so the next out-of-memory crash names its retainer instead of only its size. */
@@ -56,6 +57,8 @@ export const startSuccessor = Effect.fn('serve restart start')(
       const value = yield* Config.option(Config.String(key)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
       if (Option.isSome(value)) env[key] = value.value
     }
+    // The unit's label and socket are held in the server's memory, not inherited (`./serve-unit.ts`): only this successor gets them.
+    Object.assign(env, serviceUnit.successorEnvironment())
     if (options.hot) env[hotSinceVariable] = String(yield* Clock.currentTimeMillis)
     const pid = yield* Effect.scoped(
       Effect.gen(function* () {

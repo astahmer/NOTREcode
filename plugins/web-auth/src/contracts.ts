@@ -285,6 +285,8 @@ export const webLogin = defineOperation({
     expiresAt: Millis,
     /** What a person must fix before the link works, in their terms (an insecure origin, a missing `@ui` exposure). */
     warnings: Schema.Array(Schema.String),
+    /** The one warning above that says the link opens over plain HTTP: a page draws it with the press that fixes it. */
+    plainHttp: Schema.optionalKey(Schema.String),
   }),
   error: WebFailure,
 })

@@ -16,6 +16,7 @@ import { promptInstall } from '../install.ts'
 import { KernelClient } from '../kernel-client.ts'
 import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '@notrecode/web-plugin/palette-command'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
@@ -123,6 +124,27 @@ class KeepThreadAgent extends Command.Service<KeepThreadAgent>()('KeepThreadAgen
   )
 }
 
+/** A warning's step, taken through the operation its CLI command runs; the page says what changed, or why not. */
+class RunHint extends Command.Service<RunHint>()('RunHint', {
+  args: { action: HintActions.HintAction },
+  success: Component.Noop,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ action }) =>
+        HintActions.run(client, action).pipe(
+          Effect.match({
+            onSuccess: () => toasts.show({ message: HintActions.done(action) }),
+            onFailure: error => toasts.show({ message: `${HintActions.label(action)} failed: ${describeError(error)}` }),
+          }),
+          Effect.as(Component.noop),
+        )
+    }),
+  )
+}
+
 const pickedEffort = Schema.decodeUnknownOption(ReasoningEffort)
 
 /** A choice keeps the role the composer's agent select picked on this page, whichever control changed. */
@@ -149,6 +171,7 @@ export const shellCommands = Layer.mergeAll(
   RetryConnection.layer,
   ReadInstallationRoute.layer,
   KeepThreadAgent.layer,
+  RunHint.layer,
 )
 
 type ShellServices = Layer.Success<typeof shellCommands>
@@ -1129,6 +1152,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           threadId === '' ? [] : [KeepThreadAgent.make({ thread: threadId, agent: role })],
         )
       },
+      HintPressed: (message): ShellStep => runCommand(model, { id: pageCommandId('hint.run'), input: { action: message.action } }),
+      RanHint: (message): ShellStep => step(model, [RunHint.make({ action: message.action })]),
       PickerSaved: (): ShellStep => step(model),
       // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
       InstallationRouteSaved: (): ShellStep =>

@@ -147,6 +147,7 @@ const defaultAgents = {
   opencode: 'opencode',
   copilot: 'copilot',
   vibe: 'vibe',
+  antigravity: 'antigravity',
 } satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
 
@@ -749,6 +750,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         vibe: 'mistral',
         opencode: '',
         copilot: null,
+        antigravity: null,
         api: '',
       } satisfies Readonly<Record<AccountKind, string | null>>
       /** Whether `id` is an operation of this kernel: the models plugin is optional next to ai-accounts. */
@@ -1011,7 +1013,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           match: { keys: [agent] },
           run: input =>
             accounts.markRefused({ account: input.account, refusal: input.reason, message: input.message.slice(0, 500) }).pipe(
-              Effect.as({ retry: true }),
+              // A per-model quota spends one group of models, not the account: the turn fails with the CLI's own message.
+              Effect.as({ retry: input.reason !== 'quota' || drivers[kind].quotaPerModel !== true }),
               Effect.catch(error =>
                 Effect.as(Effect.logWarning('could not record the refused account; not retrying another one', { account: input.account, error: error._tag }), {
                   retry: false,

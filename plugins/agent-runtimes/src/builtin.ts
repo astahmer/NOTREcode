@@ -106,7 +106,7 @@ export type AgentRuntimesConfig = typeof AgentRuntimesConfig.Type
 export const agentRuntimesBuiltin = {
   id: 'agent-runtimes',
   description:
-    'Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
+    'Claude Code, Codex, OpenCode, Copilot, Vibe, pi, Antigravity and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
   enabledByDefault: false,
   config: AgentRuntimesConfig,
   // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.

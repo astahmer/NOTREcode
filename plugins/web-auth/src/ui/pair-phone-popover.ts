@@ -28,6 +28,7 @@ export const PairPopoverMessage = UiSchema.TaggedEnum({
   Picked: { reach: OriginReach },
   PressedEnable: { operation: Schema.String, reach: OriginReach },
   PressedTab: {},
+  PressedPublicUrl: {},
   Ticked: { now: Schema.Number },
 })
 
@@ -135,6 +136,7 @@ const body = Def.fragment((h, model: Model) => {
     onPick: reach => PairPopoverMessage.Picked({ reach }),
     onEnable: (operation, reach) => PairPopoverMessage.PressedEnable({ operation, reach }),
     again: PairPopoverMessage.PressedAgain(),
+    onPublicUrl: PairPopoverMessage.PressedPublicUrl(),
     actions: [
       h.button
         .attr('type', 'button')
@@ -164,9 +166,10 @@ export const PairPhonePopoverNoDeps = Def.make({
     Minted: ($, { pairing, now }) => ($.model.open ? $.evolve({ pairing, now, busy: false, error: '' }) : $),
     Failed: ($, { message }) => ($.model.open ? $.evolve({ busy: false, error: message }) : $),
     PressedAgain: $ => $.evolve({ busy: true, error: '' }).run(Mint.make({ reach: $.model.pairing?.picked ?? null })),
-    Picked: ($, { reach }) => $.evolve({ busy: true, error: '' }).run(Mint.make({ reach })),
+    Picked: ($, { reach }) => $.evolve({ pairing: PairingFlow.pick($.model.pairing, reach), error: '' }).run(Mint.make({ reach })),
     PressedEnable: ($, { operation, reach }) => $.evolve({ busy: true, error: '' }).run(Enable.make({ operation, reach })),
     PressedTab: $ => $.evolve({ open: false, pairing: null }).emit(IslandEvents.OpenPanel({ kind: 'pair-phone', params: {} })),
+    PressedPublicUrl: $ => $.evolve({ open: false, pairing: null }).emit(PairingFlow.openPublicUrl),
     Ticked: ($, { now }) => $.evolve({ now }),
   },
   view: (h, model) => {

@@ -3,6 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { documentColumnClass } from './document-column.ts'
 import { gripGlyph } from './grip.ts'
+import { HintActions } from './hint-actions.ts'
 import { statusDot } from './status-dot.ts'
 
 /**
@@ -560,21 +561,24 @@ export class PanelParts {
 
   /**
    * A failed read: what failed and, given one, how to recover and the one action that does (DESIGN.md, "Four states").
-   * Without a recovery it is the one line.
+   * Without a recovery it is the one line. A step its text names (`notre plugins enable runs`) is a button the page runs
+   * itself (`HintActions.buttons`), so no caller wires the owner's rule on its own.
    */
-  static readonly error = <M>(h: Html.H<M>, options: ErrorOptions<M>) =>
-    options.recovery === undefined
-      ? h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
-      : h.div
-          .attr('role', 'alert')
-          .attr('id', options.id)
-          .class(panelClasses.error)
-          .children(
-            h.p.attr('data-panel-error-message', '').class(panelClasses.emptyTitle).children(options.message),
-            h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
-            options.action !== undefined &&
-              h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
-          )
+  static readonly error = <M>(h: Html.H<M>, options: ErrorOptions<M>) => {
+    const said = `${options.message} ${options.recovery ?? ''}`
+    if (options.recovery === undefined && HintActions.of(said).length === 0)
+      return h.p.attr('role', 'alert').attr('id', options.id).class(panelClasses.error).children(options.message)
+    return h.div
+      .attr('role', 'alert')
+      .attr('id', options.id)
+      .class(panelClasses.error)
+      .children(
+        h.p.attr('data-panel-error-message', '').class(panelClasses.emptyTitle).children(options.message),
+        options.recovery !== undefined && h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
+        HintActions.buttons(h, said),
+        options.action !== undefined && h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
+      )
+  }
 
   /** Prose whose `command` spans are code: a hint's backticks are markup, never characters a person reads. */
   static readonly inlineCode = <M>(h: Pick<Html.H<M>, 'code'>, text: string) =>

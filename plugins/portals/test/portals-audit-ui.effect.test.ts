@@ -2,6 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import type { Portal, PortalEvent } from '../src/contracts.ts'
 import { PortalListed } from '../src/contracts.ts'
 import { Effect } from 'effect'
@@ -110,7 +111,7 @@ describe('Portals audit and extend presets', () => {
     }),
   )
 
-  it.effect('scene: past the maximum, +1 day is disabled and the panel names the setting that bounds it', () =>
+  it.effect('scene: past the maximum, +1 day is disabled and the panel raises the setting that bounds it in one press', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       // The installation tops a portal out at an hour: a day is past it, and a person is told what bounds it.
@@ -122,6 +123,9 @@ describe('Portals audit and extend presets', () => {
         .toBeDisabled()
         .expect(Locator.text('+1 day is past portals.maxTtlSeconds (1 h)'))
         .toExist()
+        // Raising it is one press, to exactly the preset's lifetime.
+        .expect(Locator.attr(HintActions.attribute, HintActions.encode({ _tag: 'ConfigSet', key: 'portals.maxTtlSeconds', value: '86400' })))
+        .toHaveText('Set portals.maxTtlSeconds')
     }),
   )
 

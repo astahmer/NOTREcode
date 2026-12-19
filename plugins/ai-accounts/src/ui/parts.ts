@@ -52,6 +52,7 @@ const kindLabels = {
   opencode: 'OpenCode Go',
   copilot: 'GitHub Copilot',
   vibe: 'Vibe CLI',
+  antigravity: 'Antigravity CLI',
   api: 'API key',
 } satisfies Record<AccountKind, string>
 

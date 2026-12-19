@@ -5,6 +5,7 @@ import { kernelStore } from '@notrecode/docklayout'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { pageLayout } from '@notrecode/web-plugin/page-sources'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -312,6 +313,17 @@ const urlChanges: Stream.Stream<ShellMessage> = Stream.merge(
   ),
 )
 
+/** A press on a warning's step button, wherever a view drew it (`HintActions.buttons`): the page takes that step. */
+const hintPresses: Stream.Stream<ShellMessage> = Stream.fromEventListener<MouseEvent>(document, 'click').pipe(
+  Stream.flatMap(event => {
+    const button = event.target instanceof Element ? event.target.closest(`[${HintActions.attribute}]`) : null
+    return Option.match(HintActions.decode(button?.getAttribute(HintActions.attribute) ?? null), {
+      onNone: () => Stream.empty,
+      onSome: action => Stream.make(ShellMessage.HintPressed({ action })),
+    })
+  }),
+)
+
 const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** A read now and after every settings change; a page without the config plugin reads nothing. */
@@ -514,6 +526,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         panel === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledRailUndo({ panel }))),
       ),
       Subscription.make('url', urlChanges),
+      Subscription.make('hint-presses', hintPresses),
       Subscription.make(
         'page-dialog',
         Stream.callback<ShellMessage>(queue =>

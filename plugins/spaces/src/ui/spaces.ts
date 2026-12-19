@@ -6,6 +6,7 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -122,6 +123,8 @@ export const SpacesMessage = UiSchema.TaggedEnum({
   /** Attach: the picker was pressed, the files it returned, and the media that landed in the body. */
   ClickedAttach: {},
   AttachedFiles: { files: Schema.Array(PickedMediaFile) },
+  /** `artifacts.maxBytes` read again for a file over the loaded limit: a refusal's own button may have raised it. */
+  ReadMediaLimit: { file: PickedMediaFile, limit: Schema.Int },
   AttachedMedia: { name: Schema.String, text: Schema.String, version: Schema.Int, rev: Schema.Int, media: Schema.Array(PageMedia) },
   ClickedRemoveMedia: { uri: Schema.String },
   CancelledRemoveMedia: {},
@@ -206,7 +209,7 @@ export class PageMediaText {
 
   /** What an Attach refuses, naming the limit and the command that raises it: never a dead end. */
   static tooLarge(name: string, size: number, limit: number): string {
-    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise it with \`notre config set artifacts.maxBytes ${limit}\`.`
+    return `${name} is ${PageMediaText.sizeLabel(size)}, over the ${PageMediaText.sizeLabel(limit)} one media may hold. Attach a smaller file, or raise it with \`notre config set artifacts.maxBytes ${size}\`.`
   }
 }
 
@@ -459,6 +462,20 @@ export class RestorePage extends Command.Service<RestorePage>()('spaces-island/R
             onFailure: error => SpacesMessage.Failed({ message: describeError(error) }),
           }),
         )
+    }),
+  )
+}
+
+/** The limit as the store holds it now, for a file the loaded one refuses. */
+export class ReadMediaLimit extends Command.Service<ReadMediaLimit>()('spaces-island/ReadMediaLimit', {
+  args: { file: PickedMediaFile },
+  success: SpacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ file }: { readonly file: File }) => Effect.map(mediaLimitOf(client), limit => SpacesMessage.ReadMediaLimit({ file, limit }))
     }),
   )
 }
@@ -995,9 +1012,15 @@ export const SpacesNoDeps = SpacesDef.make({
       const file = files[0]
       // A dismissed picker sends no file; a file over the artifact store's limit never leaves the browser.
       if (page === undefined || file === undefined) return $.evolve({ error: '' })
-      if (file.size > $.model.mediaMaxBytes)
-        return $.evolve({ error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size, $.model.mediaMaxBytes) })
+      if (file.size > $.model.mediaMaxBytes) return $.run(ReadMediaLimit.make({ file }))
       return $.evolve({ busy: true, error: '', notice: '' }).run(PutMedia.make({ page: page.path, file }))
+    },
+    ReadMediaLimit: ($, { file, limit }) => {
+      const page = openPage($.model)
+      if (page === undefined) return $.evolve({ mediaMaxBytes: limit })
+      if (file.size > limit)
+        return $.evolve({ mediaMaxBytes: limit, error: PageMediaText.tooLarge(file.name === '' ? 'that file' : file.name, file.size, limit) })
+      return $.evolve({ mediaMaxBytes: limit, busy: true, error: '', notice: '' }).run(PutMedia.make({ page: page.path, file }))
     },
     AttachedMedia: ($, { name, text, version, rev, media }) =>
       $.evolve({
@@ -1081,6 +1104,7 @@ export const SpacesNoDeps = SpacesDef.make({
         model.error === ''
           ? h.p.attr('id', 'spaces-error').attr('data-spaces-error', '')
           : h.p.attr('id', 'spaces-error').attr('data-spaces-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
+        HintActions.buttons(h, model.error),
         model.notice === ''
           ? []
           : h.p.attr('id', 'spaces-notice').attr('data-spaces-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
@@ -1128,6 +1152,7 @@ export const Spaces = SpacesNoDeps.pipe(
     SavePage.layer,
     LoadHistory.layer,
     RestorePage.layer,
+    ReadMediaLimit.layer,
     PutMedia.layer,
     RemoveMedia.layer,
     AskSpaces.layer.pipe(Layer.provide(PageDialog.layer)),

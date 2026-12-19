@@ -152,12 +152,15 @@ describe("web: the thread's context column", () => {
               yield* seeAttached(page, card(thread, 'workspace.changes'))
               yield* seeAttached(page, card(thread, 'agent-plan.plan'))
               yield* seeText(page, `${card(thread, 'agent-plan.plan')} [data-part="context-card-head"]`, 'Plan')
+              // A card nobody opened stays on its one line (`ContextCardFolds`): the person opens Changes.
+              yield* Effect.promise(() => page.locator(`${card(thread, 'workspace.changes')} [data-part="context-card-head"][aria-expanded="false"]`).click())
               yield* seeText(page, `${card(thread, 'workspace.changes')} [data-part="context-card-body"]`, 'To land')
               yield* seeAttached(page, `${card(thread, 'workspace.changes')} [data-context-action="land"]`)
               assert.isFalse(yield* visible(page, `[data-thread-panel="${thread}"] [data-part="context-strip"] button`), 'no strip beside the column')
               yield* paths.shoot(page, 'context-column/desktop-01-column.png')
-              // A fold is the page's command and this device keeps it.
-              yield* Effect.promise(() => page.locator(`${card(thread, 'host-open.where')} [data-part="context-card-head"]`).click())
+              // A fold is the page's command and this device keeps it: Where, untouched, opens, then folds.
+              yield* Effect.promise(() => page.locator(`${card(thread, 'host-open.where')} [data-part="context-card-head"][aria-expanded="false"]`).click())
+              yield* Effect.promise(() => page.locator(`${card(thread, 'host-open.where')} [data-part="context-card-head"][aria-expanded="true"]`).click())
               yield* seeAttached(page, `${card(thread, 'host-open.where')} [data-part="context-card-head"][aria-expanded="false"]`)
               // The card folds as it draws; the device keeps it a command later, which a loaded machine's reload can beat.
               yield* foldKept(page, 'host-open.where')

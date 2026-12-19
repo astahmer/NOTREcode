@@ -469,6 +469,23 @@ describe('external agent turns', () => {
       assert.match(exhausted.message, /cc-a \(quota exhausted/)
     }),
   )
+
+  it.effect('an agy quota refusal spends one group of models, not the account: the turn fails alone and the next turn still leases it', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      const fs = yield* FileSystem.FileSystem
+      yield* kernel.invoke(accountsAdd, { id: 'agy', kind: 'antigravity', profileDir: yield* fs.makeTempDirectoryScoped({ prefix: 'agy-' }) })
+      const answer = yield* kernel.invoke(agentExternalAccountFailed, {
+        agent: 'antigravity',
+        threadId: 't1',
+        account: 'agy',
+        reason: 'quota',
+        message: 'You have reached your Gemini weekly limit',
+      })
+      assert.deepStrictEqual(answer, { retry: false })
+      assert.strictEqual((yield* kernel.invoke(agentExternalAccount, { agent: 'antigravity', threadId: 't2', exclude: [] })).account, 'agy')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })
 
 /** Accounts whose readings a call re-read through a CLI, one entry per read (the harness points every CLI nowhere). */
@@ -1084,7 +1101,7 @@ describe('the accounts an active profile declares', () => {
       )
       assert.match(declared.manual[0]?.command ?? '', /notre accounts add --id opencode-go-mine --kind api --provider <models provider>/)
       assert.match(declared.manual[0]?.reason ?? '', /models provider/)
-      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, api/)
+      assert.match(declared.manual[1]?.reason ?? '', /not one of claude, codex, opencode, copilot, vibe, antigravity, api/)
       // A second call creates nothing: every declaration is already an entry.
       assert.lengthOf((yield* kernel.invoke(accountsDeclare, { declarations })).created, 0)
     }).pipe(Effect.provide(NodeServices.layer)),

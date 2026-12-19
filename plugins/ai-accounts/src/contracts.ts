@@ -8,7 +8,7 @@ export const Millis = Count.annotate({ description: 'Epoch milliseconds, from th
 const Percent = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
 
 /** A subscription CLI (`claude`, `codex`, `opencode`, `copilot`, `vibe`) or an API key (`api`). */
-export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api'] as const
+export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity', 'api'] as const
 export const AccountKind = Schema.Literals(accountKinds)
 export type AccountKind = typeof AccountKind.Type
 
@@ -483,7 +483,7 @@ export const accountsSelect = defineOperation({
 })
 
 export const DetectedLogin = Schema.Struct({
-  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']),
+  kind: Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']),
   /** The CLI's default profile directory (or what was found instead of it). */
   profileDir: Schema.String,
   /** False when what was found cannot back an account (the `gh copilot` extension). */
@@ -521,7 +521,7 @@ export const accountsAdopt = defineOperation({
   exposure: ['admin'],
   description:
     "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
-  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))) }),
+  input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']))) }),
   output: Schema.Struct({
     adopted: Schema.Array(Account),
     skipped: Schema.Array(Schema.Struct({ profileDir: Schema.String, reason: Schema.String })),

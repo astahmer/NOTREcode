@@ -8,6 +8,8 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { Notice } from '@notrecode/web-plugin/notice'
+import { PluginNeeds } from '@notrecode/web-plugin/plugin-needs'
 import { QrCode, qrView } from '@notrecode/web-plugin/qr'
 import { Clock, Effect, Schedule, Schema, Stream } from 'effect'
 import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
@@ -23,6 +25,9 @@ import { OriginReach, webLogin, webOrigins } from '../contracts.ts'
 
 const reachLabels = { tailnet: 'Tailscale', lan: 'Wi-Fi', internet: 'Internet' } satisfies Record<OriginReach, string>
 const enableLabels = { tailnet: 'Turn on Tailscale', lan: 'Listen on Wi-Fi', internet: 'Turn on' } satisfies Record<OriginReach, string>
+/** Tailscale's choice while its plugin is off: the press turns the plugin on, then its serve. */
+const tailscalePlugin = 'plugins.enable'
+const publicUrlSetting = 'web-auth.publicUrl'
 /** The picker's order, and the default pick: the first one. */
 const choiceOrder: ReadonlyArray<OriginReach> = ['lan', 'tailnet', 'internet']
 
@@ -39,7 +44,9 @@ export const PairingCode = Schema.Struct({
   /** The link as the page's QR code (`@notrecode/web-plugin/qr`). */
   qr: QrCode,
   expiresAt: Schema.Int,
+  /** Everything else the link needs; the plain-HTTP warning is `plainHttp`, drawn with its fix. */
   warnings: Schema.Array(Schema.String),
+  plainHttp: Schema.Boolean,
 })
 
 export const Pairing = Schema.Struct({
@@ -56,6 +63,7 @@ export const PairPhoneMessage = UiSchema.TaggedEnum({
   ClickedShow: {},
   Picked: { reach: OriginReach },
   ClickedEnable: { operation: Schema.String, reach: OriginReach },
+  ClickedPublicUrl: {},
   /** `now` is the clock at the answer, so the expiry reads against one moment. */
   Minted: { pairing: Pairing, now: Schema.Int },
   Failed: { message: Schema.String },
@@ -78,7 +86,7 @@ const pairingChoices = (listed: typeof webOrigins.output.Type) => {
   }
   const choices = choiceOrder.flatMap((reach): ReadonlyArray<typeof PairingChoice.Type> => {
     if (origins.has(reach)) return [{ reach, operation: null }]
-    const operation = listed.enable.find(entry => entry.reach === reach)?.operation
+    const operation = listed.enable.find(entry => entry.reach === reach)?.operation ?? (reach === 'tailnet' ? tailscalePlugin : undefined)
     return operation === undefined ? [] : [{ reach, operation }]
   })
 
@@ -93,7 +101,14 @@ const mintPairing = Effect.fn('pairing mint')(function* (client: typeof KernelCl
   if (picked === null || origin === undefined) return { pairing: { choices, picked, code: null }, now }
   const login = yield* client.invoke(webLogin, { origin })
   const qr = yield* Effect.promise(() => import('@notrecode/web-plugin/qr-encode'))
-  const code = { reach: picked, host: hostOf(origin), qr: qr.encodeQr(login.link), expiresAt: login.expiresAt, warnings: [...login.warnings] }
+  const code = {
+    reach: picked,
+    host: hostOf(origin),
+    qr: qr.encodeQr(login.link),
+    expiresAt: login.expiresAt,
+    warnings: login.warnings.filter(warning => warning !== login.plainHttp),
+    plainHttp: login.plainHttp !== undefined,
+  }
 
   return { pairing: { choices, picked, code }, now }
 })
@@ -116,9 +131,31 @@ const mintOnceReachable = (client: typeof KernelClient.Service, reach: OriginRea
 export class PairingFlow {
   static readonly mint = mintPairing
   static readonly choices = pairingChoices
-  /** A person's press on "Listen on Wi-Fi" or "Turn on Tailscale": the plugin's own operation, then a code on that kind. */
-  static readonly enableThenMint = (client: typeof KernelClient.Service, operation: string, reach: OriginReach) =>
-    client.invokeById(operation, {}).pipe(Effect.andThen(mintOnceReachable(client, reach)))
+  /**
+   * A person's press on "Listen on Wi-Fi" or "Turn on Tailscale": the plugin's own operation, then a code on that kind.
+   * With the Tailscale plugin off, the one press turns the plugin on and then its serve.
+   */
+  static readonly enableThenMint = (
+    client: typeof KernelClient.Service,
+    operation: string,
+    reach: OriginReach,
+  ): Effect.Effect<{ readonly pairing: Pairing; readonly now: number }, unknown> =>
+    operation === tailscalePlugin
+      ? client.invokeById(tailscalePlugin, { id: 'tailscale' }).pipe(
+          Effect.andThen(mintPairing(client, reach)),
+          Effect.flatMap(minted => {
+            const next = minted.pairing.choices.find(choice => choice.reach === reach)?.operation
+            return minted.pairing.code === null && typeof next === 'string' && next !== tailscalePlugin
+              ? PairingFlow.enableThenMint(client, next, reach)
+              : Effect.succeed(minted)
+          }),
+        )
+      : client.invokeById(operation, {}).pipe(Effect.andThen(mintOnceReachable(client, reach)))
+  /** The pick shows before the server answers: the old code stays, dimmed, until the new one replaces it. */
+  static readonly pick = (pairing: Pairing | null, reach: OriginReach): Pairing | null =>
+    pairing === null ? null : { choices: pairing.choices, picked: reach, code: pairing.code }
+  /** Settings, searched for the public URL: the fix for plain HTTP without Tailscale. */
+  static readonly openPublicUrl = PluginNeeds.setUp(publicUrlSetting)
   static readonly body = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> => pairingBody(h, body)
   /** The countdown's clock, while a code is shown (WhatsApp's linking code counts down the same way). */
   static readonly ticks = <M>(toMessage: (now: number) => M) => wallSeconds.pipe(Stream.map(toMessage))
@@ -135,6 +172,8 @@ const bodyStyles = {
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', textAlign: 'center', fontVariantNumeric: 'tabular-nums' }),
   lead: css.class({ alignSelf: 'stretch', margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   route: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', maxWidth: '100%', margin: 0, color: 'fg-muted', fontSize: 'xs' }),
+  qr: css.class({ transitionProperty: 'opacity', transitionDuration: 'fast', '&[data-stale="true"]': { opacity: 0.35 } }),
+  notice: css.class({ alignSelf: 'stretch' }),
   host: css.class({
     maxWidth: '100%',
     overflow: 'hidden',
@@ -157,6 +196,7 @@ interface PairingBody<M> {
   readonly onPick: (reach: OriginReach) => M
   readonly onEnable: (operation: string, reach: OriginReach) => M
   readonly again: M
+  readonly onPublicUrl: M
   /** More buttons beside "New code" (the popover's "Open in a tab"). */
   readonly actions?: View.Children<M>
 }
@@ -167,6 +207,7 @@ interface PairingBody<M> {
  */
 const pairingBody = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> => {
   const { choices, picked, code } = body.pairing
+  const tailnet = choices.find(choice => choice.reach === 'tailnet')
   const actions = h.div.class(bodyStyles.actions)
   const picker =
     choices.length < 2 || picked === null
@@ -179,15 +220,16 @@ const pairingBody = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> =>
           options: choices.map(choice => ({ value: choice.reach, label: reachLabels[choice.reach] })),
           onPick: body.onPick,
         })
+  const operation = choices.find(choice => choice.reach === picked)?.operation ?? null
   if (code === null) {
-    const operation = choices.find(choice => choice.reach === picked)?.operation ?? null
+    if (picked === null) return [picker]
     return [
       picker,
       choices.some(choice => choice.operation === null)
         ? null
         : h.p.class(bodyStyles.lead).attr('data-pair-phone', 'unreachable').children("A phone can't reach this computer yet."),
-      picked === null || operation === null
-        ? h.code.class(bodyStyles.lead, bodyStyles.mono).attr('data-pair-phone', 'next-step').children('notre plugins enable tailscale')
+      operation === null
+        ? h.p.class(bodyStyles.note).attr('aria-busy', 'true').attr('data-pair-phone', 'making').children('Making a code…')
         : h.div.class(bodyStyles.leadActions).children(
             Button(h, { props: { type: 'button', disabled: body.busy }, onPress: body.onEnable(operation, picked) })
               .attr('data-pair-phone', 'enable')
@@ -198,20 +240,52 @@ const pairingBody = <M>(h: Html.H<M>, body: PairingBody<M>): View.Children<M> =>
     ]
   }
   const expired = code.expiresAt <= body.now
+  // A pick waiting on its code: the old one stays, dimmed and unscannable by intent, so the press shows at once.
+  const stale = code.reach !== picked
+  const useTailscale =
+    tailnet === undefined
+      ? []
+      : [
+          {
+            label: 'Use Tailscale',
+            primary: true,
+            busyLabel: 'Turning on…',
+            onPress: tailnet.operation === null ? body.onPick('tailnet') : body.onEnable(tailnet.operation, 'tailnet'),
+          },
+        ]
 
   return [
     picker,
-    expired ? null : qrView(h, { code: code.qr, label: 'QR code that signs a phone in to this notrecode' }).attr('data-pair-phone', 'qr'),
     expired
-      ? h.p.class(bodyStyles.note).attr('data-pair-phone', 'expired').children('This code expired.')
-      : h.p
-          .class(bodyStyles.note)
-          .attr('data-pair-phone', 'expiry')
-          .children(`One use · expires in ${timeLeft(code.expiresAt, body.now)}`),
-    h.p
-      .class(bodyStyles.route)
-      .children(reachLabels[code.reach], h.code.class(bodyStyles.host).attr('data-pair-phone', 'host').attr('data-tip', code.host).children(code.host)),
-    code.warnings.length === 0
+      ? null
+      : qrView(h, { code: code.qr, label: 'QR code that signs a phone in to this notrecode' })
+          .attr('data-pair-phone', 'qr')
+          .attr('data-stale', String(stale))
+          .attr('aria-busy', String(stale))
+          .class(bodyStyles.qr),
+    stale
+      ? h.p.class(bodyStyles.note).attr('aria-live', 'polite').children('Making a code…')
+      : expired
+        ? h.p.class(bodyStyles.note).attr('data-pair-phone', 'expired').children('This code expired.')
+        : h.p
+            .class(bodyStyles.note)
+            .attr('data-pair-phone', 'expiry')
+            .children(`One use · expires in ${timeLeft(code.expiresAt, body.now)}`),
+    stale
+      ? null
+      : h.p.class(bodyStyles.route).children(h.code.class(bodyStyles.host).attr('data-pair-phone', 'host').attr('data-tip', code.host).children(code.host)),
+    stale || !code.plainHttp
+      ? null
+      : h.div.class(bodyStyles.notice).children(
+          Notice.view(h, {
+            tone: 'warning',
+            marker: 'plain-http',
+            busy: body.busy,
+            text: 'Plain HTTP: the sign-in link travels in the clear on this network.',
+            actions: [...useTailscale, { label: 'Set public URL', onPress: body.onPublicUrl }],
+          }),
+        ),
+    stale || code.warnings.length === 0
       ? null
       : h.ul
           .class(bodyStyles.warnings)
@@ -304,8 +378,9 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
   ],
   update: {
     ClickedShow: $ => $.evolve({ busy: true, error: '' }).run(MintPairing.make({ reach: pickedReach($.model.pairing) })),
-    Picked: ($, { reach }) => $.evolve({ busy: true, error: '' }).run(MintPairing.make({ reach })),
+    Picked: ($, { reach }) => $.evolve({ pairing: PairingFlow.pick($.model.pairing, reach), error: '' }).run(MintPairing.make({ reach })),
     ClickedEnable: ($, { operation, reach }) => $.evolve({ busy: true, error: '' }).run(EnablePairing.make({ operation, reach })),
+    ClickedPublicUrl: $ => $.emit(PairingFlow.openPublicUrl),
     Minted: ($, { pairing, now }) => $.evolve({ pairing, now, busy: false }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -338,6 +413,7 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
                     onPick: reach => PairPhoneMessage.Picked({ reach }),
                     onEnable: (operation, reach) => PairPhoneMessage.ClickedEnable({ operation, reach }),
                     again: PairPhoneMessage.ClickedShow(),
+                    onPublicUrl: PairPhoneMessage.ClickedPublicUrl(),
                   }),
                 ),
         ),

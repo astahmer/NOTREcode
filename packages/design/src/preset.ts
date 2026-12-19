@@ -254,6 +254,10 @@ export const notrecodePreset = define.preset(
   {
     globals: {
       ':root': { colorScheme: 'light dark' },
+      // An iPhone home-screen window shorter than the screen leaves a band under it that iOS paints with the body's
+      // background (measured in the simulator: the root's alone is ignored): the bottom bar's colour carries on into
+      // it. The shell paints its own background over the window, so nothing else shows this one.
+      ':root[data-ios-standalone], :root[data-ios-standalone] body': { backgroundColor: 'bg-sidebar' },
       // mobile-native baseline: no tap flash, no font inflation, no pull-to-refresh hijacking the app's own scrollers.
       html: { height: '100%', WebkitTapHighlightColor: 'transparent', WebkitTextSizeAdjust: '100%', overscrollBehavior: 'none' },
       body: {

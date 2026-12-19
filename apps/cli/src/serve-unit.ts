@@ -14,10 +14,15 @@ import { Config, Effect, Option } from 'effect'
  * Two ways the unit lost its server on 2026-12-14 (owner's machine, `inactive (dead)` while the server kept serving):
  * 1. Every process the server starts runs in the unit's cgroup and inherited `NOTIFY_SOCKET`. An agent's `podman run`
  *    there made conmon send its own `MAINPID=`, so the unit's main process became a container, and the container's exit
- *    (status 1) failed the unit. The server keeps the socket under its own name (`keepNotifySocket`), so no child sees it.
+ *    (status 1) failed the unit. The server keeps the socket in memory (`holdUnitEnvironment`), so no child sees it.
  * 2. The unit's restart then ran `notre serve` while the server still served: it said "already running" (or took it
  *    over) and exited, and the unit counted that exit as its end. A `notre serve` inside the unit that leaves the serving
  *    to another pid hands it the main pid first (`adoptServer`).
+ *
+ * And one on 2026-12-19 (issue #61): the socket, kept then under another variable name, and `NOTRECODE_SERVE_UNIT` were
+ * still inherited, so an agent's scratch `notre serve --restart` for another home recorded the unit, passed
+ * `adoptServer` and made its scratch server the unit's main process. Both now live only in the server's memory, and only
+ * its successor is handed them (`successorEnvironment`).
  */
 
 /** The variable the unit sets: its label (`notrecode-serve.service`, `com.notrecode.serve`). */
@@ -25,28 +30,48 @@ const variable = 'NOTRECODE_SERVE_UNIT'
 
 const optionalVariable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
-/** The label of the unit that runs this process, `undefined` when none does. */
-const current = Effect.map(optionalVariable(variable), Option.getOrUndefined)
-
-/** Where a server keeps systemd's notification socket, a name nothing but `notre` reads (podman's conmon reads `NOTIFY_SOCKET`). */
+/** Where a successor finds systemd's notification socket, a name nothing but `notre` reads (podman's conmon reads `NOTIFY_SOCKET`). */
 const keptSocket = 'NOTRECODE_NOTIFY_SOCKET'
 
-/** The unit's notification socket: the one this process kept, else the one systemd handed it. */
-const notifySocket = Effect.map(Effect.all([optionalVariable(keptSocket), optionalVariable('NOTIFY_SOCKET')]), ([kept, given]) =>
-  Option.getOrUndefined(Option.orElse(kept, () => given)),
+/** What a server under a unit took out of its environment: no process it starts inherits either. */
+interface HeldUnitEnvironment {
+  unit?: string
+  socket?: string
+}
+
+const held: HeldUnitEnvironment = {}
+
+/** The label of the unit that runs this process, `undefined` when none does. */
+const current = Effect.map(optionalVariable(variable), unit => held.unit ?? Option.getOrUndefined(unit))
+
+/** The unit's notification socket: the one this server holds, else the one its predecessor or systemd handed it. */
+const notifySocket = Effect.map(
+  Effect.all([optionalVariable(keptSocket), optionalVariable('NOTIFY_SOCKET')]),
+  ([kept, given]) => held.socket ?? Option.getOrUndefined(Option.orElse(kept, () => given)),
 )
 
 /**
- * A server's first step under a unit: move `NOTIFY_SOCKET` to `NOTRECODE_NOTIFY_SOCKET` in this process's environment, so
- * the processes it starts (agents, their tools, containers) cannot name the unit's main process, while its successor and
- * `handMainPid` still reach the socket. Nothing happens outside a unit that accepts notifications.
+ * A server's first step under a unit: take the unit's label and notification socket out of this process's environment
+ * and hold them in memory, so the processes it starts (agents, their tools, containers, a scratch `notre serve`) can
+ * neither name the unit's main process nor record the unit, while `current`, `handMainPid` and the successor
+ * (`successorEnvironment`) still have them. A second call (a reload) keeps what the first held.
  */
-const keepNotifySocket = Effect.sync(() => {
+const holdUnitEnvironment = Effect.sync(() => {
   const env = globalThis.process?.env
-  const given = env?.['NOTIFY_SOCKET']
-  if (env === undefined || given === undefined) return
-  env[keptSocket] = given
+  if (env === undefined) return
+  const unit = env[variable]
+  const socket = env[keptSocket] ?? env['NOTIFY_SOCKET']
+  if (unit !== undefined) held.unit = unit
+  if (socket !== undefined) held.socket = socket
+  delete env[variable]
+  delete env[keptSocket]
   delete env['NOTIFY_SOCKET']
+})
+
+/** The variables the server's own successor needs to stay under the unit: given to it alone, never inherited. */
+const successorEnvironment = () => ({
+  ...(held.unit === undefined ? {} : { [variable]: held.unit }),
+  ...(held.socket === undefined ? {} : { [keptSocket]: held.socket }),
 })
 
 /**
@@ -86,4 +111,4 @@ const kickstart = Effect.fn('serve unit kickstart')(function* (label: string) {
   return yield* captureProcess({ command: 'launchctl', args: ['kickstart', '-k', `gui/${uid}/${label}`], timeout: '60 seconds', maxBytes: 16 * 1024 })
 })
 
-export const serviceUnit = { variable, current, keepNotifySocket, handMainPid, adoptServer, kickstart } as const
+export const serviceUnit = { variable, current, holdUnitEnvironment, successorEnvironment, handMainPid, adoptServer, kickstart } as const

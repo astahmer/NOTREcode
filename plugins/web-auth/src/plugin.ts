@@ -513,11 +513,13 @@ export const webAuthPlugin = (options: WebAuthPluginOptions = {}) =>
           })
 
           const link = `${resolved.origin}/#login=${code}`
+          const plainHttp = insecureWarning(new URL(resolved.origin))
           return {
             link,
             qr: renderUnicodeCompact(link, qrOptions),
             expiresAt,
             warnings: [...(yield* exposureWarnings(invocation.participant)), ...resolved.warnings],
+            ...(resolved.warnings.includes(plainHttp) ? { plainHttp } : {}),
           }
         }).pipe(Effect.withSpan('web login'))
 

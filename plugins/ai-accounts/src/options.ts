@@ -150,6 +150,7 @@ export const AiAccountsOptions = Schema.Struct({
       opencode: Schema.optionalKey(CliOverride),
       copilot: Schema.optionalKey(CliOverride),
       vibe: Schema.optionalKey(CliOverride),
+      antigravity: Schema.optionalKey(CliOverride),
     }),
   ).annotate({
     description: 'Override a CLI binary (and leading args) per kind; `models` replaces the model ids it offers, `extraModels` adds ids to the ones it lists.',
@@ -166,10 +167,10 @@ export const AiAccountsOptions = Schema.Struct({
   }),
   /** A profile's recorded catalog is read again after this. Default 10 minutes: a CLI's model list rarely changes. */
   catalogTtlMs: Schema.optionalKey(Millis).annotate({ description: "A profile's recorded model catalog is read again after this. Default 10 minutes." }),
-  /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe' }`; `{}` turns the integration off. */
-  agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))).annotate({
+  /** External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe', antigravity: 'antigravity' }`; `{}` turns the integration off. */
+  agents: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'antigravity']))).annotate({
     description:
-      "External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe' }`; `{}` turns the integration off.",
+      "External agent id → account kind it runs as. Default `{ 'claude-code': 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', vibe: 'vibe', antigravity: 'antigravity' }`; `{}` turns the integration off.",
   }),
   /**
    * Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that

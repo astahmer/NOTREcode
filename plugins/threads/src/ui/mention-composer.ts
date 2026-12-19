@@ -506,6 +506,7 @@ export const compose = (host: Host) =>
       globalThis.addEventListener('resize', onViewport)
       globalThis.addEventListener('scroll', onViewport, true)
       globalThis.visualViewport?.addEventListener('resize', onViewport)
+      globalThis.visualViewport?.addEventListener('scroll', onViewport)
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           field.removeEventListener('input', onInput)
@@ -517,6 +518,7 @@ export const compose = (host: Host) =>
           globalThis.removeEventListener('resize', onViewport)
           globalThis.removeEventListener('scroll', onViewport, true)
           globalThis.visualViewport?.removeEventListener('resize', onViewport)
+          globalThis.visualViewport?.removeEventListener('scroll', onViewport)
           menu.remove()
         }),
       )

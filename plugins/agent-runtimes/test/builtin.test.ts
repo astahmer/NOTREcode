@@ -105,7 +105,7 @@ describe('the agent-runtimes entry', () => {
       const plugins = yield* builtin(agentRuntimesBuiltin).resolve({})
       assert.deepStrictEqual(
         plugins.map(plugin => plugin.id).sort(),
-        ['claude-code', 'codex', 'commandcode', 'copilot', 'keeper', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
+        ['antigravity', 'claude-code', 'codex', 'commandcode', 'copilot', 'keeper', 'opencode', 'pi', 'vibe'].map(id => `agent-runtimes-${id}`).sort(),
       )
     }),
   )
