@@ -614,30 +614,45 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
       yield* makeWriter({ settings, store, handle, queue, lastPrune }).subscribe(registry.value)
       const names = yield* makeNames(store)
 
-      const activity = Stream.unwrap(
-        Effect.gen(function* () {
-          const correlationId = (yield* CurrentInvocation).correlationId
-          const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+      const activity = (input: typeof serverActivity.input.Type) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const correlationId = (yield* CurrentInvocation).correlationId
+            const known = yield* Ref.make<ReadonlyMap<string, string | null>>(new Map())
+            const sent = yield* Ref.make('')
 
-          const titled = Effect.gen(function* () {
-            const view = viewOf(registry.value, correlationId, yield* names.current)
+            const titled = Effect.gen(function* () {
+              const view = viewOf(registry.value, correlationId, yield* names.current)
 
-            return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
-          })
-          const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
-            Stream.mapEffect(() => titled),
-            // Shape, not enforce: at most four answers a second and the latest state always arrives (the registry's
-            // changes are a sliding signal, so a delayed pull skips to the newest instead of replaying a burst).
-            Stream.throttle({
-              cost: batch => batch.length,
-              units: 1,
-              duration: Duration.millis(settings.activityThrottleMillis),
-              strategy: 'shape',
-            }),
-          )
-          return Stream.concat(Stream.fromEffect(titled), updates)
-        }),
-      )
+              return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
+            })
+            // What a follower without calls draws: who is connected, under which name, and how many turns run.
+            const shapeOf = (view: ReturnType<typeof viewOf>) =>
+              JSON.stringify([view.activeTurns, view.remote, view.clients.map(client => [client.id, client.name ?? null])])
+            // A change that is only a call start or end is skipped before its titles are read.
+            const changed = Effect.gen(function* () {
+              if (input.calls !== false) return true
+              const shape = shapeOf(viewOf(registry.value, correlationId, yield* names.current))
+              const previous = yield* Ref.getAndSet(sent, shape)
+
+              return previous !== shape
+            })
+            const first = Effect.tap(titled, view => Ref.set(sent, shapeOf(view)))
+            const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
+              Stream.filterEffect(() => changed),
+              Stream.mapEffect(() => titled),
+              // Shape, not enforce: at most four answers a second and the latest state always arrives (the registry's
+              // changes are a sliding signal, so a delayed pull skips to the newest instead of replaying a burst).
+              Stream.throttle({
+                cost: batch => batch.length,
+                units: 1,
+                duration: Duration.millis(settings.activityThrottleMillis),
+                strategy: 'shape',
+              }),
+            )
+            return Stream.concat(Stream.fromEffect(first), updates)
+          }),
+        )
 
       return [
         contribute(serverClients).impl({
@@ -651,7 +666,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
               return { ...view, threadTitles: yield* titlesOf({ handle, clients: view.clients, known }) }
             }),
         }),
-        contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: () => activity }),
+        contribute(serverActivity).impl({ name: 'registry', strength: 'default', run: activity }),
         contribute(serverHistory).impl({ name: 'registry', strength: 'default', run: history }),
         ...clientActions({ registry: registry.value, store, names }),
         ...sessionActivity,

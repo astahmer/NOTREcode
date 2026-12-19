@@ -228,6 +228,36 @@ describe('server clients', () => {
     10_000, // three throttled snapshots at the 250 ms default, then the persistence fiber
   )
 
+  // Owner 2026-12-19: the chip followed every call start and end, so each tab's own reads pushed a 9 kB view back to every
+  // tab (336 answers in 66 s with four tabs open); a closed chip draws only the remote count and the running turns.
+  it.live(
+    'server.activity with `calls: false` answers only when a session, a name or the running turns change',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, registry))
+        const snapshots = yield* Queue.unbounded<{ readonly clients: ReadonlyArray<{ readonly id: string }>; readonly activeTurns: number }>()
+        yield* kernel.stream(serverActivity, { calls: false }).pipe(
+          Stream.runForEach(snapshot => Queue.offer(snapshots, snapshot)),
+          Effect.forkScoped,
+        )
+        assert.lengthOf((yield* Queue.take(snapshots)).clients, 0, 'the first answer is the snapshot')
+        const session = registry.open({ id: 'c1', transport: 'websocket', participant: person('alice'), remoteAddress: '203.0.113.7' })
+        assert.lengthOf((yield* Queue.take(snapshots)).clients, 1, 'opening a session sends an answer')
+        session.started({ requestId: 'r1', operation: 'threads.list', kind: 'invoke', input: {} })
+        session.ended('r1')
+        session.started({ requestId: 'r2', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'a plain call sends nothing, a turn does')
+        session.ended('r2')
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 0, 'the turn ending sends an answer')
+        session.started({ requestId: 'r3', operation: 'host.processes', kind: 'invoke', input: {} })
+        session.ended('r3')
+        session.started({ requestId: 'r4', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'the call before the turn sent nothing')
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
   it.live(
     'notifies the owner once for a never-seen (participant, host) remote pair',
     () =>

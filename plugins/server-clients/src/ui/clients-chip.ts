@@ -48,10 +48,15 @@ export class RetryLater extends Command.Service<RetryLater>()('server-clients-ch
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.sleep(Duration.millis(retryMillis)).pipe(Effect.as(ClientsChipMessage.Retried()))))
 }
 
-const activity = followClients<typeof ClientsChipMessage.Type>({
-  seen: ClientsChipMessage.Seen,
-  failed: error => ClientsChipMessage.Failed({ denied: isNotExposed(error) }),
-})
+// Closed, the chip draws the remote count and the running turns: the page's own calls must not send it the whole view.
+const follow = (calls: boolean) =>
+  followClients<typeof ClientsChipMessage.Type>({
+    seen: ClientsChipMessage.Seen,
+    failed: error => ClientsChipMessage.Failed({ denied: isNotExposed(error) }),
+    calls,
+  })
+const sessions = follow(false)
+const everyCall = follow(true)
 
 /** `clients.rename` for this page's own session: the answer's name, or the refusal in the server's words. */
 export class RenameSelf extends Command.Service<RenameSelf>()('server-clients-chip/Rename', {
@@ -262,7 +267,9 @@ const ClientsChipDef = Html.component({ name: 'ServerClientsChip', model: Client
 
 export const ClientsChipNoDeps = ClientsChipDef.make({
   init: $ => $.set({ view: null, now: 0, blocked: false, following: true, open: false, renaming: null, renameError: '' }),
-  subscriptions: ({ model }) => [!model.blocked && model.following && Subscription.make('activity', activity)],
+  subscriptions: ({ model }) => [
+    !model.blocked && model.following && (model.open ? Subscription.make('activity-calls', everyCall) : Subscription.make('activity', sessions)),
+  ],
   update: {
     Seen: ($, { view, now }) => {
       if (!view.serving) return $.set({ ...closed($.model), view: null, now, blocked: true })

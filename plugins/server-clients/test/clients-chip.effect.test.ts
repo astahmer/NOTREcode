@@ -121,6 +121,9 @@ describe('the connected-clients chip', () => {
     // What a session does, in words: never the operation names its calls carry.
     s.expect(Locator.text('agent.run')).toBeAbsent()
     s.expect(Locator.inside(row('page'), Locator.text('This page'))).toExist()
+    // Open, the list shows each session's calls; closed, the chip follows sessions and turns only.
+    assert.include(s.subscriptions, 'activity-calls')
+    assert.notInclude(s.subscriptions, 'activity')
   })
 
   it('opens a thread from its row and the Clients panel from the foot, closing the list each time', () => {
