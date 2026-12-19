@@ -9,7 +9,8 @@ import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { explainError } from '@notrecode/web-plugin/errors'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Array, Clock, Effect, Option, Schema, Stream } from 'effect'
+import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { RunSummary, RunWaits, runsList } from '../contracts.ts'
 import { runShortId, runStateMarks } from './run-states.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -67,9 +68,6 @@ type Show = typeof Show.Type
 /** How long a running run may go without an update before its row says it may be stuck. */
 const stuckAfter = 10 * 60_000
 
-/** The title a row names its thread by. */
-const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
-
 /** This panel's shareable state: the filter and the All or Live choice. */
 export const runsUrl = PanelUrl.make({ plugin: 'runs', fields: { q: Schema.String, show: Show }, defaults: { q: '', show: 'all' } })
 
@@ -110,9 +108,6 @@ export const RunsMessage = UiSchema.TaggedEnum({
   ReadUrl: { q: Schema.String, show: Show },
 })
 
-/** How long the panels of one page share a thread title they read: a rename shows after this at worst. */
-const titleAge = 30_000
-
 /** What one state filter asks `runs.list` for. */
 const statesOf = (show: Show) => (show === 'live' ? { states: [...liveStates] } : show === 'failed' ? { states: ['failed' as const] } : {})
 
@@ -131,14 +126,8 @@ export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns'
       const focus = Option.match(yield* Effect.serviceOption(IslandParams), { onNone: () => '', onSome: params => params['runId'] ?? '' })
 
       // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
-      // plugin stays an optional peer, so a title it cannot give leaves that row named by its run or process.
-      const titleOf = (thread: string) =>
-        client.invokeById('threads.get', { thread }, { readOnly: true, maxAge: titleAge }).pipe(
-          Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitle)(value)),
-          Effect.option,
-        )
-      const titlesOf = (threads: ReadonlyArray<string | null>) =>
-        Effect.forEach(new Set(threads.filter(thread => thread !== null)), titleOf, { concurrency: 8 }).pipe(Effect.map(Array.getSomes))
+      // plugin stays an optional peer, so a title it cannot give leaves that row named by its kind.
+      const titlesOf = (threads: ReadonlyArray<string | null>) => readThreadTitles(client, threads)
       return ({ show }: { readonly show: Show }) =>
         client.invoke(runsList, { limit: runLimit, ...statesOf(show) }).pipe(
           Effect.flatMap(rows => Effect.map(titlesOf(rows.map(row => row.threadId)), titles => ({ rows, titles }))),
@@ -280,8 +269,8 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 
 /** The run's name: the title of the thread it drives, else its kind; never its raw id. */
 const titleOf = (model: RunsModel, row: RunRow): string => {
-  const title = row.threadId === null ? undefined : model.titles.find(thread => thread.id === row.threadId)?.title
-  return title === undefined || title === '' ? row.kind : title
+  const title = titleOfThread(model.titles, row.threadId)
+  return title === '' ? row.kind : title
 }
 
 /** Running runs first (what a person looks for), then the list's own order: most recently updated first. */

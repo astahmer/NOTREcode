@@ -9,7 +9,8 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, idText, truncate } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { Array, Clock, Effect, Schema, Stream } from 'effect'
+import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { type KeepAwakeHolder, KeepAwakeStatus, keepAwakeRelease, keepAwakeStatus } from '../contracts.ts'
 
 /**
@@ -21,18 +22,14 @@ import { type KeepAwakeHolder, KeepAwakeStatus, keepAwakeRelease, keepAwakeStatu
  *
  * It never polls. One read at mount, one per open, and one per lifecycle event of the runs the page already watches
  * (`runs.watch`), so a machine with nothing in flight draws nothing and costs no timer. Each read joins the holders to
- * the running runs (`runs.list`) for their threads; an open also reads the threads' titles (`threads.list`, an optional
- * peer). An Effect UI island (`apps/web/src/web/effect-ui/island.ts`) reading through the page's own connection.
+ * the running runs (`runs.list`) for their threads; an open also reads the titles of the threads it draws (`threads.get`,
+ * an optional peer, `@notrecode/web-plugin/thread-titles`). An Effect UI island
+ * (`apps/web/src/web/effect-ui/island.ts`) reading through the page's own connection.
  */
 
 /** The fields of a running run a row reads: its thread, its kind and its state. */
 const HeldRun = Schema.Struct({ runId: Schema.String, kind: Schema.String, threadId: Schema.NullOr(Schema.String), state: RunState })
 type HeldRun = typeof HeldRun.Type
-
-const ThreadTitle = Schema.Struct({ id: Schema.String, title: Schema.String })
-type ThreadTitle = typeof ThreadTitle.Type
-/** How long the panels of one page share a thread title they read: a rename shows after this at worst. */
-const titleAge = 30_000
 
 export const KeepAwakeChipMessage = UiSchema.TaggedEnum({
   Loaded: { status: KeepAwakeStatus, runs: Schema.Array(HeldRun), titles: Schema.Array(ThreadTitle), now: Schema.Int },
@@ -71,14 +68,8 @@ export class LoadStatus extends Command.Service<LoadStatus>()('keep-awake-chip/L
         Effect.orElseSucceed(() => noRuns),
       )
       // One `threads.get` per drawn thread, shared through the page's client with every panel that draws it; the threads
-      // plugin stays an optional peer, so a title it cannot give leaves that row named by its run or process.
-      const titleOf = (thread: string) =>
-        client.invokeById('threads.get', { thread }, { readOnly: true, maxAge: titleAge }).pipe(
-          Effect.flatMap(value => Schema.decodeUnknownEffect(ThreadTitle)(value)),
-          Effect.option,
-        )
-      const titlesOf = (threads: ReadonlyArray<string | null>) =>
-        Effect.forEach(new Set(threads.filter(thread => thread !== null)), titleOf, { concurrency: 8 }).pipe(Effect.map(Array.getSomes))
+      // plugin stays an optional peer, so a title it cannot give leaves that row named by its run or its short id.
+      const titlesOf = (threads: ReadonlyArray<string | null>) => readThreadTitles(client, threads)
       return ({ withTitles }: { readonly withTitles: boolean }) =>
         Effect.gen(function* () {
           const status = yield* client.invoke(keepAwakeStatus, {})
@@ -165,7 +156,7 @@ const rowOf = (model: KeepAwakeChipModel, holder: KeepAwakeHolder): HoldRow => {
   if (runId === null) return { ...base, label: holder.subject === null ? holder.label : `${holder.operation} · ${holder.subject}` }
   const run = model.runs.find(candidate => candidate.runId === runId)
   if (run === undefined) return { ...base, label: runShortId(runId), mono: true }
-  const title = model.titles.find(thread => thread.id === run.threadId)?.title ?? ''
+  const title = titleOfThread(model.titles, run.threadId)
   return { ...base, threadId: run.threadId, state: run.state, label: title === '' ? run.kind : title }
 }
 
