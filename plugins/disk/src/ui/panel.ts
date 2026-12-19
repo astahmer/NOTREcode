@@ -11,7 +11,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Layer, Schema } from 'effect'
+import { Array, Effect, Layer, Schema } from 'effect'
 import { safeCopiesOf } from '../safe-copies.ts'
 import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
 import { LeftoverPreview, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
@@ -67,6 +67,9 @@ const copyWords = (count: number): string => (count === 1 ? '1 thread copy' : `$
 /** A thread copy Leftovers lists as safe to remove: the one definition both panels read (`Reasons.isSafe`). */
 const SafeCopy = Schema.Struct({ id: Schema.String, path: Schema.String })
 
+/** `leftovers.preview` and `leftovers.remove` take at most 200 ids, so "Reclaim all" walks the safe copies in batches. */
+const batchesOf = (ids: ReadonlyArray<string>) => Array.chunksOf(ids, 200)
+
 const emptyWords = (count: number): string => (count === 1 ? '1 empty workspace' : `${String(count)} empty workspaces`)
 
 const minutesAgo = (at: number | null): string => (at === null ? 'never' : TextKit.age({ now: WallClock.currentTimeMillis(), at, style: 'detail' }))
@@ -79,7 +82,7 @@ export const DiskMessage = UiSchema.TaggedEnum({
   ClickedPreview: { ids: Schema.Array(Schema.String) },
   ClickedReclaimAll: {},
   LoadedSafe: { copies: Schema.Array(SafeCopy) },
-  PreviewedAll: { receipt: Schema.NullOr(diskPreview.output), copies: Schema.NullOr(LeftoverPreview) },
+  PreviewedAll: { receipt: Schema.NullOr(diskPreview.output), copies: Schema.Array(LeftoverPreview) },
   RemovedCopies: { removed: Schema.Int, refused: Schema.Array(Schema.String) },
   ClickedReview: { path: Schema.String },
   ToggledCaveat: {},
@@ -200,7 +203,7 @@ export class PreviewAll extends Command.Service<PreviewAll>()('disk-island/Previ
         Effect.all(
           {
             receipt: stores.length === 0 ? Effect.succeed(null) : client.invoke(diskPreview, { kind: 'store-prune', ids: [...stores] }),
-            copies: copies.length === 0 ? Effect.succeed(null) : client.invoke(leftoversPreview, { action: 'remove', ids: copies.slice(0, 200) }),
+            copies: previewCopies({ client, ids: copies }),
           },
           { concurrency: 2 },
         ).pipe(
@@ -213,26 +216,43 @@ export class PreviewAll extends Command.Service<PreviewAll>()('disk-island/Previ
   )
 }
 
-/** Removes exactly the copies the Leftovers receipt said would go, held to its token. */
+const RemovalBatch = Schema.Struct({ ids: Schema.Array(Schema.String), token: Schema.String })
+
+/** The Leftovers receipts for the safe copies, one per batch of at most 200 ids. */
+export const previewCopies = (input: { readonly client: KernelClient['Service']; readonly ids: ReadonlyArray<string> }) =>
+  Effect.forEach(batchesOf(input.ids), ids => input.client.invoke(leftoversPreview, { action: 'remove', ids: [...ids] }))
+
+/** Removes each batch held to its own receipt's token; a refused batch is answered in words and the next one still runs. */
+export const removeBatches = (input: { readonly client: KernelClient['Service']; readonly batches: ReadonlyArray<typeof RemovalBatch.Type> }) =>
+  Effect.forEach(input.batches, batch =>
+    input.client.invoke(leftoversRemove, { ids: [...batch.ids], confirm: true, expectedToken: batch.token }).pipe(
+      Effect.match({
+        onSuccess: answer => ({
+          removed: answer.outcomes.filter(outcome => outcome.removed).length,
+          refused: answer.outcomes.filter(outcome => !outcome.removed).map(outcome => outcome.message),
+        }),
+        onFailure: error => ({ removed: 0, refused: [describeError(error)] }),
+      }),
+    ),
+  ).pipe(
+    Effect.map(answers =>
+      DiskMessage.RemovedCopies({
+        removed: answers.reduce((sum, answer) => sum + answer.removed, 0),
+        refused: answers.flatMap(answer => answer.refused),
+      }),
+    ),
+  )
+
+/** Removes exactly the copies each Leftovers receipt said would go, batch by batch, each held to its own token. */
 export class RemoveCopies extends Command.Service<RemoveCopies>()('disk-island/RemoveCopies', {
-  args: { ids: Schema.Array(Schema.String), token: Schema.String },
+  args: { batches: Schema.Array(RemovalBatch) },
   success: DiskMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ ids, token }: { readonly ids: ReadonlyArray<string>; readonly token: string }) =>
-        client.invoke(leftoversRemove, { ids: [...ids], confirm: true, expectedToken: token }).pipe(
-          Effect.match({
-            onSuccess: answer =>
-              DiskMessage.RemovedCopies({
-                removed: answer.outcomes.filter(outcome => outcome.removed).length,
-                refused: answer.outcomes.filter(outcome => !outcome.removed).map(outcome => outcome.message),
-              }),
-            onFailure: error => DiskMessage.Failed({ message: describeError(error) }),
-          }),
-        )
+      return ({ batches }: { readonly batches: ReadonlyArray<typeof RemovalBatch.Type> }) => removeBatches({ client, batches })
     }),
   )
 }
@@ -435,7 +455,7 @@ const DiskModel = Schema.Struct({
   usage: Schema.NullOr(diskUsage.output),
   receipt: Schema.NullOr(diskPreview.output),
   safe: Schema.Array(SafeCopy),
-  copies: Schema.NullOr(LeftoverPreview),
+  copies: Schema.Array(LeftoverPreview),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -586,12 +606,14 @@ const askReclaim = (receipt: DiskReceipt) =>
     intent: 'reclaim',
   })
 
-const askReclaimAll = (receipt: DiskReceipt | null, copies: LeftoverPreview | null) => {
-  const will = copies?.counts.will ?? 0
+const willOf = (copies: ReadonlyArray<LeftoverPreview>) => copies.reduce((sum, batch) => sum + batch.counts.will, 0)
+
+const askReclaimAll = (receipt: DiskReceipt | null, copies: ReadonlyArray<LeftoverPreview>) => {
+  const will = willOf(copies)
   const stores = receipt?.items.length ?? 0
   const parts = [will === 0 ? '' : `${copyWords(will)} holding no work`, stores === 0 ? '' : `${String(stores)} shared cache(s)`].filter(part => part !== '')
   return AskReclaim.make({
-    title: `Reclaim ${bytes((receipt?.expectedFreeBytes ?? 0) + (copies?.bytes ?? 0))}?`,
+    title: `Reclaim ${bytes((receipt?.expectedFreeBytes ?? 0) + copies.reduce((sum, batch) => sum + (batch.bytes ?? 0), 0))}?`,
     body: `${parts.join(' and ')}: removed permanently, each through the operation that owns it.`,
     confirmLabel: 'Reclaim',
     intent: 'reclaim',
@@ -608,7 +630,7 @@ export const DiskNoDeps = DiskDef.make({
       usage: null,
       receipt: null,
       safe: [],
-      copies: null,
+      copies: [],
       notice: '',
       error: '',
       busy: false,
@@ -633,25 +655,25 @@ export const DiskNoDeps = DiskDef.make({
       $.evolve({ notice: state === 'queued' ? 'A walk started; these numbers stay until it lands.' : `The walk is ${state}.` }).run(LoadUsage.make()),
     ClickedPreview: ($, { ids }) => $.evolve({ busy: true, receipt: null, error: '' }).run(Preview.make({ ids })),
     ClickedReclaimAll: $ =>
-      $.evolve({ busy: true, receipt: null, copies: null, error: '', notice: '' }).run(
+      $.evolve({ busy: true, receipt: null, copies: [], error: '', notice: '' }).run(
         PreviewAll.make({ stores: ($.model.usage?.stores ?? []).map(store => store.id), copies: $.model.safe.map(copy => copy.id) }),
       ),
     LoadedSafe: ($, { copies }) => $.evolve({ safe: copies }),
     PreviewedAll: ($, { receipt, copies }) => {
-      if ((receipt?.items.length ?? 0) === 0 && (copies?.counts.will ?? 0) === 0)
-        return $.evolve({ receipt: null, copies: null, busy: false, notice: 'Nothing is safe to reclaim right now.' })
+      if ((receipt?.items.length ?? 0) === 0 && willOf(copies) === 0)
+        return $.evolve({ receipt: null, copies: [], busy: false, notice: 'Nothing is safe to reclaim right now.' })
       return $.evolve({ receipt, copies, busy: true, error: '' }).run(askReclaimAll(receipt, copies))
     },
     RemovedCopies: ($, { removed, refused }) => {
       const receipt = $.model.receipt
-      const next = $.evolve({ copies: null, notice: `Removed ${copyWords(removed)}.`, error: refused[0] ?? '' })
+      const next = $.evolve({ copies: [], notice: `Removed ${copyWords(removed)}.`, error: refused[0] ?? '' })
       if (receipt === null || receipt.items.length === 0) return next.evolve({ receipt: null, busy: false }).run(LoadUsage.make(), LoadSafeCopies.make())
       return next.run(Reclaim.make({ kind: 'store-prune', ids: receipt.items.map(item => item.id), expectedFreeBytes: receipt.expectedFreeBytes }))
     },
     Previewed: ($, { receipt }) => $.evolve({ receipt, busy: false, error: '' }),
     ClickedReview: ($, { path }) => $.emit(IslandEvents.OpenPanel({ kind: 'leftovers', params: { path } })),
     ToggledCaveat: $ => $.evolve({ caveatOpen: !$.model.caveatOpen }),
-    Cancelled: $ => $.evolve({ receipt: null, copies: null, busy: false }),
+    Cancelled: $ => $.evolve({ receipt: null, copies: [], busy: false }),
     ClickedReclaim: $ => {
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({})
@@ -682,11 +704,10 @@ export const DiskNoDeps = DiskDef.make({
     ToggledEmpty: $ => $.evolve({ showEmpty: !$.model.showEmpty }),
     ToggledErrors: $ => $.evolve({ showErrors: !$.model.showErrors }),
     Confirmed: $ => {
-      const copies = $.model.copies
-      if (copies !== null && copies.counts.will > 0)
-        return $.evolve({ busy: true, error: '' }).run(
-          RemoveCopies.make({ ids: copies.items.filter(item => item.outcome === 'will').map(item => item.id), token: copies.token }),
-        )
+      const batches = $.model.copies
+        .map(batch => ({ ids: batch.items.filter(item => item.outcome === 'will').map(item => item.id), token: batch.token }))
+        .filter(batch => batch.ids.length > 0)
+      if (batches.length > 0) return $.evolve({ busy: true, error: '' }).run(RemoveCopies.make({ batches }))
       const receipt = $.model.receipt
       if (receipt === null) return $.evolve({ busy: false })
       const kind = 'store-prune' as const
