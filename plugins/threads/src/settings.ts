@@ -30,6 +30,11 @@ export const ThreadsConfig = Schema.Struct({
       'Never auto-archive a thread that still holds unfinished work (an open goal, a failed last turn, a pending question, unlanded revisions). Default true.',
     default: true,
   }),
+  detectProjectImages: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Draw a project's own logo or favicon (logo.svg, icon.png, public/favicon.ico…) in its bubble until a picture is set. Read-only: the folder is never written. Default true.",
+    default: true,
+  }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type
 
@@ -39,10 +44,12 @@ export type ThreadsConfig = typeof ThreadsConfig.Type
  */
 export const threadsOptionsOf = (config: ThreadsConfig) => {
   const settleAfter = Duration.hours(config.settleAfterHours ?? 6)
+  const detectProjectImages = config.detectProjectImages !== false
   return config.autoArchive === false
-    ? { settleAfter }
+    ? { settleAfter, detectProjectImages }
     : {
         settleAfter,
+        detectProjectImages,
         housekeeping: {
           settleAfter,
           archiveAfter: Duration.days(config.archiveAfterDays ?? 7),

@@ -196,6 +196,9 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
 
 const layoutWords = 'layout layouts arrangement workspace'
 
+/** The plugin whose bubbles read the layout's project scope (`page.layout.projectscope`). */
+const bubblifyPlugin = 'bubblify'
+
 /** A word typed starts one of the layout words: the palette reads the saved layouts then, not at rest. */
 const namesLayouts = (query: PaletteQuery) =>
   query.query
@@ -2418,6 +2421,35 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     ],
   }),
   action({
+    name: 'layout.projectscope',
+    affects: ['layout.panels'],
+    webmcpLocal: true,
+    title: 'Turn project scope on or off',
+    description:
+      "Turns project scope on (`on: true`) or off (`false`; left out, it flips) for the layout shown (views-and-projects VP4): on, the bubblify plugin's bubbles choose the project of the views that follow one (Threads, VCS history) and their own project pickers hide; off, each view shows its own picker again. Run only when the user asked.",
+    input: Schema.Struct({ on: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const on = call.model.panels.layout.projectScope === true
+      return (call.input.on ?? !on) === on ? [] : [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjectScope({ on: !on }) })]
+    },
+    // The bubbles are the bubblify plugin's: with it off the switch would change nothing a person sees.
+    palette: query =>
+      pluginOff({ plugin: bubblifyPlugin }, query)
+        ? []
+        : [{ label: 'Toggle project scope', icon: 'folder', keywords: `project scope bubbles projects ${layoutWords}`, input: {}, onQuery: true }],
+  }),
+  action({
+    name: 'layout.projects',
+    affects: ['layout.panels'],
+    paletteless: "the project bubbles run it: a drag, Alt with an arrow, the + at their end and a bubble's Remove from bubbles",
+    webmcpLocal: true,
+    title: 'Choose the projects the bubbles show',
+    description:
+      "Sets which projects the project bubbles show, as absolute paths in their order (views-and-projects VP18); the layout keeps them, so a saved layout (`docklayout.presets.save`) brings them back when applied. Left out, every known project shows again, in the rail's own order. The projects and their threads are never changed. Run only when the user asked.",
+    input: Schema.Struct({ projects: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.SetProjects({ projects: call.input.projects ?? null }) })],
+  }),
+  action({
     name: 'presence.follow',
     // Follow mode (M2): it moves the focused tab's thread and scroll, never the layout (D2).
     affects: [WebPaths.place, 'follow'],
@@ -3171,6 +3203,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       'Opens or closes the app menu (Settings, theme, connection) on a phone-sized page; a wide page shows them at the foot of the left rail. The sidebars themselves are layout areas (layout actions toggleLeft / toggleRight).',
     input: noInput,
     run: call => [call.m.ToggledSidebar()],
+  }),
+  action({
+    name: 'menu.close',
+    affects: [WebPaths.overlays],
+    paletteless: 'the app menu is a phone drawer the palette sits over',
+    webmcpLocal: true,
+    title: 'Hide the app menu',
+    description:
+      'Closes the phone-sized page’s app menu (the More sheet) when it is open, and does nothing when it is shut: the project bubbles run it once a project is chosen in the sheet, so the person sees the filtered page.',
+    input: noInput,
+    run: call => [call.m.ClosedSidebar()],
   }),
   action({
     name: 'shortcuts.open',

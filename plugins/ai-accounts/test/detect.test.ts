@@ -60,7 +60,8 @@ describe('accounts.detect and accounts.adopt', () => {
         // XDG override, but an inherited API key is still removed so it cannot bill instead of the login.
         const claude = yield* kernel.invoke(accountsLogin, { account: 'claude-default' })
         assert.notProperty(claude.environment, 'CLAUDE_CONFIG_DIR')
-        assert.notInclude(claude.shell, 'CLAUDE_CONFIG_DIR')
+        // It unsets an inherited CLAUDE_CONFIG_DIR instead (a server started from a Claude Code session inherits that session's).
+        assert.include(claude.shell, '-u CLAUDE_CONFIG_DIR')
         assert.include(claude.shell, '-u ANTHROPIC_API_KEY')
         const opencode = yield* kernel.invoke(accountsLogin, { account: 'opencode-default' })
         assert.deepStrictEqual(opencode.environment, {})
@@ -87,14 +88,14 @@ describe('accounts.detect and accounts.adopt', () => {
 
   it.effect('honors the variables that move a profile; the gh copilot extension is reported, not adopted', () =>
     Effect.gen(function* () {
-      const home = yield* fakeHome(['work-claude', '.local/share/gh/extensions/gh-copilot'])
+      const home = yield* fakeHome(['work-codex', '.local/share/gh/extensions/gh-copilot'])
       yield* Effect.gen(function* () {
         const { kernel } = yield* accountsKernel()
         const detected = yield* kernel.invoke(accountsDetect, {})
         assert.deepStrictEqual(
           detected.logins.map(login => [login.kind, login.profileDir, login.adoptable]),
           [
-            ['claude', `${home}/work-claude`, true],
+            ['codex', `${home}/work-codex`, true],
             ['copilot', `${home}/.local/share/gh/extensions/gh-copilot`, false],
           ],
         )
@@ -102,14 +103,14 @@ describe('accounts.detect and accounts.adopt', () => {
         const result = yield* kernel.invoke(accountsAdopt, {})
         assert.deepStrictEqual(
           result.adopted.map(account => account.id),
-          ['claude-default'],
+          ['codex-default'],
         )
         assert.deepStrictEqual(
           result.skipped.map(entry => entry.profileDir),
           [`${home}/.local/share/gh/extensions/gh-copilot`],
         )
         assert.isTrue((yield* kernel.invoke(accountsDetect, {})).settled, 'an unadoptable login never keeps setup pending')
-      }).pipe(withEnv({ HOME: home, CLAUDE_CONFIG_DIR: `${home}/work-claude`, XDG_DATA_HOME: `${home}/.local/share` }), Effect.provide(NodeServices.layer))
+      }).pipe(withEnv({ HOME: home, CODEX_HOME: `${home}/work-codex`, XDG_DATA_HOME: `${home}/.local/share` }), Effect.provide(NodeServices.layer))
     }),
   )
 

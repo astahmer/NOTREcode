@@ -604,6 +604,9 @@ const styles = {
     '&[data-target="true"]': { backgroundColor: 'accent-subtle' },
   }),
   railItems: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  // Under a rail head (the host's projects): the free room, so the views, launchers and + sit just above the foot
+  // (owner, 2026-12-18). It shrinks to nothing when the rail is full; a rail without a head has none.
+  railSpacer: css.class({ flex: '1 1 0px', minHeight: 0 }),
   // A crowded rail scrolls its views alone: the foot (settings, notifications) stays in view, as VS Code's activity bar.
   railScroll: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '0 1 auto', minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }),
   railItem: css.class({
@@ -1108,6 +1111,12 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly unavailable?: (panel: Panel) => string | undefined
   /**
+   * Whether the host offers an open panel in a column of its own instead of the rail (views-and-projects VP8: a view
+   * that follows the scoped project sits in the project's apps column): the rail skips it while the panel stays open, so
+   * the next draw that answers `false` brings its rail item back.
+   */
+  readonly offRail?: (panel: Panel) => boolean
+  /**
    * Whether the page's plugin UI has registered its panel kinds yet (`ShellModel.pluginsLoaded`): before it has, a kind
    * the registry does not know is still loading, not gone (owner round D8 item 4). Default true: a host whose registry is
    * final draws the missing-panel message at once.
@@ -1150,10 +1159,16 @@ export interface LayoutViewInputs<M, RV = never> {
    */
   readonly railTop?: (side: 'left' | 'right', lifted: ReadonlyArray<string>) => LayoutChild<M, RV> | null
   /**
-   * Drawn under the rail's +, before its foot (Discord's server column under its Home): the host's own list, such as
-   * its projects, so the views and launchers above it can keep growing. `null` draws nothing.
+   * Drawn at the very top of the rail, above its views and launchers (Discord's server column under its Home): the host's
+   * own list, such as its projects. The free room follows it, so the views, the launchers and the + sit at the bottom,
+   * just above the foot. `null` draws nothing, and the rail is the one it is without a head.
    */
-  readonly railBelowAdd?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  readonly railHead?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /**
+   * Drawn beside the rail, between it and the area's list (VS Code's activity bar next to its side bar): the host's own
+   * column, such as the project's apps (views-and-projects VP8). It takes no room while it draws nothing.
+   */
+  readonly railBeside?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
   /**
    * A side area's head (DSH's sidebar head: collapse, back, forward, new thread, palette). Open, its `bar` sits across the
    * rail and the list. Folded, the `bar` keeps the cell over the rail and `lead` opens the stage's top-left tab strip, so
@@ -1288,6 +1303,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.span
         .class(CountBadge.pill, placement === 'rail' ? styles.railBadge : styles.tabBadge)
         .attr('data-wb-badge', panel.id)
+        .attr('data-wb-badge-placement', placement)
         .attr('data-tone', badge.tone)
         .children(CountBadge.text(badge.count))
     }
@@ -1429,6 +1445,24 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      */
     const keyedBody = (panel: Panel): Out => h.div.key(panel.id).class(styles.slot).children(panelBody(panel))
 
+    /**
+     * A right click's menu: it opens at the pointer (`menuPoint`), as a desktop context menu does; the context-menu key's
+     * `contextmenu` reports 0, 0 and leaves it on its control.
+     */
+    const rightClicked =
+      (menu: string | null) =>
+      (click: { readonly x: number; readonly y: number }): M =>
+        wrap(LayoutMessage.ToggledMenu({ menu, at: { x: click.x, y: click.y } }))
+    /** Where a right click opened the menu this control shows open; `null` when it hangs off the control. */
+    const pointOf = (open: boolean): { readonly x: number; readonly y: number } | null => {
+      const point = model.menuPoint
+      return open && point !== null && point.menu === model.menu ? point : null
+    }
+    /** The same point as `x,y`, readable as state on the control (`data-menu-point`). */
+    const openedAt = (open: boolean): string | undefined => {
+      const point = pointOf(open)
+      return point === null ? undefined : `${point.x},${point.y}`
+    }
     /** A tab's own menu (`tab:<panel>`): the host draws it against the tab (`wb-tab-<panel>`), from `model.menu`. */
     const tabMenu = (panel: Panel) => wrap(LayoutMessage.ToggledMenu({ menu: `tab:${panel.id}` }))
     /** Whether the tab's own menu is open (`tab:<panel>`, or `tab:<panel>|<anchor>` when the host anchors it elsewhere). */
@@ -1486,7 +1520,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           )
           .on('dblclick', wrap(LayoutMessage.KeptTab({ panel: panel.id })))
           // A right click opens the tab's own menu (DSH's), not the browser's.
-          .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
+          .attr('data-menu-point', openedAt(tabMenuOpen(panel)))
+          .on('contextmenu', rightClicked(`tab:${panel.id}`), { preventDefault: true })
           .on(
             'keydown',
             key => {
@@ -1887,9 +1922,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const header = h.div
         .class(styles.header)
         // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
-        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
-        // VS Code's empty tab bar: a right click beside the tabs opens the group's menu, never the browser's.
-        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: `menu:${group.id}` })), { preventDefault: true })
+        .attr('data-menu-point', openedAt(model.menu === `menu:${group.id}`))
+        .on('contextmenu', rightClicked(`menu:${group.id}`), { preventDefault: true })
       return h.section
         .key(group.id)
         .class(styles.group)
@@ -2145,7 +2179,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .attr('aria-haspopup', 'menu')
         .attr('aria-expanded', String(tabMenuOpen(panel)))
-        .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
+        .attr('data-menu-point', openedAt(tabMenuOpen(panel)))
+        .on('contextmenu', rightClicked(`tab:${panel.id}`), { preventDefault: true })
         .on(
           'keydown',
           key => {
@@ -2178,10 +2213,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
     }
 
-    /** A panel the rail draws: open, and not one the host says cannot open. */
+    /** A panel the rail draws: open, not one the host says cannot open, nor one it offers elsewhere. */
     const drawable = (id: string): Panel | undefined => {
       const panel = model.layout.panels[id]
-      return panel === undefined || inputs.unavailable?.(panel) !== undefined ? undefined : panel
+      return panel === undefined || inputs.unavailable?.(panel) !== undefined || inputs.offRail?.(panel) === true ? undefined : panel
     }
 
     const membersOf = (side: 'left' | 'right', folder: RailFolder): ReadonlyArray<Panel> => {
@@ -2233,6 +2268,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly trigger: string
       readonly side: 'left' | 'right' | 'below' | 'above'
       readonly open: boolean
+      /** Where a right click opened it: it hangs there instead of beside its control. */
+      readonly point: { readonly x: number; readonly y: number } | null
       readonly contents: (inputs: RailPopoverInputs<M, Hosted<R> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
     }): Out => {
       const popovers = loadedPopovers(model)
@@ -2255,6 +2292,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         ...options,
         data: ['data-wb-menu-popover', options.id],
         trigger: `${options.id}-button`,
+        point: pointOf(options.open),
         contents: (_inputs, popovers) => [
           h.div.attr('role', 'menu').attr('aria-label', options.label).class(styles.menu).onMount(MenuKeys()).children(options.items(popovers)),
         ],
@@ -2282,7 +2320,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       iconOf: kind => (kind === undefined ? undefined : kindLook(kind)?.icon) ?? glyphs.sidebar,
       folderIcons: inputs.folderIcons ?? [],
       titleOf,
-      badgeOf: panel => badgeOf(panel, 'rail'),
+      badgeOf: (panel, placement) => badgeOf(panel, placement === 'row' ? 'tab' : 'rail'),
       menuItem,
       classes: {
         menuItem: styles.menuItem,
@@ -2333,7 +2371,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-tip-side', side === 'left' ? 'right' : 'left')
         .on('click', toggle)
         .on('dblclick', wrap(LayoutMessage.RenamingFolder({ folder: folder.id })))
-        .on('contextmenu', () => toggle, { preventDefault: true })
+        .attr('data-menu-point', openedAt(open))
+        .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
         .on(
           'keydown',
           key => {
@@ -2364,6 +2403,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             trigger: `wb-folder-${folder.id}`,
             side,
             open,
+            point: pointOf(open),
             contents: (lent, popovers) => popovers.folderContents(lent, { side, group, folder, members, fallback, collapsed }),
           }),
         )
@@ -2399,6 +2439,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           trigger: `wb-rail-add-button-${side}`,
           side,
           open,
+          point: pointOf(open),
           contents: (lent, popovers) => popovers.addContents(lent, { side, end: tabs.length, onRail, tabs }),
         }),
       )
@@ -2488,7 +2529,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('data-wb-dock-header', side)
             // JetBrains' tool-window title: a right click opens the sidebar's own menu, Hide the sidebar in it (its rail icon's
             // own menu and × hide the view from the rail).
-            .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: menuKey })), { preventDefault: true })
+            .attr('data-menu-point', openedAt(model.menu === menuKey))
+            .on('contextmenu', rightClicked(menuKey), { preventDefault: true })
             .children(
               h.span
                 .class(styles.dockHandle, grabHandle)
@@ -2593,6 +2635,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const dock = Layouts.docksOf(model.layout)[side]
       const group = dock.group === null ? undefined : model.layout.groups[dock.group]
       const foot = inputs.railFoot?.(side) ?? null
+      const head = inputs.railHead?.(side) ?? null
       const target = dragTarget()
       const footTarget = target?._tag === 'Dock' && target.section === 'foot' && target.side === side
       // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
@@ -2615,7 +2658,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-wb-rail', side)
         // A right click on the rail's free space (or its +, or its foot) opens the rail's list, hidden views first (VS Code's
         // activity-bar checklist, JetBrains' More tool windows); an empty dock's rail has no list, only no browser menu.
-        .on('contextmenu', () => wrap(LayoutMessage.ToggledMenu({ menu: group === undefined ? null : `add:${side}` })), { preventDefault: true })
+        .attr('data-menu-point', openedAt(model.menu === `add:${side}`))
+        .on('contextmenu', rightClicked(group === undefined ? null : `add:${side}`), { preventDefault: true })
         // A foot launcher dropped anywhere on the rail above its foot lifts it to the top section (the foot takes its own).
         .dropTarget({ accepts: [Rails.launcherDrag], dropEffect: 'move' })
         .on('drop', launcherDrop(side, 'top'))
@@ -2627,6 +2671,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ),
         )
         .children(
+          head,
+          head !== null && h.div.class(styles.railSpacer).attr('data-wb-rail-spacer', side).attr('aria-hidden', 'true'),
           h.div
             .class(styles.railScroll)
             .attr('data-wb-rail-scroll', side)
@@ -2651,10 +2697,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               ...(dock.stack?.edge === 'top' ? [] : stackedItems),
               railTopZone(side),
               group !== undefined && railAddButton(side),
-              inputs.railBelowAdd?.(side) ?? null,
             ),
           !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
+      const beside = inputs.railBeside?.(side) ?? null
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
       /** The rail and the list under the area's top bar, when the shell gives one. */
@@ -2681,7 +2727,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         return h.div
           .key(`dock-${side}`)
           .class(styles.contents)
-          .children(...topped([rail]))
+          .children(...topped(side === 'left' ? [rail, beside] : [beside, rail]))
       const panes = Layouts.dockGroups(model.layout, side).flatMap((id, index) => {
         const entry = model.layout.groups[id]
         const panel = entry === undefined ? undefined : model.layout.panels[entry.active]
@@ -2726,7 +2772,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .key(`dock-${side}`)
         .class(styles.contents)
-        .children(...(side === 'left' ? [...topped([rail, list]), splitterView] : [splitterView, ...topped([list, rail])]))
+        .children(...(side === 'left' ? [...topped([rail, beside, list]), splitterView] : [splitterView, ...topped([list, beside, rail])]))
     }
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').attr('data-wb-notice', '').children(model.notice))
@@ -2818,7 +2864,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                     // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
                                     .attr('tabindex', shown ? '0' : '-1')
                                     .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
-                                    .on('contextmenu', () => switchMenu(panel), { preventDefault: true })
+                                    .attr('data-menu-point', openedAt(tabMenuOpen(panel)))
+                                    .on('contextmenu', rightClicked(`tab:${panel.id}|${switchId(panel)}`), { preventDefault: true })
                                     .on(
                                       'keydown',
                                       key => {

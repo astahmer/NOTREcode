@@ -511,6 +511,12 @@ export interface LayoutPartOptions<R> {
    * host is about to reload the page (its build changed under it). Default: the failure shows at once.
    */
   readonly recoverLoad?: (() => Effect.Effect<'retry' | 'reloading'>) | undefined
+  /**
+   * The project the page scopes now (`data-scoped-project`, the bubbles write it): `undefined` while scope is off, `''`
+   * for All. A kind that opens on it (`PanelKind.project: 'opens'`, views-and-projects VP21) and is opened naming no
+   * `project` takes it in `params.project`. Default: none, so nothing is filled.
+   */
+  readonly scopedProject?: () => string | undefined
 }
 
 type Opened = Extract<LayoutMessage, { readonly _tag: 'OpenedPanel' }>
@@ -557,6 +563,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       gesture: idleGesture,
       phone: false,
       menu: null,
+      menuPoint: null,
       restored: false,
       revision: 0,
       saved: 0,
@@ -781,6 +788,24 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   }
 
   /**
+   * Views-and-projects VP21: a kind that opens on the page's project (`PanelKind.project: 'opens'`) takes the project the
+   * bubbles chose in `params.project` when the opener names none, as a thread view takes the focused thread (the new-thread
+   * page is one: VP24). All (`''`)
+   * and scope off fill nothing, so the view opens on every project as it did before; a move (a drop, a place picked for
+   * an open panel) takes the panel as it is. Declared as data: no kind is named here.
+   */
+  const onScopedProject = (asked: Opened): Opened => {
+    const project = options.scopedProject?.()
+    if (project === undefined || project === '' || asked.move === true || 'project' in asked.params) return asked
+    const kind = registry.kind(asked.kind)
+    if (kind?.project !== 'opens') return asked
+    // An instance that names its item (`instanceKey` filled: a thread) is that item's own view and keeps its project; only
+    // an open that names none (the new-thread page) takes the scoped one.
+    const named = kind.instanceKey === undefined ? undefined : asked.params[kind.instanceKey]
+    return typeof named === 'string' && named !== '' ? asked : { ...asked, params: { ...asked.params, project } }
+  }
+
+  /**
    * Opening a kind that is single-instance, or an instance whose key is already open, focuses the open panel; a kind that
    * `retargets` also gives it the opener's params. A `preview` open lands in the focused group's preview tab (VS Code):
    * an existing preview tab of the kind takes the instance, a `replace` target of the kind becomes the preview tab, else
@@ -789,7 +814,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const open = (opened: LayoutModel, asked: Opened): LayoutStep => {
     // Chosen from a group's menu: the menu closes like after any of its actions.
     const model = opened.menu === null ? opened : { ...opened, menu: null }
-    const message = canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) }
+    const message = onScopedProject(canonicalKind(asked.kind) === asked.kind ? asked : { ...asked, kind: canonicalKind(asked.kind) })
     const key = identity(message)
     const docked = message.to?._tag === 'Dock' ? onDock(model.layout, message.to.side, message) : undefined
     const existing = key === undefined ? docked : Object.values(model.layout.panels).find(panel => identity(panel) === key)
@@ -1118,6 +1143,19 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       },
       TypedMenuText: message => step({ ...model, menuText: message.value }),
       RequestedRailOrganize: () => step({ ...model, menu: null }),
+      SetProjectScope: ({ on }) => {
+        if ((model.layout.projectScope === true) === on) return step(model)
+        const { projectScope: _off, ...rest } = model.layout
+        return commit(model, on ? { ...model.layout, projectScope: true } : rest)
+      },
+      SetProjects: ({ projects }) => {
+        const { projects: shown, ...rest } = model.layout
+        if (projects === null) return shown === undefined ? step(model) : commit(model, rest)
+        // Each path once, in the order given: a list that names a project twice would draw two bubbles for it.
+        const next = [...new Set(projects)]
+        if (shown !== undefined && shown.length === next.length && shown.every((path, index) => path === next[index])) return step(model)
+        return commit(model, { ...model.layout, projects: next })
+      },
       ToggledDock: message =>
         commit(
           { ...model, menu: null },
@@ -1214,15 +1252,18 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       },
       ToggledMenu: message => {
         const next = model.menu === message.menu ? null : message.menu
+        const at = message.at
+        // A right click opens the menu at the pointer; the context-menu key reports no pointer (0, 0): on its control.
+        const menuPoint = next === null || at === undefined || (at.x === 0 && at.y === 0) ? null : { menu: next, x: at.x, y: at.y }
+        const opened = { ...model, menu: next, menuPoint, presetName: '' }
         // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
-        if (next?.startsWith('menu:') === true || next === layoutsMenu)
-          return step({ ...model, menu: next, presetName: '', presetForm: null, menuText: '' }, [LoadPresets.make()])
+        if (next?.startsWith('menu:') === true || next === layoutsMenu) return step({ ...opened, presetForm: null, menuText: '' }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
         if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
           const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
-          return step({ ...model, menu: next, presetName: '', menuText })
+          return step({ ...opened, menuText })
         }
-        return step({ ...model, menu: next, presetName: '' })
+        return step(opened)
       },
       LoadedPresets: message => step({ ...model, presets: message.presets }),
       TypedPresetName: message => step({ ...model, presetName: message.value }),

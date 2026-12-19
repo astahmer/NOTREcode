@@ -91,6 +91,7 @@ describe('toolsCoreFsPlugin', () => {
           './patch': './src/patch.ts',
           './reveal': './src/reveal.ts',
           './sandbox-settings': './src/sandbox-settings.ts',
+          './spawn-guard': './src/spawn-guard.ts',
           './workspace': './src/workspace.ts',
         })
 

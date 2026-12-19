@@ -10,7 +10,16 @@ import { createThread, database, watchThreads } from './harness.ts'
 const pageIds = (page: { readonly threads: ReadonlyArray<{ readonly id: string }> }): ReadonlyArray<string> => page.threads.map(thread => thread.id)
 
 /** Walks every page through `next`, so a cursor that skips or repeats a thread fails the caller's assertion. */
-const walk = (kernel: KernelShape, input: { readonly limit: number; readonly includeArchived?: boolean; readonly parent?: string; readonly roots?: boolean }) =>
+const walk = (
+  kernel: KernelShape,
+  input: {
+    readonly limit: number
+    readonly includeArchived?: boolean
+    readonly projects?: ReadonlyArray<string>
+    readonly parent?: string
+    readonly roots?: boolean
+  },
+) =>
   Effect.gen(function* () {
     const pages: Array<ReadonlyArray<string>> = []
     let cursor: string | null = null
@@ -130,6 +139,22 @@ describe('threads.list pagination', () => {
         'title',
         'updatedAt',
       ])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('projects reads only the threads of those projects, page after page (a view’s projects, VP12)', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      yield* createThread(kernel, { title: 'app', project: '/home/me/app' })
+      yield* createThread(kernel, { title: 'lib', project: '/home/me/lib' })
+      yield* createThread(kernel, { title: 'other', project: '/home/me/other' })
+      yield* createThread(kernel, { title: 'none' })
+      const titles = (page: { readonly threads: ReadonlyArray<{ readonly title: string }> }) => page.threads.map(thread => thread.title).sort()
+
+      assert.deepStrictEqual(titles(yield* kernel.invoke(threadsList, { projects: ['/home/me/app', '/home/me/lib'] })), ['app', 'lib'])
+      assert.deepStrictEqual(titles(yield* kernel.invoke(threadsList, { projects: [] })), [], 'no project named reads none')
+      const pages = yield* walk(kernel, { limit: 1, projects: ['/home/me/app', '/home/me/lib'] })
+      assert.lengthOf(pages.flat(), 2, 'the cursor walks the same subset')
     }).pipe(Effect.provide(database)),
   )
 

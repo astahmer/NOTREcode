@@ -44,8 +44,10 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
+import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
+import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
-import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
+import { ListUrl, type ListUrlState, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -372,6 +374,13 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ToggledProjectMenu: { open: Schema.Boolean },
   TypedProjectQuery: { value: Schema.String },
   ChoseProject: { project: Schema.String },
+  /**
+   * The page's project scope changed (views-and-projects VP7): a project path, `''` for All, `null` once scope is off and
+   * the list's own picker chooses again.
+   */
+  ScopedProject: { project: Schema.NullOr(Schema.String) },
+  /** The layout's bubbles changed (VP12, VP18): the paths the list reads on All, `null` once the layout names none. */
+  LayoutProjects: { projects: Schema.NullOr(Schema.Array(Schema.String)) },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
   Marked: { threadId: Schema.String, mark: Schema.optionalKey(Schema.String) },
@@ -423,7 +432,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   DismissedBatch: {},
   Refresh: {},
   Failed: { message: Schema.String },
-  ToggledRowMenu: { threadId: Schema.String },
+  /** `at`: a right click's pointer, which the menu opens at; absent (or 0, 0 from the context-menu key) under the row's `⋯`. */
+  ToggledRowMenu: { threadId: Schema.String, at: Schema.optionalKey(Schema.Struct({ x: Schema.Number, y: Schema.Number })) },
   /** `focusBack`: closed by Escape, so the focus goes back to the row's ⋯. */
   ClosedRowMenu: { focusBack: Schema.Boolean },
   /** The row menu's Snooze › or More › submenu opened, or closed. */
@@ -517,6 +527,7 @@ interface ListInput {
   cursor?: string
   includeArchived?: boolean
   project?: string
+  projects?: ReadonlyArray<string>
   parent?: string
   roots?: boolean
 }
@@ -529,6 +540,7 @@ const listInput = (options: {
   readonly cursor?: string | undefined
   readonly includeArchived?: boolean | undefined
   readonly project?: string | undefined
+  readonly projects?: ReadonlyArray<string> | undefined
 }): ListInput => {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
@@ -537,6 +549,7 @@ const listInput = (options: {
   else input.roots = true
   // `''` is the threads with no project (the picker's No project), so only an absent project is left out.
   if (options.project !== undefined) input.project = options.project
+  if (options.projects !== undefined) input.projects = options.projects
   return input
 }
 
@@ -548,6 +561,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     includeArchived: Schema.optionalKey(Schema.Boolean),
     /** The project picker's choice: `threads.list` reads that project's threads only. */
     project: Schema.optionalKey(Schema.String),
+    /** The layout's bubble projects while the list shows All: `threads.list` reads only theirs (views-and-projects VP12, VP18). */
+    projects: Schema.optionalKey(Schema.Array(Schema.String)),
     /** A background re-read of the first page: the rows and pages already shown stay where they are. */
     refresh: Schema.optionalKey(Schema.Boolean),
   },
@@ -564,15 +579,17 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         append,
         includeArchived,
         project,
+        projects,
         refresh,
       }: {
         readonly cursor?: string
         readonly append: boolean
         readonly includeArchived?: boolean
         readonly project?: string
+        readonly projects?: ReadonlyArray<string>
         readonly refresh?: boolean
       }) =>
-        client.invoke(threadsList, listInput({ cursor, includeArchived, project })).pipe(
+        client.invoke(threadsList, listInput({ cursor, includeArchived, project, projects })).pipe(
           Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append, empty: page.empty, refresh: refresh === true })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
@@ -642,25 +659,38 @@ interface PageRequest {
   cursor?: string
   includeArchived?: boolean
   project?: string
+  projects?: ReadonlyArray<string>
 }
 
-const pageRequest = (filter: ThreadFilter, project = '') => {
+/** The project part of a request: the chosen project, else on All the bubbles' projects (`view`, `null`: every project). */
+const withProject = (request: PageRequest, project: string, view: ReadonlyArray<string> | null) => {
+  if (project !== '') request.project = serverProject(project)
+  else if (view !== null) request.projects = view
+  return request
+}
+
+const pageRequest = (filter: ThreadFilter, project = '', view: ReadonlyArray<string> | null = null) => {
   const request: PageRequest = { append: false }
   if (filter === 'archived') request.includeArchived = true
-  if (project !== '') request.project = serverProject(project)
-  return request
+  return withProject(request, project, view)
 }
 
 /** The next page's request: the cursor, and the archived threads only in the view that draws them. */
-const moreRequest = (filter: ThreadFilter, cursor: string, project = '') => {
+const moreRequest = (filter: ThreadFilter, cursor: string, project = '', view: ReadonlyArray<string> | null = null) => {
   const request: PageRequest = { cursor, append: true }
   if (filter === 'archived') request.includeArchived = true
-  if (project !== '') request.project = serverProject(project)
-  return request
+  return withProject(request, project, view)
 }
 
 /** A background re-read of the first page (a turn ended, the list's own refresh): it keeps what is drawn. */
-const refreshRequest = (filter: ThreadFilter, project = '') => ({ ...pageRequest(filter, project), refresh: true })
+const refreshRequest = (filter: ThreadFilter, project = '', view: ReadonlyArray<string> | null = null) => ({
+  ...pageRequest(filter, project, view),
+  refresh: true,
+})
+
+/** Whether a thread belongs to what the list reads: its chosen project, else on All the bubbles' projects. */
+const inListProject = (thread: Thread, project: string, view: ReadonlyArray<string> | null) =>
+  project !== '' ? (thread.project ?? '') === serverProject(project) : view === null || (thread.project !== null && view.includes(thread.project))
 
 /** How long a next page may load before the list says "Loading…": a fast page shows nothing at all. */
 const slowLoadMillis = 400
@@ -1622,6 +1652,8 @@ const styles = {
     fontWeight: 'semibold',
   }),
   avatarAccent: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+  // A project's colour dot (views-and-projects VP12), the tone its bubble wears in the rail.
+  projectDot: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'full' }),
   avatarSuccess: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
   avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   /** A thread whose last turn failed: tinted, with Dismiss among its actions. */
@@ -2147,6 +2179,16 @@ const ThreadListDef = Html.component({
     filter: ThreadFilter,
     group: ThreadGroup,
     project: Schema.String,
+    /**
+     * The page's project scope (`ScopedProject`): `null` while it is off and the picker chooses `project`; else the scoped
+     * project, `''` for All, which `project` follows and the picker hides for.
+     */
+    scoped: Schema.NullOr(Schema.String),
+    /**
+     * The layout's bubble projects (the page's `data-layout-projects`, VP12, VP18): `null` when it names none. On All the
+     * list reads only their threads, groups only them, and its own picker offers only them.
+     */
+    layoutProjects: Schema.NullOr(Schema.Array(Schema.String)),
     projectMenu: Schema.Boolean,
     projectQuery: Schema.String,
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
@@ -2209,6 +2251,8 @@ const ThreadListDef = Html.component({
     activity: Schema.Array(ThreadActivity),
     opened: Schema.String,
     menu: Schema.String,
+    /** Where a right click opened the row menu (client px), for the thread it names; `null`, or another thread, under the row's `⋯`. */
+    menuPoint: Schema.NullOr(Schema.Struct({ threadId: Schema.String, x: Schema.Number, y: Schema.Number })),
     /** The row menu's open submenu, `''` when none. */
     submenu: Schema.Literals(['', 'snooze', 'more']),
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
@@ -2237,6 +2281,19 @@ const ThreadListDef = Html.component({
   events: IslandEvents,
 })
 
+/**
+ * The project and grouping the list draws under the page's project scope (`scope`: `null` off, `''` All, else a path):
+ * off, the list's own URL state; on a project, that project; on All, every project grouped by project (VP12).
+ */
+const scoped = (url: Pick<ListUrlState, 'project' | 'group'>, scope: string | null) => ({
+  scoped: scope,
+  project: scope ?? url.project,
+  group: scope === '' ? ('project' as const) : url.group,
+})
+
+/** A layout's bubble projects as one comparable value (`null`: it names none). */
+const layoutKey = (projects: ReadonlyArray<string> | null) => (projects === null ? '\u0000' : projects.join('\n'))
+
 /** The toast a command raises, with the next id so an old timer never dismisses a newer toast. */
 const startToast = (toastSeq: number, toast: { readonly message: string; readonly unarchive?: string }) => {
   const id = toastSeq + 1
@@ -2249,8 +2306,9 @@ const startToast = (toastSeq: number, toast: { readonly message: string; readonl
  */
 const makeThreadList = (compact: boolean) =>
   ThreadListDef.make({
-    init: $ =>
-      $.set({
+    init: $ => {
+      const opening = { ...scoped(ListUrl.read(), scopedProject.current() ?? null), view: pageScope.layoutProjects() ?? null }
+      return $.set({
         compact,
         startsThreads: !viewer.guest(),
         threads: [],
@@ -2262,11 +2320,13 @@ const makeThreadList = (compact: boolean) =>
         query: ListUrl.read().q,
         sort: ListUrl.read().sort,
         filter: ListUrl.read().filter,
-        group: ListUrl.read().group,
-        project: ListUrl.read().project,
+        group: opening.group,
+        project: opening.project,
+        scoped: opening.scoped,
+        layoutProjects: opening.view,
         projectMenu: false,
         projectQuery: '',
-        projects: ListUrl.read().project === '' ? [] : [ListUrl.read().project],
+        projects: opening.project === '' ? [] : [opening.project],
         known: [],
         knownVersion: 0,
         counts: null,
@@ -2298,6 +2358,7 @@ const makeThreadList = (compact: boolean) =>
         activity: [],
         opened: '',
         menu: '',
+        menuPoint: null,
         submenu: '',
         renaming: null,
         toast: null,
@@ -2310,12 +2371,20 @@ const makeThreadList = (compact: boolean) =>
         selected: [],
         batch: null,
       }).run(
-        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, ListUrl.read().project)),
+        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, opening.project, opening.view)),
         ReadClock.make(),
         ...(ListUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: ListUrl.read().q })]),
-      ),
+      )
+    },
     subscriptions: $ => [
       Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
+      // The page's project scope (VP7): while it is on, the bubbles choose the project instead of the picker.
+      Subscription.make('scoped-project', scopedProject.changes.pipe(Stream.map(project => ThreadListMessage.ScopedProject({ project: project ?? null })))),
+      // The layout's bubble projects (VP12, VP18): All reads only theirs, whether the bubbles or the picker chose All.
+      Subscription.make(
+        'layout-projects',
+        pageScope.layoutProjectsChanges.pipe(Stream.map(projects => ThreadListMessage.LayoutProjects({ projects: projects ?? null }))),
+      ),
       Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
       Subscription.make('subagent-window', subagentWindow),
       // An opened row reads its first subagent page once it is drawn: also a row the last visit left opened, unless it
@@ -2460,7 +2529,7 @@ const makeThreadList = (compact: boolean) =>
       // thread, or a plugin's `api.toast`, is not this restore's to dismiss and keeps its five seconds.
       Unarchived: ($, { threadId }) =>
         $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(
-          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
+          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)),
         ),
       // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
       BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
@@ -2478,7 +2547,7 @@ const makeThreadList = (compact: boolean) =>
           hits: purged ? $.model.hits.filter(hit => hit.thread.id !== threadId) : $.model.hits,
           activity: purged ? withRunState($.model.activity, threadId, null) : $.model.activity,
         })
-        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
+        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)))
       },
       ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
       ToggledSelection: ($, { threadId }) => {
@@ -2515,7 +2584,7 @@ const makeThreadList = (compact: boolean) =>
           selecting: remaining.length > 0,
           batch,
         })
-        return next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
+        return next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)))
       },
       UndoSelected: $ =>
         $.model.batch === null || $.model.batch.undo.length === 0
@@ -2538,11 +2607,11 @@ const makeThreadList = (compact: boolean) =>
         // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
         // person can press Undo again instead of hunting the row down in the Archived view.
         return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
-          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
+          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project, $.model.layoutProjects)),
         )
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
-      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project))),
+      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.layoutProjects))),
       ReceivedPage: ($, { threads, next, append, empty, refresh }) => {
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
@@ -2568,7 +2637,7 @@ const makeThreadList = (compact: boolean) =>
         return cutMore && nextCursor !== null
           ? landed.run(
               ReadClock.make(),
-              LoadThreadsPage.make(moreRequest($.model.filter, nextCursor, $.model.project)),
+              LoadThreadsPage.make(moreRequest($.model.filter, nextCursor, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: nextCursor }),
             )
           : landed.run(ReadClock.make())
@@ -2579,7 +2648,7 @@ const makeThreadList = (compact: boolean) =>
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
         const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
-        return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
+        return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project, $.model.layoutProjects)))
       },
       TypedQuery: ($, { value }) => {
         searchWriter.schedule(value)
@@ -2592,8 +2661,30 @@ const makeThreadList = (compact: boolean) =>
         ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
       },
-      UrlState: ($, { q, sort, filter, group, project }) => {
+      ScopedProject: ($, { project }) => {
+        // The value at subscription comes too: the one the list mounted on changes nothing.
+        if (project === $.model.scoped) return $.evolve({})
+        const next = scoped(ListUrl.read(), project)
+        const evolved = $.evolve({ ...next, projectMenu: false, projectQuery: '', selected: [] })
+        return next.project === $.model.project ? evolved : evolved.run(LoadThreadsPage.make(pageRequest($.model.filter, next.project, $.model.layoutProjects)))
+      },
+      LayoutProjects: ($, { projects }) => {
+        // The value at subscription comes too: the list the view mounted on changes nothing.
+        if (layoutKey(projects) === layoutKey($.model.layoutProjects)) return $.evolve({})
+        const next = $.evolve({
+          layoutProjects: projects,
+          hits: $.model.project === '' ? $.model.hits.filter(hit => inListProject(hit.thread, '', projects)) : $.model.hits,
+          selected: [],
+        })
+        // A chosen project is unaffected; All reads the new bubbles' projects, and the search runs again over them.
+        if ($.model.project !== '') return next
+        const reloaded = next.run(LoadThreadsPage.make(pageRequest($.model.filter, '', projects)))
+        return $.model.query.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: $.model.query }))
+      },
+      UrlState: ($, { q, sort, filter, ...url }) => {
         searchWriter.cancel()
+        // While the page's project scope is on, the bubbles choose the project, whatever the address bar's names.
+        const { group, project } = scoped(url, $.model.scoped)
         const next = $.evolve({
           query: q,
           sort,
@@ -2607,7 +2698,9 @@ const makeThreadList = (compact: boolean) =>
         })
         // Back and Forward cross the same boundary the filter's own control does.
         const reloaded =
-          crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
+          crossesArchive($.model.filter, filter) || project !== $.model.project
+            ? next.run(LoadThreadsPage.make(pageRequest(filter, project, $.model.layoutProjects)))
+            : next
         return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
       },
       ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open }),
@@ -2676,7 +2769,7 @@ const makeThreadList = (compact: boolean) =>
       ResetList: $ => {
         ListUrl.write({ filter: 'all', sort: 'recent', group: 'state' }, 'push')
         const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
-        return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
+        return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project, $.model.layoutProjects))) : next
       },
       ChoseGroup: ($, { group }) => {
         // Picking the grouping already on unselects it: one flat list (`none`), as the other lists' grouping toggles do.
@@ -2783,7 +2876,7 @@ const makeThreadList = (compact: boolean) =>
         }),
       Watched: ($, { event }) => {
         // A feed restart re-sends the whole list for the server's default filter: read the page again as this view asks it.
-        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project)))
+        if (event._tag === 'Snapshot') return $.run(LoadThreadsPage.make(refreshRequest($.model.filter, $.model.project, $.model.layoutProjects)))
         if (event._tag === 'Removed')
           return $.evolve({
             listVersion: $.model.listVersion + 1,
@@ -2801,8 +2894,7 @@ const makeThreadList = (compact: boolean) =>
             listVersion: loaded.archivedAt === thread.archivedAt ? $.model.listVersion : $.model.listVersion + 1,
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
-        const inProject = $.model.project === '' || (thread.project ?? '') === serverProject($.model.project)
-        if (!inProject) return $.evolve({})
+        if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({})
         if ($.model.filter === 'archived') return $.evolve({ listVersion: $.model.listVersion + 1 })
         return $.evolve({ threads: [thread, ...$.model.threads], listVersion: $.model.listVersion + 1 })
       },
@@ -2815,15 +2907,21 @@ const makeThreadList = (compact: boolean) =>
         // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
         const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
         // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
-        return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
+        return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project, $.model.layoutProjects))) : next
       },
-      FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
+      // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.
+      FoundHits: ($, { hits }) =>
+        $.evolve({
+          hits: $.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits,
+          searching: false,
+          error: '',
+        }),
       SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
       ReachedEnd: $ =>
         $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
           ? $.evolve({})
           : $.evolve({ loadingMore: true, slowMore: false }).run(
-              LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project)),
+              LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project, $.model.layoutProjects)),
               WaitSlowMore.make({ cursor: $.model.next }),
             ),
       // A row that just aged past the settle delay reads its facts and the section counts again.
@@ -2844,7 +2942,12 @@ const makeThreadList = (compact: boolean) =>
         })
       },
       Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, slowMore: false, menu: '', renaming: null, error: message }),
-      ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
+      ToggledRowMenu: ($, { threadId, at }) => {
+        const menu = $.model.menu === threadId ? '' : threadId
+        // A right click opens it at the pointer; the context-menu key reports no pointer (0, 0): under the row's `⋯`.
+        const menuPoint = menu === '' || at === undefined || (at.x === 0 && at.y === 0) ? null : { threadId, x: at.x, y: at.y }
+        return $.evolve({ menu, menuPoint, submenu: '', renaming: null })
+      },
       // The kit gives the focus back to an active trigger as it closes, but the row's ⋯ stops being one in the render that
       // closes the menu: Escape puts the caret back on that ⋯ here. A press elsewhere leaves the focus where it went.
       ClosedRowMenu: ($, { focusBack }) => {
@@ -3014,7 +3117,17 @@ const makeThreadList = (compact: boolean) =>
           .children(
             // The glyph's width: the second line starts where the title does, whatever it carries.
             h.span.class(styles.metaIndent).attr('aria-hidden', 'true'),
-            ...(project === '' || !spansProjects
+            // All in the page's project scope (VP12): each row carries its project's colour, the bubble's own.
+            ...(model.scoped === '' && thread.project !== null
+              ? [
+                  h.span
+                    .class(classes(styles.projectDot, viewToneOf(thread.project).solid))
+                    .attr('data-part', 'row-project-dot')
+                    .attr('data-tip', thread.project)
+                    .attr('aria-hidden', 'true'),
+                ]
+              : []),
+            ...(project === '' || !spansProjects || model.scoped === ''
               ? []
               : [
                   h.span
@@ -3088,6 +3201,9 @@ const makeThreadList = (compact: boolean) =>
        * element that handles it, so the row's own control, its items and the row itself each answer Escape themselves;
        * a handler on the row alone would only see a key pressed on the row's own background.
        */
+      /** Where a right click opened the row menu, while it is open for that thread; `null` when it hangs off the row's `⋯`. */
+      const menuPoint = model.menuPoint !== null && model.menuPoint.threadId === model.menu ? model.menuPoint : null
+      const rowMenuPoint = (threadId: string) => (menuPoint !== null && menuPoint.threadId === threadId ? `${menuPoint.x},${menuPoint.y}` : undefined)
       const closesOnEscape = (threadId: string, key: string) =>
         key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu({ focusBack: true }) : undefined
 
@@ -3275,8 +3391,10 @@ const makeThreadList = (compact: boolean) =>
         const label = model.project === '' ? 'All projects' : model.project === noProject ? 'No project' : ThreadRow.projectLabel(model.project)
         const query = model.projectQuery.trim().toLowerCase()
         // Two projects may read just `project`: each namesake grows the folder that tells it apart, drawn muted after the name.
-        const names = projectNames(model.projects)
-        const projects = model.projects.map(project => ({ value: project, label: names.get(project)?.name ?? ThreadRow.projectLabel(project) }))
+        // Under a bubble list, the picker offers its projects only (VP12), besides All and No project.
+        const choices = model.layoutProjects ?? model.projects
+        const names = projectNames(choices)
+        const projects = choices.map(project => ({ value: project, label: names.get(project)?.name ?? ThreadRow.projectLabel(project) }))
         const suffixOf = (project: string) => names.get(project)?.suffix ?? ''
         const fixed = [
           { value: allProjects, label: 'All projects' },
@@ -3454,6 +3572,8 @@ const makeThreadList = (compact: boolean) =>
             open: plan !== null,
             id: 'thread-row-menu',
             triggerId: plan === null ? null : `row-actions-${model.menu}`,
+            // A right click opens it where the pointer is, as a desktop context menu does; the ⋯ and the keyboard, under the ⋯.
+            ...(menuPoint === null ? {} : { anchor: { x: menuPoint.x, y: menuPoint.y, width: 0, height: 0 } }),
             items:
               plan === null
                 ? []
@@ -3728,9 +3848,13 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== thread.id && !model.selecting ? '' : undefined)
           // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
           // the browser's own menu: the row has nothing more to offer there.
-          .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
-            preventDefault: true,
-          })
+          // Where its menu opened, readable as state: `x,y` at the pointer, absent when it hangs off the row's `⋯`.
+          .attr('data-menu-point', rowMenuPoint(thread.id))
+          .on(
+            'contextmenu',
+            ({ x, y }) => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id, at: { x, y } })),
+            { preventDefault: true },
+          )
           .children(
             // The row's own block is the hover target, not the item: the subagent lines a plugin draws under it
             // (`thread.row.children`) are other threads, and pointing at one opened this row's card (owner 2026-12-17).
@@ -4250,7 +4374,9 @@ const makeThreadList = (compact: boolean) =>
                     model.collapsed,
                     model.sort,
                     // Known folders without a thread yet keep their header (and its +) on the plain list only.
-                    model.filter === 'all' && model.project === '' ? model.known : [],
+                    model.filter === 'all' && model.project === ''
+                      ? model.known.filter(path => model.layoutProjects === null || model.layoutProjects.includes(path))
+                      : [],
                   ),
           flat: model.group === 'none' ? ordered : [],
           extras: extraLists(threads),
@@ -4549,7 +4675,8 @@ const makeThreadList = (compact: boolean) =>
           ),
           // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
-          !model.compact && h.div.class(styles.toolbar).children(...(headNamesProject ? [] : [projectPicker(), addProject()]), filtersMenu()),
+          !model.compact &&
+            h.div.class(styles.toolbar).children(...(headNamesProject || model.scoped !== null ? [] : [projectPicker(), addProject()]), filtersMenu()),
           model.error === ''
             ? h.p.attr('id', 'thread-list-error').children('')
             : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),

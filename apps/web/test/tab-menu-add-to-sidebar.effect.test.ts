@@ -1,7 +1,7 @@
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type TabFacts, TabMenuView } from '@notrecode/web-plugin/tab-menu-view'
 
@@ -33,7 +33,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
 describe("a main-area tab's menu adds it to a sidebar", () => {
   it.effect('Add to left sidebar runs page.tab.layout toLeft, Add to right sidebar toRight', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false })
+      const s = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: null })
       s.expect(Locator.attr('data-tab-menu-item', 'sidebar:left'))
         .toHaveText('Add to left sidebar')
         .expect(Locator.attr('data-tab-menu-item', 'sidebar:right'))
@@ -47,11 +47,11 @@ describe("a main-area tab's menu adds it to a sidebar", () => {
 
   it.effect('a thread tab names the one thread pin, while another tab keeps Pin tab', () =>
     Effect.gen(function* () {
-      const pinned = yield* HtmlScene.make(TabMenuView, { facts: facts({ pinned: true }), submenu: '', header: false })
+      const pinned = yield* HtmlScene.make(TabMenuView, { facts: facts({ pinned: true }), submenu: '', header: false, point: null })
       pinned.expect(Locator.attr('data-tab-menu-item', 'unpin')).toHaveText('Unpin thread')
-      const unpinned = yield* HtmlScene.make(TabMenuView, { facts: facts({ pinned: false }), submenu: '', header: false })
+      const unpinned = yield* HtmlScene.make(TabMenuView, { facts: facts({ pinned: false }), submenu: '', header: false, point: null })
       unpinned.expect(Locator.attr('data-tab-menu-item', 'pin')).toHaveText('Pin thread')
-      const other = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pinned: true }), submenu: '', header: false })
+      const other = yield* HtmlScene.make(TabMenuView, { facts: facts({ threadId: '', pinned: true }), submenu: '', header: false, point: null })
       other.expect(Locator.attr('data-tab-menu-item', 'unpin')).toHaveText('Unpin tab')
     }),
   )
@@ -59,10 +59,23 @@ describe("a main-area tab's menu adds it to a sidebar", () => {
   it.effect('a tab that already sits in a sidebar, or floats, is not added to one again', () =>
     Effect.gen(function* () {
       for (const place of ['left', 'right', 'floating'] as const) {
-        const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ place }), submenu: '', header: false })
+        const s = yield* HtmlScene.make(TabMenuView, { facts: facts({ place }), submenu: '', header: false, point: null })
         s.expect(Locator.attr('data-tab-menu-item', 'sidebar:left')).toBeAbsent()
         s.expect(Locator.attr('data-tab-menu-item', 'sidebar:right')).toBeAbsent()
       }
+    }),
+  )
+})
+
+// Owner 2026-12-18: a right click on a tab or a rail view opens its menu at the mouse; the keyboard's, on the tab.
+describe("a tab's menu opens where it was asked for", () => {
+  it.effect('at a right click’s pointer, and on its tab without one', () =>
+    Effect.gen(function* () {
+      const pointed = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: { x: 48, y: 210 } })
+      pointed.expect(Locator.attr('data-tab-menu', 'p1')).toHaveAttribute('data-menu-point', '48,210')
+      const keyed = yield* HtmlScene.make(TabMenuView, { facts: facts({}), submenu: '', header: false, point: null })
+      keyed.expect(Locator.attr('data-tab-menu', 'p1')).toExist()
+      assert.isUndefined(keyed.current.get(Locator.attr('data-tab-menu', 'p1')).attrs?.['data-menu-point'], 'no pointer: on its tab')
     }),
   )
 })

@@ -1177,7 +1177,14 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           band: 'outermost',
           map: (output, input) =>
             Effect.gen(function* () {
-              if (options.remoteThreads?.enabled === false || input.project !== undefined || input.parent !== undefined || input.localOnly === true)
+              // A project filter is a local one: a remote thread carries no project of this installation's.
+              if (
+                options.remoteThreads?.enabled === false ||
+                input.project !== undefined ||
+                input.projects !== undefined ||
+                input.parent !== undefined ||
+                input.localOnly === true
+              )
                 return output
               if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return output
               const invocation = yield* CurrentInvocation

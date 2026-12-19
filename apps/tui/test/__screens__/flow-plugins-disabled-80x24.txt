@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ● threads                 builtin · 0.3.0 · 37 ops                     │ │
+│ │   ● threads                 builtin · 0.3.0 · 38 ops                     │ │
 │ │   ● runs                    builtin · 0.2.0 · 34 ops                     │ │
 │ │   ○ inbox                   builtin · no version · 3 ops                 │ │
 │ │   ● notification-routing    builtin · 0.1.0 · 7 ops                      │ │

@@ -118,6 +118,7 @@
     "id": "threads",
     "extends": [
       "./facts",
+      "./project-picker",
       "./latest-messages",
       "./projects",
       "./seen",

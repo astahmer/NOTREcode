@@ -6,13 +6,16 @@ import { boardLauncher, boardPanel } from '@notrecode/backlog/ui-metadata'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
+import { projectApps, projectBubbles, projectChip } from '@notrecode/bubblify/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { layoutProjectsAttribute, layoutProjectScopeAttribute } from '@notrecode/web-plugin/page-focus'
 import { Effect, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
 import { ThreadRegions } from '@notrecode/threads/web/thread-regions'
+import { threadListPanel } from '@notrecode/threads/ui-metadata'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -36,8 +39,12 @@ const regions = {
   'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo', 'core:follow'],
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
-  // The threads plugin's project tiles are its only items (its `ui-metadata.ts`); the shell has none of its own there.
+  // The bubblify plugin's bubbles are its only item (its `ui-metadata.ts`, off by default); the shell has none there.
   'shell.rail-projects': [],
+  // The bubblify plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
+  'shell.rail-project-apps': [],
+  // The bubblify plugin's chip (VP11) is the phone lead's only item; the shell has none of its own there.
+  'shell.phone-lead': [],
   'shell.phone-nav': ['core:phone-nav'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
@@ -173,6 +180,268 @@ describe('the shell’s regions as slots', () => {
       assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
       yield* appeared(page.element, '[data-ui-region="shell.notices"] [data-ui-item="demo-notice"] [data-demo]', 'First')
       assert.deepStrictEqual(items(page.element, 'shell.notices'), ['demo-notice', ...regions['shell.notices']])
+      conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+
+  // Views-and-projects V2: with the bubblify plugin off (its default) the rail draws no projects region and the page
+  // scopes no project, so every view keeps its own picker; on, its bubbles fill the region and scope the page's project
+  // only while the layout turns project scope on (VP4).
+  it.effect('draws no projects region with the bubblify plugin off, and its bubbles once it is on and the layout scopes', () =>
+    Effect.gen(function* () {
+      const root = document.documentElement
+      const off = yield* bootShell()
+      yield* appeared(off.element, '#thread-title')
+      off.root.send(ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['threads'] }))
+      yield* until(off.element, () => off.element.querySelector('[data-rail-foot]') !== null)
+      assert.isNull(off.element.querySelector('[data-ui-region="shell.rail-projects"]'), 'with the plugin off the rail has no projects region')
+      assert.isFalse(root.hasAttribute('data-scoped-project'), 'and the page scopes no project')
+
+      const registry = shellRegistry()
+      registry.registerSlotItem({
+        slot: 'shell.rail-projects',
+        id: projectBubbles.id,
+        plugin: projectBubbles.plugin,
+        body: () => import('@notrecode/bubblify/ui/bubbles').then(module => module.default),
+      })
+      const on = yield* bootShell({ registry })
+      yield* appeared(on.element, '#thread-title')
+      on.root.send(ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['threads', 'bubblify'] }))
+      yield* until(on.element, () => on.element.querySelector('[data-rail-foot]') !== null)
+      // Scope off in this layout: no bubbles are drawn, so the rail keeps today's order, launchers at the top (owner,
+      // 2026-12-18), with no spacer pushing them down.
+      assert.isNull(on.element.querySelector('[data-wb-rail="left"] [data-wb-rail-spacer]'), 'scope off: no spacer')
+      assert.isNull(on.element.querySelector('[data-wb-rail="left"] [data-rail-projects]'), 'scope off: no projects head')
+      assert.isNull(off.element.querySelector('[data-wb-rail-spacer]'), 'with the plugin off the rail has no spacer')
+      assert.isFalse(root.hasAttribute('data-scoped-project'), 'a layout that keeps scope off scopes no project')
+
+      for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
+      yield* appeared(on.element, '[data-ui-item="bubblify.bubbles"] [data-project-bubble=""]', 'All')
+      assert.deepStrictEqual(items(on.element, 'shell.rail-projects'), ['bubblify.bubbles'])
+      // VP8 (B8): All and the projects head the rail, above its views, launchers and +; the global items stay in its foot.
+      assert.strictEqual(
+        on.element.querySelector('[data-wb-rail="left"]')?.firstElementChild?.getAttribute('data-rail-projects'),
+        'rail',
+        'the projects are the rail’s first child',
+      )
+      // The free room goes between the bubbles and the launchers: a flexible spacer follows the projects, so the views,
+      // the launchers and the + sit at the bottom just above the foot. With the plugin off there is none (today's rail).
+      const rail = on.element.querySelector('[data-wb-rail="left"]')
+      assert.isTrue(rail?.children[1]?.hasAttribute('data-wb-rail-spacer'), 'a spacer follows the projects')
+      const spacer = rail?.querySelector('[data-wb-rail-spacer]')
+      const launchers = rail?.querySelector('[role="tablist"]')
+      assert.isTrue(
+        spacer !== null &&
+          spacer !== undefined &&
+          launchers !== null &&
+          launchers !== undefined &&
+          (spacer.compareDocumentPosition(launchers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+        'the launchers come after the spacer',
+      )
+      assert.isTrue(on.model().panels.layout.projectScope, 'the layout carries project scope')
+      yield* until(root, () => root.getAttribute('data-scoped-project') === '')
+      conform(on.element)
+
+      for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
+      yield* until(root, () => !root.hasAttribute('data-scoped-project'))
+      assert.notProperty(on.model().panels.layout, 'projectScope', 'off is absent, as a layout that never had it')
+    }).pipe(Effect.scoped),
+  )
+
+  // VP18: the layout carries its bubbles' projects; the shell names them on the page in the pass that writes the layout's
+  // scope, only while the bubbles show, so a layout applied changes the scope and its bubbles together.
+  it.effect('names the layout’s bubble projects on the page with its scope, and page.layout.projects keeps them in the layout', () =>
+    Effect.gen(function* () {
+      const root = document.documentElement
+      const registry = shellRegistry()
+      registry.registerSlotItem({
+        slot: 'shell.rail-projects',
+        id: projectBubbles.id,
+        plugin: projectBubbles.plugin,
+        body: () => Promise.resolve(demoBody('Bubbles')),
+      })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      page.root.send(ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['threads', 'bubblify'] }))
+      yield* until(page.element, () => page.element.querySelector('[data-rail-foot]') !== null)
+      for (const message of commandMessages('layout.projectscope', page.model(), { on: true })) page.root.send(message)
+      yield* until(root, () => root.hasAttribute(layoutProjectScopeAttribute))
+      assert.isFalse(root.hasAttribute(layoutProjectsAttribute), 'a layout that names none: every project shows')
+
+      for (const message of commandMessages('layout.projects', page.model(), { projects: ['/b', '/a', '/b'] })) page.root.send(message)
+      yield* until(root, () => root.hasAttribute(layoutProjectsAttribute))
+      assert.deepStrictEqual(page.model().panels.layout.projects, ['/b', '/a'], 'kept in the layout, each project once')
+      assert.strictEqual(root.getAttribute(layoutProjectsAttribute), JSON.stringify(['/b', '/a']))
+
+      /** The page's scope and bubble projects as each reader would see them, once per batch of changes. */
+      const seen: Array<{ readonly scope: boolean; readonly projects: string | null }> = []
+      const observer = new MutationObserver(() =>
+        seen.push({ scope: root.hasAttribute(layoutProjectScopeAttribute), projects: root.getAttribute(layoutProjectsAttribute) }),
+      )
+      observer.observe(root, { attributes: true, attributeFilter: [layoutProjectScopeAttribute, layoutProjectsAttribute] })
+      yield* Effect.addFinalizer(() => Effect.sync(() => observer.disconnect()))
+
+      // A saved layout applied that keeps scope off: the bubbles go, and their projects with them in the same pass.
+      const { projectScope: _scope, projects: _projects, ...plain } = page.model().panels.layout
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.AppliedDocument({ document: { version: 2, layout: plain, states: {} } }) }))
+      yield* until(root, () => !root.hasAttribute(layoutProjectScopeAttribute))
+      assert.isFalse(root.hasAttribute(layoutProjectsAttribute))
+      yield* Effect.yieldNow
+      assert.notDeepInclude(seen, { scope: false, projects: JSON.stringify(['/b', '/a']) }, 'never the old bubbles without their layout')
+
+      // One that scopes and names its own bubbles: both come back together.
+      page.root.send(
+        ShellMessage.GotPanelsMessage({
+          message: LayoutMessage.AppliedDocument({ document: { version: 2, layout: { ...plain, projectScope: true, projects: ['/c'] }, states: {} } }),
+        }),
+      )
+      yield* until(root, () => root.hasAttribute(layoutProjectScopeAttribute))
+      assert.strictEqual(root.getAttribute(layoutProjectsAttribute), JSON.stringify(['/c']))
+
+      // Left out, the list goes: every project shows again.
+      for (const message of commandMessages('layout.projects', page.model(), {})) page.root.send(message)
+      yield* until(root, () => !root.hasAttribute(layoutProjectsAttribute))
+      assert.notProperty(page.model().panels.layout, 'projects')
+      for (const message of commandMessages('layout.projectscope', page.model(), { on: false })) page.root.send(message)
+      yield* until(root, () => !root.hasAttribute(layoutProjectScopeAttribute))
+    }).pipe(Effect.scoped),
+  )
+
+  // VP8: the project's apps are a second 60 px column beside the rail (`shell.rail-project-apps`), drawn by the
+  // bubblify plugin only while the layout turns project scope on; with the plugin off the rail is today's.
+  it.effect('draws the project’s apps as a second column beside the rail, only while project scope is on (VP8)', () =>
+    Effect.gen(function* () {
+      // The page with the plugin off is gone before the next one boots: each shell writes the page's scope attributes.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const off = yield* bootShell()
+          yield* appeared(off.element, '#thread-title')
+          off.root.send(ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['threads'] }))
+          yield* until(off.element, () => off.element.querySelector('[data-rail-foot]') !== null)
+          assert.isNull(off.element.querySelector('[data-ui-region="shell.rail-project-apps"]'), 'with the plugin off nothing sits beside the rail')
+        }),
+      )
+
+      const registry = shellRegistry()
+      // The thread list as its plugin declares it: it follows the project, so column 2 offers it while scope is on.
+      registry.registerKind({
+        id: threadListPanel.id,
+        title: threadListPanel.title,
+        plugin: threadListPanel.plugin,
+        multiple: false,
+        project: threadListPanel.project,
+        body: () => import('@notrecode/threads/ui/thread-list').then(module => module.default),
+      })
+      registry.registerSlotItem({
+        slot: 'shell.rail-projects',
+        id: projectBubbles.id,
+        plugin: projectBubbles.plugin,
+        body: () => import('@notrecode/bubblify/ui/bubbles').then(module => module.default),
+      })
+      registry.registerSlotItem({
+        slot: 'shell.rail-project-apps',
+        id: projectApps.id,
+        plugin: projectApps.plugin,
+        body: () => import('@notrecode/bubblify/ui/apps').then(module => module.default),
+      })
+      // The apps column lists the page's views (`pagePanels`, the page's registry), registered as `ui.contributions` would.
+      const scene = yield* SceneKernel.make({ scene: 'project-apps', fixtures: [] })
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          PluginUi.registerContributions({
+            registry: pageRegistry,
+            entries: [threadListPanel],
+            invoke: scene.client.invoke,
+            icons: name => (isMask(name) ? iconMasks[name] : undefined),
+          }),
+        ),
+        dispose => Effect.sync(dispose),
+      )
+      const on = yield* bootShell({ registry })
+      /** The left rail's first column's items, by kind. */
+      const railKinds = () =>
+        [...on.element.querySelectorAll('[data-wb-rail="left"] [data-wb-rail-item]')].map(item => {
+          const panel = on.model().panels.layout.panels[item.getAttribute('data-wb-rail-item') ?? '']
+          return panel?.kind
+        })
+      yield* appeared(on.element, '#thread-title')
+      on.root.send(ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['threads', 'bubblify'] }))
+      yield* until(on.element, () => on.element.querySelector('[data-ui-region="shell.rail-project-apps"]') !== null)
+      const region = on.element.querySelector('[data-ui-region="shell.rail-project-apps"]')
+      const rail = on.element.querySelector('[data-wb-rail="left"]')
+      assert.strictEqual(rail?.nextElementSibling, region, 'the column sits right after the rail, before the list')
+      assert.isNull(on.element.querySelector('[data-project-apps]'), 'a layout that keeps scope off draws no second column')
+      assert.include(railKinds(), threadListPanel.id, 'with scope off Threads keeps its place on the rail')
+
+      for (const message of commandMessages('layout.projectscope', on.model(), { on: true })) on.root.send(message)
+      yield* appeared(on.element, '[data-ui-item="bubblify.apps"] [data-project-apps=""]')
+      assert.isNull(on.element.querySelector('[data-project-apps] [data-part="apps-name"]'), 'column 2 shows no name: the bubble beside it does')
+      assert.strictEqual(on.element.querySelector('[data-project-apps]')?.getAttribute('data-placement'), 'rail')
+      assert.isNull(on.element.querySelector('[data-rail-projects] [data-project-apps]'), 'the apps are no longer stacked under the bubbles')
+      // A view that follows the project leaves column 1 for column 2; it stays open in the layout, only off the rail.
+      assert.notInclude(railKinds(), threadListPanel.id, 'with scope on Threads is column 2’s, not the rail’s')
+      // Column 2 draws each view under its kind's own icon, as the rail did, never a generic mark.
+      yield* appeared(on.element, `[data-project-app="${threadListPanel.id}"]`)
+      const glyph = on.element.querySelector(`[data-project-app="${threadListPanel.id}"] [aria-hidden="true"]`)
+      assert.include(glyph?.className ?? '', iconMasks.threads, 'Threads wears its own icon in column 2')
+      assert.notInclude(glyph?.className ?? '', iconMasks.command)
+      // The list the left dock shows is the one column 2 marks: the shell names the shown kinds, the apps fill theirs.
+      assert.include(document.documentElement.getAttribute('data-shown-panel-kinds')?.split(' ') ?? [], threadListPanel.id)
+      yield* until(on.element, () => on.element.querySelector(`[data-project-app="${threadListPanel.id}"]`)?.getAttribute('aria-current') === 'true')
+      assert.isTrue(
+        Object.values(on.model().panels.layout.panels).some(panel => panel.kind === threadListPanel.id),
+        'the thread list stays open in the layout',
+      )
+      conform(on.element)
+
+      for (const message of commandMessages('layout.projectscope', on.model(), {})) on.root.send(message)
+      yield* until(on.element, () => on.element.querySelector('[data-project-apps]') === null)
+      assert.include(railKinds(), threadListPanel.id, 'scope off brings Threads back to the rail')
+    }).pipe(Effect.scoped),
+  )
+
+  // VP11, VP20: the phone's More sheet leads with the bubbles' row, then its own rows; the part is the bubblify plugin's,
+  // so with it off the sheet is today's. The project's apps are the desktop's second column: a phone draws them nowhere,
+  // neither beside the panel nor in the sheet, even while a plugin fills their slot.
+  it.effect('draws the phone More sheet’s bubbles from the plugin filling them, with it on and off, and never the project’s apps (VP11, VP20)', () =>
+    Effect.gen(function* () {
+      for (const combination of [{ scope: false }, { scope: true }]) {
+        const registry = shellRegistry()
+        if (combination.scope) {
+          registry.registerSlotItem({ slot: 'shell.rail-projects', id: projectBubbles.id, body: () => Promise.resolve(demoBody('Bubbles')) })
+          registry.registerSlotItem({ slot: 'shell.rail-project-apps', id: projectApps.id, body: () => Promise.resolve(demoBody('Apps')) })
+        }
+        const page = yield* bootShell({ registry })
+        yield* appeared(page.element, '#thread-title')
+        page.root.send(ShellMessage.LoadedPluginUi({ entries: 3, enabled: ['threads'] }))
+        page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+        yield* appeared(page.element, '#sidebar [data-sheet-group="app"]')
+        if (combination.scope) yield* appeared(page.element, '#sidebar [data-drawer-part="projects"] [data-demo]', 'Bubbles')
+        const parts = [...page.element.querySelectorAll('#sidebar [data-drawer-part]')].map(part => part.getAttribute('data-drawer-part'))
+        assert.deepStrictEqual(parts, combination.scope ? ['projects'] : [], `project scope ${String(combination.scope)}`)
+        assert.isNull(page.element.querySelector('[data-ui-region="shell.rail-project-apps"]'), 'a phone draws no project apps region')
+        assert.notInclude(page.element.textContent ?? '', 'Apps', 'nor the apps item anywhere on the page')
+        conform(page.element)
+      }
+    }).pipe(Effect.scoped),
+  )
+
+  // VP11: on a phone a strip over the shown panel draws what plugins put in the phone's lead (the project chip); a wide
+  // page draws none.
+  it.effect('draws the plugins’ phone lead items over the shown panel on a phone only', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      registry.registerSlotItem({ slot: 'shell.phone-lead', id: projectChip.id, rank: projectChip.rank, body: () => Promise.resolve(demoBody('Chip')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      assert.isNull(page.element.querySelector('[data-ui-item="bubblify.chip"]'), 'a wide page draws no phone lead item')
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+      yield* appeared(page.element, '[data-ui-region="shell.phone-lead"] [data-ui-item="bubblify.chip"] [data-demo]', 'Chip')
+      const lead = page.element.querySelector('[data-ui-region="shell.phone-lead"]')
+      assert.deepStrictEqual(
+        [...(lead?.children ?? [])].map(item => item.getAttribute('data-ui-item')),
+        ['bubblify.chip'],
+      )
       conform(page.element)
     }).pipe(Effect.scoped),
   )

@@ -1,5 +1,4 @@
-import { draftsOpen, draftsUpdate } from '@notrecode/drafts/contracts'
-import { DraftDocuments } from '@notrecode/drafts/document'
+import { draftsAppend, draftsOpen } from '@notrecode/drafts/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -7,7 +6,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
-import { Array, Cause, Clock, Effect, Option, Result, Schema, Scope, Stream } from 'effect'
+import { Array, Cause, Clock, Effect, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
 import {
@@ -125,6 +124,7 @@ const encodeSender = Schema.encodeSync(Schema.fromJsonString(ParticipantSchema))
 const isQueuedState = Schema.is(QueuedState)
 const decodeAttachments = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(MessagePart)))
 const encodeAttachments = Schema.encodeSync(Schema.fromJsonString(Schema.Array(MessagePart)))
+const encodeParts = Schema.encodeSync(Schema.Array(Schema.toCodecJson(MessagePart)))
 const attachmentsOf = (row: Row): ReadonlyArray<MessagePart> => (row.attachments === null ? [] : Option.getOrElse(decodeAttachments(row.attachments), () => []))
 
 /** A wake run's input (agent-runtimes): it reads a background task's late output, never the thread's new input. */
@@ -411,31 +411,12 @@ export const queueContributions = Effect.gen(function* () {
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const opened = yield* kernel.invoke(draftsOpen, { thread: toThreadId, purpose: 'composer' })
-      const crdt = yield* DraftDocuments.load()
-      const merged = opened.text.trim() === '' ? row.text : row.text === '' ? opened.text : `${opened.text}\n\n${row.text}`
-      const text = crdt.textDelta({ state: opened.state, current: opened.text, after: merged })
-      if (Result.isFailure(text))
-        return yield* new QueueFailure({
-          message: "the target thread's composer draft could not be read",
-          hint: 'Open that thread and retry; its draft is unchanged.',
-        })
-      if (Option.isSome(text.success)) yield* kernel.invoke(draftsUpdate, { draftId: opened.draft.id, update: text.success.value })
       const parts = attachmentsOf(row)
-      if (Array.isReadonlyArrayEmpty(parts)) return
-      const current = crdt.meta(opened.state, draftPartsKey)
-      if (Result.isFailure(current))
-        return yield* new QueueFailure({
-          message: "the target thread's composer draft could not be read",
-          hint: 'Open that thread and retry; its draft is unchanged.',
-        })
-      const prior = typeof current.success === 'string' ? Option.getOrElse(decodeAttachments(current.success), () => []) : []
-      const delta = crdt.metaDelta({ state: opened.state, key: draftPartsKey, value: encodeAttachments([...prior, ...parts]) })
-      if (Result.isFailure(delta))
-        return yield* new QueueFailure({
-          message: "the target thread's composer draft could not be read",
-          hint: 'Open that thread and retry; its draft is unchanged.',
-        })
-      if (Option.isSome(delta.success)) yield* kernel.invoke(draftsUpdate, { draftId: opened.draft.id, update: delta.success.value })
+      yield* kernel.invoke(draftsAppend, {
+        draftId: opened.draft.id,
+        text: row.text,
+        ...(Array.isReadonlyArrayEmpty(parts) ? {} : { metaKey: draftPartsKey, items: encodeParts(parts) }),
+      })
     })
 
   /** Puts a row back in its thread's queue when the target could not take it. */

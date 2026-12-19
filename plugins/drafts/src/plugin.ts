@@ -7,13 +7,16 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { Clock, Effect, Result, Schema, Semaphore, Stream } from 'effect'
+import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
 import {
   type DraftEvent,
   DraftComposerOff,
+  DraftInputInvalid,
+  draftTitleKey,
   DraftNotFound,
+  draftsAppend,
   draftsClaim,
   draftsCreate,
   draftsCursor,
@@ -106,6 +109,8 @@ const corrupt = (what: string) =>
     message: `the draft ${what} is not valid CRDT data`,
     hint: 'read the draft with drafts.get, then remove and recreate it; the log for it is unusable',
   })
+
+const decodeJsonArray = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Json)))
 
 const exposures = exposeTools({
   name: 'drafts',
@@ -516,6 +521,49 @@ export const makeDraftsPlugin = (options: DraftsOptions = {}) =>
                 yield* announce({ draft: input.draftId, seq: applied.seq, removed: false })
 
                 return { draft: applied.summary, seq: applied.seq, compacted: applied.compacted }
+              }),
+            ),
+        }),
+        contribute(draftsAppend).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            serialized(
+              Effect.gen(function* () {
+                if (input.metaKey === draftTitleKey)
+                  return yield* new DraftInputInvalid({
+                    message: 'the title is not a list to add to',
+                    hint: 'rename a draft with drafts.update, and pick another meta key here',
+                  })
+                const crdt = yield* DraftDocuments.load()
+                const at = yield* Clock.currentTimeMillis
+                const { summary, doc } = yield* store.get(input.draftId)
+                const state = crdt.state(doc)
+                let head = { draft: summary, seq: summary.seq }
+                const apply = Effect.fn('drafts append apply')(function* (update: string) {
+                  const applied = yield* store.applyUpdate({ id: input.draftId, update, at })
+                  yield* announce({ draft: input.draftId, seq: applied.seq, removed: false })
+                  head = { draft: applied.summary, seq: applied.seq }
+                })
+                const current = crdt.text(doc)
+                if (input.text !== undefined && input.text !== '') {
+                  const after = current.trim() === '' ? input.text : `${current}\n\n${input.text}`
+                  const delta = crdt.textDelta({ state, current, after })
+                  if (Result.isFailure(delta)) return yield* Effect.fail(corrupt('body'))
+                  if (delta.success._tag === 'Some') yield* apply(delta.success.value)
+                }
+                if (input.metaKey !== undefined && input.items !== undefined && input.items.length > 0) {
+                  // The meta write reads the state the text edit left behind, so both land on one history.
+                  const settled = crdt.state((yield* store.get(input.draftId)).doc)
+                  const prior = crdt.meta(settled, input.metaKey)
+                  if (Result.isFailure(prior)) return yield* Effect.fail(corrupt('meta'))
+                  const kept = typeof prior.success === 'string' ? Option.getOrElse(decodeJsonArray(prior.success), () => []) : []
+                  const delta = crdt.metaDelta({ state: settled, key: input.metaKey, value: JSON.stringify([...kept, ...input.items]) })
+                  if (Result.isFailure(delta)) return yield* Effect.fail(corrupt('meta'))
+                  if (delta.success._tag === 'Some') yield* apply(delta.success.value)
+                }
+
+                return head
               }),
             ),
         }),
