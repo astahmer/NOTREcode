@@ -7,7 +7,7 @@
 │ │   Search threads     ctrl+f                                              │ │
 │ │   Open Holds         /holds · threads.archiveHolds                       │ │
 │ │   Open Purge         /purge · threads.purgeable                          │ │
-│ │   Open Review        /review · reviews.threadDiff                        │ │
+│ │   Open Changes       /review · reviews.threadDiff                        │ │
 │ │   todos.get          The plan of a thread.                               │ │
 │ │   Open Side chat     /side · threads.side.open                           │ │
 │ │   Open Subscriptions /subscriptions · threads.subscriptions              │ │

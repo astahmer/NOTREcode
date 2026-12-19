@@ -31,6 +31,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/web/test/island-local-provide.test.ts',
   'apps/web/test/native-title-guard.test.ts',
   'apps/web/test/no-native-select.test.ts',
+  // One word per concept (owner 2026-12-18): the banned synonyms come from PRINCIPLES.md.
+  'apps/web/test/vocabulary.test.ts',
   'apps/web/test/rail-icons.test.ts',
   // Running state is a still dot or a sweep on its words; the composer send progress is the one spinner (owner, 2026-12-16).
   'apps/web/test/running-mark-guard.test.ts',
@@ -68,6 +70,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/threads/test/ui-watch-tail.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
+  // Seven status-bar chips copied one 20 px segment before the kit had one (2026-12-18).
+  'plugins/ui-kit/test/kit-reuse.test.ts',
   'tooling/agents-md/test/*.test.ts',
   // The frozen barrels of notrecode/no-barrel still offend, each with its reason (2026-12-13, fan-in).
   'tooling/antislop/test/no-barrel.test.ts',

@@ -27,7 +27,8 @@ import { Ui } from '@notrecode/web-plugin/parts'
 import { slotSource } from '@notrecode/web-plugin/page-sources'
 import { slotItems } from '@notrecode/web-plugin/slot-items'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
-import { gripGlyph } from '@notrecode/web-plugin/grip'
+import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
+import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { CardArrangement, ContextArrangement } from './context-arrangement.ts'
 import { CardFolds, ContextCardFolds } from './context-card-folds.ts'
@@ -140,7 +141,15 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   PressedArrange: {},
   ToggledShown: { card: Schema.String, shown: Schema.Boolean },
   SteppedCard: { card: Schema.String, by: Schema.Literals([-1, 1]) },
-  DroppedCard: { card: Schema.String, target: Schema.String },
+  /** A card dropped on `edge` of `target`: an Arrange row, or a card's head dragged in the column itself. */
+  DroppedCard: { card: Schema.String, target: Schema.String, edge: DropEdge },
+  DraggedCard: { card: Schema.String },
+  DraggedOverCard: { card: Schema.String, edge: DropEdge },
+  DragLeftCard: { card: Schema.String },
+  DragEndedCard: {},
+  OpenedCardMenu: { card: Schema.String, x: Schema.Number, y: Schema.Number },
+  PickedCardMenu: { value: Schema.String },
+  ClosedCardMenu: {},
   /** Done writes the arrangement once (`page.context.arrange`); Reset gives the column its own order back. */
   PressedArrangeDone: {},
   PressedArrangeReset: {},
@@ -188,6 +197,10 @@ const ContextColumnModel = Schema.Struct({
   arranging: Schema.NullOr(CardArrangement),
   /** The card a strip icon's press opened the column on, until the column is drawn and scrolled to it. */
   revealing: Schema.String,
+  /** The card a drag carries, in Arrange or by its head, and where it would land. */
+  drag: DragPreview,
+  /** A card head's right-click menu, open at the pointer. */
+  cardMenu: Schema.NullOr(Schema.Struct({ card: Schema.String, x: Schema.Number, y: Schema.Number })),
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
@@ -488,7 +501,13 @@ const styles = {
     '@container (inline-size >= 21rem)': { '&:has(+ [data-part="context-card-head-actions"])': { gridColumn: '1', gridRow: '1' } },
     '&:has(+ [data-part="context-card-head-actions"][data-quiet])': { gridColumn: '1', gridRow: '1' },
   }),
-  chevron: css.class(iconBox, { transition: 'transform 120ms ease-out', '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' } }),
+  // A mouse resting on a card's head swaps its chevron for the grip (Linear's sidebar): the head drags, in the same slot.
+  headGrip: css.class({ display: 'none', '@media (hover: hover)': { '[data-part="context-card-head"]:hover > &': { display: 'inline-flex' } } }),
+  chevron: css.class(iconBox, {
+    '@media (hover: hover)': { '[data-part="context-card-head"][data-grip]:hover > &': { display: 'none' } },
+    transition: 'transform 120ms ease-out',
+    '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' },
+  }),
   icon: css.class(iconBox),
   // A labelled verb's icon is in its button's own ink, as the kit's buttons draw theirs: the page on a primary's fill.
   actionIcon: css.class(iconBox, { color: 'inherit' }),
@@ -1289,6 +1308,8 @@ const cardView = (
     readonly phone: boolean
     readonly pinned: string
     readonly single: boolean
+    /** The column's drag, or `null` where a card does not move (a peek, a phone's sheet). */
+    readonly drag: DragPreview | null
   },
 ) => {
   const icon = iconOf(card.icon)
@@ -1349,25 +1370,48 @@ const cardView = (
         anchor,
         bodyView(h, card, options),
       )
-  return h.section
+  const drag = options.drag
+  const head = h.button
+    .attr('type', 'button')
+    .class(classes(styles.cardHead, phoneTargets, drag !== null && grabHandle))
+    .attr('data-grip', drag === null ? undefined : '')
+    .attr('aria-expanded', options.folded ? 'false' : 'true')
+    .attr('data-part', 'context-card-head')
+    .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded, attention: ContextCardFolds.attentionOf(card) }))
+    .on('contextmenu', ({ x, y }) => ContextColumnMessage.OpenedCardMenu({ card: card.id, x, y }), { preventDefault: true })
+    .children(
+      h.span.class(classes(styles.chevron, iconMasks.chevronDown)).attr('aria-hidden', 'true'),
+      drag !== null && h.span.class(classes(styles.headGrip, gripGlyph)).attr('data-part', 'context-card-grip').attr('aria-hidden', 'true'),
+      ...headWords,
+    )
+  const section = h.section
     .key(card.id)
     .ref(ContextCardSection(options.id, card.id))
     .attr('id', `${options.id}-${card.id.replace(/[^a-z0-9-]/giu, '-')}`)
-    .class(styles.card)
+    .class(classes(styles.card, dragPreviewRow))
     .attr('data-context-card', card.id)
     .attr('aria-label', card.title)
-    .children(
-      h.button
-        .attr('type', 'button')
-        .class(classes(styles.cardHead, phoneTargets))
-        .attr('aria-expanded', options.folded ? 'false' : 'true')
-        .attr('data-part', 'context-card-head')
-        .on('click', ContextColumnMessage.PressedFold({ card: card.id, folded: !options.folded, attention: ContextCardFolds.attentionOf(card) }))
-        .children(h.span.class(classes(styles.chevron, iconMasks.chevronDown)).attr('aria-hidden', 'true'), ...headWords),
-      headActionsView(h, card, options),
-      !options.folded && anchor,
-      !options.folded && bodyView(h, card, options),
-    )
+  return (
+    drag === null
+      ? section
+      : section
+          .attr('data-dragging', DragPreviews.draggingAttr(drag, card.id))
+          .attr('data-drop-edge', DragPreviews.dropEdgeAttr(drag, card.id))
+          .dropTarget({ accepts: [cardDrag], dropEffect: 'move' })
+          .on('dragover', ({ y, height }) => ContextColumnMessage.DraggedOverCard({ card: card.id, edge: DragPreviews.edgeAt({ y, height }) }))
+          .on('dragleave', () => ContextColumnMessage.DragLeftCard({ card: card.id }))
+          .on('drop', drop => droppedOn(card.id, drop))
+  ).children(
+    drag === null
+      ? head
+      : head
+          .draggable({ [cardDrag]: card.id }, { effectAllowed: 'move' })
+          .on('dragstart', () => ContextColumnMessage.DraggedCard({ card: card.id }))
+          .on('dragend', () => ContextColumnMessage.DragEndedCard()),
+    headActionsView(h, card, options),
+    !options.folded && anchor,
+    !options.folded && bodyView(h, card, options),
+  )
 }
 
 /** One property row: its label, its value (a press when it opens a view, the whole value on hover), its copy and its own actions. */
@@ -1738,6 +1782,7 @@ const cardsView = (
       phone: options.phone,
       pinned: options.pinned ?? '',
       single: options.single ?? false,
+      drag: options.phone || options.single === true ? null : model.drag,
     }),
   )
 }
@@ -1773,8 +1818,47 @@ const failedView = (h: H, failure: string) =>
 /** A thread no card has anything to say about keeps the frame its measure already took, and says why it is empty. */
 const emptyView = (h: H) => h.p.class(Ui.stateText).attr('data-part', 'context-empty').children('Nothing to show for this thread yet.')
 
-/** The HTML drag data type an arranged card's row carries: its id. */
+/** A card head's right-click menu (VS Code's Hide on a view's title): opened at the pointer, Hide its one entry. */
+const cardMenuView = (h: H, model: ContextColumnModel) => {
+  const open = model.cardMenu
+  const card = open === null ? undefined : model.cards.find(each => each.id === open.card)
+  return Menu(h, {
+    key: 'context-card-menu',
+    props: {
+      open: card !== undefined,
+      items: [{ value: 'hide', label: 'Hide' }],
+      anchor: { x: open?.x ?? 0, y: open?.y ?? 0, width: 0, height: 0 },
+      side: 'bottom',
+      align: 'start',
+    },
+    onEmit: {
+      Picked: ({ value }) => ContextColumnMessage.PickedCardMenu({ value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      RequestedClose: () => ContextColumnMessage.ClosedCardMenu(),
+    },
+    view: menu =>
+      menu.positioner(h.div.class(headerChip.positioner)).children(
+        menu
+          .popup(h.div.class(headerChip.popup))
+          .attr('data-part', 'context-card-menu')
+          .attr('aria-label', card === undefined ? 'Card actions' : `${card.title} actions`)
+          .children(menu.item({ element: h.div, value: 'hide' }).class(headerChip.entry).attr('data-menu-item', 'hide').children('Hide')),
+      ),
+  })
+}
+
+/** The HTML drag data type an arranged card's row, or a card's head, carries: its id. */
 const cardDrag = 'application/x-notrecode-context-card'
+
+const droppedOn = (target: string, drop: { readonly data: { readonly [type: string]: string }; readonly y: number; readonly height: number }) => {
+  const dragged = drop.data[cardDrag]
+  return dragged === undefined || dragged === target
+    ? ContextColumnMessage.DragEndedCard()
+    : ContextColumnMessage.DroppedCard({ card: dragged, target, edge: DragPreviews.edgeAt(drop) })
+}
 
 /**
  * Arrange (VS Code's view menu, the rail's Organize): one row per card, dragged by its grip or moved with its arrows into
@@ -1792,15 +1876,18 @@ const arrangeView = (h: H, model: ContextColumnModel, arranging: CardArrangement
           const icon = iconOf(card.icon)
           return h.li
             .key(`arrange:${card.id}`)
-            .class(styles.arrangeRow)
+            .class(classes(styles.arrangeRow, dragPreviewRow))
             .attr('data-context-arrange', card.id)
             .attr('data-hidden', shown ? undefined : '')
+            .attr('data-dragging', DragPreviews.draggingAttr(model.drag, card.id))
+            .attr('data-drop-edge', DragPreviews.dropEdgeAttr(model.drag, card.id))
             .draggable({ [cardDrag]: card.id }, { effectAllowed: 'move' })
+            .on('dragstart', () => ContextColumnMessage.DraggedCard({ card: card.id }))
+            .on('dragend', () => ContextColumnMessage.DragEndedCard())
             .dropTarget({ accepts: [cardDrag], dropEffect: 'move' })
-            .on('drop', drop => {
-              const dragged = drop.data[cardDrag]
-              return dragged === undefined || dragged === card.id ? undefined : ContextColumnMessage.DroppedCard({ card: dragged, target: card.id })
-            })
+            .on('dragover', ({ y, height }) => ContextColumnMessage.DraggedOverCard({ card: card.id, edge: DragPreviews.edgeAt({ y, height }) }))
+            .on('dragleave', () => ContextColumnMessage.DragLeftCard({ card: card.id }))
+            .on('drop', drop => droppedOn(card.id, drop))
             .children(
               h.span.class(classes(styles.arrangeGrip, gripGlyph)).attr('aria-hidden', 'true'),
               icon === undefined ? h.span.class(styles.icon) : h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'),
@@ -1909,6 +1996,7 @@ const stripIconView = (
               phone: options.phone,
               pinned: '',
               single: true,
+              drag: null,
             }),
           ),
     )
@@ -2000,10 +2088,10 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
           .children(h.span.class(classes(styles.icon, iconMasks.sidebar)).attr('aria-hidden', 'true')),
       ),
       ...(model.loaded
-        ? cards.length === 0
-          ? [emptyView(h)]
-          : model.arranging !== null
-            ? [arrangeView(h, model, model.arranging)]
+        ? model.arranging !== null
+          ? [arrangeView(h, model, model.arranging)]
+          : cards.length === 0
+            ? [emptyView(h)]
             : cardsView(h, model, {
                 threadId: props.threadId,
                 id,
@@ -2013,6 +2101,7 @@ const columnView = (h: H, model: ContextColumnModel, props: Props) => {
                 arrangement: props.arrangement,
               })
         : [model.failure === '' ? loadingView(h) : failedView(h, model.failure)]),
+      model.cardMenu !== null && cardMenuView(h, model),
     )
 }
 
@@ -2170,6 +2259,8 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       seeded: '',
       arranging: null,
       revealing: '',
+      drag: DragPreviews.idle,
+      cardMenu: null,
     }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
@@ -2285,10 +2376,38 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       $.model.arranging === null
         ? $
         : $.evolve({ arranging: { ...$.model.arranging, order: ContextArrangement.stepped({ order: $.model.arranging.order, card, by }) } }),
-    DroppedCard: ($, { card, target }) =>
-      $.model.arranging === null
-        ? $
-        : $.evolve({ arranging: { ...$.model.arranging, order: ContextArrangement.dropped({ order: $.model.arranging.order, card, target }) } }),
+    DraggedCard: ($, { card }) => $.evolve({ drag: DragPreviews.started(card) }),
+    DraggedOverCard: ($, { card, edge }) => $.evolve({ drag: DragPreviews.pointed($.model.drag, { id: card, edge }) }),
+    DragLeftCard: ($, { card }) => $.evolve({ drag: DragPreviews.left($.model.drag, card) }),
+    DragEndedCard: $ => $.evolve({ drag: DragPreviews.idle }),
+    DroppedCard: ($, { card, target, edge }) => {
+      const arranging = $.model.arranging
+      if (arranging !== null)
+        return $.evolve({
+          drag: DragPreviews.idle,
+          arranging: { ...arranging, order: DragPreviews.placed({ order: arranging.order, dragged: card, target, edge }) },
+        })
+      const order = ContextArrangement.arrangedIds({ seen: $.model.order, order: $.props.arrangement.order })
+      return $.evolve({ drag: DragPreviews.idle }).emit(
+        ContextColumnEvents.Ran({
+          command: 'context.arrange',
+          input: { order: [...DragPreviews.placed({ order, dragged: card, target, edge })], hidden: [...$.props.arrangement.hidden] },
+        }),
+      )
+    },
+    OpenedCardMenu: ($, { card, x, y }) => $.evolve({ cardMenu: { card, x, y } }),
+    ClosedCardMenu: $ => $.evolve({ cardMenu: null }),
+    PickedCardMenu: ($, { value }) => {
+      const open = $.model.cardMenu
+      if (open === null || value !== 'hide') return $.evolve({ cardMenu: null })
+      const arrangement = $.props.arrangement
+      return $.evolve({ cardMenu: null }).emit(
+        ContextColumnEvents.Ran({
+          command: 'context.arrange',
+          input: { order: [...arrangement.order], hidden: [...ContextArrangement.shown({ arrangement, card: open.card, hidden: true }).hidden] },
+        }),
+      )
+    },
     PressedArrangeDone: $ => {
       const arranging = $.model.arranging
       if (arranging === null) return $

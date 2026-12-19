@@ -15,9 +15,12 @@ import { Effect, Queue, Stream } from 'effect'
 /** The build this page was served with; a page from a dev server has none and never swaps. */
 const ownBuild = document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? undefined
 
-/** The manifest the server answers now, as text; `undefined` when it answers none (a dev server, a dropped connection). */
+/**
+ * The manifest the server answers now, as text; `undefined` when it answers none (a dev server, a dropped connection).
+ * `no-cache` revalidates every look, so an unchanged build answers 304 and only a new one sends its bytes.
+ */
 const servedManifest = (): Promise<string | undefined> =>
-  fetch('/views/manifest.json', { cache: 'no-store', credentials: 'same-origin' })
+  fetch('/views/manifest.json', { cache: 'no-cache', credentials: 'same-origin' })
     .then(response => (response.ok ? response.text() : undefined))
     .catch(() => undefined)
 

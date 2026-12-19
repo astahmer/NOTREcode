@@ -192,6 +192,9 @@ const processReaders = [
   'verification/bench/hmr/serve-hot.ts',
   // The traced-answer sizer bench takes its sizes from `argv` and weighs each call with `process.memoryUsage()`.
   'verification/bench/json-size/run.ts',
+  // The interactive-under-load bench takes its serve URL, window and thread from `argv` and the serve's token from the
+  // environment; it only talks to that serve through the SDK.
+  'verification/bench/interactive-under-load/main.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
   'verification/bench/thread-open/open.ts',
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only

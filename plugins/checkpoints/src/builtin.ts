@@ -16,7 +16,7 @@ type CheckpointsConfig = typeof CheckpointsConfig.Type
  */
 export const checkpointsBuiltin = {
   id: 'checkpoints',
-  description: 'A checkpoint at every agent turn start; rewind files and conversation together.',
+  description: 'A checkpoint at every agent turn start; rewind files and messages together.',
   enabledByDefault: true,
   config: CheckpointsConfig,
   manifest: { area: 'data' as const, tags: ['vcs', 'storage'] as const, requires: { plugins: ['runs', 'threads'] } },

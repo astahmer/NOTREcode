@@ -9,7 +9,7 @@ import { SideChatConfig } from './contracts.ts'
 export const sideChatBuiltin = {
   id: 'side-chat',
   description:
-    'A side chat about the current thread: a child conversation that reads the thread’s transcript as context, answers without posting into it, and can promote one chosen answer into the thread as a note. Opens in the web side panel and as the TUI’s `side` screen.',
+    'A side chat about the current thread: a child thread that reads the thread’s transcript as context, answers without posting into it, and can promote one chosen answer into the thread as a note. Opens in the web side panel and as the TUI’s `side` screen.',
   enabledByDefault: true,
   config: SideChatConfig,
   manifest: {

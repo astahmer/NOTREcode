@@ -159,6 +159,13 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX messages_model_changes ON messages (thread_id, seq) WHERE parts LIKE '%"${sql.literal(modelChangePartKind)}"%'`),
     ),
   },
+  {
+    // The last message rowid the start-up search backfill checked, so a start reads only the messages after it.
+    id: '014-thread-search-backfill',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE thread_search_backfill (source TEXT PRIMARY KEY, last_rowid INTEGER NOT NULL) WITHOUT ROWID`),
+    ),
+  },
 ]
 
 /**
@@ -604,6 +611,19 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     placeAt: (input: { readonly thread: string; readonly participant: string; readonly seq: number; readonly at: number }) =>
       sql`INSERT INTO thread_seen (thread_id, participant, seq, seen_at) VALUES (${input.thread}, ${input.participant}, ${input.seq}, ${input.at})
         ON CONFLICT (thread_id, participant) DO UPDATE SET seq = excluded.seq, seen_at = excluded.seen_at`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+
+    /** Moves `participant`'s place to the newest message of every unarchived thread they have unread (or `project`'s): how many moved. */
+    seeAllUnread: (input: { readonly participant: string; readonly project: string | null; readonly at: number }) =>
+      sql<{ readonly thread_id: string }>`UPDATE thread_seen AS s
+        SET seq = (SELECT max(m.seq) FROM messages m WHERE m.thread_id = s.thread_id), seen_at = ${input.at}
+        WHERE s.participant = ${input.participant} AND s.seq > 0
+          AND EXISTS (SELECT 1 FROM threads t WHERE t.id = s.thread_id AND t.archived_at IS NULL
+            AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)))
+          AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})
+        RETURNING thread_id`.pipe(
+        Effect.map(rows => rows.length),
+        Effect.mapError(storageFailure),
+      ),
 
     /** Moves `participant`'s place in `thread` forward to `seq`; an older seq leaves it where it is. */
     see: (input: { readonly thread: string; readonly participant: string; readonly seq: number; readonly at: number }) =>

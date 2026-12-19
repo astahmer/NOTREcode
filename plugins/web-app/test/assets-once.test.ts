@@ -71,7 +71,7 @@ describe('web app assets', () => {
    */
   it.effect('an asset the build wrote wrong is a 500 naming the rebuild, not a defect', () =>
     Effect.gen(function* () {
-      const assets: WebAssets = new Map([['/assets/app-broken.js', { gz: new TextEncoder().encode('not gzip at all') }]])
+      const assets: WebAssets = new Map([['/assets/app-broken.js', { gz: new TextEncoder().encode('not gzip at all'), etag: 'W/"0"' }]])
       // No `accept-encoding`: the route decompresses the file itself, which is what a corrupt build breaks.
       const served = yield* answer(webAppRoute({ assets: Effect.succeed(Option.some(assets)) }), 'http://127.0.0.1/assets/app-broken.js')
       assert.strictEqual(served.status, 500)

@@ -432,10 +432,18 @@ const styles = {
     borderTopStyle: 'solid',
     borderTopColor: 'border',
     // Vercel's and 1Password's narrow lists: name and actions on the first line, where it is used and the value under it.
-    paneTable: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateAreas: '"name actions" "used value"', rowGap: 0.25 },
+    paneTable: {
+      display: 'grid',
+      gridTemplateColumns: 'minmax(0, 1fr) auto',
+      gridTemplateAreas: '"name actions" "used value"',
+      rowGap: 0.25,
+      // On a phone the three actions would take half the name's line: the name gets the line, the actions sit over the
+      // value. Nested, because the sheet writes the 28rem rules before the 52rem ones.
+      paneNarrow: { gridTemplateAreas: '"name name" "used actions" "used value"' },
+    },
   }),
   nameColumn: css.class({ flex: '3 1 166px', minWidth: 0, paneTable: { gridArea: 'name' } }),
-  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' } }),
+  usedColumn: css.class({ flex: '2 1 190px', minWidth: 0, paneTable: { gridArea: 'used' }, paneNarrow: { alignSelf: 'start' } }),
   valueColumn: css.class({ flex: '0 0 136px', minWidth: 0, paneTable: { gridArea: 'value', justifySelf: 'end' } }),
   actionsColumn: css.class({
     display: 'flex',

@@ -14,6 +14,12 @@ export const maxSearchEntries = 1_000
 /** Cap on query words in the FTS expression, mirroring the memory plugin: a long query stays cheap. */
 const maxQueryWords = 24
 
+/** Messages one backfill step reads: a few milliseconds warm, so each step leaves the event loop quickly. */
+const backfillChunkRows = 2_000
+
+/** How far the watermark moves before a start with nothing to index writes it anyway. */
+const watermarkSaveRows = 20_000
+
 /** Maintenance of the search index: created at setup, backfilled on every start. */
 export class ThreadSearchIndex {
   /**
@@ -41,8 +47,28 @@ export class ThreadSearchIndex {
    * the federation mirror, which writes thread rows directly). It reads before each insert, so a normal database does
    * no work and takes no write lock: an insert of nothing still waits behind another process's transaction, which
    * stalled every one-shot command while a `notre serve` started (apps/cli/test/boot-behind-writer.test.ts).
+   *
+   * Messages are checked in rowid chunks from a stored watermark, so a start reads only what arrived since the last one:
+   * one scan of every message took 0.9 s warm and 20-26 s cold on the owner's database (2026-12-19). The watermark is
+   * written with the entries it covers, or alone once it has moved far enough to be worth a write lock.
    */
-  static backfill(sql: SqlClient.SqlClient) {
+  static backfill(input: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) {
+    const sql = input.sql
+    const unindexedIn = (after: number, upTo: number) => sql`SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
+      FROM messages m, json_each(m.parts) part
+      WHERE m.rowid > ${after} AND m.rowid <= ${upTo} AND json_extract(part.value, '$._tag') = 'Text'
+        AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
+      GROUP BY m.id`
+    const saveWatermark = (rowid: number) =>
+      sql`INSERT INTO thread_search_backfill (source, last_rowid) VALUES ('messages', ${rowid})
+        ON CONFLICT (source) DO UPDATE SET last_rowid = excluded.last_rowid`
+    const indexRange = (after: number, upTo: number) =>
+      Effect.gen(function* () {
+        if (input.fullTextSearch) yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) ${unindexedIn(after, upTo)}`
+        yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${unindexedIn(after, upTo)}`
+        yield* saveWatermark(upTo)
+      }).pipe(sql.withTransaction)
+
     return Effect.gen(function* () {
       const untitled = yield* sql`SELECT 1 FROM threads
         WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id) LIMIT 1`
@@ -50,16 +76,27 @@ export class ThreadSearchIndex {
         yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
           SELECT 'title:' || threads.id, threads.id, 'title', threads.title FROM threads
           WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id)`
-      const unindexed = yield* sql`SELECT 1 FROM messages m, json_each(m.parts) part
-        WHERE json_extract(part.value, '$._tag') = 'Text'
-          AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id) LIMIT 1`
-      if (unindexed.length > 0)
-        yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text)
-          SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
-          FROM messages m, json_each(m.parts) part
-          WHERE json_extract(part.value, '$._tag') = 'Text'
+
+      const [stored] = yield* sql<{ last_rowid: number }>`SELECT last_rowid FROM thread_search_backfill WHERE source = 'messages'`
+      let saved = stored?.last_rowid ?? 0
+      let checked = saved
+      while (true) {
+        const [chunk] = yield* sql<{ up_to: number | null }>`SELECT max(rowid) AS up_to
+          FROM (SELECT rowid FROM messages WHERE rowid > ${checked} ORDER BY rowid LIMIT ${backfillChunkRows})`
+        const upTo = chunk?.up_to
+        if (upTo === undefined || upTo === null) break
+        const missing = yield* sql`SELECT 1 FROM messages m
+          WHERE m.rowid > ${checked} AND m.rowid <= ${upTo}
             AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = m.id)
-          GROUP BY m.id`
+            AND EXISTS (SELECT 1 FROM json_each(m.parts) part WHERE json_extract(part.value, '$._tag') = 'Text') LIMIT 1`
+        if (missing.length > 0) {
+          yield* indexRange(checked, upTo)
+          saved = upTo
+        }
+        checked = upTo
+        yield* Effect.yieldNow
+      }
+      if (checked - saved >= watermarkSaveRows) yield* saveWatermark(checked)
     })
   }
 }

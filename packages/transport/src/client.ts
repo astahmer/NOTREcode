@@ -155,8 +155,9 @@ export interface TransportClient {
    * Drops the answers matching these operations (or `prefix.*` patterns) from memory, so the next read of each asks the
    * server. For a view that knows what changed without a write of its own naming it: a thread's `messages.watch` sent a
    * new message, so that thread's `messages.list` pages are stale. Nothing else changes: joins in flight stay shared.
+   * `where` narrows it to the reads whose input holds each of these fields (`{ thread }`): another thread's pages stay.
    */
-  readonly invalidate?: (patterns: ReadonlyArray<string>) => Effect.Effect<void>
+  readonly invalidate?: (options: { readonly operations: ReadonlyArray<string>; readonly where?: InvalidateWhere }) => Effect.Effect<void>
   /**
    * Survives reconnects: the client resubscribes with the `cursor` of the last element it received, so an operation
    * that supports resume continues without gaps or duplicates. One that does not restarts from its input.
@@ -188,6 +189,9 @@ export interface TransportClient {
   /** Elements received and not yet consumed: bounded by `streamWindow` per stream. */
   readonly backlog: Effect.Effect<Backlog>
 }
+
+/** The key fields an `invalidate` narrows to: a read is dropped only when its input holds every one of them. */
+type InvalidateWhere = Readonly<Record<string, string | number | boolean | null>>
 
 export interface ConnectOptions {
   readonly token: string
@@ -292,6 +296,10 @@ const sortedKeys = (_key: string, value: Schema.Json) =>
   Predicate.isObject(value) && !Array.isArray(value) ? Record.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1))) : value
 
 const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input, sortedKeys)}`
+
+/** Whether a read's input holds every key field `where` names; no `where` holds for every read. */
+const holds = (input: Schema.Json, where: InvalidateWhere | undefined) =>
+  where === undefined || (Schema.is(Schema.JsonObject)(input) && Object.entries(where).every(([field, value]) => input[field] === value))
 
 const matches = (operation: string, pattern: string) => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern)
 
@@ -753,7 +761,7 @@ export const connect = Effect.fn('client connect')(function* (
   // Map order is insertion order: re-inserting a key on each answer makes the first one the least recently answered.
   // `at` is when the answer arrived, or -Infinity once a write that can change it ran: still drawn, never reused.
   // `generation` is the kernel generation a catalog's answer was asked in (`ConnectOptions.catalogs`).
-  const answers = new Map<string, { readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
+  const answers = new Map<string, { readonly input: Schema.Json; readonly value: Schema.Json; at: number; readonly generation: GenerationInfo | undefined }>()
   // The reads a view asked to `keep`: reused until an `invalidate` or a recognition names them.
   const keptFresh = new Set<string>()
   // Bumped by every write, so an answer to a read sent before one is kept as stale rather than fresh; a catalog counts
@@ -771,13 +779,19 @@ export const connect = Effect.fn('client connect')(function* (
     else overlays.set(key, kept)
     PubSub.publishUnsafe(changed, key)
   }
-  const remember = (key: string, value: Schema.Json, at: number, generation?: GenerationInfo) => {
-    answers.delete(key)
-    answers.set(key, { value, at, generation })
+  const remember = (options: {
+    readonly key: string
+    readonly input: Schema.Json
+    readonly value: Schema.Json
+    readonly at: number
+    readonly generation: GenerationInfo | undefined
+  }) => {
+    answers.delete(options.key)
+    answers.set(options.key, { input: options.input, value: options.value, at: options.at, generation: options.generation })
     // The least recently answered goes first: past the cap, the oldest is the entry after the one just inserted.
     const oldest = answers.size > rememberedAnswers ? answers.keys().next() : undefined
     if (oldest !== undefined && oldest.done !== true) answers.delete(oldest.value)
-    keepOverlays(key, patch => !patch.settled)
+    keepOverlays(options.key, patch => !patch.settled)
   }
 
   const catalogs = options.catalogs ?? []
@@ -796,33 +810,35 @@ export const connect = Effect.fn('client connect')(function* (
     const operation = key.slice(0, key.indexOf('\n'))
     return patterns === undefined ? !isCatalog(operation) : patterns.some(pattern => matches(operation, pattern))
   }
-  const staleAnswers = (patterns: ReadonlyArray<string> | undefined) => {
-    for (const [key, answer] of answers) if (named(patterns, key) && (patterns !== undefined || !keptFresh.has(key))) answer.at = Number.NEGATIVE_INFINITY
+  const staleAnswers = (patterns: ReadonlyArray<string> | undefined, where?: InvalidateWhere) => {
+    for (const [key, answer] of answers)
+      if (named(patterns, key) && (patterns !== undefined || !keptFresh.has(key)) && holds(answer.input, where)) answer.at = Number.NEGATIVE_INFINITY
   }
 
   // A read shared with every identical one in flight, or answered from `answers` while younger than `maxAge` (a
   // catalog: while read in the current generation), or, with `keep`, until an `invalidate` names its operation.
   const read = (options: {
     readonly operation: string
-    readonly key: string
+    readonly input: Schema.Json
     readonly run: Effect.Effect<unknown, SharedError>
     readonly maxAge: number | undefined
     readonly keep: boolean
   }) =>
     Effect.gen(function* () {
+      const key = sharingKey(options.operation, options.input)
       // `setGeneration` keeps the same object while the generation holds, so identity says whether it changed.
       const catalogIn = isCatalog(options.operation) ? yield* SubscriptionRef.get(generation) : undefined
-      const answered = answers.get(options.key)
+      const answered = answers.get(key)
       // Fresh: a read asked to keep (until an `invalidate` or a recognition names it), a catalog's in this generation, or
       // younger than `maxAge`. A stale answer's `at` is -Infinity, so it is never fresh.
       const sameGeneration = catalogIn !== undefined && answered?.generation === catalogIn
-      const maxAge = keptFresh.has(options.key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.maxAge ?? 0)
+      const maxAge = keptFresh.has(key) || sameGeneration ? Number.POSITIVE_INFINITY : (options.maxAge ?? 0)
       if (answered !== undefined && (yield* Clock.currentTimeMillis) - answered.at < maxAge) return answered.value
       // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: a write during the read bumps `writes`.
       const written = () => (catalogIn === undefined ? writes : namingWrites)
       const writesBefore = written()
       const received = Option.getOrNull(
-        yield* Stream.runHead(join({ requests: queries, key: options.key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false })),
+        yield* Stream.runHead(join({ requests: queries, key, source: Stream.fromEffect(options.run), replay: true, rendezvous: false })),
       )
       // The wire carries JSON and a shared read decodes after this, so the answer is one already (`frame.output` above).
       // SAFETY: a frame's output is the server's own JSON encoding of the result, so the shared answer is `Schema.Json`;
@@ -831,8 +847,8 @@ export const connect = Effect.fn('client connect')(function* (
       const answeredAt = written() === writesBefore ? yield* Clock.currentTimeMillis : Number.NEGATIVE_INFINITY
       // The newest answer of this read stays in memory (a later `keep` draws it at once, `remembered` reads it); only a read
       // that asked to keep is reused without asking the server again. A read that lost a write cannot come back fresh.
-      if (options.keep) keptFresh.add(options.key)
-      remember(options.key, value, answeredAt, catalogIn)
+      if (options.keep) keptFresh.add(key)
+      remember({ key, input: options.input, value, at: answeredAt, generation: catalogIn })
 
       return value
     })
@@ -938,7 +954,7 @@ export const connect = Effect.fn('client connect')(function* (
         operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
           ? yield* read({
               operation: operation.id,
-              key: sharingKey(operation.id, encoded),
+              input: encoded,
               run,
               maxAge: requestOptions?.maxAge,
               keep: requestOptions?.keep === true,
@@ -960,14 +976,14 @@ export const connect = Effect.fn('client connect')(function* (
       })
       if (!readOnly) invalidate(requestOptions?.invalidates)
       if (!readOnly || requestOptions?.correlationId !== undefined || requestOptions?.pin !== undefined) return run
-      return read({ operation, key: sharingKey(operation, input), run, maxAge: requestOptions?.maxAge, keep: requestOptions?.keep === true })
+      return read({ operation, input, run, maxAge: requestOptions?.maxAge, keep: requestOptions?.keep === true })
     })
 
   const remembered: NonNullable<TransportClient['remembered']> = (operation, input) => answers.get(sharingKey(operation, input))?.value
 
   // A view that knows a thread's page changed says so itself: the client cannot see a thread's messages, only the
   // operations a write names.
-  const invalidateReads: NonNullable<TransportClient['invalidate']> = patterns => Effect.sync(() => staleAnswers(patterns))
+  const invalidateReads: NonNullable<TransportClient['invalidate']> = options => Effect.sync(() => staleAnswers(options.operations, options.where))
 
   const watch: NonNullable<TransportClient['watch']> = (operation, input) => {
     const key = sharingKey(operation, input)

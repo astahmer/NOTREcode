@@ -9,8 +9,11 @@
 //    the page itself, token meta tag included: caching by path alone keeps a page's secret.
 // 4. Everything else (the kernel's WebSocket, Vite's dev modules, any request with credentials, every operation) goes
 //    straight to the network and is never stored.
-// 5. Activating a new worker drops every other generation, and every entry these rules no longer allow.
-const version = 'notrecode-shell-v1'
+// 5. One cache per build: the page registers `/sw.js?build=<id>` (its `notrecode-build` meta tag), so a new build is a
+//    new worker with its own cache. Activating it carries the offline shell and the chunks it names over and drops every
+//    other build's cache, so the cache holds one build's chunks, never every build `notre serve --hot` ever wrote. A page with no build (a dev server) registers plain `/sw.js`.
+const build = new URL(self.location.href).searchParams.get('build')
+const version = build === null ? 'notrecode-shell' : `notrecode-shell-${build}`
 const shellUrl = '/'
 const icons = [
   '/icons/icon-192.png',
@@ -72,21 +75,39 @@ const kept = async (request, cache) => {
   return cacheable(url) && storable(response)
 }
 
+/** The hashed chunks a shell page loads: without them a carried shell cannot start offline. */
+const namedChunks = html => [...html.matchAll(/["'](\/assets\/[^"']+)["']/g)].map(match => match[1]).filter(path => hashedAsset.test(path))
+
+/**
+ * The offline shell an earlier build kept, and the chunks it names, moved into this build's cache before the earlier
+ * caches go: the HTTP cache may still hold those chunks, but nothing promises it.
+ */
+const carryShell = async (keys, cache) => {
+  if ((await cache.match(shellUrl)) !== undefined) return
+  for (const key of keys) {
+    if (key === version) continue
+    const older = await caches.open(key)
+    const shell = await older.match(shellUrl)
+    if (shell === undefined || !(await kept(new Request(shellUrl), older))) continue
+    for (const chunk of namedChunks(await shell.clone().text())) {
+      const copy = await older.match(chunk)
+      if (copy !== undefined && storable(copy)) await cache.put(chunk, copy)
+    }
+    return cache.put(shellUrl, shell)
+  }
+}
+
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches
-      .keys()
-      .then(keys =>
-        Promise.all(
-          keys.map(async key => {
-            if (key !== version) return caches.delete(key)
-            const cache = await caches.open(key)
-            const requests = await cache.keys()
-            await Promise.all(requests.map(async request => ((await kept(request, cache)) ? undefined : cache.delete(request))))
-          }),
-        ),
-      )
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys()
+      const cache = await caches.open(version)
+      await carryShell(keys, cache)
+      await Promise.all(keys.filter(key => key !== version).map(key => caches.delete(key)))
+      const requests = await cache.keys()
+      await Promise.all(requests.map(async request => ((await kept(request, cache)) ? undefined : cache.delete(request))))
+      await self.clients.claim()
+    })(),
   )
 })
 

@@ -97,7 +97,7 @@ const fileExists = (deps: Pick<BlobDeps, 'fs'>, absolute: string) =>
 const missingWorkspace = (threadId: string, checkpoint: Checkpoint) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: `The directory ${checkpoint.workspacePath ?? '(none)'} recorded by this checkpoint is gone. Rewind the conversation instead, or recreate the workspace and forget the checkpoint.`,
+    hint: `The directory ${checkpoint.workspacePath ?? '(none)'} recorded by this checkpoint is gone. Rewind the messages instead, or recreate the workspace and forget the checkpoint.`,
   })
 
 const truncatedCheckpoint = (checkpointId: string) =>

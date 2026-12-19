@@ -402,6 +402,93 @@ describe('the context column', () => {
     }),
   )
 
+  // Owner 2026-12-19 (images 16, 17): a drag shows where the row lands, as the AI accounts page does, and lands there.
+  it.effect('arranging, dims the row carried, marks the edge it would land on and drops it on that edge', () =>
+    Effect.gen(function* () {
+      const rowOf = (id: string) => Locator.attr('data-context-arrange', id)
+      const drag = { 'application/x-notrecode-context-card': 'host-open.where' }
+      const scene = yield* loaded([where, subagents, changes])
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene
+        .fire(rowOf('host-open.where'), 'dragstart')
+        .expect(rowOf('host-open.where'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(rowOf('delegation.subagents'), 'dragover', { x: 10, y: 4, width: 300, height: 32 })
+        .expect(rowOf('delegation.subagents'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .fire(rowOf('delegation.subagents'), 'dragover', { x: 10, y: 28, width: 300, height: 32 })
+        .expect(rowOf('delegation.subagents'))
+        .toHaveAttribute('data-drop-edge', 'after')
+        .drop(rowOf('delegation.subagents'), { data: drag, y: 4, height: 32 })
+        .expect(rowOf('delegation.subagents'))
+        .toHaveAttribute('data-drop-edge', false)
+        .fire(rowOf('host-open.where'), 'dragend', { dropped: true })
+        .expect(rowOf('host-open.where'))
+        .toHaveAttribute('data-dragging', false)
+      scene
+        .drop(rowOf('delegation.subagents'), { data: drag, y: 28, height: 32 })
+        .click(Locator.attr('data-part', 'context-arrange-done'))
+        .emitted(
+          ContextColumnEvents.Ran({
+            command: 'context.arrange',
+            input: { order: ['delegation.subagents', 'host-open.where', 'workspace.changes'], hidden: [] },
+          }),
+        )
+    }),
+  )
+
+  // Owner 2026-12-19 (image 17): a card's head is a handle too, so a card moves without Arrange.
+  it.effect('moves a card dragged by its head and dropped on another card, kept as the arrangement', () =>
+    Effect.gen(function* () {
+      const headOf = (id: string) => Locator.inside(Locator.attr('data-context-card', id), Locator.attr('data-part', 'context-card-head'))
+      const scene = yield* loaded([where, subagents, changes], { phone: false })
+      scene.expect(Locator.inside(Locator.attr('data-context-card', 'host-open.where'), Locator.attr('data-part', 'context-card-grip'))).toExist()
+      // A phone's finger scrolls the column: its heads carry no grip and no drag.
+      const phone = yield* loaded([where])
+      phone.expect(Locator.attr('data-part', 'context-card-grip')).toBeAbsent()
+      scene
+        .fire(headOf('workspace.changes'), 'dragstart')
+        .expect(Locator.attr('data-context-card', 'workspace.changes'))
+        .toHaveAttribute('data-dragging', '')
+        .fire(Locator.attr('data-context-card', 'host-open.where'), 'dragover', { x: 10, y: 4, width: 300, height: 120 })
+        .expect(Locator.attr('data-context-card', 'host-open.where'))
+        .toHaveAttribute('data-drop-edge', 'before')
+        .drop(Locator.attr('data-context-card', 'host-open.where'), {
+          data: { 'application/x-notrecode-context-card': 'workspace.changes' },
+          y: 4,
+          height: 120,
+        })
+        .emitted(
+          ContextColumnEvents.Ran({
+            command: 'context.arrange',
+            input: { order: ['workspace.changes', 'host-open.where', 'delegation.subagents'], hidden: [] },
+          }),
+        )
+    }),
+  )
+
+  // Owner 2026-12-19 (image 18): right-clicking a card offers Hide.
+  it.effect('hides a card from its head’s right-click menu, kept as the arrangement', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { arrangement: { order: [], hidden: ['workspace.changes'] } })
+      scene.fire(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-head')), 'contextmenu')
+      scene.expect(Locator.attr('data-menu-item', 'hide')).toHaveText('Hide')
+      scene
+        .childEmit(Menu, 'context-card-menu', MenuEvents.Picked({ value: 'hide' }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [], hidden: ['workspace.changes', 'delegation.subagents'] } }))
+    }),
+  )
+
+  // Scratch 2026-12-19: with every card hidden, Arrange drew "Nothing to show" and nothing could be shown again.
+  it.effect('arranges a column whose every card is hidden, so one can be shown again', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where], { arrangement: { order: [], hidden: ['host-open.where'] } })
+      scene.expect(Locator.attr('data-part', 'context-empty')).toExist()
+      scene.click(Locator.attr('data-part', 'context-arrange'))
+      scene.expect(Locator.attr('data-context-arrange', 'host-open.where')).toHaveAttribute('data-hidden', '')
+    }),
+  )
+
   it.effect("folds a card to its one line and the column to its toggle through the page's commands", () =>
     Effect.gen(function* () {
       const scene = yield* loaded([where, subagents])

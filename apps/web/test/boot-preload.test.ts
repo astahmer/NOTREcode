@@ -69,4 +69,23 @@ describe('web boot preload', () => {
       }),
     buildTimeout,
   )
+
+  it.effect(
+    'a load fetches a few boot chunks, not one per shared module',
+    () =>
+      Effect.gen(function* () {
+        const files = yield* productionBuild
+        const chunks = files.filter(file => file.kind === 'chunk')
+        const page = files.find(file => file.fileName === 'index.html')
+        const initial = staticClosure(
+          chunks,
+          chunks.filter(chunk => chunk.isEntry).map(chunk => chunk.fileName),
+        )
+        // 2026-12-19: 123 chunks in the entry's closure alone (74 under 2 KB, a 26 B `operation-*.js` among them) and 251
+        // at boot, every one a request row; the boot group makes the closure 29 with the same bytes.
+        const boot = new Set([...initial, ...preloaded(page?.text ?? '')])
+        assert.isAtMost(boot.size, 40, `a load fetches ${boot.size} chunks before the composer`)
+      }),
+    buildTimeout,
+  )
 })

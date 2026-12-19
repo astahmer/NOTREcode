@@ -14,6 +14,8 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
+import { DragPreview, DragPreviews, DropEdge, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
+import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -24,7 +26,16 @@ import { switchControl } from '@notrecode/web-plugin/switch'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { type BoardRow, BoardStage, BoardView, HistoryEntry, workstreamAsksClose, workstreamBoard, workstreamHistory } from '../contracts.ts'
+import {
+  type BoardRow,
+  BoardStage,
+  BoardView,
+  HistoryEntry,
+  workstreamAsksClose,
+  workstreamBoard,
+  workstreamHistory,
+  workstreamItemsMove,
+} from '../contracts.ts'
 
 /**
  * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, plugins/workstream/README.md): every
@@ -147,6 +158,15 @@ export const WorkMessage = UiSchema.TaggedEnum({
   /** The open item's changes from `workstream.history`, for the sheet row `key` they were read for. */
   HistoryLoaded: { key: Schema.String, entries: Schema.Array(HistoryEntry) },
   HistoryFailed: { key: Schema.String, message: Schema.String },
+  /** A queued row's drag, by its row key: started, over a row's upper or lower half, off a row, ended. */
+  DraggedRow: { key: Schema.String },
+  DraggedOver: { key: Schema.String, edge: DropEdge },
+  DragLeft: { key: Schema.String },
+  DragEnded: {},
+  /** A queued row dropped on another row of its plan, in front of it or behind it. */
+  DroppedRow: { key: Schema.String, target: Schema.String, edge: DropEdge },
+  Moved: {},
+  MoveFailed: { message: Schema.String },
 })
 
 /** The params the panel was opened with, read once. */
@@ -211,6 +231,26 @@ export class ResolveAsk extends Command.Service<ResolveAsk>()('work-island/Resol
           Effect.match({
             onSuccess: answer => WorkMessage.Resolved({ id: answer.ask.id, state: answer.ask.state }),
             onFailure: error => WorkMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** One queued item put in front of or behind another of its plan, in its work file. */
+export class MoveItem extends Command.Service<MoveItem>()('work-island/MoveItem', {
+  args: { root: Schema.String, id: Schema.String, target: Schema.String, edge: DropEdge },
+  success: WorkMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return (input: { readonly root: string; readonly id: string; readonly target: string; readonly edge: DropEdge }) =>
+        client.invoke(workstreamItemsMove, input).pipe(
+          Effect.match({
+            onSuccess: () => WorkMessage.Moved(),
+            onFailure: error => WorkMessage.MoveFailed({ message: describeError(error) }),
           }),
         )
     }),
@@ -312,6 +352,10 @@ const WorkModel = Schema.Struct({
   historyKey: Schema.String,
   historyState: Schema.Literals(['loading', 'ready', 'failed']),
   history: Schema.Array(HistoryEntry),
+  /** The queued row being dragged and the row half it would drop on. Transient. */
+  drag: DragPreview,
+  /** The board before a drop reordered it, put back if the write fails; null when no move is in flight. */
+  unmoved: Schema.NullOr(BoardView),
 })
 type WorkModel = typeof WorkModel.Type
 
@@ -1835,6 +1879,28 @@ const placeOf = (rows: ReadonlyArray<BoardRow>, row: BoardRow): { readonly posit
   return { position, label }
 }
 
+/** Two queued rows of one plan (else one file), the dragged one and another: the only drop a move can write. */
+const droppable = (model: WorkModel, dragged: string, target: string) => {
+  const rows = model.board?.rows ?? []
+  const from = rows.find(each => keyOf(each) === dragged)
+  const onto = rows.find(each => keyOf(each) === target)
+  return from !== undefined && onto !== undefined && from.key !== onto.key && onto.stage === 'queued' && rankGroupOf(from) === rankGroupOf(onto)
+}
+
+/** The rows with `moved` put in front of or behind `onto` in their plan: the plan's lines dealt out again in the new order. */
+const reordered = (input: { readonly rows: ReadonlyArray<BoardRow>; readonly moved: BoardRow; readonly onto: BoardRow; readonly edge: DropEdge }) => {
+  const group = input.rows.filter(each => rankGroupOf(each) === rankGroupOf(input.moved)).toSorted((left, right) => left.line - right.line)
+  const order = DragPreviews.placed({ order: group.map(each => each.key), dragged: input.moved.key, target: input.onto.key, edge: input.edge })
+  const lines = new Map(order.map((key, index) => [key, group[index]?.line ?? 0]))
+  return input.rows.map(each => {
+    const line = lines.get(each.key)
+    return line === undefined ? each : { ...each, line }
+  })
+}
+
+/** The HTML drag data type a queued row carries: its row key. */
+const itemDrag = 'application/x-notrecode-work-item'
+
 /** One property of the sheet's strip, drawn only when it has a value (council rounds 6 and 16). */
 interface SheetFact {
   readonly key: 'stage' | 'owner' | 'source' | 'file' | 'id' | 'ledger'
@@ -2242,68 +2308,90 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
   const key = keyOf(row)
   const menuOpen = model.rowMenu === key
   const threadId = row.threads[0]?.id
-  return h.li
-    .key(key)
-    .class(styles.rowItem)
-    .children(
-      h.button
-        .attr('type', 'button')
-        .attr('data-work-row', row.id)
-        .attr('data-work-stage', row.stage)
-        .attr('data-caret', String(model.caret === key))
-        .attr('aria-current', String(model.item === key))
-        .attr('aria-controls', model.item === key ? domId(model, 'work-detail') : undefined)
-        .ref(rowRef(key))
-        .class(styles.row)
-        .on('click', WorkMessage.Selected({ key }))
-        .on('focus', WorkMessage.FocusedRow({ key }))
-        .on('keydown', rowKeyHandler(model, key), { preventDefault: true })
-        .children(
-          // Status leads (council round 13), then the id a person can cite, the title and its chips, then the rail
-          // (council round 20). Inside its own group a queued row's glyph says what the header does: the cell stays, empty.
-          h.span
-            .attr('data-work-status', statusOf(row))
-            .class(styles.status)
-            .children(row.stage === 'queued' ? [] : h.span.attr('aria-hidden', 'true').class(stageGlyphs[row.stage])),
-          h.span.attr('data-work-row-id', row.id).attr('data-tip', `Id ${row.id}`).class(styles.rowId).children(row.id),
-          h.span
-            .class(styles.title)
-            .children(
-              h.span
-                .class(styles.titleLine)
-                .children(
-                  h.span.class(srOnly).children(`${stageWords[row.stage]}:`),
-                  h.span.attr('data-work-text', '').attr('data-tip', row.title).class(styles.titleText).children(titleParts(row.title).title),
-                  rowChips(h, row, columns),
-                ),
-            ),
-          rowMeta(h, model, row, columns),
-        ),
-      // The row's overflow, on hover or focus (Linear's row `…`): the row's own verbs without opening it.
-      MenuTrigger(h, {
-        element: h.button
-          .attr('type', 'button')
-          .attr('id', domId(model, `work-row-more-${idPart(key)}`))
-          .attr('data-work-row-more', row.id)
-          .attr('aria-label', `More for ${row.id}`)
-          .attr('data-tip', 'More')
-          .class(`${buttonClasses.iconSm} ${styles.rowMore}`),
-        props: { open: menuOpen, popupId: 'work-row-menu' },
-        onPress: WorkMessage.ToggledRowMenu({ key }),
-      }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
-      menuOpen
-        ? workMenu(h, {
-            triggerId: domId(model, `work-row-more-${idPart(key)}`),
-            popupId: 'work-row-menu',
-            label: `${row.id} menu`,
-            mark: ['data-work-row-menu', row.id],
-            items: [
-              { value: 'copy-id', label: 'Copy id', onPress: WorkMessage.ClickedCopy({ text: row.id, what: 'id' }) },
-              ...(threadId === undefined ? [] : [{ value: 'open-thread', label: 'Open in thread', onPress: WorkMessage.OpenedThread({ threadId }) }]),
-            ],
+  const queued = row.stage === 'queued'
+  const item = h.li.key(key).class(queued ? classes(styles.rowItem, dragPreviewRow) : styles.rowItem)
+  return (
+    queued
+      ? item
+          .attr('data-work-drag', row.id)
+          .attr('data-dragging', DragPreviews.draggingAttr(model.drag, key))
+          .attr('data-drop-edge', DragPreviews.dropEdgeAttr(model.drag, key))
+          .draggable({ [itemDrag]: key }, { effectAllowed: 'move' })
+          .on('dragstart', () => WorkMessage.DraggedRow({ key }))
+          .on('dragend', () => WorkMessage.DragEnded())
+          .dropTarget({ accepts: [itemDrag], dropEffect: 'move' })
+          .on('dragover', ({ y, height }) => WorkMessage.DraggedOver({ key, edge: DragPreviews.edgeAt({ y, height }) }))
+          .on('dragleave', () => WorkMessage.DragLeft({ key }))
+          .on('drop', ({ data, y, height }) => {
+            const dragged = data[itemDrag] ?? ''
+            return dragged === '' || dragged === key
+              ? undefined
+              : WorkMessage.DroppedRow({ key: dragged, target: key, edge: DragPreviews.edgeAt({ y, height }) })
           })
-        : [],
-    )
+      : item
+  ).children(
+    h.button
+      .attr('type', 'button')
+      .attr('data-work-row', row.id)
+      .attr('data-work-stage', row.stage)
+      .attr('data-caret', String(model.caret === key))
+      .attr('aria-current', String(model.item === key))
+      .attr('aria-controls', model.item === key ? domId(model, 'work-detail') : undefined)
+      .ref(rowRef(key))
+      .class(styles.row)
+      .on('click', WorkMessage.Selected({ key }))
+      .on('focus', WorkMessage.FocusedRow({ key }))
+      .on('keydown', rowKeyHandler(model, key), { preventDefault: true })
+      .children(
+        // Status leads (council round 13), then the id a person can cite, the title and its chips, then the rail
+        // (council round 20). Inside its own group a queued row's glyph says what the header does: the cell stays, empty.
+        h.span
+          .attr('data-work-status', statusOf(row))
+          .class(styles.status)
+          .children(
+            queued
+              ? h.span.attr('data-work-grip', '').attr('aria-hidden', 'true').class(classes(gripGlyph, grabHandle))
+              : h.span.attr('aria-hidden', 'true').class(stageGlyphs[row.stage]),
+          ),
+        h.span.attr('data-work-row-id', row.id).attr('data-tip', `Id ${row.id}`).class(styles.rowId).children(row.id),
+        h.span
+          .class(styles.title)
+          .children(
+            h.span
+              .class(styles.titleLine)
+              .children(
+                h.span.class(srOnly).children(`${stageWords[row.stage]}:`),
+                h.span.attr('data-work-text', '').attr('data-tip', row.title).class(styles.titleText).children(titleParts(row.title).title),
+                rowChips(h, row, columns),
+              ),
+          ),
+        rowMeta(h, model, row, columns),
+      ),
+    // The row's overflow, on hover or focus (Linear's row `…`): the row's own verbs without opening it.
+    MenuTrigger(h, {
+      element: h.button
+        .attr('type', 'button')
+        .attr('id', domId(model, `work-row-more-${idPart(key)}`))
+        .attr('data-work-row-more', row.id)
+        .attr('aria-label', `More for ${row.id}`)
+        .attr('data-tip', 'More')
+        .class(`${buttonClasses.iconSm} ${styles.rowMore}`),
+      props: { open: menuOpen, popupId: 'work-row-menu' },
+      onPress: WorkMessage.ToggledRowMenu({ key }),
+    }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+    menuOpen
+      ? workMenu(h, {
+          triggerId: domId(model, `work-row-more-${idPart(key)}`),
+          popupId: 'work-row-menu',
+          label: `${row.id} menu`,
+          mark: ['data-work-row-menu', row.id],
+          items: [
+            { value: 'copy-id', label: 'Copy id', onPress: WorkMessage.ClickedCopy({ text: row.id, what: 'id' }) },
+            ...(threadId === undefined ? [] : [{ value: 'open-thread', label: 'Open in thread', onPress: WorkMessage.OpenedThread({ threadId }) }]),
+          ],
+        })
+      : [],
+  )
 })
 
 const listView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<BoardRow>, shared: string | null) => {
@@ -3852,6 +3940,8 @@ export const WorkNoDeps = WorkDef.make({
       historyKey: '',
       historyState: 'loading',
       history: [],
+      drag: DragPreviews.idle,
+      unmoved: null,
     }).run(
       workUrl.load(values => WorkMessage.ReadUrl({ values })),
       ReadOpening.make({}),
@@ -4015,6 +4105,22 @@ export const WorkNoDeps = WorkDef.make({
     },
     HistoryLoaded: ($, { key, entries }) => (key === $.model.historyKey ? $.evolve({ historyState: 'ready', history: entries }) : $),
     HistoryFailed: ($, { key }) => (key === $.model.historyKey ? $.evolve({ historyState: 'failed', history: [] }) : $),
+    DraggedRow: ($, { key }) => $.evolve({ drag: DragPreviews.started(key) }),
+    DraggedOver: ($, { key, edge }) =>
+      droppable($.model, $.model.drag.dragging, key) ? $.evolve({ drag: DragPreviews.pointed($.model.drag, { id: key, edge }) }) : $,
+    DragLeft: ($, { key }) => $.evolve({ drag: DragPreviews.left($.model.drag, key) }),
+    DragEnded: $ => $.evolve({ drag: DragPreviews.idle }),
+    DroppedRow: ($, { key, target, edge }) => {
+      const rows = $.model.board?.rows ?? []
+      const moved = rows.find(each => keyOf(each) === key)
+      const onto = rows.find(each => keyOf(each) === target)
+      if ($.model.board === null || moved === undefined || onto === undefined || !droppable($.model, key, target)) return $.evolve({ drag: { ...$.model.drag, over: null } })
+      return $.evolve({ drag: { ...$.model.drag, over: null }, error: '', unmoved: $.model.board, board: { ...$.model.board, rows: reordered({ rows, moved, onto, edge }) } }).run(
+        MoveItem.make({ root: moved.project, id: moved.id, target: onto.id, edge }),
+      )
+    },
+    Moved: $ => $.evolve({ unmoved: null }).run(LoadBoard.make({ window: $.model.window })),
+    MoveFailed: ($, { message }) => $.evolve({ board: $.model.unmoved ?? $.model.board, unmoved: null, error: message }),
   },
   view: (h, model) => {
     const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board.rows, model)
@@ -4125,7 +4231,9 @@ export class WorkRows {
 export const WorkEvents = IslandEvents
 
 export const Work = WorkNoDeps.pipe(
-  Component.provide([ReadOpening.layer, LoadBoard.layer, LoadHistory.layer, ResolveAsk.layer, CopyValue.layer, CopyLink.layer], { local: true }),
+  Component.provide([ReadOpening.layer, LoadBoard.layer, LoadHistory.layer, ResolveAsk.layer, MoveItem.layer, CopyValue.layer, CopyLink.layer], {
+    local: true,
+  }),
 )
 
 export default { component: Work, events: WorkEvents } satisfies IslandModule

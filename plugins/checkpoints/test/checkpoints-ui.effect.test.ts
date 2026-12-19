@@ -158,7 +158,7 @@ describe('Checkpoints on Effect UI', () => {
         .expectExact(
           AskConfirm.make({
             title: 'Rewind to this checkpoint?',
-            body: 'The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.',
+            body: 'The files are restored and the thread continues in a fork; messages after this checkpoint stay in this thread.',
             confirmLabel: 'Rewind',
             danger: true,
           }),
@@ -168,7 +168,7 @@ describe('Checkpoints on Effect UI', () => {
         .resolve(Rewind, CheckpointsMessage.Rewound({ result: rewind() }))
         .expect(Locator.text('Files restored in /p/notrecode-threads/thread-t1: 2 put back, 1 removed.'))
         .toExist()
-        .expect(Locator.text('Conversation forked at seq 4: continue in thread t2.'))
+        .expect(Locator.text('Thread forked at seq 4: continue in thread t2.'))
         .toExist()
         .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't2' } }))
         .expectExact(LoadCheckpoints)

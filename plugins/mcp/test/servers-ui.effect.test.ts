@@ -69,7 +69,7 @@ describe('MCP servers on Effect UI', () => {
       s.resolve(ReadAnchor, settings)
         .resolve(LoadServers, loaded([]))
         .expect(Locator.attr('data-mcp-empty', ''))
-        .toHaveText('No MCP server yet. Add one to give agents its tools.')
+        .toHaveText('No MCP server yetAdd one to give agents its tools.')
         .expect(button('Add server'))
         .toExist()
         .expect(Locator.attr('data-mcp-hint', ''))

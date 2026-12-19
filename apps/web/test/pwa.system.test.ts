@@ -62,7 +62,7 @@ describe('installable app (PWA)', () => {
               page.waitForFunction(
                 () =>
                   caches
-                    .open('notrecode-shell-v1')
+                    .open('notrecode-shell')
                     .then(cache => cache.match('/'))
                     .then(found => found !== undefined),
                 undefined,
@@ -74,7 +74,7 @@ describe('installable app (PWA)', () => {
             const cached = yield* Effect.promise(() =>
               page.evaluate(() =>
                 caches
-                  .open('notrecode-shell-v1')
+                  .open('notrecode-shell')
                   .then(cache => cache.match('/'))
                   .then(found => found?.text() ?? ''),
               ),

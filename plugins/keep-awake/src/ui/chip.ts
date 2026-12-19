@@ -12,6 +12,7 @@ import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { type KeepAwakeHolder, KeepAwakeStatus, keepAwakeRelease, keepAwakeStatus } from '../contracts.ts'
+import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
  * The status-bar chip (`statusbar.items`): `Keeping awake · N` while work holds the OS sleep inhibitor, N the threads
@@ -99,24 +100,6 @@ export class Release extends Command.Service<Release>()('keep-awake-chip/Release
 }
 
 const styles = {
-  // DSH's quiet status segment: 20 px, a hover fill only; the status row gives a finger its 44 px target.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
   wrap: css.class({ display: 'inline-flex', alignItems: 'center' }),
   glyph: css.class({ flex: 'none', width: '16px', textAlign: 'center', fontSize: 'sm', lineHeight: 'tight' }),
   label: css.class({ flex: '1 1 auto', minWidth: 0 }),
@@ -242,7 +225,7 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
                 'aria-label',
                 `Keeping this machine awake: ${count === 1 ? 'one piece of work is' : `${count} pieces of work are`} holding it. Open to see what.`,
               )
-              .class(styles.chip)
+              .class(statusChip.chip)
               .children(`Keeping awake · ${count}`),
             menu.positioner(h.div.class(headerChip.positioner)).children(
               menu

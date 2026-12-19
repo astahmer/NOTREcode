@@ -13,6 +13,7 @@ import { installationUpdates, UpdateApplied, UpdateStatus } from '../contracts.t
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { UpdateSignal } from './update-signal.ts'
+import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
  * The status bar's `Update · N` (owner round 9, dshfiles' `UpdateStatusItem`): how many revisions the NOTREcode checkout
@@ -137,39 +138,10 @@ const styles = {
    * (r21's thread-switch test). A flex row measures the chip itself, so the bar keeps its one line.
    */
   root: css.class({ display: 'flex', alignItems: 'center' }),
-  // DSH's quiet status segment: 20 px, a hover fill only; the status row gives a finger its 44 px target.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
   // DSH's download mark (lucide `download`), filled by the text colour.
   icon: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    width: '12px',
-    height: '12px',
-    backgroundColor: 'currentColor',
-    maskRepeat: 'no-repeat',
-    maskPosition: 'center',
-    maskSize: 'contain',
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3Cpath d='M12 15V3'/%3E%3C/svg%3E")`,
   }),
-  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
   // DSH's status popover: 8 px corners, a quiet border, the page's raised surface.
   popover: css.class({
     boxSizing: 'border-box',
@@ -328,13 +300,13 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
       },
       onEmit: { RequestedOpen: () => undefined, RequestedClose: () => UpdateChipMessage.Closed(), Settled: () => undefined },
       view: parts => {
-        const portal = parts.portal(h.dialog.class(styles.floating))
+        const portal = parts.portal(h.dialog.class(statusChip.floating))
         return h.span.children(
           ...(portal === undefined
             ? []
             : [
                 portal.children(
-                  parts.positioner(h.div.class(styles.floating)).children(
+                  parts.positioner(h.div.class(statusChip.floating)).children(
                     parts
                       .popup(h.div.class(styles.popover))
                       .attr('aria-label', 'Update NOTREcode')
@@ -379,9 +351,9 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
             .attr('aria-haspopup', 'dialog')
             .attr('aria-expanded', String(model.open))
             .attr('aria-label', `${TextKit.plural({ count: model.behind, one: 'new notrecode revision' })}: review them`)
-            .class(styles.chip)
+            .class(statusChip.chip)
             .on('click', UpdateChipMessage.Clicked())
-            .children(h.span.class(styles.icon).attr('aria-hidden', 'true'), `Update · ${model.behind}`),
+            .children(h.span.class(statusChip.icon, styles.icon).attr('aria-hidden', 'true'), `Update · ${model.behind}`),
       popover,
     )
   },

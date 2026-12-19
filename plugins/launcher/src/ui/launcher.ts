@@ -293,7 +293,7 @@ const startEntries = (views: ReadonlyArray<View>): ReadonlyArray<Start> => [
   {
     key: 'thread',
     title: 'New thread',
-    description: 'A conversation with an agent.',
+    description: 'A thread with an agent.',
     icon: views.find(view => view.kind === newThreadKind)?.icon ?? panelIcons.inbox,
   },
   {

@@ -25,8 +25,8 @@ import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts, panelIcons } from '@notrecode/web-plugin/panel'
 import { switchControl } from '@notrecode/web-plugin/switch'
-import { PanelParts } from '@notrecode/web-plugin/panel'
 import { type FormField, ServerForm, ServerModel } from './server-model.ts'
 import { mcpServersSettingsSection } from '../ui-metadata.ts'
 
@@ -756,7 +756,7 @@ const listView = McpServersDef.fragment((h, model: McpServersModel) => {
   if (model.error !== '' && model.servers.length === 0) return []
   if (model.loading) return h.p.attr('data-mcp-loading', '').attr('role', 'status').class(styles.empty).children('Reading the MCP servers…')
   if (model.servers.length > 0) return h.p.attr('data-mcp-nomatch', '').class(styles.empty).children(`No server matches “${model.search.trim()}”.`)
-  return h.p.attr('data-mcp-empty', '').class(styles.empty).children('No MCP server yet. Add one to give agents its tools.')
+  return PanelParts.empty(h, { icon: panelIcons.bolt, title: 'No MCP server yet', text: 'Add one to give agents its tools.', marker: 'data-mcp-empty' })
 })
 
 const messages = McpServersDef.fragment((h, model: McpServersModel) =>

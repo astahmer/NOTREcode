@@ -1,11 +1,11 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
 import { FleetHost, fleetHosts, fleetWatch } from '../contracts.ts'
 import { fleetHostsPanel } from '../ui-metadata.ts'
+import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
  * `2/3 hosts · 1 paused` in the status bar: how much of the fleet is connected and whether a person paused any of it,
@@ -59,29 +59,6 @@ const summaryOf = (hosts: ReadonlyArray<FleetHost>) => {
   return [`${connected}/${hosts.length} host${hosts.length === 1 ? '' : 's'}`, ...(paused === 0 ? [] : [`${paused} paused`])].join(' · ')
 }
 
-const styles = {
-  // The update chip's quiet status segment: 20 px, a hover fill only; the status row gives a finger its 44 px target.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
-}
-
 const FleetChipModel = Schema.Struct({ hosts: Schema.NullOr(Schema.Array(FleetHost)), blocked: Schema.Boolean })
 type FleetChipModel = typeof FleetChipModel.Type
 
@@ -106,7 +83,7 @@ export const FleetChipNoDeps = FleetChipDef.make({
       .attr('aria-label', `Fleet: ${summary}. Open the Fleet panel`)
       .attr('data-tip', model.hosts.map(host => `${host.id} · ${host.status}`).join('\n'))
       .attr('data-tip-side', 'top')
-      .class(styles.chip)
+      .class(statusChip.chip)
       .on('click', FleetChipMessage.Opened())
       .children(summary)
   },

@@ -853,7 +853,7 @@ class InvalidateMessages extends Command.Service<InvalidateMessages>()('Invalida
       const client = yield* KernelClient
 
       return ({ threadId }) =>
-        (client.invalidate?.([messagesList.id, messagesWatch.id]) ?? Effect.void).pipe(
+        (client.invalidate?.({ operations: [messagesList.id, messagesWatch.id], where: { thread: threadId } }) ?? Effect.void).pipe(
           Effect.orElseSucceed(() => undefined),
           Effect.as(ThreadViewMessage.InvalidatedMessages({ threadId })),
         )

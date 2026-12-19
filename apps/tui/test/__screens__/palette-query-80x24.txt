@@ -8,7 +8,7 @@
 │ │   Find in this thread            /                                       │ │
 │ │   Open Holds                     /holds · threads.archiveHolds           │ │
 │ │   Open Purge                     /purge · threads.purgeable              │ │
-│ │   Open Review                    /review · reviews.threadDiff            │ │
+│ │   Open Changes                   /review · reviews.threadDiff            │ │
 │ │   Fix the flaky watcher test     thread                                  │ │
 │ │   team.feed                      The threads of every teammate this ins… │ │
 │ │   Budget alerts for nightly runs thread                                  │ │

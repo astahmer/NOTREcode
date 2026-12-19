@@ -14,7 +14,8 @@ import { openSession, platform, type Viewport } from '@notrecode/web-testing'
  *   and all, which is the leak this pins;
  * - no cached body carries the transport token, under any name;
  * - the offline page never claims to be connected;
- * - a new worker's activate drops the other generations and the entries the rules no longer allow.
+ * - a new build's worker opens its own cache, carries the offline shell over and drops every other build's cache with
+ *   the chunks it held, so the cache never grows past one build.
  *
  * The connection dot is the web design port's (W6); this test reads its status and never writes it. The dot names it in
  * its title only: the words are the status strip's, drawn while the page is not connected.
@@ -28,14 +29,20 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone-dark', width: 390, height: 844, colorScheme: 'dark', touch: true },
 ]
 
-/** The shell's cache, by the name `public/sw.js` opens it under. */
-const cacheName = 'notrecode-shell-v1'
+/** The shell's cache, by the name `public/sw.js` opens it under: a page with no build (this dev server) registers no `?build=`. */
+const cacheName = 'notrecode-shell'
+/** The cache of the next build, registered the way a page served by `notre serve` registers it. */
+const nextBuild = 'b2'
+const nextCacheName = `notrecode-shell-${nextBuild}`
 const offlineShell = '[data-offline-shell]'
 /**
  * A chunk name the dev server does not have: its single-page fallback answers with `index.html`, token meta included.
  * A service worker that caches by path prefix, or by a 200 alone, keeps the page's secret.
  */
 const missingChunk = '/assets/not-a-chunk-0f9e8d7c.js'
+/** A boot chunk a built shell names, and a chunk it does not: what an older build's cache holds. */
+const bootChunk = '/assets/boot-0a1b2c3d.js'
+const otherChunk = '/assets/settings-4e5f6a7b.js'
 
 interface CachedEntry {
   readonly url: string
@@ -168,11 +175,17 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.waitForLoadState('networkidle'))
             const activated = yield* Effect.promise(() =>
               page.evaluate(
-                async ({ cacheName, chunk }) => {
+                async ({ cacheName, chunk, nextBuild, bootChunk, otherChunk }) => {
                   const cache = await caches.open(cacheName)
                   await cache.put(chunk, new Response('<meta name="notrecode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
+                  // A built page's shell names its boot chunks; only those make the carried shell start offline.
+                  const script = { headers: { 'Content-Type': 'text/javascript' } }
+                  await cache.put(bootChunk, new Response('export {}', script))
+                  await cache.put(otherChunk, new Response('export {}', script))
+                  const shell = `<!doctype html><script type="module" src="${bootChunk}"></script><div id="app"></div>`
+                  await cache.put('/', new Response(shell, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Notrecode-Shell': 'sanitized' } }))
                   await caches.open('notrecode-shell-v0').then(old => old.put('/stale', new Response('stale')))
-                  const registration = await navigator.serviceWorker.register('/sw.js?generation=2', { scope: '/' })
+                  const registration = await navigator.serviceWorker.register(`/sw.js?build=${nextBuild}`, { scope: '/' })
                   const worker = registration.installing ?? registration.waiting ?? registration.active
                   if (worker === null) return false
                   if (worker.state === 'activated') return true
@@ -182,24 +195,22 @@ describe('offline shell', () => {
                     })
                   })
                 },
-                { cacheName, chunk: missingChunk },
+                { cacheName, chunk: missingChunk, nextBuild, bootChunk, otherChunk },
               ),
             )
             assert.isTrue(activated, 'the new worker activated')
-            const swept = yield* cachedEntries(page, cacheName)
+            const swept = yield* cachedEntries(page, nextCacheName)
             const sweptPaths = swept.map(entry => new URL(entry.url).pathname)
             assert.deepStrictEqual(
               sweptPaths.filter(pathname => pathname === missingChunk),
               [],
               'activating the worker kept an entry the cache rules no longer allow',
             )
-            assert.include(sweptPaths, '/', 'activating the worker kept the shell')
+            assert.include(sweptPaths, '/', 'the new build carried the offline shell over')
+            assert.include(sweptPaths, bootChunk, 'the carried shell starts offline: the chunk it names came with it')
+            assert.notInclude(sweptPaths, otherChunk, 'a chunk the carried shell does not name stays with the dropped build')
             const generations = yield* Effect.promise(() => page.evaluate(() => caches.keys()))
-            assert.deepStrictEqual(
-              generations.filter(name => name !== cacheName),
-              [],
-              'activating the worker kept a cache of another generation',
-            )
+            assert.deepStrictEqual(generations, [nextCacheName], 'activating the worker kept a cache of another build')
             yield* Effect.promise(() => page.close())
           }
           // Offline rounds fail their module and socket requests by design; only errors from an online page count.

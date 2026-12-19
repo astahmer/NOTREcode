@@ -1,4 +1,5 @@
 import { Config, Effect, FileSystem, Option, Path, type PlatformError, Result, Schema } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
 import { Base64 } from 'effect/encoding'
 import { embeddedAssets } from './embedded-assets.ts'
 
@@ -16,6 +17,8 @@ import { embeddedAssets } from './embedded-assets.ts'
 export interface WebAsset {
   /** The file's bytes, gzip-compressed. */
   readonly gz: Uint8Array
+  /** A weak validator over those bytes: a file whose name carries no hash revalidates to a 304 instead of downloading again. */
+  readonly etag: string
 }
 
 export type WebAssets = ReadonlyMap<string, WebAsset>
@@ -43,13 +46,20 @@ const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAss
     catch: cause => corruptAsset(`the built file ${path} could not be compressed: ${String(cause)}`),
   }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
+const asset = Effect.fn('asset hash')(function* (gz: Uint8Array) {
+  const digest = yield* Digest.Digest
+  const hex = yield* digest.digestHex(Digest.sha256, gz).pipe(Effect.orDie)
+
+  return { gz, etag: `W/"${hex.slice(0, 24)}"` } satisfies WebAsset
+}, Effect.provide(Digest.layerWebCrypto))
+
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
 const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<string, string>): Effect.fn.Return<WebAssets, WebAssetsFailure> {
   const map = new Map<string, WebAsset>()
   for (const [path, encoded] of Object.entries(assets)) {
     const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
     if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
-    map.set(normalizePath(path), { gz: decoded.success })
+    map.set(normalizePath(path), yield* asset(decoded.success))
   }
 
   return map
@@ -76,7 +86,7 @@ export const loadAssetsFrom = Effect.fn('assets from load')(function* (
         const absolute = path.join(directory, child)
         const info = yield* fs.stat(absolute)
         if (info.type === 'Directory') yield* walk(child)
-        else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
+        else map.set(`/${child}`, yield* asset(yield* gzip(`/${child}`, yield* fs.readFile(absolute))))
       }
     })
   yield* walk('')

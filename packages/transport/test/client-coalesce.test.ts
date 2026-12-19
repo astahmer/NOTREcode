@@ -516,11 +516,11 @@ describe('the client merges identical calls in flight', () => {
         const invalidate = t.client.invalidate
         assert.isDefined(invalidate, 'a connected client drops answers by pattern')
 
-        yield* invalidate?.(['coalesce.write'])
+        yield* invalidate?.({ operations: ['coalesce.write'] })
         yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
         assert.strictEqual(yield* Ref.get(t.reads), 2, 'a pattern naming no read drops nothing: the page is still held')
 
-        yield* invalidate?.(['coalesce.read'])
+        yield* invalidate?.({ operations: ['coalesce.read'] })
         for (const _view of [1, 2]) assert.strictEqual(yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept), 'value of a')
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'the invalidated page is read again, once, then kept again')
 
@@ -530,6 +530,23 @@ describe('the client merges identical calls in flight', () => {
         yield* t.client.invoke(writeRead, { key: 'a' })
         yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
         assert.strictEqual(yield* Ref.get(t.reads), 4, 'a write that names the read drops it, and the next view reads it again')
+      }),
+    )
+
+    // A thread's message event dropped every thread's kept pages: each open view walked its pages again.
+    it.effect("`invalidate` with key fields drops only the reads whose input holds them: one thread's event keeps another's pages", () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        for (const key of ['a', 'b']) yield* t.client.invokeById('coalesce.read', { key }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2)
+
+        yield* t.client.invalidate?.({ operations: ['coalesce.read'], where: { key: 'a' } }) ?? Effect.void
+        yield* t.client.invokeById('coalesce.read', { key: 'b' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, "the other key's page is still held")
+        yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'the named key is read again')
       }),
     )
   })

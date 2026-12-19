@@ -7,6 +7,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Stdio } from 'effect'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
+import { emitBundledTypes } from './build-types.ts'
 
 const buildSdk = Effect.fn('sdk build')(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -27,6 +28,7 @@ const buildSdk = Effect.fn('sdk build')(function* () {
       output: { dir: dist, entryFileNames: '[name].mjs', format: 'esm', minify: true, chunkFileNames: 'chunks/[name]-[hash].mjs' },
     }),
   )
+  yield* emitBundledTypes({ dist })
   const entry = yield* fs.stat(path.join(dist, 'index.mjs'))
   yield* Console.log(`dist/index.mjs\t${(Number(entry.size) / 1024).toFixed(0)} KiB`)
 })

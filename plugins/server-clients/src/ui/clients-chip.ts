@@ -9,6 +9,7 @@ import { Duration, Effect, Schema } from 'effect'
 import { type ClientSession, clientsRename, ClientsView } from '../contracts.ts'
 import { followClients } from './follow-clients.ts'
 import { age, type HeldThread, plural, refusalOf, threadsOf } from './session-words.ts'
+import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
  * "2 remote clients · 1 turn running" in the status bar (`statusbar.items`): who else is connected to this
@@ -90,27 +91,7 @@ export const SelectRenameField = Mount.make('ServerClientsRenameSelect', { args:
 const selectAll = SelectRenameField({}).pipe(Mount.map(() => Component.noop))
 
 const styles = {
-  // DSH's quiet status segment: 20 px, a hover fill only; the status row lifts it to 44 px wherever the pointer is a finger.
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    boxSizing: 'border-box',
-    height: '20px',
-    paddingInline: 0.5,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    fontFamily: 'sans',
-    fontSize: 'xs',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
-  }),
   wrap: css.class({ display: 'inline-flex', alignItems: 'center' }),
-  /** The kit's top-layer `dialog` and positioner draw nothing of their own: the list is the surface. */
-  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
   list: css.class({
     boxSizing: 'border-box',
     width: 'min(360px, calc(100vw - 16px))',
@@ -448,17 +429,17 @@ export const ClientsChipNoDeps = ClientsChipDef.make({
             Settled: () => undefined,
           },
           view: popover => {
-            const portal = popover.portal(h.dialog.class(styles.floating))
+            const portal = popover.portal(h.dialog.class(statusChip.floating))
             return h.span.class(styles.wrap).children(
               popover.trigger({
                 element: h.button
                   .attr('id', 'server-clients-chip')
                   .attr('aria-label', `Connected to this server: ${count}`)
                   .attr('data-tip', names === '' ? count : names)
-                  .class(styles.chip)
+                  .class(statusChip.chip)
                   .children(h.span.children(count)),
               }),
-              ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.class(styles.floating)).children(popover.popup(list)))]),
+              ...(portal === undefined ? [] : [portal.children(popover.positioner(h.div.class(statusChip.floating)).children(popover.popup(list)))]),
             )
           },
         }),

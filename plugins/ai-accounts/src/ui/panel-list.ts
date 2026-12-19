@@ -1,5 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { type DragPreview, type DropEdge, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
@@ -84,18 +85,6 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _active: { cursor: 'grabbing' },
     '&[data-disabled] [data-dim]': { opacity: 0.5 },
-    '&[data-dragging]': { opacity: 0.4 },
-    position: 'relative',
-    '&[data-drop-edge]::after': {
-      content: '""',
-      position: 'absolute',
-      insetInline: 0,
-      height: '2px',
-      backgroundColor: 'accent',
-      pointerEvents: 'none',
-    },
-    '&[data-drop-edge="before"]::after': { top: '-1px' },
-    '&[data-drop-edge="after"]::after': { bottom: '-1px' },
     // A phone stacks the windows under the name: two lines, never a sideways scroll.
     paneCompact: { rowGap: 0.75 },
   }),
@@ -215,10 +204,9 @@ interface ListInput<M> {
   /** One place earlier or later in its kind: Alt+↑/↓. */
   readonly onStep: (account: string, direction: 'earlier' | 'later') => M
   /** The account a row drag carries, or empty. */
-  readonly dragging: string
-  readonly dropAt: { readonly account: string; readonly edge: 'before' | 'after' } | null
+  readonly drag: DragPreview
   readonly onDrag: (account: string) => M
-  readonly onDragOver: (account: string, edge: 'before' | 'after') => M
+  readonly onDragOver: (account: string, edge: DropEdge) => M
   readonly onDragLeave: (account: string) => M
   readonly onDragEnd: M
 }
@@ -305,17 +293,17 @@ const row = <M>(
   )
   return h.li
     .key(account.id)
-    .class(styles.rowGrid, styles.row)
+    .class(styles.rowGrid, styles.row, dragPreviewRow)
     .attr('data-account-row', account.id)
     .attr('data-disabled', account.enabled ? undefined : '')
     .attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
-    .attr('data-dragging', input.dragging === account.id ? '' : undefined)
-    .attr('data-drop-edge', input.dropAt?.account === account.id ? input.dropAt.edge : undefined)
+    .attr('data-dragging', DragPreviews.draggingAttr(input.drag, account.id))
+    .attr('data-drop-edge', DragPreviews.dropEdgeAttr(input.drag, account.id))
     .draggable({ [dragType]: account.id }, { effectAllowed: 'move' })
     .on('dragstart', () => input.onDrag(account.id))
     .on('dragend', () => input.onDragEnd)
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
-    .on('dragover', ({ y, height }) => input.onDragOver(account.id, y < height / 2 ? 'before' : 'after'))
+    .on('dragover', ({ y, height }) => input.onDragOver(account.id, DragPreviews.edgeAt({ y, height })))
     .on('dragleave', () => input.onDragLeave(account.id))
     .on('drop', ({ data, y, height }) => {
       // The landing queue's halves: the upper half drops in front of this row, the lower half behind it.
@@ -323,7 +311,7 @@ const row = <M>(
       if (dragged === '' || dragged === account.id) return undefined
       const rest = peers.filter(peer => peer.account.id !== dragged)
       const behind = rest[rest.findIndex(peer => peer.account.id === account.id) + 1]?.account.id ?? null
-      return input.onPlace(dragged, y < height / 2 ? account.id : behind)
+      return input.onPlace(dragged, DragPreviews.edgeAt({ y, height }) === 'before' ? account.id : behind)
     })
     .on(
       'keydown',

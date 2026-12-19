@@ -65,5 +65,9 @@ export const promptInstall: Effect.Effect<string> = Effect.gen(function* () {
 /** Registers the service worker; a page served over plain HTTP from a LAN address is not a secure context and has none. */
 export const registerServiceWorker = () => {
   if (!('navigator' in globalThis) || !('serviceWorker' in navigator) || !globalThis.isSecureContext) return
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => console.warn('notrecode: the offline shell is unavailable', error))
+  // The build names the worker's cache (`public/sw.js`): a new build is a new worker that drops the old build's chunks.
+  const build = document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? undefined
+  navigator.serviceWorker
+    .register(build === undefined ? '/sw.js' : `/sw.js?build=${encodeURIComponent(build)}`, { scope: '/' })
+    .catch((error: unknown) => console.warn('notrecode: the offline shell is unavailable', error))
 }

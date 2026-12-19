@@ -22,6 +22,7 @@ import {
   LoadChildren,
   LoadThreadsPage,
   CopyLink,
+  MarkAllRead,
   MarkThread,
   ReadClock,
   RemoveProject,
@@ -1611,6 +1612,30 @@ describe('the thread list rows', () => {
       s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'unpin', message: 'Could not mark the thread: offline' }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Mark all read empties the Unread preset at the press; a refused write puts the rows back and says why (owner 2026-12-19)', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', true), fact('b', true)] }))
+      listOption(s, 'filter:unread')
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      listOption(s, 'read-all')
+      // No resolve yet: the rows left the Unread preset at the press.
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
+      s.expectExact(MarkAllRead.make({ project: '' })).resolve(
+        MarkAllRead,
+        ThreadListMessage.MarkAllReadFailed({ message: 'Could not mark the threads read: offline' }),
+      )
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.expect(Locator.attr('data-thread', 'b')).toExist()
+      s.expect(Locator.attr('id', 'thread-list-error')).toHaveText(/offline/u)
+      listOption(s, 'read-all')
+      s.resolve(MarkAllRead, ThreadListMessage.MarkedAllRead())
+      s.expect(Locator.attr('data-thread', 'a')).toBeAbsent()
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
     }),
   )
 

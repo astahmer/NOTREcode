@@ -127,6 +127,13 @@ sources).
    programs keep importing `@notrecode/sdk`. `packages/sdk/test/bundle.system.test.ts` builds it, asserts no chunk
    imports `effect`, `@effect/*` or `@notrecode/*`, and runs a script from a temp directory with no `node_modules` that
    creates and lists a thread. Leaving `effect` external makes it fail (365 `effect` imports).
+   Its types ship beside it (`DECIDED`, 2026-12-19, owner ask 14dvxcm8, council split 6/10 vs 4–7/10, smallest
+   working version taken): `build-types.ts` emits `dist/index.d.mts` from `src/bundled.ts` with oxc's isolated
+   declarations (rolldown's own `isolatedDeclarationSync`, no new dependency), plus the generated registry it reads.
+   `isolatedDeclarations` is partial: only that façade is annotated, against the generated registry's JSON types, and
+   each annotation is checked against the implementation it wraps; the rest of the repository stays inferred.
+   `packages/sdk/test/bundled-types.system.test.ts` compiles a consumer in a temp directory with no `node_modules`, and a
+   wrong input fails the compile. Nothing is published; in-repo `types` still point at `src/bundled.ts`.
 3. `verification/bench/build-experiment/`: the build and measurement scripts and the raw results (build outputs deleted; rerun
    `build.ts` to measure again).
 4. `apps/cli/dist` rebuilt with the fix (`serve` prints its URL from the bundle and the binary).

@@ -67,7 +67,7 @@ import {
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
-import { emptyFacts, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from './facts-contracts.ts'
+import { emptyFacts, threadsCounts, threadsFacts, threadsMark, threadsMarkAllRead, threadsPlacementFacts } from './facts-contracts.ts'
 import { ThreadSections } from './thread-sections.ts'
 import { ThreadLineage } from './lineage.ts'
 import { MessageViews } from './message-view.ts'
@@ -229,12 +229,16 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts, threadsPlacementFacts, ...projectOperations],
+    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsMarkAllRead, threadsCounts, threadsPlacementFacts, ...projectOperations],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
-      yield* ThreadSearchIndex.backfill(sql)
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
+      yield* Effect.forkScoped(
+        ThreadSearchIndex.backfill({ sql, fullTextSearch }).pipe(
+          Effect.catchCause(cause => Effect.logWarning('threads: the search backfill stopped; the next start resumes it', cause)),
+        ),
+      )
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
@@ -543,6 +547,17 @@ export const makePortableThreadsPlugin = (
               }
 
               return { thread: thread.id, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
+            }),
+        }),
+        contribute(threadsMarkAllRead).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const at = yield* Clock.currentTimeMillis
+
+              return { marked: yield* store.seeAllUnread({ participant: invocation.participant.id, project: input.project ?? null, at }) }
             }),
         }),
         contribute(threadsSee).impl({

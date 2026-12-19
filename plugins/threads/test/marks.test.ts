@@ -2,7 +2,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
-import { threadsFacts, threadsMark } from '../src/facts-contracts.ts'
+import { threadsCounts, threadsFacts, threadsMark, threadsMarkAllRead } from '../src/facts-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { threadsSee } from '../src/seen-contracts.ts'
 import { agent, alice, bob, createThread, database, send } from './harness.ts'
@@ -46,6 +46,34 @@ describe("a reader's marks on a thread", () => {
       assert.isFalse((yield* factsOf(alice))?.unread)
       yield* kernel.invoke(threadsMark, { thread: thread.id, unread: true }).pipe(asAlice)
       assert.isTrue((yield* factsOf(alice))?.unread, 'the newest message from someone else is unread again')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect("marks every unread thread of the caller's list read, in one project or all, and leaves other readers' places (owner 2026-12-19)", () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const first = yield* createThread(kernel, { title: 'Fix login', project: '/work/app' })
+      const second = yield* createThread(kernel, { title: 'Fix logout', project: '/work/app' })
+      const elsewhere = yield* createThread(kernel, { title: 'Docs', project: '/work/docs' })
+      const asAlice = withInvocation(alice)
+      for (const thread of [first, second, elsewhere]) {
+        yield* send(kernel, thread.id, 'hello')
+        for (const reader of [alice, bob]) yield* kernel.invoke(threadsSee, { thread: thread.id, seq: 1 }).pipe(withInvocation(reader))
+        yield* send(kernel, thread.id, 'an answer', agent)
+      }
+      const unreadOf = (as: typeof alice) =>
+        kernel.invoke(threadsFacts, { threads: [first.id, second.id, elsewhere.id] }).pipe(
+          withInvocation(as),
+          Effect.map(found => found.facts.map(fact => fact.unread)),
+        )
+      assert.deepStrictEqual(yield* unreadOf(alice), [true, true, true])
+
+      assert.deepStrictEqual(yield* kernel.invoke(threadsMarkAllRead, { project: '/work/app' }).pipe(asAlice), { marked: 2 })
+      assert.deepStrictEqual(yield* unreadOf(alice), [false, false, true], 'only the project asked for')
+      assert.deepStrictEqual(yield* unreadOf(bob), [true, true, true], "bob's places are his own")
+
+      assert.deepStrictEqual(yield* kernel.invoke(threadsMarkAllRead, {}).pipe(asAlice), { marked: 1 })
+      assert.strictEqual((yield* kernel.invoke(threadsCounts, {}).pipe(asAlice)).unread, 0)
     }).pipe(Effect.provide(database)),
   )
 })

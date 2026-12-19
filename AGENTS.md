@@ -38,7 +38,7 @@ Never guess a command, a group or a flag from memory: ask the CLI, which reads i
 6. **Hot reload is make-before-break and reversible.** Build and validate the next generation, swap, drain the old one. Never tear down a plugin before its replacement is live. Every loaded plugin version is recorded by content hash; a version that throws defects during probation is reverted automatically, and `plugins.revert` restores any earlier version, also after a restart. Durable runs pin their plan; guards always come from the current generation.
 7. **The fast path stays fast.** An operation nobody extends compiles to its implementation. Do not add mandatory persistence, RPC or spans to every call; make them contributions or opt-in.
 8. **State machines and actors use XState v6** (beta is accepted), on the server and in the client. Effect owns effects, resources and concurrency; XState owns explicit lifecycles.
-9. **The web UI is Effect UI** (`@effect/ui`, `@effect/ui-kit`), as a plugin: the shell is one Effect UI root (`apps/web/src/web/shell/root.ts`, [plans/30-effect-ui.md](plans/30-effect-ui.md)) and every view is a component or a part of it. Reuse `@effect/ui-kit` components before writing framework code. Web styling uses YumCSS with the NOTREcode preset (typed `css()` next to each view, tokens only, one atomic stylesheet; see [apps/web/README.md](apps/web/README.md#styling-a-view)).
+9. **The web UI is Effect UI** (`@effect/ui`, `@effect/ui-kit`), as a plugin: the shell is one Effect UI root (`apps/web/src/web/shell/root.ts`, [plans/30-effect-ui.md](plans/30-effect-ui.md)) and every view is a component or a part of it. Reuse `@effect/ui-kit` components before writing framework code. A UI shape a second plugin needs moves into `@notrecode/web-plugin` with its kit entry in the same change, never a copy (`plugins/ui-kit/test/kit-reuse.test.ts`). Web styling uses YumCSS with the NOTREcode preset (typed `css()` next to each view, tokens only, one atomic stylesheet; see [apps/web/README.md](apps/web/README.md#styling-a-view)).
 
 ## Adopt, port or build
 
@@ -73,6 +73,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 17. **History is kept, not rewritten.** Editing forks, deleting is an explicit opt-in, retention is opt-in, and a destructive call made without its opt-in returns a preview of what it would do and changes nothing.
 18. **Tests and experiments never touch live data.** Tests, checks, conformance runs, QA sessions and agents' experiments run on a scratch home and an ephemeral port, unless the user named the live installation.
 19. **Unknown is not absent.** A claim nobody checked is marked unknown (`?`, `⚠`, _unverified_), never reported as missing or as working.
+20. **One word per concept.** A concept has one name on every surface: titles, buttons, empty states, palette rows, operation and field descriptions, CLI help. Use the word in [PRINCIPLES.md § One word per concept](PRINCIPLES.md#one-word-per-concept); a new concept gets its row there before its first label ships, and `apps/web/test/vocabulary.test.ts` refuses the banned synonyms. Search `keywords` may list them so the other word still finds the feature.
 
 ## Pre-release: break freely, delete dead code
 
@@ -151,6 +152,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 18. `build-plugin` — adding a built-in plugin, panel, operation or island under `plugins/`: package, server side, island, registration, features, guards, checks and real-app proof, past [docs/guide/plugin-author.md](docs/guide/plugin-author.md).
 19. `afk-thread-supervision` — the user is away and one supervisor thread watches the other threads: inventory, answer or relay questions, validate finished work, land through the remote queue.
 20. `megacook` — an open product, UX, design or default-value decision nobody made, or the owner says "megacook" / "cook it": `ask-rephrased`, then `replicate-best`, then a council, in one chain.
+21. `upstream-issue` — a bug, patch or workaround that traces back to a dependency or tool we do not own: duplicate search, minimal standalone repro, the Claude Opus disclosure line, then file and record the URL.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 

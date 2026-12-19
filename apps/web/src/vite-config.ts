@@ -272,6 +272,16 @@ const lazyEffect = [
 ]
 const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(path => id.includes(path))
 
+/**
+ * The `boot` group takes the modules the entry imports statically (Rolldown's `$initial` tag) into one chunk. Left to the
+ * bundler they became one chunk per distinct set of importers: 123 chunks in the entry's closure on 2026-12-19, 74 under
+ * 2 KB, each a request row on every load. A module only a lazy chunk imports is never `$initial`, so no lazy code joins
+ * the load (grouping every shared module instead took the boot JS from 1.32 to 2.23 MB), and each view keeps its own
+ * chunk, so `notre serve --hot` swaps the same views it did. The page entry and the view tables keep their own chunks:
+ * the entry is the build's shell and the tables have fixed names (`viewTables`).
+ */
+const bootGroupModule = (id: string) => !/(?:index\.html|\/src\/web\/entry\.ts)$/u.test(id) && !viewTables.some(table => id.endsWith(table.module))
+
 /** `<workspace package> > <dependency>` names a dependency apps/web itself does not list (Vite's nested form). */
 const pageDependencies = [
   '@effect/platform-browser/BrowserSocket',
@@ -411,10 +421,19 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
       cssCodeSplit: false,
       // Libraries (Effect, Effect UI) in their own chunk: a change to the app's views does not invalidate the cached vendor
       // code. A group takes every matching module, also one only a lazy chunk uses, so Effect's crypto (the relay
-      // handshake, loaded with the pairing page) stays out of it.
+      // handshake, loaded with the pairing page) stays out of it. The rest of what the entry imports statically is the
+      // `boot` group (`bootGroupModule`).
       rolldownOptions: {
         treeshake: { manualPureFunctions: [...schemaConstructors, 'defineOperation'] },
-        output: { chunkFileNames: chunkFileName, codeSplitting: { groups: [{ name: 'vendor', test: vendorModule }] } },
+        output: {
+          chunkFileNames: chunkFileName,
+          codeSplitting: {
+            groups: [
+              { name: 'vendor', test: vendorModule, priority: 2 },
+              { name: 'boot', test: bootGroupModule, tags: ['$initial'], priority: 1 },
+            ],
+          },
+        },
       },
     },
   }

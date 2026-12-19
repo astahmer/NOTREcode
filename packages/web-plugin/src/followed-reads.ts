@@ -42,14 +42,14 @@ export const followReads = Effect.fn('follow reads')(function* (client: Transpor
   const followed = (operation: string) => follows.some(follow => follow.read === operation)
   const drop = (matching: (follow: FollowedRead) => boolean) => {
     const dropped = follows.filter(matching).map(follow => follow.read)
-    return dropped.length === 0 ? Effect.void : invalidate(dropped)
+    return dropped.length === 0 ? Effect.void : invalidate({ operations: dropped })
   }
   const dropWritten = (operation: string) => drop(follow => operation !== follow.read && operation.startsWith(follow.writes))
   const dropChanged = (operation: string) => drop(follow => follow.changes === operation && follow.changedBy === undefined)
 
   const listen = (follow: FollowedRead) =>
     client.stream(encodedOperation(follow.changes, 'subscription'), follow.changesInput ?? {}).pipe(
-      Stream.runForEach(event => (follow.changedBy === undefined || follow.changedBy(event) ? invalidate([follow.read]) : Effect.void)),
+      Stream.runForEach(event => (follow.changedBy === undefined || follow.changedBy(event) ? invalidate({ operations: [follow.read] }) : Effect.void)),
       Effect.ignore,
       Effect.forkIn(scope),
       Effect.asVoid,

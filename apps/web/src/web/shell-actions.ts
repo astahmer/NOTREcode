@@ -2024,8 +2024,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'thread.width',
     affects: [WebPaths.items(WebItems.column)],
     when: WebWhen.focused,
-    title: 'Set the conversation width',
-    description: "Sets the focused thread's conversation column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
+    title: 'Set the message column width',
+    description: "Sets the focused thread's message column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
     input: Schema.Struct({ width: Schema.Union([Schema.Literal('default'), Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 2400 }))]) }),
     webmcpLocal: true,
     run: call => {
@@ -2040,8 +2040,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         : [
             {
               key: 'wide',
-              page: 'Change conversation width…',
-              label: 'Wider conversation',
+              page: 'Change message column width…',
+              label: 'Wider message column',
               icon: 'expand',
               keywords: 'width column resize wide',
               input: { width: 1200 },
@@ -2049,8 +2049,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             },
             {
               key: 'default',
-              page: 'Change conversation width…',
-              label: 'Default conversation width',
+              page: 'Change message column width…',
+              label: 'Default message column width',
               icon: 'compact',
               keywords: 'width column resize reset',
               input: { width: 'default' as const },
@@ -2872,7 +2872,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Show or fold the context column',
     description:
-      "Shows the thread's context column (`open: true`) or folds it to its toggle (`false`; left out, it flips), as its fold button does: the cards plugins declare beside the conversation (where it runs, its changes, subagents, plan, checks; ui.contextCards lists them). Kept on this device.",
+      "Shows the thread's context column (`open: true`) or folds it to its toggle (`false`; left out, it flips), as its fold button does: the cards plugins declare beside the messages (where it runs, its changes, subagents, plan, checks; ui.contextCards lists them). Kept on this device.",
     input: Schema.Struct({ open: Schema.optionalKey(Schema.Boolean) }),
     run: call => [call.m.ToggledContextColumn({ open: call.input.open ?? call.model.contextColumn.open === false })],
     palette: () => [
@@ -2914,7 +2914,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Resize the context column',
     description:
-      "Sets the thread context column's width in px (`width`, at least 240 and drawn at most half the window, leaving the conversation 400), or back to its default (`null`), as dragging its edge does. Kept on this device.",
+      "Sets the thread context column's width in px (`width`, at least 240 and drawn at most half the window, leaving the message column 400), or back to its default (`null`), as dragging its edge does. Kept on this device.",
     input: Schema.Struct({ width: Schema.NullOr(Schema.Number) }),
     run: call => [call.m.ResizedContextColumn({ width: call.input.width })],
   }),

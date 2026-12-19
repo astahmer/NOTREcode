@@ -118,9 +118,8 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
   })
 
 /**
- * Opens the palette by keyboard, types `query` and clicks the Review row once it is drawn. The row is named by its
- * key, not its text: since the Review panel moved into the reviews plugin (90bd08cb5) its "Open Review" row sits after
- * the plugin's "Open Reviews" (the pending-reviews list), which the same words also match.
+ * Opens the palette by keyboard, types `query` and clicks the Changes row once it is drawn. The row is named by its
+ * key as well as its text, so a row of another panel the same words match is never the one pressed.
  */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
@@ -280,7 +279,7 @@ describe('web: review island', () => {
             yield* openThread(page, viewport, titleOf(viewport))
 
             // The panel reads the focused thread's `threadId`: its palette row opens this thread's change set.
-            yield* openFromPalette(page, 'Open Review')
+            yield* openFromPalette(page, 'Open Changes')
             yield* seeAttached(page, '[data-review-panel]')
             yield* seeAttached(page, '[data-review-tree]')
 
@@ -459,7 +458,7 @@ describe('web: review island', () => {
             const title = `Review narrow pane (${viewport.name})`
             const { thread } = yield* fixture({ page, project, title })
             yield* openThread(page, viewport, title)
-            yield* openFromPalette(page, 'Open Review')
+            yield* openFromPalette(page, 'Open Changes')
             yield* seeAttached(page, '[data-review-panel]')
 
             // A phone is a narrow pane already. A wide window narrows the pane instead: the panel moves into the right
@@ -614,7 +613,7 @@ describe('web: review island', () => {
               Uint8Array.from(atob(shotPng), char => char.charCodeAt(0)),
             )
             yield* openThread(page, viewport, title)
-            yield* openFromPalette(page, 'Open Review')
+            yield* openFromPalette(page, 'Open Changes')
             yield* seeAttached(page, '[data-file="artifacts/shot.png"][data-binary="true"]')
             yield* chooseFile(page, 'artifacts/shot.png')
             yield* seeAttached(page, '[data-review-image="artifacts/shot.png"]')

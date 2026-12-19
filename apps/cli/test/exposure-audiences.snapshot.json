@@ -401,6 +401,7 @@
     "threads.fork",
     "threads.handoff",
     "threads.mark",
+    "threads.markAllRead",
     "threads.search",
     "threads.see",
     "threads.seen",

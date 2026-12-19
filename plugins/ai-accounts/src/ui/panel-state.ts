@@ -2,6 +2,7 @@ import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -44,11 +45,6 @@ export const accountsUrl = PanelUrl.make({ plugin: 'ai-accounts', fields: { q: S
 /** The ⋯ menu open now: whose (`account:<id>`, `header`, `model:<id>`, `bulk`, `list`) and where it was pressed. */
 const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Schema.Number })
 
-const DropEdge = Schema.Literals(['before', 'after'])
-
-/** Where a dragged row would land: in front of or behind `account`. */
-const DropAt = Schema.Struct({ account: Schema.String, edge: DropEdge })
-
 export const PanelModel = Schema.Struct({
   accounts: Schema.Array(AccountView),
   recovery: Schema.Array(RecoveryEntry),
@@ -76,9 +72,8 @@ export const PanelModel = Schema.Struct({
   nameDraft: Schema.String,
   recoveryOpen: Schema.Boolean,
   menu: Schema.NullOr(OpenMenu),
-  /** The account a row drag carries, or empty. */
-  dragging: Schema.String,
-  dropAt: Schema.NullOr(DropAt),
+  /** The account a row drag carries and where it would land. */
+  drag: DragPreview,
   /** The budget rules on accounts, as sentences (`budgets.list` and `budgets.status`), read when Usage shows. */
   rules: Schema.Array(AccountRule),
   busy: Schema.Boolean,
