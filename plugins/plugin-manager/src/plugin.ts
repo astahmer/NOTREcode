@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Clock, Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
+import { Context, Duration, Effect, FiberHandle, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore } from 'effect'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
 import {
@@ -553,8 +553,15 @@ export const makePluginManagerPlugin = (options: {
       // A second update while the first still waits for idle replaces that wait: one restart runs the newest build.
       const pendingRestart = yield* FiberHandle.make<void>()
       const autoRestart = options.updates.autoRestart ?? 'idle'
-      // This server's start is its last restart: `coalesce` counts its longest wait from here, not from each land.
-      const restartLatestAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.minutes(options.updates.coalesceMinutes ?? defaultCoalesceMinutes))
+      // This process's start is its last restart: `coalesce` counts its longest wait from there, not from each land or
+      // from the config edit that rebuilt this generation.
+      const restartLatestAt = globalThis.performance.timeOrigin + Duration.toMillis(Duration.minutes(options.updates.coalesceMinutes ?? defaultCoalesceMinutes))
+      const handle = yield* KernelHandle
+      // A config edit builds a new generation, and a run still pins the retired one open (make-before-break) with this
+      // setup's loops and its old `autoRestart`: only the generation that serves follows lands and restarts.
+      const ownGeneration = yield* Effect.cached(Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id)))
+      yield* Effect.forkScoped(ownGeneration)
+      const stillServes = Effect.flatMap(ownGeneration, own => Effect.flatMap(handle.ready, kernel => Effect.map(kernel.generation, info => info.id === own)))
       const scheduleRestart = (applied: UpdateApplied) =>
         Effect.gen(function* () {
           if (autoRestart === 'off' || !restartsAfter(applied)) return
@@ -576,6 +583,7 @@ export const makePluginManagerPlugin = (options: {
               driving: runsDriving,
               checkEvery: '5 seconds',
               latestAt: restartLatestAt,
+              current: stillServes,
               restart: kernel.invoke(serveRestart, {}).pipe(
                 Effect.asVoid,
                 Effect.catchCause(cause =>
@@ -586,12 +594,13 @@ export const makePluginManagerPlugin = (options: {
           )
         })
       if (autoRestart !== 'off' && autoRestartOnFor({ configured: options.updates.autoRestartOn, branch: followedBranch, installed }) === 'land') {
-        const handle = yield* KernelHandle
         // One look at a time: a pushed verdict and the fallback fetch landing together must not update the checkout twice.
         const oneLook = yield* Semaphore.make(1)
         const look = Effect.flatMap(handle.ready, kernel =>
           Effect.provideService(
-            oneLook.withPermits(1)(followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart })),
+            oneLook.withPermits(1)(
+              followLand({ fetch: run(checkoutUpdate.fetch()), apply: run(checkoutUpdate.apply()), restart: scheduleRestart, current: stillServes }),
+            ),
             Kernel,
             kernel,
           ),

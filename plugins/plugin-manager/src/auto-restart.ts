@@ -42,7 +42,10 @@ export const followLand = Effect.fn('installation follow land')(function* <E, R>
   readonly fetch: Effect.Effect<UpdateStatus, E, R>
   readonly apply: Effect.Effect<UpdateApplied, E, R>
   readonly restart: (applied: UpdateApplied) => Effect.Effect<void, never, R>
+  /** Whether the generation that set this up still serves (`stillServes`); a retired one leaves lands to its successor. */
+  readonly current?: Effect.Effect<boolean> | undefined
 }) {
+  if (!(yield* input.current ?? Effect.succeed(true))) return
   yield* Effect.gen(function* () {
     const status = yield* input.fetch
     if (!landedOnBranch(status)) return
@@ -94,14 +97,19 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
   readonly restart: Effect.Effect<void, never, R2>
   readonly checkEvery: Duration.Input
   readonly latestAt?: number | undefined
+  /** Whether the generation that set this up still serves; a retired one stops waiting and never restarts. */
+  readonly current?: Effect.Effect<boolean> | undefined
 }) {
+  const current = input.current ?? Effect.succeed(true)
   const latestAt = input.mode === 'coalesce' ? (input.latestAt ?? 0) : Number.POSITIVE_INFINITY
   const quiet = Effect.gen(function* () {
+    if (!(yield* current)) return true
     if ((yield* Clock.currentTimeMillis) >= latestAt) return true
     const runs = yield* input.driving.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => ['unreadable']))
 
     return runs.length === 0
   })
   if (input.mode !== 'immediately') yield* quiet.pipe(Effect.repeat({ schedule: Schedule.spaced(input.checkEvery), until: Boolean }))
+  if (!(yield* current)) return
   yield* input.restart
 })

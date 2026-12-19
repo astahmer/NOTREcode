@@ -100,6 +100,37 @@ describe('auto-restart after an update', () => {
   )
 })
 
+// 2026-12-19 05:44: an edit set coalesce and built a new generation, while runs pinned the old one (immediately) open:
+// the old generation's loop still updated onto a land and restarted the server under the driving runs.
+describe('auto-restart from a retired generation', () => {
+  it.effect('neither follows a land nor restarts, also when it retires while waiting', () =>
+    Effect.gen(function* () {
+      const fetches = yield* Ref.make(0)
+      const restarts = yield* Ref.make(0)
+      const restart = Ref.update(restarts, n => n + 1)
+      const retired = Effect.succeed(false)
+      yield* followLand({
+        current: retired,
+        fetch: Ref.update(fetches, n => n + 1).pipe(Effect.as(applied({}).status)),
+        apply: Effect.succeed(applied({})),
+        restart: () => restart,
+      })
+      yield* restartWhenIdle({ mode: 'immediately', current: retired, driving: Effect.succeed([]), restart, checkEvery: '5 seconds' })
+
+      const live = yield* Ref.make(true)
+      const fiber = yield* Effect.forkChild(
+        restartWhenIdle({ mode: 'idle', current: Ref.get(live), driving: Effect.succeed(['run-1']), restart, checkEvery: '5 seconds' }),
+      )
+      yield* TestClock.adjust('1 minute')
+      yield* Ref.set(live, false)
+      yield* TestClock.adjust('5 seconds')
+      yield* Fiber.join(fiber)
+      assert.strictEqual(yield* Ref.get(fetches), 0)
+      assert.strictEqual(yield* Ref.get(restarts), 0)
+    }),
+  )
+})
+
 describe('auto-restart on a land', () => {
   it('follows lands by default only from the installed checkout on main, and a configured trigger wins', () => {
     assert.strictEqual(autoRestartOnFor({ configured: undefined, branch: 'main', installed: true }), 'land')
