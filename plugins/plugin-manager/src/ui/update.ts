@@ -12,7 +12,7 @@ import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
-import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, UpdateStatus } from '../contracts.ts'
+import { InstallationVersion, installationVersion, type IncomingRevision, UpdateApplied, type UpdateCheckout, UpdateStatus } from '../contracts.ts'
 import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { RestartFailure, serveRestart, ServeRestarted, ServerUptime } from '@notrecode/runtime-contracts/serve-restart'
@@ -423,17 +423,38 @@ const localChangesOnly = (status: UpdateStatus) => status.behind > 0 && status.a
 const factsView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatus) => {
   const checkout = status.checkout
   if (checkout === null) return []
-  const facts = [
-    checkout.directory,
-    `${checkout.remote}/${checkout.branch} · at ${checkout.head}`,
-    status.fetchedAt === null ? 'never fetched here' : `fetched ${TextKit.age({ now: model.now, at: status.fetchedAt, style: 'detail' })}`,
-  ]
   return h.ul
     .class(styles.facts)
     .attr('id', 'update-facts')
     .attr('aria-label', 'Checkout')
-    .children(...facts.map((fact, index) => h.li.children(index === 0 ? fact : `· ${fact}`)))
+    .children(
+      h.li.children(checkout.directory),
+      h.li.children(`· ${checkout.remote}/${checkout.branch} · at `, checkoutCommit(h, model, checkout)),
+      h.li.children(
+        `· ${status.fetchedAt === null ? 'never fetched here' : `fetched ${TextKit.age({ now: model.now, at: status.fetchedAt, style: 'detail' })}`}`,
+      ),
+    )
 })
+
+/** A commit as the version line shows it: its short id, linked to its page when there is one, then its age. */
+const commitChip = UpdateDef.fragment((h, model: UpdateModel, commit: { readonly short: string; readonly url: string | null; readonly at: number | null }) => {
+  const id =
+    commit.url === null
+      ? h.span.class(styles.commit).children(commit.short)
+      : h.a.attr('href', commit.url).attr('target', '_blank').attr('rel', 'noreferrer noopener').class(styles.commit).children(commit.short)
+  if (commit.at === null || model.now === 0) return [id]
+  // The space reads in a line of text; a flex row drops it and keeps its own gap.
+  return [id, ' ', h.span.class(styles.versionFact).children(TextKit.age({ now: model.now, at: commit.at, style: 'detail' }))]
+})
+
+/** The checkout's head as a commit chip, linked on the remote it follows. */
+const checkoutCommit = UpdateDef.fragment((h, model: UpdateModel, checkout: UpdateCheckout) =>
+  commitChip(h, model, {
+    short: checkout.head,
+    url: checkout.repositoryUrl === null ? null : `${checkout.repositoryUrl}/commit/${checkout.head}`,
+    at: checkout.headAt,
+  }),
+)
 
 /**
  * Why Update… cannot run while revisions wait, in one line: the checkout's own reason (`installation.updates`'s
@@ -508,10 +529,10 @@ const incomingView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateSt
  * The checkout's head when the server runs another build: an update landed in the checkout, and the server keeps the
  * code it started with until a restart (owner 2026-12-11: the card read the server's commit, 3 h old, as a stale answer).
  */
-const checkoutAhead = (model: UpdateModel, version: InstallationVersion): string | null => {
-  const head = model.status?.checkout?.head ?? null
-  if (head === null || version.commit === null) return null
-  return version.commit.startsWith(head) || head.startsWith(version.commit) ? null : head
+const checkoutAhead = (model: UpdateModel, version: InstallationVersion): UpdateCheckout | null => {
+  const checkout = model.status?.checkout ?? null
+  if (checkout === null || version.commit === null) return null
+  return version.commit.startsWith(checkout.head) || checkout.head.startsWith(version.commit) ? null : checkout
 }
 
 /** The last restart stopped before it served: what it said, what to do, and a Retry that restarts again. */
@@ -548,7 +569,10 @@ const versionView = UpdateDef.fragment((h, model: UpdateModel, version: Installa
           .class(styles.head)
           .attr('id', 'update-restart-needed')
           .children(
-            h.p.class(panelClasses.note).attr('role', 'status').children(`The checkout is at ${ahead}: restart the server to run it.`),
+            h.p
+              .class(panelClasses.note)
+              .attr('role', 'status')
+              .children('The checkout is at ', checkoutCommit(h, model, ahead), ': restart the server to run it.'),
             // An update applied here offers its own Restart server below, and a failed restart its Retry.
             model.restarted === null && model.applied === null && model.restartFailure === null
               ? Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: UpdateMessage.ClickedRestart() })
@@ -578,17 +602,11 @@ const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: Installa
       h.span.class(styles.versionName).children(`Running NOTREcode ${version.version}`),
       version.commit === null
         ? []
-        : version.commitUrl === null
-          ? h.span.class(styles.commit).children(version.commit.slice(0, 8))
-          : h.a
-              .attr('href', version.commitUrl)
-              .attr('target', '_blank')
-              .attr('rel', 'noreferrer noopener')
-              .class(styles.commit)
-              .children(version.commit.slice(0, 8)),
-      version.releasedAt === null || model.now === 0
-        ? []
-        : h.span.class(styles.versionFact).children(TextKit.age({ now: model.now, at: Date.parse(version.releasedAt), style: 'detail' })),
+        : commitChip(h, model, {
+            short: version.commit.slice(0, 8),
+            url: version.commitUrl,
+            at: version.releasedAt === null ? null : Date.parse(version.releasedAt),
+          }),
       model.uptime === null || model.now === 0
         ? []
         : h.span

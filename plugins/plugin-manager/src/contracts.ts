@@ -463,6 +463,8 @@ export const UpdateCheckout = Schema.Struct({
   branch: Schema.String,
   /** The revision it runs, short. */
   head: Schema.String,
+  /** That revision's commit time, epoch milliseconds; `null` when git cannot say. */
+  headAt: Schema.NullOr(Schema.Int),
   /**
    * The web page of the repository this checkout follows, derived from its remote's URL (`https://github.com/<owner>/<repo>`):
    * a commit's page is that plus `/commit/<sha>`. `null` when the remote is not GitHub's, so nothing links a commit there.

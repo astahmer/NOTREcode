@@ -25,6 +25,7 @@ const waiting: UpdateStatus = {
     remote: 'origin',
     branch: 'main',
     head: 'a1b2c3d4',
+    headAt: now - 5 * 60 * 60_000,
     repositoryUrl: 'https://github.com/astahmer/notrecode',
   },
   behind: 2,

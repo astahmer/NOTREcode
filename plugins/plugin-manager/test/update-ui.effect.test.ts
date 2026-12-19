@@ -53,6 +53,7 @@ const checkout: UpdateCheckout = {
   remote: 'origin',
   branch: 'main',
   head: 'a1b2c3d4',
+  headAt: now - 5 * 60 * 60_000,
   repositoryUrl: 'https://github.com/astahmer/notrecode',
 }
 
@@ -186,7 +187,7 @@ describe('Update NOTREcode', () => {
         .expect(Locator.attr('id', 'update-headline'))
         .toHaveText('2 new revisions for notrecode: review them, then Update')
         .expect(Locator.attr('id', 'update-facts'))
-        .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4· fetched 3h ago')
+        .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4 5h ago· fetched 3h ago')
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
         .toHaveText(`yxvllqntfix(ui): align the backdrop fadeneolectron${ageOf(now - 3 * 60 * 60_000)}`)
         // The age counts from the answer's clock; its tooltip is the whole local stamp.
@@ -307,6 +308,8 @@ describe('Update NOTREcode', () => {
     Effect.gen(function* () {
       const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.inside(Locator.attr('id', 'update-facts'), HtmlLocator.role('link', { name: 'a1b2c3d4' })))
+        .toHaveAttribute('href', 'https://github.com/astahmer/notrecode/commit/a1b2c3d4')
         .expect(Locator.inside(Locator.attr('data-revision', 'tnwrytty'), HtmlLocator.role('link', { name: 'tnwrytty' })))
         .toHaveAttribute('href', commitPage('tnwrytty'))
         .expect(Locator.inside(Locator.attr('data-revision', 'tnwrytty'), HtmlLocator.role('link', { name: 'tnwrytty' })))
@@ -315,6 +318,8 @@ describe('Update NOTREcode', () => {
       elsewhere
         .resolve(LoadStatus, UpdateMessage.Loaded({ status: { ...behind, checkout: { ...checkout, repositoryUrl: null } }, now }))
         .expect(Locator.inside(Locator.attr('data-revision', 'yxvllqnt'), HtmlLocator.role('link')))
+        .toBeAbsent()
+        .expect(Locator.inside(Locator.attr('id', 'update-facts'), HtmlLocator.role('link')))
         .toBeAbsent()
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
         .toHaveText(`yxvllqntfix(ui): align the backdrop fadeneolectron${ageOf(now - 3 * 60 * 60_000)}`)
@@ -326,7 +331,7 @@ describe('Update NOTREcode', () => {
       const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ fetchedAt: null }), now }))
         .expect(Locator.attr('id', 'update-facts'))
-        .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4· never fetched here')
+        .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4 5h ago· never fetched here')
         .click(HtmlLocator.role('button', { name: 'Check for updates' }))
         .expectExact(FetchUpdates.make())
         .resolve(FetchUpdates, UpdateMessage.Loaded({ status: behind, now }))
@@ -514,7 +519,10 @@ describe('Update NOTREcode', () => {
       moved
         .resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ checkout: { ...checkout, head: 'f00dcafe' } }), now }))
         .expect(Locator.attr('id', 'update-restart-needed'))
-        .toHaveText(/The checkout is at f00dcafe: restart the server to run it\./)
+        .toHaveText(/The checkout is at f00dcafe 5h ago: restart the server to run it\./)
+        // The checkout's commit links to its page like the running commit does.
+        .expect(Locator.inside(Locator.attr('id', 'update-restart-needed'), HtmlLocator.role('link', { name: 'f00dcafe' })))
+        .toHaveAttribute('href', 'https://github.com/astahmer/notrecode/commit/f00dcafe')
         .expect(Locator.inside(Locator.attr('id', 'update-restart-needed'), HtmlLocator.role('button', { name: 'Restart server' })))
         .toExist()
     }),

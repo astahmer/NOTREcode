@@ -259,7 +259,11 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
             )
       const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
       const repositoryUrl = yield* repositoryOf(directory)
-      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, repositoryUrl }
+      const headAt = yield* git(directory, ['log', '-1', '--format=%ct', 'HEAD']).pipe(
+        Effect.map(seconds => Number(seconds) * 1000),
+        Effect.orElseSucceed(() => null),
+      )
+      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head, headAt, repositoryUrl }
       const commands = handCommands(vcs, directory)
       const fetchedAt = yield* fetchedAtOf(vcs, directory)
       if (known.exitCode !== 0)
