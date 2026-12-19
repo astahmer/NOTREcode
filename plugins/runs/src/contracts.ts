@@ -487,6 +487,7 @@ export const runsList = defineOperation({
     threadId: Schema.optionalKey(Schema.String),
     /** The absolute project path runs record at start; a run started before runs recorded it is left out. */
     project: Schema.optionalKey(Schema.String),
+    runIds: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1000))),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 }))),
     latestPerThread: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only each thread's most recently updated run among the ones the other filters keep; runs with no thread are left out.",

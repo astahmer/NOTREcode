@@ -2707,6 +2707,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 kind: input.kind,
                 threadId,
                 project: input.project,
+                runIds: input.runIds,
                 latestPerThread: input.latestPerThread,
               })
 

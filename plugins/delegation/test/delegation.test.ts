@@ -1032,8 +1032,16 @@ describe('the Subagents card of a thread', () => {
             contribute(runsGet).around({
               name: 'count',
               wrap: next => input =>
+                Effect.andThen(
+                  Ref.update(runReads, reads => [...reads, `get ${input.runId}`]),
+                  next(input),
+                ),
+            }),
+            contribute(runsList).around({
+              name: 'count',
+              wrap: next => input =>
                 Effect.gen(function* () {
-                  yield* Ref.update(runReads, ids => [...ids, input.runId])
+                  yield* Ref.update(runReads, reads => [...reads, `list ${(input.runIds ?? []).join(',')}`])
                   // Holds the first read open so concurrent callers arrive while it runs, as they do over the network.
                   const held = yield* Ref.getAndSet(readGate, Option.none())
                   if (Option.isSome(held)) {
@@ -1088,10 +1096,12 @@ describe('the Subagents card of a thread', () => {
 
             // 2026-12-18: the card, its list and ui.contextCards re-read a busy coordinator every few seconds, each read
             // asking runs.get of every child it ever had: serve spent its heap re-reading children that ended long ago.
+            // 2026-12-19: ae2be877's 190 children still cost a runs.get each, every activity result of each run read
+            // with it (24 s of blocked serve over ten card reads): the states read in one runs.list.
             yield* Ref.set(runReads, [])
             const again = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
             assert.deepStrictEqual(again.rows, read.rows)
-            assert.deepStrictEqual(yield* Ref.get(runReads), [held.runId], 'a finished child is not read again: only the running one')
+            assert.deepStrictEqual(yield* Ref.get(runReads), [`list ${held.runId}`], 'a finished child is not read again: only the running one, in one list')
             yield* Ref.set(runReads, [])
             const entered = yield* Deferred.make<void>()
             const release = yield* Deferred.make<void>()
@@ -1107,7 +1117,7 @@ describe('the Subagents card of a thread', () => {
             yield* Deferred.succeed(release, undefined)
             const together = yield* Fiber.join(callers)
             for (const answer of together) assert.deepStrictEqual(answer.rows, read.rows)
-            assert.deepStrictEqual(yield* Ref.get(runReads), [held.runId], 'five concurrent callers share one read')
+            assert.deepStrictEqual(yield* Ref.get(runReads), [`list ${held.runId}`], 'five concurrent callers share one read')
             yield* Deferred.succeed(released, undefined)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
           [holdFixture(released), countReads],

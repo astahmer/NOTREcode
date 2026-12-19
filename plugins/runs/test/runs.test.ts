@@ -678,6 +678,12 @@ describe.concurrent('runs operations', () => {
               (yield* session.kernel.invoke(runsList, { latestPerThread: true, threadId: 'thread-1', states: ['failed'] })).map(run => run.runId),
               [],
             )
+            assert.deepStrictEqual(
+              (yield* session.kernel.invoke(runsList, { runIds: ['run-1', 'bad-2', 'missing'] })).map(run => run.runId).sort(),
+              ['bad-2', 'run-1'],
+              'a batch of known runs reads in one call; an unknown id is left out',
+            )
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsList, { runIds: [] }), [])
             const missing = yield* Effect.flip(session.kernel.invoke(runsGet, { runId: 'missing' }))
             assert.strictEqual(missing._tag, 'RunNotFound')
           }),

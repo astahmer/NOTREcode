@@ -235,6 +235,7 @@ interface RunFilter {
   readonly threadId?: string | undefined
   /** Only runs that recorded this project. */
   readonly project?: string | undefined
+  readonly runIds?: ReadonlyArray<string> | undefined
   /** Recovery's project window: this project's runs plus the legacy ids it adopted; absent sees every run. */
   readonly scope?: ProjectScope | undefined
   /** Only each thread's most recently updated run of the ones kept; runs with no thread are left out. */
@@ -355,6 +356,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
       ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
       ...(filter.threadId === undefined ? [] : [sql`thread_id = ${filter.threadId}`]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
+      ...(filter.runIds === undefined ? [] : [sql.in('run_id', filter.runIds)]),
       ...(filter.scope === undefined ? [] : [inScope(filter.scope)]),
       ...(filter.latestPerThread === true ? [sql`thread_id IS NOT NULL`] : []),
     ])
