@@ -639,16 +639,18 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
             })
             const first = Effect.tap(titled, view => Ref.set(sent, shapeOf(view)))
             const updates = Stream.merge(registry.value.changes, renamesOf({ handle, known })).pipe(
-              Stream.filterEffect(() => changed),
-              Stream.mapEffect(() => titled),
-              // Shape, not enforce: at most four answers a second and the latest state always arrives (the registry's
-              // changes are a sliding signal, so a delayed pull skips to the newest instead of replaying a burst).
+              // The changes are a signal, not a log: keep only the newest and read the registry at most four times a
+              // second, before the shape check, so a burst of call starts and ends costs one read, not one per call.
+              // Shape, not enforce: the latest state always arrives.
+              Stream.buffer({ capacity: 1, strategy: 'sliding' }),
               Stream.throttle({
                 cost: batch => batch.length,
                 units: 1,
                 duration: Duration.millis(settings.activityThrottleMillis),
                 strategy: 'shape',
               }),
+              Stream.filterEffect(() => changed),
+              Stream.mapEffect(() => titled),
             )
             return Stream.concat(Stream.fromEffect(first), updates)
           }),

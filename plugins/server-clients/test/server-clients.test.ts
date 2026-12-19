@@ -258,6 +258,38 @@ describe('server clients', () => {
     10_000,
   )
 
+  // 2026-12-19 serve memory: under agent turns each call start and end made every follower rebuild and compare the whole
+  // client view, 2.4 GB of the 13 GB a scratch serve allocated in 180 s. A follower re-reads the registry at its throttle.
+  it.live(
+    'server.activity re-reads the registry at its throttle, not on every call start and end',
+    () =>
+      Effect.gen(function* () {
+        const registry = yield* makeConnectionRegistry()
+        let reads = 0
+        const counted = { ...registry, snapshot: () => (reads++, registry.snapshot()) }
+        const kernel = yield* makeKernelWithBus([makeServerClientsPlugin()]).pipe(Effect.provideService(ServerConnections, counted))
+        const snapshots = yield* Queue.unbounded<{ readonly activeTurns: number }>()
+        yield* kernel.stream(serverActivity, { calls: false }).pipe(
+          Stream.runForEach(snapshot => Queue.offer(snapshots, snapshot)),
+          Effect.forkScoped,
+        )
+        yield* Queue.take(snapshots)
+        const session = registry.open({ id: 'c1', transport: 'websocket', participant: person('alice') })
+        yield* Queue.take(snapshots)
+        reads = 0
+        for (let call = 0; call < 500; call++) {
+          session.started({ requestId: `r${call}`, operation: 'threads.list', kind: 'invoke', input: {} })
+          yield* Effect.yieldNow
+          session.ended(`r${call}`)
+          yield* Effect.yieldNow
+        }
+        session.started({ requestId: 'turn', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
+        assert.strictEqual((yield* Queue.take(snapshots)).activeTurns, 1, 'the latest state still arrives')
+        assert.isBelow(reads, 20, `1000 call starts and ends read the registry ${reads} times`)
+      }).pipe(Effect.scoped, Effect.provide(database)),
+    10_000,
+  )
+
   it.live(
     'notifies the owner once for a never-seen (participant, host) remote pair',
     () =>
