@@ -37,6 +37,19 @@ const claude = prompt => {
     process.exitCode = 1
     return
   }
+  // A profile named `spend-limited` answers like a Team seat past its overage cap: no rate-limit event, only the text.
+  if (profile.endsWith('/spend-limited')) {
+    write({ type: 'system', subtype: 'init', session_id: 'sess-spend', model: 'claude-sonnet-4-5' })
+    write({
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      result: "You've hit your individual spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 5:40pm (Europe/Paris)",
+      session_id: 'sess-spend',
+    })
+    process.exitCode = 1
+    return
+  }
   // A profile named `amnesiac` holds no session at all: a resume fails before any output, as Claude Code's does.
   if (profile.endsWith('/amnesiac') && flag('--resume') !== null) {
     process.stderr.write(`No conversation found with session ID: ${flag('--resume')}\n`)
