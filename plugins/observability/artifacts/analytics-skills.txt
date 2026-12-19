@@ -1,19 +1,5 @@
-$ notre analytics skills   # a scratch installation with tracing on: two skills installed, then loaded with `notre skills show`
-SKILL           LOADS  AGENTS  FAIL  LAST
-verify-notrecode  3                    2026-12-01T12:20:57.143Z
-release         1                    2026-12-01T12:20:49.020Z
-2 skill(s); --since and --limit narrow the same rows
-
-$ notre analytics skills --limit 1
-SKILL           LOADS  AGENTS  FAIL  LAST
-verify-notrecode  3                    2026-12-01T12:20:57.143Z
-1 skill(s); --since and --limit narrow the same rows
-
-# One row per skill whose `skills.get` call the trace store kept a span for, most loaded first: how many loads, how
-# many of them an agent made rather than a person, how many failed, and when the skill was last loaded. A load is a
-# `skills.get` call, and its span names the skill and nothing else about it: no instructions, no path, no other
-# input. A load that failed names no skill (the span ends in error before the name is written), so it is not a row:
-# `notre skills show no-such-skill` above failed and left one. A `skills.get` span written before
-# the plugin named the skill has no name either, and is skipped the same way. `--since <epoch ms>` windows the rows
-# and `--limit` (default 20) cuts them. Every load here was made by a person (`notre skills show`), so AGENTS is
-# empty; an agent's load fills it, and analytics-skills.test.ts proves that count from stored spans.
+$ notre analytics skills   # a scratch installation with tracing on: a scripted agent read one SKILL.md and called skills.get, a person sent /release-notes
+SKILL                 LOADS  BY AGENTS  LAST
+adopt-from-reference  2      2          just now
+ask-council           2      2          just now
+release-notes         1      0          just now

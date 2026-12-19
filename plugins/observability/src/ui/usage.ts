@@ -15,6 +15,7 @@ import {
   LoadDashboard,
   LoadQuota,
   LoadRequests,
+  LoadSkills,
   LoadTools,
   openingSorts,
   ReadInstance,
@@ -32,7 +33,7 @@ import {
   usageReloads,
   usageUrl,
 } from './usage-model.ts'
-import { quotaColumns, requestsColumns, toolsColumns } from './usage-columns.ts'
+import { quotaColumns, requestsColumns, skillsColumns, toolsColumns } from './usage-columns.ts'
 import { overview } from './usage-overview.ts'
 import { UsageSort } from './usage-sort.ts'
 import { UsageTabs } from './usage-tabs.ts'
@@ -44,7 +45,7 @@ import { UsageTabs } from './usage-tabs.ts'
  * `usage.requests`, `analytics.operations`, `accounts.list`); the view only lays them out.
  */
 
-export { LoadDashboard, LoadQuota, LoadRequests, LoadTools, ReadInstance, SeedDays, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
+export { LoadDashboard, LoadQuota, LoadRequests, LoadSkills, LoadTools, ReadInstance, SeedDays, UsageMessage, UsageUrl, usageUrl } from './usage-model.ts'
 
 /** What the island tells the page: a thread row opens the thread, the empty state starts one (`RunCommand`). */
 export const UsageEvents = IslandEvents
@@ -60,6 +61,7 @@ const loadsOf = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters,
   if (tab === 'overview') return [dashboard]
   if (tab === 'quota') return [LoadQuota.make({}), dashboard]
   if (tab === 'requests') return [LoadRequests.make({ key: UsageUrl.requestsKey(filters, requests, 0), filters, requests, offset: 0, withTitles })]
+  if (tab === 'skills') return [LoadSkills.make({ key: UsageUrl.toolsKey(filters), filters })]
   return [LoadTools.make({ key: UsageUrl.toolsKey(filters), filters })]
 }
 
@@ -78,6 +80,8 @@ const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters)
   toolsKey: UsageUrl.toolsKey(filters),
   toolsLoading: tab === 'tools',
   toolsError: '',
+  skillsLoading: tab === 'skills',
+  skillsError: '',
   quotaLoading: tab === 'quota',
   quotaError: '',
 })
@@ -104,10 +108,15 @@ const refilter = (options: {
 }
 
 /** The model fields one table's order lives in. */
-const sortFieldOf = { requests: 'requestsSort', tools: 'toolsSort', quota: 'quotaSort' } as const
+const sortFieldOf = { requests: 'requestsSort', tools: 'toolsSort', skills: 'skillsSort', quota: 'quotaSort' } as const
 
 /** The columns a table declares: every header and every order is read from the same list. */
-const sortColumnsOf = (table: UsageSortTable) => (table === 'requests' ? requestsColumns : table === 'tools' ? toolsColumns : quotaColumns)
+const sortColumnsOf = (table: UsageSortTable) => {
+  if (table === 'requests') return requestsColumns
+  if (table === 'tools') return toolsColumns
+  if (table === 'skills') return skillsColumns
+  return quotaColumns
+}
 
 /** The three orders with `table`'s turned to `column`, in the shape the address bar carries them. */
 const sortsAfter = (
@@ -117,10 +126,13 @@ const sortsAfter = (
   const sorts = UsageUrl.sortsOf(model)
   if (options.table === 'requests') return { ...sorts, requests: options.sort }
   if (options.table === 'tools') return { ...sorts, tools: options.sort }
+  if (options.table === 'skills') return { ...sorts, skills: options.sort }
   return { ...sorts, quota: options.sort }
 }
 
-const tabLabels = { overview: 'Overview', quota: 'Quota', requests: 'Requests', tools: 'Tools' } as const satisfies Readonly<Record<UsageTab, string>>
+const tabLabels = { overview: 'Overview', quota: 'Quota', requests: 'Requests', tools: 'Tools', skills: 'Skills' } as const satisfies Readonly<
+  Record<UsageTab, string>
+>
 
 const styles = {
   /** The page is a query container: a narrow dock draws the phone layout of the charts at any viewport width. */
@@ -133,7 +145,7 @@ const tabRow = (h: Html.H<UsageMsg>, model: UsageModel) =>
     .attr('aria-label', 'Usage views')
     .class(tabStrip.list)
     .children(
-      (['overview', 'quota', 'requests', 'tools'] as const).map(tab =>
+      (['overview', 'quota', 'requests', 'tools', 'skills'] as const).map(tab =>
         h.button
           .key(tab)
           .attr('type', 'button')
@@ -191,6 +203,16 @@ const body = (h: Html.H<UsageMsg>, model: UsageModel) => {
       })
     return model.tools === null ? loading(h) : UsageTabs.toolsTab(h, model, model.tools)
   }
+  if (model.tab === 'skills') {
+    if (model.skillsError !== '') return failure(h, model.skillsError)
+    if (model.skillsUnavailable)
+      return PanelParts.empty(h, {
+        marker: 'data-usage-skills-off',
+        title: 'Skills needs tracing',
+        text: 'Turn on the tracing plugin in Settings › Plugins: it counts every skill load, and this tab lists them.',
+      })
+    return model.skills === null ? loading(h) : UsageTabs.skillsTab(h, model, model.skills)
+  }
   if (model.quotaError !== '') return failure(h, model.quotaError)
   return model.quota === null ? loading(h) : UsageTabs.quotaTab(h, model, model.quota, model.dashboard)
 }
@@ -212,6 +234,8 @@ export const UsageNoDeps = UsageDef.make({
       outcomes: { succeeded: 0, failed: 0, aborted: 0 },
       tools: null,
       toolsUnavailable: false,
+      skills: null,
+      skillsUnavailable: false,
       quota: null,
       titles: {},
       now: 0,
@@ -232,11 +256,12 @@ export const UsageNoDeps = UsageDef.make({
         ...pending(tab, filters, requests),
         requestsSort: sorts.requests,
         toolsSort: sorts.tools,
+        skillsSort: sorts.skills,
         quotaSort: sorts.quota,
       }).run(...loadsOf(tab, filters, requests, !hasTitles($.model))),
     UrlState: ($, { tab, filters, requests, sorts }) => {
       // The orders are drawn from the model, never read: a Back or Forward that only turns a table redraws it.
-      const orders = { requestsSort: sorts.requests, toolsSort: sorts.tools, quotaSort: sorts.quota }
+      const orders = { requestsSort: sorts.requests, toolsSort: sorts.tools, skillsSort: sorts.skills, quotaSort: sorts.quota }
       return tab === $.model.tab &&
         UsageUrl.dashboardKey(filters) === UsageUrl.dashboardKey($.model.filters) &&
         UsageUrl.requestsKey(filters, requests, 0) === UsageUrl.requestsKey($.model.filters, $.model.requestFilters, 0)
@@ -256,6 +281,7 @@ export const UsageNoDeps = UsageDef.make({
       const write = UsageUrl.save({ tab: $.model.tab, filters: $.model.filters, requests: $.model.requestFilters, sorts, mode: 'push' })
       if (table === 'requests') return $.evolve({ requestsSort: sort }).run(write)
       if (table === 'tools') return $.evolve({ toolsSort: sort }).run(write)
+      if (table === 'skills') return $.evolve({ skillsSort: sort }).run(write)
       return $.evolve({ quotaSort: sort }).run(write)
     },
     ChoseRange: ($, { range }) => {
@@ -351,11 +377,16 @@ export const UsageNoDeps = UsageDef.make({
     LoadedTools: ($, { key, operations }) =>
       key === $.model.toolsKey ? $.evolve({ tools: operations, toolsLoading: false, toolsError: '', toolsUnavailable: false }) : $,
     ToolsUnavailable: ($, { key }) => (key === $.model.toolsKey ? $.evolve({ tools: [], toolsLoading: false, toolsError: '', toolsUnavailable: true }) : $),
+    LoadedSkills: ($, { key, skills, now }) =>
+      key === $.model.toolsKey ? $.evolve({ skills, now, skillsLoading: false, skillsError: '', skillsUnavailable: false }) : $,
+    SkillsUnavailable: ($, { key }) =>
+      key === $.model.toolsKey ? $.evolve({ skills: [], skillsLoading: false, skillsError: '', skillsUnavailable: true }) : $,
     LoadedQuota: ($, { accounts }) => $.evolve({ quota: accounts, quotaLoading: false, quotaError: '' }),
     FailedLoad: ($, { part, key, message }) => {
       if (part === 'dashboard') return key === $.model.dashboardKey ? $.evolve({ dashboardLoading: false, dashboardError: message }) : $
       if (part === 'requests') return key === $.model.requestsKey ? $.evolve({ requestsLoading: false, requestsError: message }) : $
       if (part === 'tools') return key === $.model.toolsKey ? $.evolve({ toolsLoading: false, toolsError: message }) : $
+      if (part === 'skills') return key === $.model.toolsKey ? $.evolve({ skillsLoading: false, skillsError: message }) : $
       return $.evolve({ quotaLoading: false, quotaError: message })
     },
   },
@@ -375,7 +406,7 @@ export const UsageNoDeps = UsageDef.make({
       .attr('id', 'usage')
       .attr('data-panel-page', '')
       .attr('data-tab', model.tab)
-      .attr('aria-busy', String(model.dashboardLoading || model.requestsLoading || model.toolsLoading || model.quotaLoading))
+      .attr('aria-busy', String(model.dashboardLoading || model.requestsLoading || model.toolsLoading || model.skillsLoading || model.quotaLoading))
       .class(panelClasses.page, styles.root)
       .children(
         PanelParts.header(h, { title: 'Usage', subtitle: 'Cost, tokens, requests and limits across models, accounts and projects.' }),
@@ -394,6 +425,7 @@ export const Usage = UsageNoDeps.pipe(
   Component.provide(LoadDashboard.layer),
   Component.provide(LoadRequests.layer),
   Component.provide(LoadTools.layer),
+  Component.provide(LoadSkills.layer),
   Component.provide(LoadQuota.layer),
 )
 

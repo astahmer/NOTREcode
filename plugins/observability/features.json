@@ -307,8 +307,8 @@
     {
       "id": "skill-loads",
       "title": "Which skill is loaded most, and by whom",
-      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer.",
-      "surfaces": ["cli", "agent", "mcp"],
+      "summary": "analytics.skills totals the skills.loaded events the trace store keeps as hourly totals, one row per skill, most loaded first: loads, how many of them an agent made rather than a person and the last load, over an optional since window and cut to a limit (default 20), plus since when loads are counted. The totals hold only the skill name and the caller kind, so no instructions, path or other input can reach the answer. Observe › Usage › Skills draws the same rows over the chosen range, with by agents and by people, and lists the installed skills nobody loaded.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["analytics.skills"],
       "settings": ["tracing.enabled", "tracing.store"],
       "proof": [
@@ -325,6 +325,16 @@
         {
           "kind": "cli",
           "recording": "plugins/observability/artifacts/analytics-skills.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/ui-usage.effect.test.ts",
+          "test": "Skills counts loads by agents and by people, and lists the installed skills nobody loaded"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/observability/artifacts/usage-skills-desktop.webp",
+          "phone": "plugins/observability/artifacts/usage-skills-phone.webp"
         }
       ],
       "evidence": {
@@ -332,6 +342,11 @@
           "scenes": [],
           "screenshots": [],
           "recordings": ["plugins/observability/artifacts/analytics-skills.txt"]
+        },
+        "web": {
+          "scenes": [],
+          "screenshots": ["plugins/observability/artifacts/usage-skills-desktop.webp", "plugins/observability/artifacts/usage-skills-phone.webp"],
+          "recordings": []
         }
       }
     },

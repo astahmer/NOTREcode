@@ -32,13 +32,15 @@ interface TableSort {
 interface Sorts {
   readonly requests: TableSort
   readonly tools: TableSort
+  readonly skills: TableSort
   readonly quota: TableSort
 }
 
-/** The order a panel opens with: newest call first, busiest operation first, accounts A to Z. */
+/** The order a panel opens with: newest call first, busiest operation first, most loaded skill first, accounts A to Z. */
 const opening: Sorts = {
   requests: { column: 'when', direction: 'desc' },
   tools: { column: 'calls', direction: 'desc' },
+  skills: { column: 'loads', direction: 'desc' },
   quota: { column: 'name', direction: 'asc' },
 }
 

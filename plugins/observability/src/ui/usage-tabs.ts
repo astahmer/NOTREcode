@@ -6,9 +6,9 @@ import { Link } from '@notrecode/web-plugin/link'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import type { UsageDashboard } from '../usage-contracts.ts'
-import { quotaColumns, quotaRows, requestsColumns, toolsColumns } from './usage-columns.ts'
+import { quotaColumns, quotaRows, requestsColumns, skillsColumns, toolsColumns } from './usage-columns.ts'
 import { UsageFormat } from './usage-format.ts'
-import { type OperationRow, type QuotaAccount, UsageMessage, type UsageModel, type UsageMsg, UsageUrl } from './usage-model.ts'
+import { type OperationRow, type QuotaAccount, type SkillRow, UsageMessage, type UsageModel, type UsageMsg, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
 import { type SortColumn, type TableSort, UsageSort } from './usage-sort.ts'
 
@@ -306,14 +306,17 @@ const head = (h: Html.H<UsageMsg>, label: string, text = false) =>
     .children(label)
 
 /** The columns the tables read left to right; every other column holds a figure and reads right. */
-const textColumns = new Set(['model', 'thread', 'status', 'operation', 'plugin'])
+const textColumns = new Set(['model', 'thread', 'status', 'operation', 'plugin', 'skill'])
 
 /**
  * A column header that sorts: the column's words in a button, so a click sorts by it and the keyboard reaches it, and
  * the column on screen carries the arrow and `aria-sort` (the cell's, as WAI-ARIA asks). Clicking the column already
  * sorted turns the order around, which `ChoseSort` reads from the sort in the model.
  */
-const sortHead = <Row>(h: Html.H<UsageMsg>, options: { readonly table: 'requests' | 'tools'; readonly sort: TableSort; readonly column: SortColumn<Row> }) => {
+const sortHead = <Row>(
+  h: Html.H<UsageMsg>,
+  options: { readonly table: 'requests' | 'tools' | 'skills'; readonly sort: TableSort; readonly column: SortColumn<Row> },
+) => {
   const column = options.column
   const arrow = UsageSort.arrowOf(options.sort, column.key)
   return h.th
@@ -506,6 +509,67 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
     )
 }
 
+/** Skills: each skill loaded in the window, by agents and by people, then the installed skills nobody loaded. */
+const skillsTab = (h: Html.H<UsageMsg>, model: UsageModel, skills: ReadonlyArray<SkillRow>) => {
+  const loads = skills.reduce((total, row) => total + row.loads, 0)
+  const byAgents = skills.reduce((total, row) => total + row.byAgents, 0)
+  const unused = skills.filter(row => row.loads === 0).length
+  const largest = Math.max(1, ...skills.map(row => row.loads))
+  const ordered = UsageSort.orderBy(skills, skillsColumns, model.skillsSort)
+  return h.div
+    .attr('id', 'usage-skills')
+    .class(panelClasses.section)
+    .children(
+      UsageParts.card(
+        h,
+        { id: 'usage-skills-totals', title: 'Skills' },
+        h.div
+          .class(styles.tiles)
+          .children(
+            statTile(h, 'Loads', UsageFormat.count(loads)),
+            statTile(h, 'By agents', UsageFormat.count(byAgents)),
+            statTile(h, 'By people', UsageFormat.count(loads - byAgents)),
+            statTile(h, 'Never loaded', UsageFormat.count(unused)),
+          ),
+      ),
+      skills.length === 0
+        ? PanelParts.empty(h, { title: 'No skill loaded in this window', text: 'Loads are counted while the tracing plugin is on.' })
+        : h.div.class(styles.scroll).children(
+            h.table
+              .attr('id', 'usage-skills-table')
+              .class(styles.table)
+              .children(
+                h.thead(
+                  h.tr.children(
+                    ...skillsColumns.slice(0, 2).map(column => sortHead(h, { table: 'skills', sort: model.skillsSort, column })),
+                    head(h, ''),
+                    ...skillsColumns.slice(2).map(column => sortHead(h, { table: 'skills', sort: model.skillsSort, column })),
+                  ),
+                ),
+                h.tbody(
+                  ordered.map(row =>
+                    h.tr
+                      .key(row.skill)
+                      .attr('data-part', 'usage-skill')
+                      .children(
+                        h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.skill)),
+                        num(h, row.loads === 0 ? '–' : UsageFormat.count(row.loads)),
+                        h.td
+                          .class(styles.td)
+                          .children(
+                            h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.loads / largest) * 100}%` })),
+                          ),
+                        num(h, row.byAgents === 0 ? '–' : UsageFormat.count(row.byAgents)),
+                        num(h, row.loads === row.byAgents ? '–' : UsageFormat.count(row.loads - row.byAgents)),
+                        num(h, row.lastLoadedAt === null ? '–' : UsageFormat.ago(row.lastLoadedAt, model.now)),
+                      ),
+                  ),
+                ),
+              ),
+          ),
+    )
+}
+
 const resetIn = (at: number | null, now: number) => {
   if (at === null) return ''
   const minutes = Math.max(0, Math.round((at - now) / 60_000))
@@ -615,10 +679,11 @@ const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArra
     )
 }
 
-/** The filter bar and the Requests, Tools and Quota tabs. */
+/** The filter bar and the Requests, Tools, Skills and Quota tabs. */
 export class UsageTabs {
   static readonly filterBar = filterBar
   static readonly requestsTab = requestsTab
   static readonly toolsTab = toolsTab
+  static readonly skillsTab = skillsTab
   static readonly quotaTab = quotaTab
 }

@@ -1,6 +1,6 @@
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import type { UsageDashboard } from '../usage-contracts.ts'
-import type { OperationRow, QuotaAccount } from './usage-model.ts'
+import type { OperationRow, QuotaAccount, SkillRow } from './usage-model.ts'
 import type { SortColumn } from './usage-sort.ts'
 
 /**
@@ -34,6 +34,15 @@ export const toolsColumns: ReadonlyArray<SortColumn<OperationRow>> = [
   { key: 'bytes', label: 'Bytes out', first: 'desc', value: row => row.bytesOut ?? null },
   { key: 'bytes-p50', label: 'Out p50', first: 'desc', value: row => row.p50Bytes ?? null },
   { key: 'bytes-p95', label: 'Out p95', first: 'desc', value: row => row.p95Bytes ?? null },
+]
+
+/** The skills loaded in the window, and the installed ones nobody loaded at zero. */
+export const skillsColumns: ReadonlyArray<SortColumn<SkillRow>> = [
+  { key: 'skill', label: 'Skill', first: 'asc', value: row => row.skill },
+  { key: 'loads', label: 'Loads', first: 'desc', value: row => row.loads },
+  { key: 'agents', label: 'By agents', first: 'desc', value: row => row.byAgents },
+  { key: 'people', label: 'By people', first: 'desc', value: row => row.loads - row.byAgents },
+  { key: 'last', label: 'Last load', first: 'desc', value: row => row.lastLoadedAt },
 ]
 
 /** A quota card as the list orders it: its account, how full its fullest window is, and what it spent in the window. */

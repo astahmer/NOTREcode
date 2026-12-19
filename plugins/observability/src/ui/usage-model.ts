@@ -15,7 +15,7 @@ import { TableSort } from './usage-sort.ts'
  * same view. The reads are `usage.dashboard`, `usage.requests`, `analytics.operations` and `accounts.list`.
  */
 
-export const UsageTab = Schema.Literals(['overview', 'quota', 'requests', 'tools'])
+export const UsageTab = Schema.Literals(['overview', 'quota', 'requests', 'tools', 'skills'])
 export type UsageTab = typeof UsageTab.Type
 
 /** The range presets, dshfiles' four, and `custom`: a span back from now (`last`) or its own two days. */
@@ -59,11 +59,11 @@ export const RequestFilters = Schema.Struct({ outcome: Schema.Literals(['', 'suc
 export type RequestFilters = typeof RequestFilters.Type
 
 /** A table whose rows the panel orders: the request log, the traced operations, or the quota cards. */
-export const UsageSortTable = Schema.Literals(['requests', 'tools', 'quota'])
+export const UsageSortTable = Schema.Literals(['requests', 'tools', 'skills', 'quota'])
 export type UsageSortTable = typeof UsageSortTable.Type
 
 /** Each table's order: the column it sorts on, and the way. */
-export const UsageSorts = Schema.Struct({ requests: TableSort, tools: TableSort, quota: TableSort })
+export const UsageSorts = Schema.Struct({ requests: TableSort, tools: TableSort, skills: TableSort, quota: TableSort })
 export type UsageSorts = typeof UsageSorts.Type
 
 export const defaultFilters: UsageFilters = { range: '7d', last: '', from: '', to: '', grain: '', group: 'model', purpose: '' }
@@ -72,11 +72,17 @@ export const defaultFilters: UsageFilters = { range: '7d', last: '', from: '', t
 const defaultSorts: UsageSorts = {
   requests: { column: 'when', direction: 'desc' },
   tools: { column: 'calls', direction: 'desc' },
+  skills: { column: 'loads', direction: 'desc' },
   quota: { column: 'name', direction: 'asc' },
 }
 
 /** `defaultSorts` in the shape the Model holds them: the three fields a page opens on. */
-export const openingSorts = { requestsSort: defaultSorts.requests, toolsSort: defaultSorts.tools, quotaSort: defaultSorts.quota }
+export const openingSorts = {
+  requestsSort: defaultSorts.requests,
+  toolsSort: defaultSorts.tools,
+  skillsSort: defaultSorts.skills,
+  quotaSort: defaultSorts.quota,
+}
 
 /**
  * The page's own URL state (`p.usage.*`, PanelUrl): a value this build cannot decode reads as its default and a default
@@ -97,6 +103,7 @@ export const usageUrl = PanelUrl.make({
     q: Schema.String,
     requestsSort: TableSort,
     toolsSort: TableSort,
+    skillsSort: TableSort,
     quotaSort: TableSort,
   },
   defaults: {
@@ -106,6 +113,7 @@ export const usageUrl = PanelUrl.make({
     q: '',
     requestsSort: defaultSorts.requests,
     toolsSort: defaultSorts.tools,
+    skillsSort: defaultSorts.skills,
     quotaSort: defaultSorts.quota,
   },
 })
@@ -117,7 +125,7 @@ const viewOf = (values: UsageUrlValues) => ({
   tab: values.tab,
   filters: { range: values.range, last: values.last, from: values.from, to: values.to, grain: values.grain, group: values.group, purpose: values.purpose },
   requests: { outcome: values.outcome, search: values.q.slice(0, 200) } satisfies RequestFilters,
-  sorts: { requests: values.requestsSort, tools: values.toolsSort, quota: values.quotaSort } satisfies UsageSorts,
+  sorts: { requests: values.requestsSort, tools: values.toolsSort, skills: values.skillsSort, quota: values.quotaSort } satisfies UsageSorts,
 })
 
 /** The URL values one view names; a custom span, or else its two days, only while the range is custom. */
@@ -139,6 +147,7 @@ const valuesOf = (options: {
   q: options.requests.search,
   requestsSort: options.sorts.requests,
   toolsSort: options.sorts.tools,
+  skillsSort: options.sorts.skills,
   quotaSort: options.sorts.quota,
 })
 
@@ -152,9 +161,10 @@ const save = (options: {
 }) => usageUrl.save(valuesOf(options), options.mode)
 
 /** The three orders a panel holds, in the shape the address bar and the view's messages carry them. */
-const sortsOf = (model: Pick<UsageModel, 'requestsSort' | 'toolsSort' | 'quotaSort'>): UsageSorts => ({
+const sortsOf = (model: Pick<UsageModel, 'requestsSort' | 'toolsSort' | 'skillsSort' | 'quotaSort'>): UsageSorts => ({
   requests: model.requestsSort,
   tools: model.toolsSort,
+  skills: model.skillsSort,
   quota: model.quotaSort,
 })
 
@@ -256,6 +266,19 @@ const decodeOperations = Schema.decodeUnknownEffect(
     idle: Schema.Array(Schema.Struct({ operationId: Schema.String, plugin: Schema.NullOr(Schema.String) })),
   }),
 )
+
+/** `analytics.skills`' answer as the Skills tab draws it, plus the installed skills nobody loaded at zero loads. */
+export const SkillRow = Schema.Struct({
+  skill: Schema.String,
+  loads: Schema.Number,
+  byAgents: Schema.Number,
+  lastLoadedAt: Schema.NullOr(Schema.Number),
+})
+export type SkillRow = typeof SkillRow.Type
+const decodeSkills = Schema.decodeUnknownEffect(
+  Schema.Struct({ skills: Schema.Array(Schema.Struct({ skill: Schema.String, loads: Schema.Number, byAgents: Schema.Number, lastLoadedAt: Schema.Number })) }),
+)
+const decodeInstalled = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ name: Schema.String })))
 
 /** One row of the cache hit card: `usage.report`'s group for a model, an account or a harness (participant). */
 const UsageCacheRow = Schema.Struct({
@@ -360,10 +383,12 @@ export const UsageMessage = UiSchema.TaggedEnum({
     now: Schema.Number,
   },
   LoadedTools: { key: Schema.String, operations: Schema.Array(OperationRow) },
+  LoadedSkills: { key: Schema.String, skills: Schema.Array(SkillRow), now: Schema.Number },
+  SkillsUnavailable: { key: Schema.String },
   /** This server serves no trace analytics (the tracing plugin is off, or this credential may not read it). */
   ToolsUnavailable: { key: Schema.String },
   LoadedQuota: { accounts: Schema.Array(QuotaAccount) },
-  FailedLoad: { part: Schema.Literals(['dashboard', 'requests', 'tools', 'quota']), key: Schema.String, message: Schema.String },
+  FailedLoad: { part: Schema.Literals(['dashboard', 'requests', 'tools', 'skills', 'quota']), key: Schema.String, message: Schema.String },
 })
 export type UsageMsg = typeof UsageMessage.Type
 
@@ -401,7 +426,7 @@ const reportGroup = (client: KernelClient['Service'], groupBy: 'model' | 'accoun
     Effect.orElseSucceed((): ReadonlyArray<UsageCacheRow> => []),
   )
 
-const failed = (part: 'dashboard' | 'requests' | 'tools' | 'quota', key: string) => (error: unknown) =>
+const failed = (part: 'dashboard' | 'requests' | 'tools' | 'skills' | 'quota', key: string) => (error: unknown) =>
   Effect.succeed(UsageMessage.FailedLoad({ part, key, message: describeError(error) }))
 
 /** The reader's offset from UTC, so day bars start at their midnight. */
@@ -527,6 +552,42 @@ export class LoadTools extends Command.Service<LoadTools>()('usage/LoadTools', {
   )
 }
 
+export class LoadSkills extends Command.Service<LoadSkills>()('usage/LoadSkills', {
+  args: { key: Schema.String, filters: UsageFilters },
+  success: UsageMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ key, filters }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const answer = yield* client.invokeById('analytics.skills', { since: windowOf(filters, now).from, limit: 200 })
+          const decoded = yield* decodeSkills(answer)
+          const installed = yield* client.invokeById('skills.list', {}).pipe(
+            Effect.flatMap(decodeInstalled),
+            Effect.orElseSucceed((): ReadonlyArray<{ readonly name: string }> => []),
+          )
+          const loaded = new Set(decoded.skills.map(row => row.skill))
+          const unloaded = installed
+            .filter(skill => !loaded.has(skill.name))
+            .map((skill): SkillRow => ({ skill: skill.name, loads: 0, byAgents: 0, lastLoadedAt: null }))
+          const rows = decoded.skills.map((row): SkillRow => ({ skill: row.skill, loads: row.loads, byAgents: row.byAgents, lastLoadedAt: row.lastLoadedAt }))
+
+          return UsageMessage.LoadedSkills({ key, skills: [...rows, ...unloaded], now })
+        }).pipe(
+          Effect.catch(error =>
+            Effect.succeed(
+              isNotExposed(error) ? UsageMessage.SkillsUnavailable({ key }) : UsageMessage.FailedLoad({ part: 'skills', key, message: describeError(error) }),
+            ),
+          ),
+        )
+    }),
+  )
+}
+
 export class LoadQuota extends Command.Service<LoadQuota>()('usage/LoadQuota', {
   args: {},
   success: UsageMessage,
@@ -591,6 +652,7 @@ export const UsageShape = Schema.Struct({
   /** Each table's order, kept per panel like every other choice: the column it sorts on, and the way. */
   requestsSort: TableSort,
   toolsSort: TableSort,
+  skillsSort: TableSort,
   quotaSort: TableSort,
   metric: UsageMetric,
   share: UsageShareBy,
@@ -613,6 +675,10 @@ export const UsageShape = Schema.Struct({
   toolsError: Schema.String,
   /** The server answered that it serves no trace analytics: the tab says how to turn it on instead of failing. */
   toolsUnavailable: Schema.Boolean,
+  skills: Schema.NullOr(Schema.Array(SkillRow)),
+  skillsLoading: Schema.Boolean,
+  skillsError: Schema.String,
+  skillsUnavailable: Schema.Boolean,
   quota: Schema.NullOr(Schema.Array(QuotaAccount)),
   quotaLoading: Schema.Boolean,
   quotaError: Schema.String,

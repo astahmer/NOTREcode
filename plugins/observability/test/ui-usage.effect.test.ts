@@ -16,6 +16,7 @@ import {
   LoadDashboard,
   LoadQuota,
   LoadRequests,
+  LoadSkills,
   LoadTools,
   UsageEvents,
   ReadInstance,
@@ -329,6 +330,35 @@ describe('Usage requests over the real store', () => {
         .click(HtmlLocator.role('button', { name: 'Open AI accounts' }))
         .emitted(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} }))
     }).pipe(Effect.provide(store)),
+  )
+
+  it.effect('Skills counts loads by agents and by people, and lists the installed skills nobody loaded', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=skills')
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(
+          LoadSkills,
+          UsageMessage.LoadedSkills({
+            key: UsageUrl.toolsKey(defaultFilters),
+            skills: [
+              { skill: 'ask-council', loads: 5, byAgents: 3, lastLoadedAt: now - 2 * 3_600_000 },
+              { skill: 'animate', loads: 0, byAgents: 0, lastLoadedAt: null },
+            ],
+            now,
+          }),
+        )
+        .expect(Locator.attr('data-part', 'usage-skill'))
+        .toHaveCount(2)
+        .expect(Locator.text('By people'))
+        .toExist()
+        .expect(Locator.text('animate'))
+        .toExist()
+        .expect(Locator.text('2h'))
+        .toExist()
+      globalThis.history.replaceState(null, '', '/')
+    }),
   )
 
   it.effect('lists each call with its status, counts every outcome, and narrows to the failures', () =>
