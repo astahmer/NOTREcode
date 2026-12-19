@@ -6,16 +6,17 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { processesPlugin } from '@notrecode/processes'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { shellGuard } from '@notrecode/tools-core/contracts'
-import { Effect, FileSystem, Layer, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { localMainGuardContributions } from '../src/local-main-guard.ts'
 
 /** The guards a launched session's hook meets: tools-core's `shell.guard`, the local-main guard, a `sleep` limit of one. */
 const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'launched-shell-guard-' })
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'launched-shell-guard-home-' })
   const services = yield* Layer.build(Layer.merge(Workspace.layer(root), ShellJobs.layer))
-  const localMain = definePlugin({ id: 'local-main-guard', version: '1.0.0', setup: Effect.succeed(localMainGuardContributions()) })
+  const localMain = definePlugin({ id: 'local-main-guard', version: '1.0.0', setup: Effect.succeed(localMainGuardContributions({ fs, path })) })
   const kernel = yield* makeKernel([processesPlugin({ home, limits: [{ command: 'sleep', max: 1 }] }), toolsCorePlugin(), localMain]).pipe(
     Effect.provide(services),
   )

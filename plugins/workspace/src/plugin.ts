@@ -228,7 +228,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // A destructive git command in a colocated checkout is refused before it runs: jj could not undo it.
         ...gitGuardContributions({ fs, path }),
         // Agents land through the queue: a shell command that moves or publishes local main is refused before it runs.
-        ...localMainGuardContributions(),
+        ...localMainGuardContributions({ fs, path }),
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.

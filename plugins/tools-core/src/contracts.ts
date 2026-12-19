@@ -537,7 +537,12 @@ export const shellKill = defineOperation({
 })
 
 export const ShellGuardInput = Schema.Union([
-  Schema.TaggedStruct('Claim', { command: Schema.String, key: Schema.String }),
+  Schema.TaggedStruct('Claim', {
+    command: Schema.String,
+    key: Schema.String,
+    /** The absolute directory the session runs the command in, when its hook says; a guard that needs it and lacks it refuses. */
+    cwd: Schema.optionalKey(Schema.String),
+  }),
   Schema.TaggedStruct('Release', { key: Schema.String }),
 ])
 export type ShellGuardInput = typeof ShellGuardInput.Type

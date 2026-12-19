@@ -9,6 +9,7 @@ const HookInput = Schema.Struct({
   hook_event_name: Schema.String,
   session_id: Schema.optionalKey(Schema.String),
   tool_use_id: Schema.optionalKey(Schema.String),
+  cwd: Schema.optionalKey(Schema.String),
   tool_input: Schema.optionalKey(Schema.Struct({ command: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])) })),
 })
 
@@ -20,7 +21,7 @@ const disableHint = 'If the guard itself is broken, turn the hook off for launch
 
 /** What the hook does with one stdin: ask the guard for a slot, give one back, or nothing (an event it does not watch). */
 type ShellHookStep =
-  | { readonly _tag: 'Claim'; readonly command: string; readonly key: string }
+  | { readonly _tag: 'Claim'; readonly command: string; readonly key: string; readonly cwd: string | undefined }
   | { readonly _tag: 'Release'; readonly key: string }
   | { readonly _tag: 'Deny'; readonly reason: string }
   | { readonly _tag: 'Ignore' }
@@ -38,7 +39,7 @@ const shellHookStep = (stdin: string): ShellHookStep => {
   if (releaseEvents.has(input.hook_event_name)) return { _tag: 'Release', key }
   if (input.hook_event_name !== 'PreToolUse' || command === undefined) return { _tag: 'Ignore' }
 
-  return { _tag: 'Claim', command, key }
+  return { _tag: 'Claim', command, key, cwd: input.cwd }
 }
 
 /** The PreToolUse answer both CLIs read on stdout to refuse the call, with the reason the model sees. */
@@ -74,7 +75,7 @@ export const runShellHook = <E>(stdin: string, call: ShellGuardCall<E>): Effect.
   if (step._tag === 'Deny') return Effect.succeed(deny(step.reason))
   if (step._tag === 'Release') return call.guard({ _tag: 'Release', key: step.key }).pipe(Effect.ignore, Effect.as(silent))
 
-  return call.guard({ _tag: 'Claim', command: step.command, key: step.key }).pipe(
+  return call.guard({ _tag: 'Claim', command: step.command, key: step.key, ...(step.cwd === undefined ? {} : { cwd: step.cwd }) }).pipe(
     Effect.map(result => (result._tag === 'Allowed' ? { printed: undefined, held: result.held } : deny(sentences(result.message, result.hint)))),
     Effect.catch(error => {
       const explained = call.explain(error)
