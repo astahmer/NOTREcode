@@ -3,6 +3,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
+import { DurationBuckets } from './duration-buckets.ts'
 import { TraceStoreError } from './traces-contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -113,6 +114,8 @@ const TotalsRequest = Schema.Struct({
 
 const TotalsRow = Schema.Struct({
   operationId: Schema.String,
+  /** The stored spans that time a call in the window: when fewer than the summaries count, the summaries answer. */
+  timed: Schema.Number,
   calls: Schema.Number,
   failures: Schema.Number,
   callers: Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number)),
@@ -122,6 +125,18 @@ const TotalsRow = Schema.Struct({
   p50Bytes: Schema.NullOr(Schema.Number),
   p95Bytes: Schema.NullOr(Schema.Number),
 })
+
+const BucketRow = Schema.Struct({ operationId: Schema.String, bucket: Schema.Number, calls: Schema.Number })
+
+/** p50/p95 by nearest rank over an operation's merged hourly buckets, each the bucket's ceiling. */
+const bucketRanks = (buckets: ReadonlyArray<readonly [number, number]>) => {
+  const total = buckets.reduce((sum, [, calls]) => sum + calls, 0)
+  return {
+    timed: total,
+    p50Us: DurationBuckets.rankedUs(buckets, Math.floor((total + 1) / 2)),
+    p95Us: DurationBuckets.rankedUs(buckets, Math.floor((95 * total + 99) / 100)),
+  }
+}
 
 const SeenRow = Schema.Struct({ operationId: Schema.String })
 const OldestRow = Schema.Struct({ hour: Schema.NullOr(Schema.Number) })
@@ -183,8 +198,18 @@ export const operationAnalytics =
           (SELECT bytes FROM sized WHERE sized.operation_id = tallies.operation_id AND sized.position = (sized.total + 1) / 2) AS "p50Bytes",
           (SELECT bytes FROM sized WHERE sized.operation_id = tallies.operation_id AND sized.position = (95 * sized.total + 99) / 100) AS "p95Bytes",
           (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (ranked.total + 1) / 2) AS "p50Us",
-          (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (95 * ranked.total + 99) / 100) AS "p95Us"
+          (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (95 * ranked.total + 99) / 100) AS "p95Us",
+          (SELECT COUNT(*) FROM ranked WHERE ranked.operation_id = tallies.operation_id) AS timed
         FROM tallies ORDER BY calls DESC, operation_id ASC`,
+    })
+    const durations = SqlSchema.findAll({
+      Request: Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number), operations: Schema.Array(Schema.String) }),
+      Result: BucketRow,
+      execute: query => sql`SELECT operation_id AS "operationId", CAST(part.key AS INTEGER) AS bucket, SUM(part.value) AS calls
+        FROM trace_durations, json_each(trace_durations.buckets) part
+        WHERE operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
+          AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
+        GROUP BY operation_id, bucket`,
     })
     const seen = SqlSchema.findAll({
       Request: Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number) }),
@@ -215,6 +240,13 @@ export const operationAnalytics =
         seen({ sinceHour, untilHour }).pipe(Effect.mapError(storeError)),
         countedSinceOf(sql),
       ])
+      const bucketRows =
+        rows.length === 0 ? [] : yield* durations({ sinceHour, untilHour, operations: rows.map(row => row.operationId) }).pipe(Effect.mapError(storeError))
+      const bucketsOf = Map.groupBy(bucketRows, row => row.operationId)
+      const ranksOf = (row: typeof TotalsRow.Type) => {
+        const summarized = bucketRanks((bucketsOf.get(row.operationId) ?? []).map((bucket): readonly [number, number] => [bucket.bucket, bucket.calls]))
+        return summarized.timed > row.timed ? summarized : row
+      }
       const named = yield* Effect.forEach(rows, row =>
         Effect.map(pluginFor(kernel, invocation, row.operationId), plugin => ({
           operationId: row.operationId,
@@ -223,8 +255,8 @@ export const operationAnalytics =
           failures: row.failures,
           failureRate: row.calls === 0 ? 0 : row.failures / row.calls,
           callers: row.callers,
-          p50Ms: toMs(row.p50Us),
-          p95Ms: toMs(row.p95Us),
+          p50Ms: toMs(ranksOf(row).p50Us),
+          p95Ms: toMs(ranksOf(row).p95Us),
           bytesOut: row.bytesOut,
           p50Bytes: row.p50Bytes,
           p95Bytes: row.p95Bytes,

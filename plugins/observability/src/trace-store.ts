@@ -1,6 +1,7 @@
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
+import { DurationBuckets } from './duration-buckets.ts'
 import type { FinishedSpan, SpanExporter } from './tracer-exporter.ts'
 import { type TraceDetail, TraceNotFound, type TraceSpan, TraceStoreError, type TraceSummary } from './traces-contracts.ts'
 
@@ -46,6 +47,19 @@ const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`
     }),
   },
+  {
+    id: '003_trace_durations',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // One row per operation and hour; `buckets` maps a quarter-octave duration bucket to its calls (duration-buckets.ts).
+      yield* sql`CREATE TABLE trace_durations (
+        hour INTEGER NOT NULL,
+        operation_id TEXT NOT NULL,
+        buckets TEXT NOT NULL,
+        PRIMARY KEY (hour, operation_id)
+      ) WITHOUT ROWID`
+    }),
+  },
 ]
 
 export interface TraceStoreOptions {
@@ -58,6 +72,11 @@ export interface TraceStoreOptions {
    * `analytics.skills` read them for a month or a year the span window cannot hold. Default 400 days.
    */
   readonly maxTotalsAgeMillis?: number
+  /**
+   * Hourly duration summaries per operation outlive the spans too, so p50/p95 cover the calls the totals count. Default
+   * 30 days: one row per operation and hour.
+   */
+  readonly maxDurationsAgeMillis?: number
   /** Spans waiting for their write; beyond it new spans are dropped and counted. Default 4096. */
   readonly maxQueue?: number
   /** Told when a write fails, when spans were dropped, and when writes work again. */
@@ -143,6 +162,29 @@ const hourlyTotals = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyT
     })
   }
   return [...totals.values()]
+}
+
+interface HourlyDurations {
+  readonly hour: number
+  readonly operationId: string
+  readonly buckets: Record<string, number>
+}
+
+/** Each operation's timed calls of a batch, per hour, as bucket counts. A call cut short is counted, never timed. */
+const hourlyDurations = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyDurations> => {
+  const summaries = new Map<string, HourlyDurations>()
+  for (const span of spans) {
+    const operationId = attributeOf(span.attributes, 'operation.id')
+    if (operationId === null || span.attributes.has('exit.interrupted')) continue
+    const startUs = Number(span.startTimeNanos / 1_000n)
+    const hour = Math.floor(startUs / 1_000 / hourMillis)
+    const key = JSON.stringify([hour, operationId])
+    const summary = summaries.get(key) ?? { hour, operationId, buckets: {} }
+    const bucket = String(DurationBuckets.bucketOf(Math.max(0, Number((span.endTimeNanos - span.startTimeNanos) / 1_000n))))
+    summary.buckets[bucket] = (summary.buckets[bucket] ?? 0) + 1
+    summaries.set(key, summary)
+  }
+  return [...summaries.values()]
 }
 
 const SpanRow = Schema.Struct({
@@ -254,6 +296,7 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
   const maxSpans = Math.max(1, options.maxSpans ?? 5_000)
   const maxAgeMillis = Math.max(1, options.maxAgeMillis ?? 7 * 24 * 3_600_000)
   const maxTotalsAgeMillis = Math.max(1, options.maxTotalsAgeMillis ?? 400 * 24 * 3_600_000)
+  const maxDurationsAgeMillis = Math.max(1, options.maxDurationsAgeMillis ?? 30 * 24 * 3_600_000)
   const pending = yield* Queue.dropping<FinishedSpan>(Math.max(1, options.maxQueue ?? 4_096))
   const report = options.onOutcome ?? (() => Effect.void)
   let failing = false
@@ -271,11 +314,22 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
         ON CONFLICT (hour, operation_id, caller, subject) DO UPDATE SET calls = calls + excluded.calls,
           failures = failures + excluded.failures, last_us = MAX(last_us, excluded.last_us)`
 
+  const summarize = (row: HourlyDurations) =>
+    sql`INSERT INTO trace_durations (hour, operation_id, buckets) VALUES (${row.hour}, ${row.operationId}, ${JSON.stringify(row.buckets)})
+        ON CONFLICT (hour, operation_id) DO UPDATE SET buckets = (
+          SELECT json_group_object(key, calls) FROM (
+            SELECT key, SUM(value) AS calls FROM (
+              SELECT key, value FROM json_each(trace_durations.buckets) UNION ALL SELECT key, value FROM json_each(excluded.buckets)
+            ) GROUP BY key
+          )
+        )`
+
   const retain = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     yield* sql`DELETE FROM trace_spans WHERE start_us < ${(now - maxAgeMillis) * 1_000}`
     yield* sql`DELETE FROM trace_spans WHERE id <= (SELECT MAX(id) FROM trace_spans) - ${maxSpans}`
     yield* sql`DELETE FROM trace_hourly WHERE hour < ${Math.floor((now - maxTotalsAgeMillis) / hourMillis)}`
+    yield* sql`DELETE FROM trace_durations WHERE hour < ${Math.floor((now - maxDurationsAgeMillis) / hourMillis)}`
   })
 
   const write = (spans: ReadonlyArray<FinishedSpan>) =>
@@ -286,7 +340,14 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
         yield* reported
       }
       if (spans.length === 0) return
-      const writes = Effect.andThen(Effect.forEach(spans, insert, { discard: true }), Effect.forEach(hourlyTotals(spans), total, { discard: true }))
+      const writes = Effect.all(
+        [
+          Effect.forEach(spans, insert, { discard: true }),
+          Effect.forEach(hourlyTotals(spans), total, { discard: true }),
+          Effect.forEach(hourlyDurations(spans), summarize, { discard: true }),
+        ],
+        { discard: true },
+      )
       yield* sql.withTransaction(Effect.andThen(writes, retain)).pipe(
         Effect.matchCauseEffect({
           onSuccess: () => {
