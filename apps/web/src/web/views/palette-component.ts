@@ -256,6 +256,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('palette/ReadPicks',
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.readPicks(client, source)),
           Effect.map(options => PaletteMessage.PicksRead({ field, options })),
+          Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )

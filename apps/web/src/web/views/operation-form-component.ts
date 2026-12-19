@@ -100,6 +100,7 @@ export class ReadPicks extends Command.Service<ReadPicks>()('operation-form/Read
         loadPaletteTools.pipe(
           Effect.flatMap(body => body.readPicks(client, source)),
           Effect.map(options => OperationFormMessage.PicksRead({ field, options })),
+          Effect.catch(error => Effect.succeed(OperationFormMessage.Failed({ message: describeError(error) }))),
         )
     }),
   )

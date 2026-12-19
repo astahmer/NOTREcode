@@ -629,10 +629,13 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('shell-actions', model.palette.open, open =>
         open
           ? Stream.fromEffect(
-              Effect.all(
-                [options.shellActions.load, Effect.promise(() => PaletteChild.preload()), Effect.promise(() => import('../views/palette-tools-body.ts'))],
-                { concurrency: 'unbounded', discard: true },
-              ).pipe(Effect.as(ShellMessage.LoadedShellActions())),
+              Effect.all([options.shellActions.load, Effect.promise(() => PaletteChild.preload()), loadPaletteTools], {
+                concurrency: 'unbounded',
+                discard: true,
+              }).pipe(
+                Effect.as(ShellMessage.LoadedShellActions()),
+                Effect.catchTag('ChunkLoadFailed', error => Effect.succeed(ShellMessage.PaletteFailed({ message: describeError(error) }))),
+              ),
             )
           : Stream.empty,
       ),
