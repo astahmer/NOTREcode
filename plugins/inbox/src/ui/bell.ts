@@ -241,7 +241,7 @@ const styles = {
   }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingTop: 1.25, paddingBottom: 0.75 }),
   title: css.class({ flex: '1 1 auto', margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
-  tabs: css.class({ paddingInline: 1 }),
+  tabs: css.class({ flex: 'none', paddingInline: 1 }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 0.5 }),
   day: css.class({
     display: 'flex',
