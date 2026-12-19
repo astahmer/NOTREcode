@@ -260,16 +260,33 @@ const nullable = <A, E>(value: string | null, decode: (value: string) => Effect.
   value === null ? Effect.succeed(null) : Effect.orElseSucceed(decode(value), () => null)
 
 /**
+ * What a new reading tells a view: `state` when it says something the last one did not, `checked` when only its time
+ * moved (a re-read that found the account as it was, which every minute's refresh of a stale reading mostly is).
+ */
+const readingChange = <A extends { readonly checkedAt: number }, E>(input: {
+  readonly before: A | null
+  readonly after: A
+  readonly encode: (reading: A) => Effect.Effect<string, E>
+}): Effect.Effect<AccountChange['change'], E> =>
+  input.before === null
+    ? Effect.succeed('state')
+    : Effect.map(Effect.all([input.encode({ ...input.before, checkedAt: 0 }), input.encode({ ...input.after, checkedAt: 0 })]), ([before, after]) =>
+        before === after ? 'checked' : 'state',
+      )
+
+/**
  * The accounts table and the per-account routing state, over the `SqlClient` the entry point provides. Every write that
- * lands is published on `changed` (`accounts.watch`), so every view of the accounts reads them again at once instead of
- * on its next poll.
+ * changes an account is published on `changed` (`accounts.watch`), so every view of the accounts reads them again at once
+ * instead of on its next poll; a write that changes nothing (the same route, the same exhaustion) is not, and a reading
+ * that only moved its time is published as `checked`.
  */
 export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly changed: PubSub.PubSub<AccountChange> }) => {
   const sql = options.sql
+  const publish = (account: string, change: AccountChange['change']) => PubSub.publish(options.changed, { account, change })
   const announce =
     (account: string, change: AccountChange['change']) =>
     <A, E, R>(write: Effect.Effect<A, E, R>) =>
-      Effect.tap(write, () => PubSub.publish(options.changed, { account, change }))
+      Effect.tap(write, () => publish(account, change))
   const rows = (query: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
     Effect.flatMap(query, found => Effect.forEach(found, row => Effect.flatMap(Schema.decodeUnknownEffect(AccountRow)(row), fromRow)))
 
@@ -412,24 +429,38 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const state = (id: string) => Effect.map(states([id]), found => found.get(id) ?? emptyState)
 
   const saveAuth = (status: AuthStatus) =>
-    Effect.flatMap(encodeAuth(status), json => sql`UPDATE ai_accounts_state SET auth = ${json} WHERE account_id = ${status.account}`).pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const before = (yield* state(status.account)).auth
+      yield* sql`UPDATE ai_accounts_state SET auth = ${yield* encodeAuth(status)} WHERE account_id = ${status.account}`
+      return yield* readingChange({ before, after: status, encode: encodeAuth })
+    }).pipe(
       Effect.mapError(storeFailure('record the auth status')),
-      announce(status.account, 'state'),
+      Effect.flatMap(change => publish(status.account, change)),
+      Effect.asVoid,
     )
 
   const saveQuota = (quota: Quota) =>
-    Effect.flatMap(encodeQuota(quota), json => sql`UPDATE ai_accounts_state SET quota = ${json} WHERE account_id = ${quota.account}`).pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const before = (yield* state(quota.account)).quota
+      yield* sql`UPDATE ai_accounts_state SET quota = ${yield* encodeQuota(quota)} WHERE account_id = ${quota.account}`
+      return yield* readingChange({ before, after: quota, encode: encodeQuota })
+    }).pipe(
       Effect.mapError(storeFailure('record the quota')),
-      announce(quota.account, 'state'),
+      Effect.flatMap(change => publish(quota.account, change)),
+      Effect.asVoid,
     )
 
   const markExhausted = (id: string, until: number | null, reason: string | null) =>
-    sql`UPDATE ai_accounts_state SET exhausted_until = ${until}, exhausted_reason = ${reason} WHERE account_id = ${id}`.pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const before = yield* state(id)
+      if (before.exhaustedUntil === until && before.exhaustedReason === reason) return false
+      yield* sql`UPDATE ai_accounts_state SET exhausted_until = ${until}, exhausted_reason = ${reason} WHERE account_id = ${id}`
+
+      return true
+    }).pipe(
       Effect.mapError(storeFailure('record the exhaustion')),
-      announce(id, 'state'),
+      Effect.flatMap(changed => (changed ? publish(id, 'state') : Effect.void)),
+      Effect.asVoid,
     )
 
   const touch = (id: string, at: number) =>
@@ -441,12 +472,23 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.mapError(storeFailure('read the thread account')),
     )
 
+  // Every turn routes again: a thread kept on its account, or held by a person's pin, changes nothing a view shows.
   const stick = (thread: string, kind: string, account: string) =>
-    sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id) VALUES (${thread}, ${kind}, ${account})
-      ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id WHERE ai_accounts_sticky.pinned = 0`.pipe(
-      Effect.asVoid,
+    Effect.gen(function* () {
+      const held = (yield* sql<{
+        readonly account_id: string
+        readonly pinned: number
+      }>`SELECT account_id, pinned FROM ai_accounts_sticky WHERE thread_id = ${thread} AND kind = ${kind}`)[0]
+      if (held !== undefined && (held.pinned === 1 || held.account_id === account)) return false
+      yield* sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id) VALUES (${thread}, ${kind}, ${account})
+        ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id WHERE ai_accounts_sticky.pinned = 0`
+
+      return true
+    }).pipe(
+      sql.withTransaction,
       Effect.mapError(storeFailure('record the thread account')),
-      announce(account, 'state'),
+      Effect.flatMap(changed => (changed ? publish(account, 'state') : Effect.void)),
+      Effect.asVoid,
     )
 
   /** The account each of `threads` was last routed to, one row per thread and kind. */

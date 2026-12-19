@@ -641,10 +641,13 @@ export const accountsUseForThread = defineOperation({
   error: AccountsError,
 })
 
-/** One write to the accounts store: what changed, on which account. */
+/**
+ * One change to an account: its row (`added`, `updated`, `removed`), what it reads or where it routes (`state`), a
+ * reading that only moved its time (`checked`), or the threads it works for (`working`, a run started or ended under it).
+ */
 export const AccountChange = Schema.Struct({
   account: Schema.String,
-  change: Schema.Literals(['added', 'updated', 'removed', 'state']),
+  change: Schema.Literals(['added', 'updated', 'removed', 'state', 'checked', 'working']),
 })
 export type AccountChange = typeof AccountChange.Type
 
@@ -653,7 +656,7 @@ export const accountsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Every write to the stored accounts, as it is written (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading): what a live view follows to read `accounts.list` again. Read-only.',
+    'Every change to an account, as it happens (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading, a reading that only moved its time, the threads it works for): what a live view follows to read `accounts.list` or `accounts.working` again. A write that changes nothing is not sent. Read-only.',
   input: Schema.Struct({}),
   output: AccountChange,
 })

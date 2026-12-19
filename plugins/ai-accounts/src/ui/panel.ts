@@ -5,10 +5,10 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { Layer, Stream } from 'effect'
 import { AccountNames } from '../account-names.ts'
-import { type AccountView, accountsWatch } from '../contracts.ts'
+import type { AccountView } from '../contracts.ts'
+import { accountChanges } from './account-changes.ts'
 import type { AccountModelSettingsChange } from '../panel-contracts.ts'
 import { AccountDetail } from './panel-detail.ts'
 import { AccountList } from './panel-list.ts'
@@ -241,7 +241,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
   },
   subscriptions: () => [
     Subscription.make('accountsUrl', accountsUrl.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values)))),
-    Subscription.make('changes', changeSignals({ watch: [accountsWatch.id] }).pipe(Stream.map(() => PanelMessage.StoreChanged()))),
+    Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => PanelMessage.StoreChanged()))),
   ],
   view: (h, model) => {
     const shownAccounts = model.accounts.filter(view => matches(view, model.query))

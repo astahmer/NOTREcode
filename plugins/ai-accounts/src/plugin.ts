@@ -1,4 +1,3 @@
-import { runsList } from '@notrecode/runs/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip } from './ui-metadata.ts'
 import {
@@ -61,7 +60,6 @@ import {
   NoAccountAvailable,
   type Skipped,
   accountsWorking,
-  AccountStoreFailure,
   accountsThread,
   AccountKind,
   accountsUseForThread,
@@ -81,6 +79,7 @@ import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
+import { workingChanges, workingNow } from './working.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
@@ -1074,7 +1073,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmappedModels,
         unmappedCli,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
-        contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.fromPubSub(store.changes) }),
+        contribute(accountsWatch).impl({ name: 'pubsub', run: () => Stream.merge(Stream.fromPubSub(store.changes), workingChanges(store)) }),
         threadFactsContribution,
         contribute(accountsThread).impl({
           name: 'sqlite',
@@ -1101,27 +1100,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
         contribute(accountsWorking).impl({
           name: 'sqlite',
-          run: () =>
-            Effect.gen(function* () {
-              const kernel = yield* Kernel
-              // A kernel without runs has nothing going: every account works for no thread.
-              if (Option.isNone(yield* Effect.option(kernel.operation(runsList.id)))) return []
-              const active = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
-              const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
-              const byAccount = new Map<string, Set<string>>()
-              for (const row of yield* store.routed(threads)) byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? new Set()).add(row.thread_id))
-
-              return [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))
-            }).pipe(
-              Effect.mapError(error =>
-                error._tag === 'AccountStoreFailure'
-                  ? error
-                  : new AccountStoreFailure({
-                      message: `read the running turns: ${error._tag}`,
-                      hint: 'Check `notre runs list`, then open the status bar again.',
-                    }),
-              ),
-            ),
+          run: () => Effect.map(workingNow(store), byAccount => [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))),
         }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),

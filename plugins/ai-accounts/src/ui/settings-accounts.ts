@@ -11,7 +11,6 @@ import {
   accountsLogin,
   accountsQuota,
   accountsStatus,
-  accountsWatch,
   DetectedLogin,
   LoginInstructions,
 } from '../contracts.ts'
@@ -29,7 +28,7 @@ import { inlineError, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { accountChanges } from './account-changes.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
@@ -395,7 +394,7 @@ export const AccountsNoDeps = AccountsDef.make({
     Imported: $ => $.evolve({ busy: false, unticked: [], error: '' }).emit(AccountsEvents.Changed()).run(LoadAccounts.make()),
     StoreChanged: $ => $.run(LoadAccounts.make()),
   },
-  subscriptions: () => [Subscription.make('changes', changeSignals({ watch: [accountsWatch.id] }).pipe(Stream.map(() => AccountsMessage.StoreChanged())))],
+  subscriptions: () => [Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => AccountsMessage.StoreChanged())))],
   view: (h, model) => {
     const scope = h.props.scope ?? 'accounts'
     const id = (name: string) => `${scope}-${name}`

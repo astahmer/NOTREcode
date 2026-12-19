@@ -10,7 +10,6 @@ import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { followRead } from '@notrecode/web-plugin/followed-reads'
-import { runsWatch } from '@notrecode/runs/contracts'
 import { pageShown, visibleTick } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
@@ -34,6 +33,7 @@ import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
+import { accountChanges } from './account-changes.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -124,6 +124,9 @@ const Message = UiSchema.TaggedEnum({
   },
   Failed: {},
   Refreshed: {},
+  /** A run started or ended for a thread an account serves (`accounts.watch` `working`): only the counts move. */
+  WorkingChanged: {},
+  LoadedWorking: { working: Schema.Array(Schema.Struct({ account: Schema.String, count: Schema.Number })) },
   /** A minute passed: the stale readings are re-read (`accounts.refresh` spends nothing on fresh ones). */
   Ticked: {},
   /** The budget rules on accounts, as sentences: read apart from the chips (budgets may be off). */
@@ -235,23 +238,15 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
 })
 
 /**
- * Idle for 5 minutes, the chips read `accounts.working` 6 times while no run started or ended. Who works for which
- * thread changes with a run's lifecycle or an account's routing (a `state` change, which a quota reading also
- * announces); live, `runs.watch` sent 669 events in 5 minutes, mostly tool calls and progress, and a renamed account or
- * new settings change neither.
+ * Which `accounts.watch` changes each read follows. The server announces `working` when a run starts or ends for a
+ * thread an account serves, so the chips no longer follow `runs.watch` (live: 669 events in 5 minutes, mostly tool calls
+ * and progress). A `checked` reading only moved its time; a renamed account (`updated`) routes nobody.
  */
-const workingChanges = [
-  {
-    changes: runsWatch.id,
-    changesInput: { fromNow: true },
-    changedBy: Schema.is(Schema.Struct({ event: Schema.Struct({ _tag: Schema.Literal('Lifecycle') }) })),
-    writes: 'runs.',
-  },
-  { changes: accountsWatch.id, changedBy: (event: Schema.Json) => Schema.is(AccountChange)(event) && event.change !== 'updated', writes: 'accounts.' },
-]
+const changedBy = (accept: (change: AccountChange['change']) => boolean) => (event: Schema.Json) => Schema.is(AccountChange)(event) && accept(event.change)
+const routingChanges = (change: AccountChange['change']) => change !== 'updated' && change !== 'checked'
 const chipFollows = [
-  { read: accountsList.id, changes: accountsWatch.id, writes: 'accounts.' },
-  ...workingChanges.flatMap(changes => [accountsWorking.id, accountsThread.id].map(read => ({ read, ...changes }))),
+  { read: accountsList.id, changes: accountsWatch.id, changedBy: changedBy(change => change !== 'working'), writes: 'accounts.' },
+  ...[accountsWorking.id, accountsThread.id].map(read => ({ read, changes: accountsWatch.id, changedBy: changedBy(routingChanges), writes: 'accounts.' })),
 ]
 
 const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean) {
@@ -281,6 +276,21 @@ export class RefreshAccounts extends Command.Service<RefreshAccounts>()('ai-acco
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(chipReader(true))
+}
+
+/** Only the working counts, read again when a run started or ended for a thread an account serves. */
+class LoadWorking extends Command.Service<LoadWorking>()('ai-accounts-status/LoadWorking', { args: {}, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(accountsWorking, {}).pipe(
+          Effect.map(working => Message.LoadedWorking({ working: working.map(entry => ({ account: entry.account, count: entry.threads.length })) })),
+          Effect.orElseSucceed(() => Message.LoadedWorking({ working: [] })),
+        )
+    }),
+  )
 }
 
 /**
@@ -1196,6 +1206,9 @@ export const AccountStatusNoDeps = StatusDef.make({
     Failed: $ => $.evolve({ chips: [], open: false, refreshing: false, overflowOpen: false }),
     Refreshed: $ => $.run(LoadAccounts.make({ edits: $.model.prefsEdits })),
     Ticked: $ => $.run(RefreshAccounts.make({ edits: $.model.prefsEdits })),
+    WorkingChanged: $ => $.run(LoadWorking.make()),
+    LoadedWorking: ($, { working }) =>
+      $.evolve({ chips: $.model.chips.map(chip => ({ ...chip, working: working.find(entry => entry.account === chip.id)?.count ?? 0 })) }),
     Clicked: ($, { account }) =>
       $.model.open && $.model.cardsFor === account
         ? $.evolve({ open: false })
@@ -1226,13 +1239,15 @@ export const AccountStatusNoDeps = StatusDef.make({
     Subscription.make('shown', pageShown.pipe(Stream.map(() => Message.Ticked()))),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
     // A write anywhere (the AI accounts panel, the CLI, an agent, another page) shows here at once: the accounts' own
-    // writes, and the two settings the bar draws from.
+    // writes, and the settings the bar draws from. A reading that only moved its time changes no chip.
     Subscription.make(
       'changes',
-      changeSignals({ watch: [accountsWatch.id], settings: key => key === prefsKey || key === barKey || key === offKey }).pipe(
-        Stream.map(() => Message.Refreshed()),
-      ),
+      Stream.merge(
+        changeSignals({ settings: key => key === prefsKey || key === barKey || key === offKey }),
+        accountChanges(change => change !== 'checked' && change !== 'working'),
+      ).pipe(Stream.map(() => Message.Refreshed())),
     ),
+    Subscription.make('working', accountChanges(change => change === 'working').pipe(Stream.map(() => Message.WorkingChanged()))),
   ],
   view: (h, model) => {
     const ordered = orderedChips(model.chips, model.prefs, model.now)
@@ -1699,6 +1714,7 @@ export const AccountStatus = AccountStatusNoDeps.pipe(
       RefreshAccounts.layer.pipe(Layer.provide(FocusedThread.layer)),
       FocusedThread.layer,
       LoadRules.layer,
+      LoadWorking.layer,
       SetEnabled.layer,
       SavePrefs.layer,
       UseForThread.layer,
