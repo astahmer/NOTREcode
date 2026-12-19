@@ -4,11 +4,12 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage } from '../src/ui/model.ts'
 import { FocusSelector } from '../src/ui/update.ts'
-import { LayoutMenus } from '../src/ui/view.ts'
+import { RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 
 /** A phone switcher offers access to every open panel beyond its strip. */
@@ -30,6 +31,7 @@ const phoneScene = () =>
     const registry = createRegistry<IslandParams>()
     registerDemoKinds(registry)
     yield* Effect.promise(() => registry.load('notes'))
+    yield* Effect.promise(RailPopoversChunk.fetch)
     const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
     const s = yield* HtmlScene.make(Host, {})
 
@@ -52,7 +54,7 @@ describe('phone switcher overflow', () => {
         .expect(more)
         .toHaveAttribute('aria-label', 'More panels (4)')
         .click(more)
-        .mounted(LayoutMenus.place)
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         .expect(more)
         .toHaveAttribute('aria-expanded', 'true')
         .click(more)
@@ -66,8 +68,10 @@ describe('phone switcher overflow', () => {
       const { s, ids } = yield* phoneScene()
       const [, second = ''] = ids
       s.click(more)
-        .mounted(LayoutMenus.place)
-        .click(Locator.attr('data-wb-tab-list-item', second))
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .expect(Locator.attr('data-wb-tab-list-item', second))
+        .toHaveAttribute('data-menu-item', `data-wb-tab-list-item=${second}`)
+        .childEmit(Menu, 'wb-panels-more', MenuEvents.Picked({ value: `data-wb-tab-list-item=${second}` }))
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(switcher(second))
         .toHaveAttribute('aria-selected', 'true')
@@ -81,6 +85,7 @@ describe('phone switcher overflow', () => {
       const registry = createRegistry<IslandParams>()
       registerDemoKinds(registry)
       yield* Effect.promise(() => registry.load('notes'))
+      yield* Effect.promise(RailPopoversChunk.fetch)
       const { part, Host } = layoutHost({ registry, defaultDocument: emptyDocument })
       const s = yield* HtmlScene.make(Host, {})
       const layout = Layouts.openPanel(emptyLayout, { kind: 'notes', params: {}, title: 'Traces' })

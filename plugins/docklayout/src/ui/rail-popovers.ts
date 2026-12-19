@@ -933,28 +933,39 @@ export interface ActionsMenuEntry<M, R> {
   readonly icon: LayoutChild<M, R>
   readonly mark: readonly [name: string, value: string]
   readonly message: M | undefined
+  /** A tab list's row: whether it is the shown tab (`aria-current`). */
+  readonly current?: boolean
 }
 
 const entryValue = <M, R>(entry: ActionsMenuEntry<M, R>) => entry.mark.join('=')
 
 /**
- * A sidebar's ⋯ menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its
- * button, flipped or shifted to stay in the window, the arrows, typeahead and Escape from the kit, the focus back on the
- * button when it closes. Each entry prints the keys that run it, as the dock's own menus do.
+ * A dock menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its button
+ * (`${id}-button`), flipped or shifted to stay in the window, the arrows, typeahead and Escape from the kit, the focus
+ * back on the button when it closes. Its rows: a view's folded actions, a group's tabs, then the dock's own entries,
+ * each printing the keys that run it.
  */
 const actionsMenu = <M, R>(
   inputs: RailPopoverInputs<M, R>,
   options: {
     readonly id: string
     readonly label: string
-    readonly actions: ReadonlyArray<PanelHeaderAction<M>>
-    readonly entries: ReadonlyArray<ActionsMenuEntry<M, R>>
+    readonly actions?: ReadonlyArray<PanelHeaderAction<M>>
+    readonly tabs?: { readonly panels: ReadonlyArray<Panel>; readonly current: string }
+    readonly entries?: ReadonlyArray<ActionsMenuEntry<M, R>>
   },
 ): LayoutChild<M, R> => {
   const { h } = inputs
   const triggerId = `${options.id}-button`
   const entries: ReadonlyArray<ActionsMenuEntry<M, R>> = [
-    ...options.actions.map(action => ({
+    ...(options.tabs?.panels ?? []).map(panel => ({
+      label: inputs.titleOf(panel),
+      icon: null,
+      mark: ['data-wb-tab-list-item', panel.id] as const,
+      message: inputs.wrap(inputs.messages.ActivatedTab({ panel: panel.id })),
+      current: panel.id === options.tabs?.current,
+    })),
+    ...(options.actions ?? []).map(action => ({
       label: action.title,
       icon: h.span
         .class(inputs.classes.icon)
@@ -963,7 +974,7 @@ const actionsMenu = <M, R>(
       mark: ['data-wb-panel-action-item', action.id] as const,
       message: action.disabled === undefined ? action.message : undefined,
     })),
-    ...options.entries,
+    ...(options.entries ?? []),
   ]
   return Menu(h, {
     key: options.id,
@@ -999,6 +1010,7 @@ const actionsMenu = <M, R>(
                 .item({ element: h.div, value: entryValue(entry) })
                 .class(inputs.classes.menuItem)
                 .attr(entry.mark[0], entry.mark[1])
+                .attr('aria-current', entry.current === undefined ? undefined : String(entry.current))
                 .attr('data-wb-keys', KeyHints.entry(entry.mark))
                 .children(entry.icon, entry.label),
             ),
