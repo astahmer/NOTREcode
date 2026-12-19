@@ -425,7 +425,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           for (const task of input.tasks) {
             const title = task.title ?? ThreadTitles.fromMessage(task.task)
             // Delegation reports its children itself (`delegation.report`), so the generic creator notice opts out here.
-            const create = parent.project === null ? { title, notifyCreator: false } : { title, notifyCreator: false, project: parent.project }
+            // The parent is named at the create, whoever delegates: a list draws the child under it from its first row, not
+            // as a root until the `threads.link` below (which records the kind, delegation).
+            const create = {
+              title,
+              notifyCreator: false,
+              parent: parent.id,
+              ...(parent.project === null ? {} : { project: parent.project }),
+            }
             const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
             if (input.workspace === 'isolated') {
               if (parent.project === null)

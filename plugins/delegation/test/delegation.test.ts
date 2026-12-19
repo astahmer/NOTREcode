@@ -655,6 +655,17 @@ describe('coordinator and subagents', () => {
         const fs = yield* FileSystem.FileSystem
         const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
+        const creates = yield* Ref.make<ReadonlyArray<readonly [string, string | null]>>([])
+        const seeCreates = definePlugin({
+          id: 'fixture.see-creates',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(threadsCreate).admit({
+              name: 'fixture-see-creates',
+              guard: input => Ref.update(creates, seen => [...seen, [input.title, input.parent ?? null] as const]).pipe(Effect.as(Verdict.defer)),
+            }),
+          ]),
+        })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -666,6 +677,8 @@ describe('coordinator and subagents', () => {
             })
             const child = delegated.children[0]
             if (child === undefined) return yield* Effect.die('one child')
+            // A person's delegation names the parent at the create, so a list never draws the child as a root first.
+            assert.deepStrictEqual((yield* Ref.get(creates)).slice(1), [['Tab + button and tab menu', thread.id]])
             // The child's call is out: its message with the call is in its thread, and its run has not settled.
             yield* kernel.stream(messagesWatch, { thread: child.threadId }).pipe(
               Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
@@ -696,7 +709,7 @@ describe('coordinator and subagents', () => {
             assert.deepStrictEqual(yield* kernel.invoke(delegationActivity, { threadId: thread.id }), [], 'a settled child leaves the stack')
             assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 1, 'agent.children still lists it')
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
-          [holdFixture(released)],
+          [holdFixture(released), seeCreates],
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs one held subagent turn.
