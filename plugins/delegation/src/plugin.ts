@@ -9,7 +9,7 @@ import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { runsGet, runsKinds, runsList } from '@notrecode/runs'
+import { type RunSummary, runsGet, runsKinds, runsList } from '@notrecode/runs'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, ModelChanges, threadsCreate, threadsGet, threadsLink, ThreadTitles } from '@notrecode/threads/contracts'
 import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
@@ -463,7 +463,16 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   withInvocation({ ...invocation, participant: { id: `delegation:${parentId}`, kind: 'automation', onBehalfOf: invocation.participant } }),
                 )
               : post
-            const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
+            // The calling turn's model goes only to a child of that same agent: another agent runs its own configured model,
+            // and a Claude Code turn's `claude-code/…` id handed to a codex agent was refused before the child started.
+            const model =
+              task.model ??
+              Option.getOrUndefined(
+                Option.map(
+                  Option.filter(turn, value => value.agent === agent),
+                  value => value.model,
+                ),
+              )
             // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
             const runId = WallClock.randomId()
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at, parent_run)
@@ -897,13 +906,23 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))
 
       /** One delegation row under `parent` (null for the turn's own): the row a view draws, and nothing about its own children. */
+      /** Many known runs' summaries in one `runs.list` per thousand ids, keyed by run id; an unreadable batch reads as none. */
+      const summariesOf = (runIds: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const batches = Array.from({ length: Math.ceil(runIds.length / 1000) }, (_, index) => runIds.slice(index * 1000, (index + 1) * 1000))
+          const found = yield* Effect.forEach(batches, batch => Effect.orElseSucceed(kernel.invoke(runsList, { runIds: batch, limit: batch.length }), () => []))
+
+          return new Map(found.flat().map(run => [run.runId, run]))
+        })
+
       const childRow = (input: {
         readonly row: Row
         readonly parent: string | null
         readonly depth: number
         readonly views: Effect.Effect<ReadonlyMap<string, ToolView>, never, Kernel>
         /** The run read already, when the caller classified this row first. */
-        readonly run?: Option.Option<typeof runsGet.output.Type>
+        readonly run?: Option.Option<RunSummary>
       }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -1147,25 +1166,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        */
       const readThreadSubagents = (threadId: string) =>
         Effect.gen(function* () {
-          const kernel = yield* Kernel
           const viewer = (yield* CurrentInvocation).participant.id
           const finishedKey = (runId: string) => `${viewer}\u0000${runId}`
           const views = yield* Effect.cached(toolViews)
           // Delegations: classified once, every running one kept and the recent settled ones capped. A child that
           // completed or was cancelled never changes again, so its row is read once per viewer and kept.
           const rows = yield* byParent(threadId)
-          type Classified = { readonly row: Row; readonly run: Option.Option<typeof runsGet.output.Type>; readonly known: TurnChild | null }
-          const states = yield* Effect.forEach(
-            rows,
-            (row): Effect.Effect<Classified, never, Kernel> => {
-              const known = finishedChildren.get(finishedKey(row.run_id))
-              return known === undefined
-                ? Effect.map(Effect.option(kernel.invoke(runsGet, { runId: row.run_id })), run => ({ row, run, known: null }))
-                : Effect.succeed({ row, run: Option.none<typeof runsGet.output.Type>(), known })
-            },
-            { concurrency: 8 },
-          )
-          const isActive = (run: Option.Option<typeof runsGet.output.Type>) => Option.exists(run, detail => !RunStates.isTerminal(detail.state))
+          const runs = yield* summariesOf(rows.filter(row => !finishedChildren.has(finishedKey(row.run_id))).map(row => row.run_id))
+          const states = rows.map(row => {
+            const known = finishedChildren.get(finishedKey(row.run_id)) ?? null
+            return { row, run: known === null ? Option.fromUndefinedOr(runs.get(row.run_id)) : Option.none<RunSummary>(), known }
+          })
+          const isActive = (run: Option.Option<RunSummary>) => Option.exists(run, detail => !RunStates.isTerminal(detail.state))
           const endedAt = (state: (typeof states)[number]) =>
             state.known?.finishedAt ?? Option.match(state.run, { onNone: () => 0, onSome: detail => detail.updatedAt })
           const activeRows = states.filter(({ run }) => isActive(run))
@@ -1198,20 +1210,19 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             if (launching.length === 0) return []
             const map = yield* views
             const now = yield* Clock.currentTimeMillis
-            const runs = yield* Effect.forEach(launching, runId => Effect.map(Effect.option(kernel.invoke(runsGet, { runId })), run => ({ runId, run })), {
-              concurrency: 6,
-            })
+            const turns = yield* summariesOf(launching)
 
-            return runs.flatMap(({ runId, run }) =>
-              cliTurnChildren({
+            return launching.flatMap(runId => {
+              const run = Option.fromUndefinedOr(turns.get(runId))
+              return cliTurnChildren({
                 messages,
                 runId,
                 turnSettled: Option.match(run, { onNone: () => true, onSome: detail => RunStates.isTerminal(detail.state) }),
                 turnStopped: Option.exists(run, detail => detail.state === 'cancelled' || detail.state === 'failed'),
                 views: map,
                 now,
-              }).filter(child => child.parent === null),
-            )
+              }).filter(child => child.parent === null)
+            })
           })
           const byId = new Map<string, TurnChild>()
           for (const child of [...delegatedActive, ...delegatedSettled, ...cli]) if (!byId.has(child.id)) byId.set(child.id, child)
@@ -1293,6 +1304,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               )
               const idleSince = Math.max(row.created_at, ...runs.map(run => run.updatedAt))
               if (due || now - idleSince < stalledMillis) return
+              // Nobody waits on an archived child, and one that never had a run has no work to stall: neither wakes the
+              // coordinator (2026-12-19). An archived child is closed for good; a runless one stays open for a later run.
+              const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
+              if (child.archivedAt !== null) {
+                yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
+                return
+              }
+              if (runs.length === 0) return
               const own = runs.find(run => run.runId === row.run_id)
               if (own !== undefined && RunStates.isTerminal(own.state)) {
                 yield* report({ parentThreadId: row.parent_thread, runIds: [row.run_id] })

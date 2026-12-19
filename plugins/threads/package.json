@@ -65,6 +65,7 @@
     "./web/fuzzy": "./src/ui/fuzzy.ts",
     "./web/markdown-lists": "./src/ui/markdown-lists.ts",
     "./web/mention-card": "./src/ui/mention-card.ts",
+    "./web/mention-asked": "./src/ui/mention-asked.ts",
     "./web/mention-composer": "./src/ui/mention-composer.ts",
     "./web/mention-references": "./src/ui/mention-references.ts",
     "./web/mention-rows": "./src/ui/mention-rows.ts",

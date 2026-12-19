@@ -328,6 +328,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'runs.watchLifecycle',
+    reason: 'subscription: the runs status item follows it to read runs.statusLines again; runs.watch is the exposed feed',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'runs.elsewhereLines',
     reason: 'status rows: `notre status` reads them through ui.statusItems; runs.elsewhere is the exposed read',
   },

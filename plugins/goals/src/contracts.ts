@@ -1,4 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { ChecksCondition, JudgeCondition } from '@notrecode/plans/contracts'
 import { Schema } from 'effect'
 
 /**
@@ -43,6 +44,38 @@ type ReasonCode = typeof ReasonCode.Type
 export const GoalReason = Schema.Struct({ code: ReasonCode, message: Schema.String })
 export type GoalReason = typeof GoalReason.Type
 
+/** A stored guard (`guards.create`) the goal evaluates with `guards.eval`: reads and clauses, decided with no model. */
+const GuardCondition = Schema.TaggedStruct('Guard', {
+  guardId: Schema.NonEmptyString.annotate({ description: 'The id `guards.create` returned.' }),
+})
+
+/**
+ * A goal's "done when", every condition required. `Checks` reads the project's declared checks, `Guard` evaluates a
+ * stored guard, and `Judge` asks `decide.ask` only once every check and guard holds. The goal probes them before each
+ * round, so a condition that already holds completes it with no model turn, and an agent's `goals.complete` is refused
+ * while one fails.
+ */
+export const DoneCondition = Schema.Union([ChecksCondition, GuardCondition, JudgeCondition])
+export type DoneCondition = typeof DoneCondition.Type
+const DoneWhen = Schema.Array(DoneCondition).check(Schema.isMinLength(1), Schema.isMaxLength(8))
+
+/** The workstream item a goal serves (`workstream.get`), so the item's progress shows the goal working on it. */
+const NodeId = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+
+/**
+ * What the last probe of a goal's "done when" said. `met`: every condition passed. `unmet`: one failed, `residual` says
+ * what is still in the way. `unknown`: one could not be evaluated (no checks declared, no judge, an infrastructure
+ * failure): never success, the goal keeps going. `flaky`: checks that passed only on a retry after a timeout or error.
+ */
+export const GoalVerdict = Schema.Struct({
+  status: Schema.Literals(['met', 'unmet', 'unknown']),
+  residual: Schema.String,
+  receiptId: Schema.NullOr(Schema.String),
+  flaky: Schema.Array(Schema.String),
+  at: Count,
+}).annotate({ identifier: 'GoalVerdict' })
+export type GoalVerdict = typeof GoalVerdict.Type
+
 export const Goal = Schema.Struct({
   id: Schema.String,
   threadId: Schema.String,
@@ -70,10 +103,29 @@ export const Goal = Schema.Struct({
   createdBy: Schema.String,
   createdAt: Count,
   updatedAt: Count,
+  /** The conditions that complete the goal on their own; absent for a goal whose agent declares it done. */
+  doneWhen: Schema.optionalKey(DoneWhen),
+  node: Schema.optionalKey(NodeId),
+  /** The last probe of `doneWhen`; absent until one ran. */
+  verdict: Schema.optionalKey(GoalVerdict),
 })
 export type Goal = typeof Goal.Type
 
-const goalEventKinds = ['created', 'edited', 'round', 'paused', 'resumed', 'completed', 'blocked', 'block-reported', 'extended', 'idle', 'skipped'] as const
+const goalEventKinds = [
+  'created',
+  'edited',
+  'round',
+  'paused',
+  'resumed',
+  'completed',
+  'blocked',
+  'block-reported',
+  'extended',
+  'idle',
+  'skipped',
+  'probed',
+  'claim-refused',
+] as const
 const GoalEventKind = Schema.Literals(goalEventKinds)
 
 /** One line of a goal's history: who changed what, and why. */
@@ -135,6 +187,11 @@ export const goalsCreate = defineOperation({
   input: Schema.Struct({
     ...Target,
     objective: Objective.annotate({ description: 'The concrete completion objective.' }),
+    doneWhen: Schema.optionalKey(DoneWhen).annotate({
+      description:
+        'Conditions that complete the goal on their own, all required: `{ "_tag": "Checks", "checks"?: [ids] }` (the declared project checks pass), `{ "_tag": "Guard", "guardId": "…" }` (a stored guard holds, decided with no model) and `{ "_tag": "Judge", "criteria": "…" }` (a judge passes the work, asked only once the checks and guards pass). Probed before every round, so a goal already met costs no turn.',
+    }),
+    node: Schema.optionalKey(NodeId).annotate({ description: 'The workstream item the goal serves.' }),
     maxRounds: Schema.optionalKey(Rounds),
     maxCostMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
       description: 'Spend limit of the goal’s rounds in micro-dollars (a `trigger` budget); needs the budgets plugin.',
@@ -190,6 +247,8 @@ export const goalsUpdate = defineOperation({
     ...Target,
     objective: Schema.optionalKey(Objective),
     maxRounds: Schema.optionalKey(Rounds),
+    doneWhen: Schema.optionalKey(Schema.NullOr(DoneWhen)).annotate({ description: 'Replaces the goal’s conditions; null removes them.' }),
+    node: Schema.optionalKey(Schema.NullOr(NodeId)).annotate({ description: 'The workstream item the goal serves; null removes it.' }),
     revision: Schema.optionalKey(Count),
   }),
   output: Goal,
@@ -221,7 +280,7 @@ export const goalsComplete = defineOperation({
   id: 'goals.complete',
   kind: 'mutation',
   description:
-    'Marks the goal complete. Call it only when every requirement of the objective is met and verified, with concrete `evidence` (commands run and their result, files changed, tests passing). Rounds stop. Runs only when the user asked or the goal’s round calls for it.',
+    'Marks the goal complete. Call it only when every requirement of the objective is met and verified, with concrete `evidence` (commands run and their result, files changed, tests passing). Rounds stop. A goal with `doneWhen` checks its conditions first and refuses an agent while one fails, with what is still in the way. Runs only when the user asked or the goal’s round calls for it.',
   input: Schema.Struct({ ...Target, evidence: Statement(4_000).annotate({ description: 'Concrete evidence that every requirement is met and verified.' }) }),
   output: Goal,
   error: GoalsError,
@@ -274,8 +333,8 @@ export const goalsWatch = defineOperation({
 })
 
 export const ContinueOutcome = Schema.Struct({
-  /** `round`: the next round started. `none`: nothing to do (why in `note`). `paused` / `blocked`: the goal stopped. */
-  action: Schema.Literals(['round', 'none', 'paused', 'blocked']),
+  /** `round`: the next round started. `none`: nothing to do (why in `note`). `paused` / `blocked`: the goal stopped. `complete`: its `doneWhen` passed. */
+  action: Schema.Literals(['round', 'none', 'paused', 'blocked', 'complete']),
   goalId: Schema.String,
   round: Count,
   runId: Schema.NullOr(Schema.String),

@@ -85,4 +85,8 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['todos.get'], fields: ['threadId'] },
   { operations: ['questions.board'], fields: ['threadId'] },
   { operations: ['host.where'], fields: ['thread'] },
+  { operations: ['triggers.list'], fields: ['threadId', 'enabled'] },
+  { operations: ['threads.subscriptions'], fields: ['thread'] },
+  { operations: ['branchMap.counts'], fields: ['thread'] },
+  { operations: ['annotations.list'], fields: ['threadId'] },
 ]

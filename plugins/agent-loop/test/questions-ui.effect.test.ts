@@ -277,6 +277,17 @@ describe('Questions panel', () => {
     }),
   )
 
+  // Owner 2026-12-19: "See all questions" was its own row under the tabs; it is the header's icon verb, as Changes' VCS graph.
+  it.effect('the thread card opens every question from an icon in its header, not a row under its tabs', () =>
+    Effect.sync(() => {
+      const view = ContextCards.view({ now: 0, card: questionsCard, answer: board, threadId: 't-1' })
+      assert.deepStrictEqual(
+        view?.actions.map(action => [action.id, action.title, action.icon, action.head, action.places]),
+        [['open-questions', 'See all questions', 'list', true, false]],
+      )
+    }),
+  )
+
   // Codex-ask14: the card declares it is done as data (`settled`), so the strip and the fold never read a "✓" in its words.
   it.effect('the thread card reads answered and declares itself settled once every question is answered, not before', () =>
     Effect.sync(() => {

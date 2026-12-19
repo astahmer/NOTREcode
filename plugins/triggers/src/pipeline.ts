@@ -296,7 +296,7 @@ export const makePipeline = (options: {
       const candidate = WallClock.randomId()
       const eventJson: Json = { key: event.key, subject: event.subject, summary: event.summary, data: event.data }
       const contextOf = (fireId: string): Json => ({ event: eventJson, trigger: { id: trigger.id, name: trigger.name }, fire: { id: fireId, at } })
-      const where = Template.matchesAll(trigger.where, eventJson)
+      const where = Template.matchesAll(trigger.where, eventJson, at)
       if (!where.ok && mode === 'live') return Option.none()
       const dedupKey = trigger.dedupKey === null ? event.key : Template.renderText(trigger.dedupKey, contextOf(candidate)) || null
       // A dedup key names one firing: when the fire holding it failed, this delivery is a retry of that firing, so it

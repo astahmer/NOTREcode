@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
 import { runCliIn, scratch } from './harness.ts'
+import { heapFlags } from '../src/node-flags.ts'
 
 /**
  * `notre serve install` writes the no-root VPS path: a systemd **user** unit (a launchd agent on macOS) that runs this
@@ -99,9 +100,9 @@ describe('notre serve install', () => {
     const compiled = serveUnit.commandFor({ execPath: '/opt/notre/notre', script: '/$bunfs/root/notre' }, ['serve', '--port', '7340'])
     assert.deepStrictEqual(compiled, { executable: '/opt/notre/notre', args: ['serve', '--port', '7340'] })
     const bundle = serveUnit.commandFor({ execPath: '/usr/bin/node', script: '/opt/notre/dist/notre.mjs' }, ['serve'])
-    assert.deepStrictEqual(bundle, { executable: '/usr/bin/node', args: ['/opt/notre/dist/notre.mjs', 'serve'] })
+    assert.deepStrictEqual(bundle, { executable: '/usr/bin/node', args: [...heapFlags, '/opt/notre/dist/notre.mjs', 'serve'] })
     const source = serveUnit.commandFor({ execPath: '/usr/bin/node', script: '/src/apps/cli/src/main.ts' }, ['serve'])
-    assert.deepStrictEqual(source, { executable: '/usr/bin/node', args: ['/src/apps/cli/src/main.ts', 'serve'] })
+    assert.deepStrictEqual(source, { executable: '/usr/bin/node', args: [...heapFlags, '/src/apps/cli/src/main.ts', 'serve'] })
   })
 
   it('health: probes an address this machine can open, even for a wildcard bind', () => {

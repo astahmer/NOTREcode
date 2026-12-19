@@ -4,6 +4,7 @@ import { Button, Popover } from '@effect/ui-kit'
 import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import { agentContext } from '@notrecode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
+import { configGet, configSet } from '@notrecode/config/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -36,6 +37,8 @@ const Report = Schema.Struct({
   compactAt: Schema.Number,
   prefixTokens: Schema.Number,
   cache: Schema.NullOr(Schema.Struct({ calls: Schema.Number, hitPercent: Schema.Number })),
+  /** Whether this thread resumes a turn every account refused for quota once the reset it names is due. */
+  quotaResume: Schema.Boolean,
   sections: Schema.Array(Section),
   compaction: Schema.Struct({
     wouldRun: Schema.Boolean,
@@ -50,7 +53,10 @@ type Report = typeof Report.Type
 /** The newest report of each thread, by thread id: what one part read, the other draws. */
 const contextReports = makePanelChannels<Report | null>({ empty: null, same: (left, right) => left === right })
 
-const Part = Schema.Literals(['meter', 'plan', 'plus'])
+const Part = Schema.Literals(['meter', 'plan', 'plus', 'quota'])
+
+/** The setting behind the row's auto-retry chip (`agent-runtimes.quotaResume`, thread-scoped). */
+const quotaResumeKey = 'agent-runtimes.quotaResume'
 
 const ThreadContextProps = Schema.Struct({
   /** The layout's panel id: the channel the thread panel publishes this tab's header facts on. */
@@ -66,6 +72,8 @@ const ThreadContextMessage = UiSchema.TaggedEnum({
   Toggled: {},
   Closed: {},
   SwitchedMode: { mode: Schema.Literals(['build', 'plan']) },
+  /** The auto-retry chip was pressed: this thread's `agent-runtimes.quotaResume` flips. */
+  ToggledQuotaResume: {},
   ApprovedPlan: {},
   Approved: { runId: Schema.NullOr(Schema.String) },
   /** DSH's `+`: the composer's menu of commands opens. */
@@ -89,8 +97,15 @@ type ThreadContextModel = typeof ThreadContextModel.Type
 const failed = (error: unknown) => Effect.succeed(ThreadContextMessage.Failed({ message: describeError(error) }))
 
 const load = (client: KernelClient['Service'], threadId: string) =>
-  client.invoke(agentContext, { threadId, summary: true }).pipe(
-    Effect.map((context): Report => ({
+  Effect.all(
+    {
+      context: client.invoke(agentContext, { threadId, summary: true }),
+      quotaResume: client.invoke(configGet, { key: quotaResumeKey, thread: threadId }),
+    },
+    { concurrency: 'unbounded' },
+  ).pipe(
+    Effect.map(({ context, quotaResume }): Report => ({
+      quotaResume: quotaResume.settings[0]?.value === true,
       through: context.through,
       mode: context.mode,
       used: context.window.used,
@@ -161,6 +176,26 @@ class ApprovePlan extends Command.Service<ApprovePlan>()('thread-context/Approve
 class OpenCommands extends Command.Service<OpenCommands>()('thread-context/OpenCommands', { args: { menuId: Schema.String }, success: ThreadContextMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ menuId }) => Effect.sync(() => (composerRequest({ _tag: 'OpenCommands', menuId }), ThreadContextMessage.Opened()))),
+  )
+}
+
+/**
+ * Writes this thread's auto-retry choice (`agent-runtimes.quotaResume`, the thread layer over the project's or the
+ * installation's) and reads the context again, so the chip and the meter of every part agree.
+ */
+class SetQuotaResume extends Command.Service<SetQuotaResume>()('thread-context/SetQuotaResume', {
+  args: { threadId: Schema.String, enabled: Schema.Boolean },
+  success: ThreadContextMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ threadId, enabled }) =>
+        client
+          .invoke(configSet, { key: quotaResumeKey, scope: 'thread', thread: threadId, value: enabled })
+          .pipe(Effect.andThen(load(client, threadId)), Effect.catch(failed))
+    }),
   )
 }
 
@@ -339,6 +374,25 @@ const styles = {
   toggle: css.class({ gap: 0.5, color: 'fg-muted', '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', color: 'accent-ink' } }),
   // A phone's row holds attach, plan, the model, the ring and Send: Plan keeps its glyph, its word is for screen readers.
   planWord: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
+  // The auto-retry chip (owner: a tick in the chat, no fixed window: the follow-up runs as soon as the limit the account
+  // names expires): quiet and unlit while this thread does not resume after a reset, accented while it does.
+  quotaChip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    height: '28px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-on="true"]': { backgroundColor: 'accent-subtle', color: 'accent-ink' },
+    '&:disabled': { opacity: 0.5, cursor: 'default' },
+  }),
+  quotaWord: css.class({ phone: { display: 'none' }, touch: { display: 'none' } }),
 }
 
 const ThreadContextDef = Html.component({
@@ -546,6 +600,11 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       $.model.busy || $.model.facts.threadId === ''
         ? $
         : $.evolve({ busy: true, error: '' }).run(SetAgentMode.make({ threadId: $.model.facts.threadId, mode })),
+    ToggledQuotaResume: $ =>
+      $.model.busy || $.model.facts.threadId === '' || $.model.report === null
+        ? $
+        : $.evolve({ busy: true, error: '' }).run(SetQuotaResume.make({ threadId: $.model.facts.threadId, enabled: !$.model.report.quotaResume })),
+
     ApprovedPlan: $ =>
       $.model.busy || $.model.facts.threadId === '' ? $ : $.evolve({ busy: true, error: '' }).run(ApprovePlan.make({ threadId: $.model.facts.threadId })),
     Approved: ($, { runId }) => {
@@ -563,6 +622,24 @@ const ThreadContextNoDeps = ThreadContextDef.make({
     const report = model.report
     if (h.props.part === 'meter') return h.span.class(styles.anchor).children(meter(h, model), popover(h, model))
     const id = (base: string) => headerId(model.facts, base)
+    // The auto-retry chip: this thread keeps a tick when a turn every account refused for quota resumes once the reset it
+    // names is due (agent-runtimes' `quotaResume`); pressing it flips the thread's own choice.
+    if (h.props.part === 'quota') {
+      if (report === null) return h.span
+      const on = report.quotaResume
+      const words = on ? 'Auto-retry on quota reset' : 'Auto-retry off'
+      return h.span.class(styles.part).children(
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ToggledQuotaResume() })
+          .attr('id', id('quota-toggle'))
+          .attr('aria-pressed', on ? 'true' : 'false')
+          .attr('aria-label', words)
+          .attr('data-tip', on ? `${words}: this thread waits for the reset and answers` : `${words}: press to wait for the reset and answer`)
+          .attr('data-on', on ? 'true' : 'false')
+          .class(styles.quotaChip)
+          .children(h.span.class(on ? iconMasks.check : iconMasks.clock).attr('aria-hidden', 'true'), h.span.class(styles.quotaWord).children('Auto-retry')),
+      )
+    }
+
     // DSH keeps plan mode out of the row until it is on (the `+` menu and /plan turn it on): then a chip says so, its ×
     // leaves it, and Approve hands the plan to a build turn.
     if (report?.mode !== 'plan')
@@ -597,6 +674,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
 export const ThreadContext = ThreadContextNoDeps.pipe(
   Component.provide(LoadContext.layer),
   Component.provide(SetAgentMode.layer),
+  Component.provide(SetQuotaResume.layer),
   Component.provide(ApprovePlan.layer),
   Component.provide(OpenCommands.layer),
 )

@@ -10,7 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { activeTick } from '@notrecode/web-plugin/visibility'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import {
   HostMetrics,
@@ -915,7 +915,7 @@ const pickerView = HostDef.fragment((h, model: HostModel) => {
  * page is hidden. The spawn limits are read again only while some are configured; opening the panel or any action reads them.
  */
 export const pollReadings = (model: HostModel) =>
-  activeTick({ every: pollEvery, idleEvery: idlePollEvery, idleAfter }).pipe(
+  PageVisibility.activeTick({ every: pollEvery, idleEvery: idlePollEvery, idleAfter }).pipe(
     Stream.mapEffect(() =>
       KernelClient.use(client =>
         read(client, { host: hostOf(model.target), scope: model.scope, sort: model.sort, query: model.query, limits: model.limits.length > 0 }),

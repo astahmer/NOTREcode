@@ -176,6 +176,18 @@ export interface PluginControlShape {
    * while it is false, so a draining server never restarts the one that replaced it.
    */
   readonly holdsAddress: Effect.Effect<boolean>
+  /** `notre serve --hot`'s watcher of this checkout's built-in sources; `null` when the process runs without it (a bundle, `--no-hot`). */
+  readonly hotSources: HotSources | null
+}
+
+/**
+ * Lets an update that rewrites the checkout a `--hot` server runs from (a land followed onto it) own what the watcher does
+ * with the saves it makes: `hold` stops the watcher reloading or handing over, `release` serves the held built-in saves in
+ * place when `reload`, and drops every held save otherwise (the restart that follows serves them).
+ */
+export interface HotSources {
+  readonly hold: Effect.Effect<void>
+  readonly release: (input: { readonly reload: boolean }) => Effect.Effect<void>
 }
 
 export class PluginControl extends Context.Service<PluginControl, PluginControlShape>()('notrecode/runtime/PluginControl') {}

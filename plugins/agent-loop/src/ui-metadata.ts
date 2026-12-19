@@ -83,13 +83,14 @@ export const questionsCard = {
     {
       id: 'open-questions',
       title: 'See all questions',
-      icon: 'panel',
+      icon: 'list',
       command: 'page.panel.open',
       input: { kind: 'questions.questions', params: { thread: '{threadId}' } },
-      // One quiet text button: the dock's places menu beside it read as an unlabelled caret, and a box beside the rows
-      // read as a second card.
+      // The header's quiet icon verb (owner 2026-12-19: a row of its own under the tabs read as content). No places menu:
+      // a caret beside it read as an unlabelled button.
       places: false,
       quiet: true,
+      head: true,
     },
   ],
 } satisfies UiContribution
@@ -129,6 +130,8 @@ export const questionDockItem = {
   slot: 'thread.composer.dock',
   id: 'questions.dock',
   rank: 450,
+  // A new thread asked nothing yet: its page neither draws the dock nor loads the card (`threadScope`, thread-regions.ts).
+  when: [{ param: 'scope', not: 'draft' }],
   title: 'Questions',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/question-card' },
 } satisfies UiContribution

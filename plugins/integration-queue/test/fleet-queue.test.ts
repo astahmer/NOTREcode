@@ -10,6 +10,8 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { workstreamPlugin } from '@notrecode/workstream'
+import { workstreamLink } from '@notrecode/workstream/contracts'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingLog, landingQueue, landingReorder, landingRequeue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -498,12 +500,55 @@ describe('landing writes', () => {
           integrationQueuePlugin({ paused: true, fleet: { queue: fleet.queue, ledger: fleet.ledger, repo: scratch.repo } }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
         const entries = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
-        assert.strictEqual(entries.length, 23)
-        assert.strictEqual(entries[22]?.bookmark, 'l-r121-new')
+        assert.strictEqual(entries.entries.length, 23)
+        assert.strictEqual(entries.entries[22]?.bookmark, 'l-r121-new')
+        assert.deepStrictEqual(entries.workItems, [])
+        assert.include(entries.warning ?? '', 'no thread queued it')
         assert.strictEqual(yield* fs.readFileString(fleet.queue), fileBefore)
         assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r121-new\tqueued\tby=notrecode\n$/u)
         const again = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
-        assert.strictEqual(again.length, 23)
+        assert.strictEqual(again.entries.length, 23)
+        // Overnight 2026-12-19: every agent's landing read `by=notrecode`, so a red could not be routed to the thread that queued it.
+        const owned = yield* kernel
+          .invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r122-owned' })
+          .pipe(withInvocation({ ...alice, scope: { thread: '6d23c4e1-aaaa-bbbb-cccc-000000000001' } }))
+        assert.include(owned.warning ?? '', 'is linked to no work')
+        assert.match(yield* fs.readFileString(fleet.ledger), /\tl-r122-owned\tqueued\tby=thread-6d23c4e1-aaaa-bbbb-cccc-000000000001\n$/u)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    25_000,
+  )
+
+  // Overnight 2026-12-19: 149 landed commits named no work, so `workstream.recap` listed every one unattributed (WH25).
+  it.live(
+    'enqueue from a thread linked to work records its ids beside the ledger for the lander to stamp, with no warning',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-work-' })
+        yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(root, 'plans', 'work', 'asks.md'),
+          ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', '', '- [ ] Diffs: flat or folder tree ^bbbb0002 state:open owner:person'].join('\n'),
+        )
+        const scratch = yield* scratchJjRepo
+        const fleet = yield* copyFixtures
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([
+            exposureBase,
+            uiHostPlugin(),
+            runsPlugin(),
+            workstreamPlugin(),
+            integrationQueuePlugin({ paused: true, fleet: { queue: fleet.queue, ledger: fleet.ledger, repo: scratch.repo } }),
+          ])
+          const asThread = withInvocation({ ...alice, scope: { thread: '6d23c4e1-aaaa-bbbb-cccc-000000000002' } })
+          yield* kernel.invoke(workstreamLink, { threadId: '6d23c4e1-aaaa-bbbb-cccc-000000000002', root, nodes: ['bbbb0002'] }).pipe(asThread)
+          const linked = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r123-linked' }).pipe(asThread)
+          assert.deepStrictEqual(linked.workItems, ['bbbb0002'])
+          assert.isNull(linked.warning)
+          assert.strictEqual(yield* fs.readFileString(path.join(path.dirname(fleet.ledger), 'work-items', 'l-r123-linked')), 'bbbb0002\n')
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )

@@ -2,7 +2,7 @@
 
 $ notre workspaces start --help
 DESCRIPTION
-  Create a thread that works in its own new workspace of a project: `threads.create`, then `workspaces.create` from `base`. When the workspace cannot be made the thread is archived again and the error names the repository problem. Runs only when the user asked.
+  Create a thread in its own workspace from `base`. If checkout fails, the thread stays open and the error explains what to fix before retrying `workspaces.create`. Pass `parent` to nest a retry or follow-up under its original thread. Runs only when the user asked.
 
 Calls workspaces.startThread (changes state).
 
@@ -22,6 +22,7 @@ FLAGS
   --title string         (required) The thread title.
   --project string       The project the workspace branches; omitted uses the installation’s own workspace root.
   --base string          The bookmark or branch to start from; omitted uses the plugin’s base (`main`).
+  --parent string        The thread this one is made from (id or unique prefix), recorded as its parent as `threads.create` does; it must exist and be readable by the caller.
 
 GLOBAL FLAGS
   --help, -h       Show help information

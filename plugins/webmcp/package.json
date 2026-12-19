@@ -30,6 +30,7 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/ui-control": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },

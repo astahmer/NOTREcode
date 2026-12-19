@@ -93,6 +93,7 @@ describe('analytics.operations', () => {
           bytesOut: 5_500,
           p50Bytes: 500,
           p95Bytes: 1_000,
+          openEnded: false,
         },
         // Spans written before sizes were measured: unknown, not zero.
         {
@@ -107,6 +108,7 @@ describe('analytics.operations', () => {
           bytesOut: null,
           p50Bytes: null,
           p95Bytes: null,
+          openEnded: false,
         },
         {
           operationId: 'gone.operation',
@@ -120,6 +122,7 @@ describe('analytics.operations', () => {
           bytesOut: null,
           p50Bytes: null,
           p95Bytes: null,
+          openEnded: false,
         },
       ])
       assert.notInclude(JSON.stringify(operations), 'secret prompt text')
@@ -201,6 +204,51 @@ describe('analytics.operations', () => {
       // A window after the agent's calls keeps only the person's.
       const recent = yield* kernel.invoke(analyticsOperations, { since: now - hour })
       assert.deepStrictEqual(recent.operations.find(row => row.operationId === 'chat.invoke')?.callers, { human: 1 })
+    }).pipe(Effect.provide(services())),
+  )
+
+  // 2026-12-19: p50/p95 came from the last 5000 spans while calls covered the window the hourly totals hold, so the two
+  // columns described different calls. Hourly duration summaries outlive the spans and answer the same window.
+  it.effect('p50 and p95 cover the calls the totals count, after the spans that timed them are gone', () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      // Ten calls of 10 … 100 ms, one an hour, in a store that keeps two spans.
+      yield* seeded(
+        Array.from({ length: 10 }, (_, index) => spanOf({ operation: 'chat.invoke', startedAt: now - (10 - index) * hour, durationMs: (index + 1) * 10 })),
+        { maxSpans: 2 },
+      )
+      const kernel = yield* reader()
+      const chat = (yield* kernel.invoke(analyticsOperations, {})).operations.find(row => row.operationId === 'chat.invoke')
+      assert.strictEqual(chat?.calls, 10)
+      // A summary keeps a quarter-octave bucket per call: the rank's call, rounded up by less than a fifth.
+      const p50 = chat?.p50Ms ?? 0
+      const p95 = chat?.p95Ms ?? 0
+      assert.isTrue(p50 >= 50 && p50 < 50 * 1.19, `p50 ${p50}`)
+      assert.isTrue(p95 >= 100 && p95 < 100 * 1.19, `p95 ${p95}`)
+    }).pipe(Effect.provide(services())),
+  )
+
+  // 2026-12-19: the Tools tab ranked threads.model, host.where and workspaces.changes at a 5.2 s p95: every one was a
+  // ui.contextCards child its 5 s card timeout interrupted, stored at full length as a success. And runs.drive, agent.events
+  // and the other streams sat on top of the ranking by lasting as long as what they follow.
+  it.effect('an interrupted call is counted but adds no duration, and an open-ended operation says so', () =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const interrupted = spanOf({ operation: 'chat.invoke', startedAt: now - 10_000, durationMs: 5_000 })
+      yield* seeded([
+        ...[1, 2, 3].map(durationMs => spanOf({ operation: 'chat.invoke', startedAt: now - 20_000 + durationMs, durationMs })),
+        { ...interrupted, attributes: new Map([...interrupted.attributes, ['exit.interrupted', true]]) },
+        spanOf({ operation: 'chat.stream', startedAt: now - 30_000, durationMs: 25_000 }),
+      ])
+      const kernel = yield* reader()
+      const { operations } = yield* kernel.invoke(analyticsOperations, {})
+      assert.deepStrictEqual(
+        operations.map(row => [row.operationId, row.calls, row.p95Ms, row.openEnded]),
+        [
+          ['chat.invoke', 4, 3, false],
+          ['chat.stream', 1, 25_000, true],
+        ],
+      )
     }).pipe(Effect.provide(services())),
   )
 })

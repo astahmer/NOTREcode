@@ -10,7 +10,7 @@ import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'
 import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
-import type { LayoutChild } from './view.ts'
+import type { LayoutChild, PanelHeaderAction } from './view.ts'
 
 /**
  * What a rail popover holds once open: a folder's name field, views and actions, or the rail `+`'s search and list; and
@@ -810,10 +810,13 @@ interface RailPopoverShown<M, R> {
   readonly label: string
   readonly data: readonly [string, string]
   readonly trigger: string
-  readonly side: 'left' | 'right'
+  /** The rail it hangs from (beside it), or a menu button's edge: below a group's ⋯, above the status bar's chip. */
+  readonly side: 'left' | 'right' | 'below' | 'above'
   readonly open: boolean
   readonly contents: ReadonlyArray<LayoutChild<M, R>>
 }
+
+const popoverSide = { left: 'inline-end', right: 'inline-start', below: 'bottom', above: 'top' } as const
 
 /**
  * The kit's Popover around a rail popover's contents: beside its control (right of the left rail, left of the right
@@ -828,8 +831,8 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
       id: shown.id,
       triggerId: shown.trigger,
       anchor: shown.trigger,
-      side: shown.side === 'left' ? 'inline-end' : 'inline-start',
-      align: 'start',
+      side: popoverSide[shown.side],
+      align: shown.side === 'below' ? 'end' : 'start',
       sideOffset: 4,
       collisionPadding: 8,
       // A phone opens its sheet by a tap: the kit then focuses the sheet, not its search field, so the software keyboard
@@ -838,7 +841,13 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
     },
     onEmit: {
       RequestedOpen: () => undefined,
-      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : inputs.wrap(inputs.messages.ToggledMenu({ menu: null }))),
+      // Escape in a layout's naming form backs out of the form first, as the field's own Cancel does.
+      RequestedClose: ({ reason }) =>
+        reason === 'trigger-press'
+          ? undefined
+          : inputs.wrap(
+              reason === 'escape-key' && inputs.model.presetForm !== null ? inputs.messages.CancelledPresetForm() : inputs.messages.ToggledMenu({ menu: null }),
+            ),
       Settled: () => undefined,
     },
     view: parts => {
@@ -933,28 +942,57 @@ export interface ActionsMenuEntry<M, R> {
   readonly icon: LayoutChild<M, R>
   readonly mark: readonly [name: string, value: string]
   readonly message: M | undefined
+  /** A tab list's row: whether it is the shown tab (`aria-current`). */
+  readonly current?: boolean
 }
 
 const entryValue = <M, R>(entry: ActionsMenuEntry<M, R>) => entry.mark.join('=')
 
 /**
- * A sidebar's ⋯ menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its
- * button, flipped or shifted to stay in the window, the arrows, typeahead and Escape from the kit, the focus back on the
- * button when it closes. Each entry prints the keys that run it, as the dock's own menus do.
+ * A dock menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its button
+ * (`${id}-button`), flipped or shifted to stay in the window, the arrows, typeahead and Escape from the kit, the focus
+ * back on the button when it closes. Its rows: a view's folded actions, a group's tabs, then the dock's own entries,
+ * each printing the keys that run it.
  */
 const actionsMenu = <M, R>(
   inputs: RailPopoverInputs<M, R>,
-  options: { readonly id: string; readonly triggerId: string; readonly label: string; readonly entries: ReadonlyArray<ActionsMenuEntry<M, R>> },
+  options: {
+    readonly id: string
+    readonly label: string
+    readonly actions?: ReadonlyArray<PanelHeaderAction<M>>
+    readonly tabs?: { readonly panels: ReadonlyArray<Panel>; readonly current: string }
+    readonly entries?: ReadonlyArray<ActionsMenuEntry<M, R>>
+  },
 ): LayoutChild<M, R> => {
   const { h } = inputs
+  const triggerId = `${options.id}-button`
+  const entries: ReadonlyArray<ActionsMenuEntry<M, R>> = [
+    ...(options.tabs?.panels ?? []).map(panel => ({
+      label: inputs.titleOf(panel),
+      icon: null,
+      mark: ['data-wb-tab-list-item', panel.id] as const,
+      message: inputs.wrap(inputs.messages.ActivatedTab({ panel: panel.id })),
+      current: panel.id === options.tabs?.current,
+    })),
+    ...(options.actions ?? []).map(action => ({
+      label: action.title,
+      icon: h.span
+        .class(inputs.classes.icon)
+        .attr('aria-hidden', 'true')
+        .children(action.icon !== undefined && h.span.class(action.icon)),
+      mark: ['data-wb-panel-action-item', action.id] as const,
+      message: action.disabled === undefined ? action.message : undefined,
+    })),
+    ...(options.entries ?? []),
+  ]
   return Menu(h, {
     key: options.id,
     props: {
       open: true,
       id: options.id,
-      triggerId: options.triggerId,
-      anchor: options.triggerId,
-      items: options.entries.map(entry => ({ value: entryValue(entry), label: entry.label, disabled: entry.message === undefined })),
+      triggerId,
+      anchor: triggerId,
+      items: entries.map(entry => ({ value: entryValue(entry), label: entry.label, disabled: entry.message === undefined })),
       side: 'bottom',
       align: 'end',
       sideOffset: 4,
@@ -962,7 +1000,7 @@ const actionsMenu = <M, R>(
       collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
     },
     onEmit: {
-      Picked: ({ value }) => options.entries.find(entry => entryValue(entry) === value)?.message,
+      Picked: ({ value }) => entries.find(entry => entryValue(entry) === value)?.message,
       Highlighted: () => undefined,
       RequestedQuery: () => undefined,
       Settled: () => undefined,
@@ -976,11 +1014,12 @@ const actionsMenu = <M, R>(
           .popup(h.div.class(styles.actionsPopup))
           .attr('aria-label', options.label)
           .children(
-            ...options.entries.map(entry =>
+            ...entries.map(entry =>
               menu
                 .item({ element: h.div, value: entryValue(entry) })
                 .class(inputs.classes.menuItem)
                 .attr(entry.mark[0], entry.mark[1])
+                .attr('aria-current', entry.current === undefined ? undefined : String(entry.current))
                 .attr('data-wb-keys', KeyHints.entry(entry.mark))
                 .children(entry.icon, entry.label),
             ),

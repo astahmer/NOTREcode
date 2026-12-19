@@ -4,9 +4,9 @@
 │                      ││                                                      │
 │                      ││ default                                              │
 │ ┌─ Subscriptions · hears · 3 ──────────────────────────────────────────────┐ │
-│ │ › ◉ Fix the parser wakes this thread · created · 2025-11-30              │ │
-│ │   ◌ Run the gates  quiet: recorded, not woken · asked to watch · 2025-1… │ │
-│ │   ◎ Lead           wakes it · created · 2025-11-30                       │ │
+│ │ › ◉ Fix the parser wakes this thread · created here · 2025-11-30         │ │
+│ │   ◌ Run the gates  quiet: recorded, not woken · asked to watch here · 2… │ │
+│ │   ◎ Lead           wakes it · created this thread · 2025-11-30           │ │
 │ │                                                                          │ │
 │ │ [m] Mute or unmute  [x] Unsubscribe twice  [esc] close                   │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

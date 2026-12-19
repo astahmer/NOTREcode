@@ -6,6 +6,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
+import { heapFlags } from '../node-flags.ts'
 
 /**
  * `notre serve install`: the no-root VPS path. A release binary plus a systemd **user** unit (a launchd agent on macOS),
@@ -185,10 +186,10 @@ const runProcess = (argv: ReadonlyArray<string>) => {
  * supervisor re-enters its own binary the same way. Passing it made the unit die with `Unrecognized flag: --host`. */
 const compiledScript = (script: string): boolean => script.includes('/$bunfs/') || script.includes('/snapshot/')
 
-/** The current executable as argv: a Node checkout passes its script, a compiled binary is its own argv[0]. */
+/** The current executable as argv: a Node checkout passes the heap flags and its script, a compiled binary is its own argv[0]. */
 const currentCommand = (host: Pick<HostShape, 'execPath' | 'script'>, args: ReadonlyArray<string>): ServiceCommand => ({
   executable: host.execPath,
-  args: host.script === undefined || compiledScript(host.script) ? [...args] : [host.script, ...args],
+  args: host.script === undefined || compiledScript(host.script) ? [...args] : [...heapFlags, host.script, ...args],
 })
 
 /** The URL `--now` probes: a wildcard bind is reached at loopback, and an IPv6 host needs its brackets. */

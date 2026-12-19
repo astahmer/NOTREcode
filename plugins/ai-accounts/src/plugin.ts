@@ -28,6 +28,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
 import { entries as accountsRows } from './exposures.ts'
+import { guardHookContributions, guardHookExposures } from './codex-guard-hook.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import { accountsImportFrom } from './import-contracts.ts'
 import { importFromDsh, importFromExposure } from './import-dsh.ts'
@@ -73,6 +74,7 @@ import {
   accountsModelSettingsUpdate,
   accountsRecovery,
   accountsClearRefusal,
+  guardHookOperations,
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
@@ -206,6 +208,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     version: '0.1.0',
     operations: [
       ...accountsOperations,
+      ...guardHookOperations,
       accountsImportFrom,
       ...accountPanelOperations,
       ...provisionOperations,
@@ -387,17 +390,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ),
       )
 
-      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
       /** Before a local Claude turn, the profile trusts the folders the person trusts in their own Claude. */
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
           ? carryClaudeTrust(account.profileDir).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
           : Effect.void
 
-      const leaseFor = (account: Account, host: string): ExternalAccountLease =>
+      /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
+      const leaseFor = (account: Account, host: string): Effect.Effect<ExternalAccountLease> =>
         host === localHost
-          ? { account: account.id, environment: accounts.leaseEnvironmentOf(account) }
-          : { account: account.id, environment: accounts.leaseEnvironmentOf(account), host }
+          ? Effect.map(accounts.ownsProfile(account), ownsHome => ({ account: account.id, environment: accounts.leaseEnvironmentOf(account), ownsHome }))
+          : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host })
 
       interface StrictLeaseInput {
         readonly threadId: string
@@ -482,7 +485,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const choose = (allowed: ReadonlyArray<string>): Effect.Effect<StrictAnswer, ExternalAccountUnavailable, Kernel> =>
             accounts.select({ kind, host, thread: input.threadId, exclude: excluding(allowed), awaitReads: false }).pipe(
               Effect.tap(selection => prepareLease(selection.account, host)),
-              Effect.map((selection): StrictAnswer => ({ _tag: 'Lease', lease: leaseFor(selection.account, host) })),
+              Effect.flatMap(selection => leaseFor(selection.account, host)),
+              Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
               Effect.catch(error =>
                 error._tag === 'NoAccountAvailable'
                   ? Effect.succeed(noStrictAnswer(error.skipped, null))
@@ -931,7 +935,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 accounts.refreshInBackground({ kind, host }).pipe(
                   Effect.andThen(accounts.select({ kind, host, thread: input.threadId, exclude: excluded, awaitReads: false })),
                   Effect.tap(selection => prepareLease(selection.account, host)),
-                  Effect.map((selection): ExternalAccountLease => leaseFor(selection.account, host)),
+                  Effect.flatMap(selection => leaseFor(selection.account, host)),
                   Effect.result,
                 )
               const local = yield* leaseAt(localHost)
@@ -1127,6 +1131,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
         contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
+        ...guardHookContributions(store),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
@@ -1196,7 +1201,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               }),
           }),
         ),
-        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
+        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, ...guardHookExposures, importFromExposure] })),
         // The harness catalog's accounts rows, next to their operations since wave 6c: marked `harnessDefault` so
         // `mcp.defaultExposures: false` still drops them.
         whenLoaded(exposeTools({ name: 'ai-accounts-catalog', defaults: true, entries: accountsRows })),

@@ -95,6 +95,15 @@ rerun" (or "does not merge cleanly"), with the one command to run: `node --run t
 | `enforce`       | refuses the line; nothing is appended                                           |
 | `0`             | skips the check: the lead's bypass, not for helpers                             |
 
+## Work attribution at landing (WH25)
+
+A landed revision that names no `Work-Item` or `Work-Done` would reach `workstream.recap` as unattributed. When
+`landing.enqueue` sees such revisions (`origin/main..<id>`), it reads the queuing thread's links through
+`workstream.thread` and writes their ids to `work-items/<bookmark>` beside the ledger. The lane passes them to the gate as
+`LAND_WORK_ITEMS`, and the lander's `carry-change-ids` appends `Work-Item: <id>` to each replayed commit that names none.
+A revision that names its own work keeps it. With no thread or no link, the line still queues and the answer carries a
+`warning` naming `workstream.link`. Without the workstream plugin, nothing is stamped.
+
 ## Design
 
 1. **One batch per target is the invariant.** `integration_batches` holds one row per target (`target TEXT PRIMARY KEY`),
@@ -351,8 +360,9 @@ cache-hits <cache plan>
                        the hits of the plan's last line, 0 for one it cannot read
 listed-files <vitest list json> <root>
                        the listed files relative to the root; exit 1 when it lists none
-carry-change-ids <base> <original tip>
-                       in the rebased clone: give each commit base..HEAD its original's jj change id, print the tip to stage
+carry-change-ids <base> <original tip> [branch]
+                       in the rebased clone: give each commit base..HEAD its original's jj change id, append the branch's
+                       LAND_WORK_ITEMS ids as `Work-Item:` to each commit that names no work (WH25), print the tip to stage
 rebase-resolve <classify.ts> <merge-tool.ts> <budget file>...
                        at a stopped rebase: resolve each conflict as classify.ts names it, print REGEN=1/BUDGETS=1; exit 1 when one stays
 drop-stale-package-dirs

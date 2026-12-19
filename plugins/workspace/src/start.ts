@@ -1,7 +1,7 @@
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, Exit, type FileSystem, Option, type Path, Schema, type Types } from 'effect'
 import type { SqlClient } from 'effect/sql'
@@ -240,14 +240,6 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       }
     })
 
-  /** A half-started thread is archived again, so nobody works in the project checkout believing it is isolated. */
-  const compensate = <E>(thread: string, error: E) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      yield* kernel.invoke(threadsArchive, { thread }).pipe(Effect.ignore)
-      return yield* Effect.fail(error)
-    })
-
   return [
     contribute(workspacesStartOptions).impl({
       name: 'start-options',
@@ -280,18 +272,19 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
           if (input.project !== undefined) request.project = input.project
           if (input.base !== undefined) request.base = input.base
           // An installation that gives every thread its own workspace already made one in `threads.create`.
-          const workspace: Workspace = yield* kernel.invoke(workspacesCreate, request).pipe(
-            Effect.catchTag('WorkspaceExists', () =>
-              kernel
-                .invoke(workspacesGet, { thread: thread.id })
-                .pipe(
-                  Effect.catchTag('WorkspaceNotFound', error =>
-                    Effect.fail(new WorkspaceStorageFailure({ message: `the thread's workspace could not be read back: ${error._tag}`, hint: error.hint })),
+          const workspace: Workspace = yield* kernel
+            .invoke(workspacesCreate, request)
+            .pipe(
+              Effect.catchTag('WorkspaceExists', () =>
+                kernel
+                  .invoke(workspacesGet, { thread: thread.id })
+                  .pipe(
+                    Effect.catchTag('WorkspaceNotFound', error =>
+                      Effect.fail(new WorkspaceStorageFailure({ message: `the thread's workspace could not be read back: ${error._tag}`, hint: error.hint })),
+                    ),
                   ),
-                ),
-            ),
-            Effect.catch(error => compensate(thread.id, error)),
-          )
+              ),
+            )
 
           return { thread, workspace }
         }).pipe(Effect.withSpan('workspace start-thread')),

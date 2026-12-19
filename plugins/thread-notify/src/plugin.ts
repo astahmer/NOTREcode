@@ -219,7 +219,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         })
 
       /** Each end's title, read once per entry: a thread that is gone or unreadable still lists, with its id and no title. */
-      const titled = (kernel: KernelShape, records: ReadonlyArray<WatchRecord>) =>
+      const titled = (kernel: KernelShape, records: ReadonlyArray<WatchRecord>, side: 'watching' | 'watchers') =>
         Effect.gen(function* () {
           const entries: Array<SubscriptionEntry> = []
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one title lookup per listed subscription
@@ -230,6 +230,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               title: thread?.title ?? null,
               muted: record.muted,
               source: record.source,
+              origin: WatchModel.originOf({ source: record.source, side }),
               since: record.since,
               events: [...record.events],
             })
@@ -248,8 +249,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
 
             return {
               thread,
-              watching: yield* titled(kernel, yield* store.watchingOf(thread)),
-              watchers: yield* titled(kernel, yield* store.watchersOf(thread)),
+              watching: yield* titled(kernel, yield* store.watchingOf(thread), 'watching'),
+              watchers: yield* titled(kernel, yield* store.watchersOf(thread), 'watchers'),
             }
           }),
       })

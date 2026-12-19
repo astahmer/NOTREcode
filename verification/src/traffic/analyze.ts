@@ -3,9 +3,9 @@ import { Option, Schema } from 'effect'
 
 /**
  * What a recorded browser session says about its own traffic, and the pure rules that turn the recording into a
- * summary. The recorder (`capture.ts`) stores frames and HTTP calls without headers, cookies, bodies or input values:
- * a frame keeps its operation, its payload sizes, a digest of its input and the template placeholders a string still
- * carries, so a summary can name duplicate polls and unfilled `{threadId}` inputs without keeping what a person typed.
+ * summary. The recorder (`capture.ts`) stores frames and HTTP calls without headers, cookies, bodies or free-text inputs:
+ * a frame keeps its operation, its payload sizes, a digest of its input, its shape with the paging values and the
+ * template placeholders a string still carries, so a summary can name duplicate polls and unfilled `{threadId}` inputs without keeping what a person typed.
  */
 
 type Direction = 'sent' | 'received'
@@ -25,6 +25,8 @@ export interface TrafficFrame {
   readonly inputDigest?: string | undefined
   readonly inputBytes?: number | undefined
   readonly inputKeys?: ReadonlyArray<string> | undefined
+  /** The input's top-level keys with each value's kind, and the paging values themselves (`InputShape`). */
+  readonly inputShape?: InputShape | undefined
   /** Template tokens such as `{threadId}` a string input still carries verbatim. */
   readonly placeholders?: ReadonlyArray<string> | undefined
   readonly outputBytes?: number | undefined
@@ -226,6 +228,42 @@ const collectPlaceholders = (value: Schema.Json, found: Set<string> = new Set())
 
 const topLevelKeys = (value: Schema.Json): ReadonlyArray<string> => (isJsonObject(value) ? Object.keys(value).sort() : [])
 
+/**
+ * An input as its keys and each value's kind (`string`, `number`, `boolean`, `null`, `object`, `array:<length>`), with
+ * the paging values kept so a summary can tell a first page from the next: `limit` as its number, `cursor` as null or
+ * its kind and length (a cursor is opaque and may encode content), `view` when it is a short token. No other value, so
+ * no free text and no secret, and at most `inputShapeKeys` keys.
+ */
+type InputShape = Readonly<Record<string, string | number | null>>
+
+const inputShapeKeys = 24
+const viewToken = /^[A-Za-z0-9_.:-]{1,40}$/u
+
+const kindOf = (value: Schema.Json): string => {
+  if (value === null) return 'null'
+  if (isJsonArray(value)) return `array:${value.length}`
+  if (isJsonObject(value)) return 'object'
+  return typeof value
+}
+
+const pagingValue = (key: string, value: Schema.Json): string | number | null => {
+  if (key === 'limit' && isNumber(value)) return value
+  if (key === 'cursor' && value === null) return null
+  if (key === 'cursor' && isString(value)) return `string:${value.length}`
+  if (key === 'cursor' && isNumber(value)) return value
+  if (key === 'view' && isString(value) && viewToken.test(value)) return value
+  return kindOf(value)
+}
+
+const inputShapeOf = (value: Schema.Json): InputShape | undefined =>
+  isJsonObject(value)
+    ? Object.fromEntries(
+        topLevelKeys(value)
+          .slice(0, inputShapeKeys)
+          .map(key => [key, pagingValue(key, value[key] ?? null)]),
+      )
+    : undefined
+
 const tagOfValue = (value: Schema.Json | undefined): string | undefined =>
   value === undefined ? undefined : Option.getOrUndefined(Option.map(decodeTagged(value), decoded => decoded._tag))
 
@@ -312,6 +350,7 @@ const sentFrame = (
       inputDigest: digestInput(fields.input),
       inputBytes: textBytes(canonicalJson(fields.input)),
       inputKeys: topLevelKeys(fields.input),
+      inputShape: inputShapeOf(fields.input),
       ...(placeholders.length === 0 ? {} : { placeholders }),
       ...(fields.cursor === undefined ? {} : { cursor: true }),
       ...(fields.credit === undefined ? {} : { credit: fields.credit }),
@@ -776,7 +815,7 @@ const renderTrafficSummary = (
   }
   lines.push('')
   lines.push(
-    'WebSocket payload bytes are the logical frame sizes DevTools reports (after any permessage-deflate inflation); compression is read from the handshake response header. No headers, cookies, query values, request inputs or response bodies are stored.',
+    'WebSocket payload bytes are the logical frame sizes DevTools reports (after any permessage-deflate inflation); compression is read from the handshake response header. No headers, cookies, query values or response bodies are stored; a request input is kept only as its keys, the kinds of its values and its `limit`, `cursor` and `view`.',
   )
   lines.push('')
 

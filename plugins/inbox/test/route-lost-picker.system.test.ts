@@ -36,8 +36,8 @@ describe('web: a thread that lost its model', () => {
           yield* Effect.exit(notreCli(home, ['ops', 'run', 'agent.run', JSON.stringify({ threadId: lost, wait: true })]))
 
           yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
-          // The notice is the agent loop's, so it waits under Agents.
-          yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-filter="agents"]').click())
+          // A refused turn is a failure the person decides on, so it waits under Needs action.
+          yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-filter="needs-action"]').click())
           const row = page.locator('[data-inbox-popover] [data-inbox-row]', { hasText: 'lost its model' })
           yield* Effect.promise(() => row.first().waitFor({ state: 'visible', timeout: 30_000 }))
           yield* Effect.promise(() => row.first().click())

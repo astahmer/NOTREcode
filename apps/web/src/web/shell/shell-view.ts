@@ -46,15 +46,15 @@ import { PhoneNav } from './phone-nav.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
-import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions } from '@notrecode/threads/web/thread-regions'
+import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions, threadScope } from '@notrecode/threads/web/thread-regions'
 import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
 import { ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /** The thread header's panel icons: a quiet group before the ⋯; a phone's header folds them (the palette opens each). */
 const launcherStyles = { strip: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, phone: { display: 'none' } }) }
 
-/** A launcher's icon: the mask class the registry resolved from its view's icon, else the generic panel mask. */
-const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.panel
+/** A launcher's icon: the mask class the registry resolved from its view's icon, else the generic tab mask. */
+const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.tab
 
 /**
  * The Effect UI shell root's view (`main.ts`'s `view`): the phone's drawer, the WebMCP strip, the layout with the
@@ -74,6 +74,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('@notrecode/
  */
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
+import { contextCardsRegion } from '../views/context-arrangement.ts'
 const ContextColumnChild = Component.lazy('ContextColumn', () => import('../views/context-column-component.ts').then(module => module.ContextColumn))
 const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
 const FollowFrame = Component.lazy('FollowFrame', () => import('@notrecode/presence/web/follow-frame').then(module => module.FollowFrame))
@@ -232,6 +233,9 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
   const onboardingCard = (h: H, model: ShellModel) => {
+    // Mounted before the page's own read lands, the card would read the checklist a second time.
+    if (model.onboarding.placed === 0 && model.onboarding.error === '') return h.div.key('onboarding:unread').attr('id', 'onboarding-island').children()
+    if (model.onboarding.complete || model.onboarding.dismissed) return h.div.key('onboarding:done').attr('id', 'onboarding-island').children()
     const compact = model.threadTitles.length > 0
     const key = `onboarding:${model.onboarding.placed}:${compact ? 'line' : 'card'}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
     return h.div
@@ -388,10 +392,14 @@ export const makeShellView = (options: ShellViewOptions) => {
                 threadId,
                 since: threadView.seen.thread === threadId ? threadView.seen.at : null,
                 open: model.contextColumn.open,
-                folded: model.contextColumn.folded,
+                folds: model.contextColumn.cards,
                 width: ShellRead.contextColumnWidth(model.contextColumn),
                 phone: model.panels.phone,
                 answering: threadView.answerWait,
+                arrangement: {
+                  order: model.regionLayout[contextCardsRegion]?.order ?? [],
+                  hidden: model.regionLayout[contextCardsRegion]?.hidden ?? [],
+                },
               },
               onEmit: event => ShellMessage.PressedCommand({ command: { id: pageCommandId(event.command), input: event.input } }),
             }),
@@ -433,8 +441,14 @@ export const makeShellView = (options: ShellViewOptions) => {
                 },
           // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
           // and a remote view keeps neither — the starters are what the card hands over to (`firstRun` gates their item).
+          // A new thread is a draft until its first send: what only a thread with turns draws stays out (`threadScope`).
           when:
-            threadId === '' ? { firstRun: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible ? 'done' : 'open' } : regionWhen(name),
+            threadId === ''
+              ? {
+                  firstRun: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible ? 'done' : 'open',
+                  ...(threadView.sending === null ? { [threadScope.param]: threadScope.draft } : {}),
+                }
+              : regionWhen(name),
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,

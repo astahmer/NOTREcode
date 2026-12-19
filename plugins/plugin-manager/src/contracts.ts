@@ -463,6 +463,8 @@ export const UpdateCheckout = Schema.Struct({
   branch: Schema.String,
   /** The revision it runs, short. */
   head: Schema.String,
+  /** That revision's commit time, epoch milliseconds; `null` when git cannot say. */
+  headAt: Schema.NullOr(Schema.Int),
   /**
    * The web page of the repository this checkout follows, derived from its remote's URL (`https://github.com/<owner>/<repo>`):
    * a commit's page is that plus `/commit/<sha>`. `null` when the remote is not GitHub's, so nothing links a commit there.
@@ -560,6 +562,8 @@ export const UpdateApplied = Schema.Struct({
   from: Schema.String,
   to: Schema.String,
   count: Schema.Int,
+  /** The paths the update changed; `null` when they could not be listed, which counts as touching everything. */
+  files: Schema.NullOr(Schema.Array(Schema.String)),
   /** The steps the update ran after moving the checkout: the install when the lockfile changed, then the build. */
   ran: Schema.Array(Schema.String),
   /** The step that failed, with its last output lines; `null` when every step ran. */

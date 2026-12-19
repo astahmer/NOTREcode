@@ -360,14 +360,21 @@ export interface MentionAnswer {
  * and a quick source (skills, agents, threads) is on screen while a slow one (the workspace walk, the backlog) is still
  * out, as Raycast's and Linear's menus fill.
  */
-const load = (input: { readonly draft: string; readonly threadId: string; readonly browse?: boolean }): Stream.Stream<MentionAnswer, never, KernelClient> =>
-  Stream.unwrap(answers(input))
+const load = (input: LoadInput): Stream.Stream<MentionAnswer, never, KernelClient> => Stream.unwrap(answers(input))
 
-const answers = Effect.fn('mentions load')(function* (input: { readonly draft: string; readonly threadId: string; readonly browse?: boolean }) {
+interface LoadInput {
+  readonly draft: string
+  readonly threadId: string
+  readonly browse?: boolean
+  /** What the `+` menu's filter holds: it ranks the commands and skills as a typed `/` does. */
+  readonly filter?: string
+}
+
+const answers = Effect.fn('mentions load')(function* (input: LoadInput) {
   const client = yield* KernelClient
   const notes: Array<string> = []
   // The `+` menu asks for every command with no draft of its own; a draft of `/` and a name asks for the ones it names.
-  const slash = input.browse === true ? '' : slashQueryOf(input.draft)
+  const slash = input.browse === true ? (input.filter ?? '').trim() : slashQueryOf(input.draft)
   if (slash !== null) {
     const contributions = yield* listed('commands', notes, client.invoke(uiContributions, {}))
     const skillSource = sourcesOf(contributions ?? []).find(source => source.kind === 'skill')

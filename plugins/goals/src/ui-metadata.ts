@@ -70,7 +70,7 @@ export const goalStatusItem = {
   label: ['goal {goal.rounds}/{goal.maxRounds} {goal.phase}'],
 } satisfies UiContribution
 
-const goalCommand = (options: { readonly verb: string; readonly title: string; readonly description: string }) =>
+const goalCommand = (options: { readonly verb: string; readonly title: string; readonly description: string; readonly icon: string }) =>
   ({
     _tag: 'ComposerCommand',
     plugin: 'goals',
@@ -78,6 +78,7 @@ const goalCommand = (options: { readonly verb: string; readonly title: string; r
     slash: `goal-${options.verb}`,
     title: options.title,
     description: options.description,
+    icon: options.icon,
     section: 'thread',
     run: { _tag: 'Operation', operation: `goals.${options.verb}`, input: { threadId: '{threadId}' } },
     needsThread: true,
@@ -89,7 +90,7 @@ const goalCommand = (options: { readonly verb: string; readonly title: string; r
  * `/goal-complete --evidence "…"`).
  */
 export const goalCommands = [
-  goalCommand({ verb: 'pause', title: 'Pause the goal', description: 'No more rounds until it is resumed; its rounds and budget are kept.' }),
-  goalCommand({ verb: 'resume', title: 'Resume the goal', description: 'Continue a paused or blocked goal.' }),
-  goalCommand({ verb: 'complete', title: 'Complete the goal', description: 'Mark it done, with the evidence that proves it.' }),
+  goalCommand({ verb: 'pause', title: 'Pause the goal', description: 'No more rounds until it is resumed; its rounds and budget are kept.', icon: 'pause' }),
+  goalCommand({ verb: 'resume', title: 'Resume the goal', description: 'Continue a paused or blocked goal.', icon: 'play' }),
+  goalCommand({ verb: 'complete', title: 'Complete the goal', description: 'Mark it done, with the evidence that proves it.', icon: 'circleCheck' }),
 ]

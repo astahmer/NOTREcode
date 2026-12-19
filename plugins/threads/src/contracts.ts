@@ -691,6 +691,9 @@ export const messagesList = defineOperation({
     correlationId: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the messages posted under this correlation id (an idempotency key).',
     }),
+    extension: Schema.optionalKey(Schema.String).annotate({
+      description: 'Only messages with an extension part of this kind.',
+    }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text'])).annotate({
       description:
         '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. Default `full`.',

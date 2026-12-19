@@ -2,27 +2,45 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { activeTick, waitUntilVisible } from '../src/visibility.ts'
+import { PageVisibility } from '../src/visibility.ts'
 
 /**
  * A hidden tab does not start new server polls: every visibility-gated poll waits until the person looks at the tab
  * again, then resumes.
  */
+/** Lets the forked follower run: the page's events are not timers, so no clock needs to move. */
+const settled = Effect.repeat(Effect.yieldNow, { times: 9 })
+
 describe('page visibility', () => {
-  it.effect('waitUntilVisible waits while the page is hidden and resumes once it is visible', () =>
+  it.effect('PageVisibility.follow follows its source only while the tab is shown, and follows it anew when the tab is back', () =>
     Effect.gen(function* () {
-      let state: 'hidden' | 'visible' = 'hidden'
+      let state: 'hidden' | 'visible' = 'visible'
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+      const flip = (next: 'hidden' | 'visible') =>
+        Effect.sync(() => {
+          state = next
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
       yield* Effect.ensuring(
         Effect.gen(function* () {
-          const done = yield* Ref.make(false)
-          const waiting = yield* waitUntilVisible.pipe(Effect.andThen(Ref.set(done, true)), Effect.forkChild)
-          yield* TestClock.adjust('1 second')
-          assert.isFalse(yield* Ref.get(done), 'the wait is still open while the tab is hidden')
-          state = 'visible'
-          yield* TestClock.adjust('1 second')
-          yield* Fiber.join(waiting)
-          assert.isTrue(yield* Ref.get(done), 'the wait finished once the tab was visible')
+          const opened = yield* Ref.make(0)
+          const open = yield* Ref.make(0)
+          // A server stream as the page sees it: one subscription per follow, open until it is ended.
+          const source = Stream.fromEffect(Ref.update(opened, count => count + 1).pipe(Effect.andThen(Ref.update(open, count => count + 1)))).pipe(
+            Stream.concat(Stream.never),
+            Stream.ensuring(Ref.update(open, count => count - 1)),
+          )
+          const running = yield* PageVisibility.follow(source).pipe(Stream.runDrain, Effect.forkChild)
+          yield* settled
+          assert.deepStrictEqual([yield* Ref.get(opened), yield* Ref.get(open)], [1, 1], 'a shown tab follows at once')
+          yield* flip('hidden')
+          yield* settled
+          assert.strictEqual(yield* Ref.get(open), 0, 'a hidden tab ends its subscription')
+          yield* flip('hidden')
+          yield* flip('visible')
+          yield* settled
+          assert.deepStrictEqual([yield* Ref.get(opened), yield* Ref.get(open)], [2, 1], 'shown again, it follows once more')
+          yield* Fiber.interrupt(running)
         }),
         Effect.sync(() => {
           Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
@@ -31,10 +49,10 @@ describe('page visibility', () => {
     }),
   )
 
-  it.effect('activeTick slows once the page goes untouched and is fast again at the next input', () =>
+  it.effect('PageVisibility.activeTick slows once the page goes untouched and is fast again at the next input', () =>
     Effect.gen(function* () {
       const ticks = yield* Ref.make(0)
-      const running = yield* activeTick({ every: '2 seconds', idleEvery: '10 seconds', idleAfter: '30 seconds' }).pipe(
+      const running = yield* PageVisibility.activeTick({ every: '2 seconds', idleEvery: '10 seconds', idleAfter: '30 seconds' }).pipe(
         Stream.runForEach(() => Ref.update(ticks, count => count + 1)),
         Effect.forkChild,
       )

@@ -910,7 +910,7 @@ export const workspacesStartThread = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Create a thread that works in its own new workspace of a project: `threads.create`, then `workspaces.create` from `base`. When the workspace cannot be made the thread is archived again and the error names the repository problem. `parent` nests the new thread under the thread it was made from: a lead agent starting a retry or a follow-up passes its own thread so the list shows it there, not as a root. Runs only when the user asked.',
+    'Create a thread in its own workspace from `base`. If checkout fails, the thread stays open and the error explains what to fix before retrying `workspaces.create`. Pass `parent` to nest a retry or follow-up under its original thread. Runs only when the user asked.',
   input: Schema.Struct({
     title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The thread title.' }),
     project: Schema.optionalKey(ProjectPath).annotate({

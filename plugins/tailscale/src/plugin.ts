@@ -6,7 +6,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { makeTailscaleCli } from './cli.ts'
 import { type Machine, TailscaleUnavailable, tailscaleMachines, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } from './contracts.ts'
 import { resolveTailscaleSettings, TailscaleOptions } from './options.ts'
-import { makeServe } from './serve.ts'
+import { holdStartedServes, makeServe } from './serve.ts'
 import { decodeTailnetStatus, type Tailnet } from './status.ts'
 import { fleetCandidatesFromTailnet } from './fleet-candidates.ts'
 import { suggestMachines } from './suggest.ts'
@@ -102,13 +102,15 @@ export const makeTailscalePlugin = (options: TailscaleOptions = {}) =>
 
       // The `notre serve` port, read per call: a restart on another port is seen without reloading the plugin.
       const serverPort = resolveSetting({ key: 'server.port', schema: Schema.Int }).pipe(Effect.map(Option.getOrUndefined))
+      const started = yield* holdStartedServes
       const serve = makeServe({
         runCli,
         settings,
         serverPort,
         self: Effect.flatMap(tailnet, status => Effect.succeed(status.self)),
+        started: started.targets,
       })
-      yield* Effect.addFinalizer(() => serve.stopStarted)
+      yield* Effect.addFinalizer(() => started.release(serve.stopStarted))
 
       // web-auth's `web.origins`, by id: the serve URL joins the tailnet origins when another origin took the public slot,
       // and with no tailnet origin at all, a connected Tailscale offers `tailscale.serve.start` as the one click.

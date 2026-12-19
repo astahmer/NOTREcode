@@ -265,6 +265,8 @@ describe('live configuration', () => {
       'plugins.isolationNetwork',
       'plugins.load',
       'plugins.probation',
+      'server.lan.enabled',
+      'server.lan.host',
       'sqlite',
       'storage',
     ])

@@ -1,7 +1,8 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Clock, Console, Effect, FileSystem, Runtime, Schema, Stdio, Stream } from 'effect'
+import { Array, Clock, Console, Effect, FileSystem, Path, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
  * `node --run lint`: every lint step runs to its end and one summary names each red step.
@@ -106,7 +107,11 @@ const selectSteps = (input: { readonly names: ReadonlyArray<string> | undefined;
 
 export const LintAll = { steps, runAll, summaryLine, selectSteps }
 
-/** `--steps <a,b>` and `--oxlint-files <file>` (one path per line). */
+/** The steps that read the whole tree: oxlint with no file list, and knip. The others are light. */
+const wholeTree = (selected: ReadonlyArray<LintStep>) =>
+  selected.some(step => step.name === 'unused' || (step.name === 'oxlint' && step.mustReadFiles === true))
+
+/** `--steps <a,b>`, `--oxlint-files <file>` (one path per line) and `--allow-local`. */
 const stepsFromArgs = Effect.fn('lint steps select')(function* (args: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
   const value = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
@@ -122,7 +127,17 @@ const stepsFromArgs = Effect.fn('lint steps select')(function* (args: ReadonlyAr
 })
 
 const program = Effect.gen(function* () {
-  const outcomes = yield* runAll({ steps: yield* stepsFromArgs(yield* (yield* Stdio.Stdio).args), concurrency: 3 })
+  const args = yield* (yield* Stdio.Stdio).args
+  const selected = yield* stepsFromArgs(args)
+  if (wholeTree(selected))
+    yield* Orchestrator.refuseWholeRepo({
+      cwd: (yield* Path.Path).resolve(import.meta.dirname, '..', '..'),
+      what: 'lint',
+      fleet: 'node --run test:remote -- preflight',
+      scoped: 'node --run lint:changed',
+      allowLocal: args.includes('--allow-local'),
+    })
+  const outcomes = yield* runAll({ steps: selected, concurrency: 3 })
   for (const outcome of outcomes) {
     if (outcome.stdout.trim() !== '') yield* Console.log(outcome.stdout.trimEnd())
     if (outcome.stderr.trim() !== '') yield* Console.error(outcome.stderr.trimEnd())

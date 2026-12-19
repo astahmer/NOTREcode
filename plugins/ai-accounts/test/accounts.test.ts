@@ -407,6 +407,36 @@ describe('accounts.select', () => {
 })
 
 describe('external agent turns', () => {
+  // Council 2026-12-19 (codex-hook-trust r1): a launch writes Codex's hook trust only into a home notrecode made, judged
+  // on real paths, so the person's own ~/.codex, an adopted home and a link to one are never written on their own.
+  it.effect('a lease owns only a home notrecode made: an adopted home and a link to one under the profiles root are the person’s', () =>
+    Effect.gen(function* () {
+      const { kernel, profilesRoot } = yield* accountsKernel()
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const own = yield* fs.makeTempDirectoryScoped({ prefix: 'codex-own-' })
+      yield* kernel.invoke(accountsAdd, { id: 'made', kind: 'codex' })
+      yield* kernel.invoke(accountsAdd, { id: 'adopted', kind: 'codex', profileDir: own, priority: 1 })
+      const link = path.join(profilesRoot, 'codex', 'linked')
+      yield* fs.symlink(own, link)
+      yield* kernel.invoke(accountsRemove, { account: 'adopted', confirm: true })
+      yield* kernel.invoke(accountsAdd, { id: 'linked', kind: 'codex', profileDir: link, priority: 2 })
+      yield* kernel.invoke(accountsAdd, { id: 'adopted', kind: 'codex', profileDir: yield* fs.makeTempDirectoryScoped({ prefix: 'codex-own-' }), priority: 3 })
+      const ownsHome = (account: string) =>
+        Effect.map(
+          kernel.invoke(agentExternalAccount, {
+            agent: 'codex',
+            threadId: `t-${account}`,
+            exclude: ['made', 'adopted', 'linked'].filter(other => other !== account),
+          }),
+          lease => [lease.account, lease.ownsHome],
+        )
+      assert.deepStrictEqual(yield* ownsHome('made'), ['made', true])
+      assert.deepStrictEqual(yield* ownsHome('adopted'), ['adopted', false])
+      assert.deepStrictEqual(yield* ownsHome('linked'), ['linked', false])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('agent.external.account leases the selected profile as environment; a refusal moves the next lease', () =>
     Effect.gen(function* () {
       const { kernel, profilesRoot } = yield* accountsKernel()
@@ -416,6 +446,7 @@ describe('external agent turns', () => {
       assert.deepStrictEqual(lease, {
         account: 'cc-a',
         environment: { CLAUDE_CONFIG_DIR: `${profilesRoot}/claude/cc-a`, ANTHROPIC_API_KEY: null, ANTHROPIC_AUTH_TOKEN: null, CLAUDE_CODE_OAUTH_TOKEN: null },
+        ownsHome: true,
       })
       const answer = yield* kernel.invoke(agentExternalAccountFailed, {
         agent: 'claude-code',
@@ -759,6 +790,7 @@ describe('turns on the worker that holds the account', () => {
           ANTHROPIC_AUTH_TOKEN: null,
           CLAUDE_CODE_OAUTH_TOKEN: null,
         },
+        ownsHome: true,
       })
     }),
   )

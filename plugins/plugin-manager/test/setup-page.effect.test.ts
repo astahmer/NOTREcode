@@ -12,7 +12,9 @@ import { TestClock } from 'effect/testing'
 import {
   KeepSetupProject,
   LeaveSetup,
+  LoadFeatures,
   LoadOnboarding,
+  LoadThemes,
   Onboarding,
   OnboardingMessage,
   OnboardingNoDeps,
@@ -107,6 +109,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('accounts')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(Locator.attr('id', 'setup-step'))
         .toExist()
         .expect(Locator.attr('data-setup-foot'))
@@ -122,6 +126,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
         .toHaveText('Welcome to NOTREcode')
         // One segment per screen: welcome, theme, accounts, project, approvals, the first task, done.
@@ -149,6 +155,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('theme')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .click(button(/^Dark/u))
         .expectExact(PaintSetupTheme.make({ mode: 'dark' }), SaveSetupTheme.make({ mode: 'dark' }))
         .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
@@ -161,7 +169,9 @@ describe('the setup page', () => {
   it.effect('scene: the theme screen offers every theme as a card with its own picture; picking one paints and saves it (owner round 37)', () =>
     Effect.gen(function* () {
       const s = yield* opened('theme')
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, themes: ThemeCards.of(themeCatalog) }))
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of(themeCatalog) }))
         .expect(Locator.attr('data-theme-name', 'koi-mosaic'))
         .toExist()
         .expect(Locator.attr('data-theme-scene', 'koi-pond'))
@@ -181,6 +191,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('accounts')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
         .toHaveText('Connect your AI accounts')
         .expect(Locator.attr('data-inline-accounts', 'setup'))
@@ -204,6 +216,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('harness/approvals')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
         .toHaveText('Choose what agents may do unasked')
         .expect(button('Continue'))
@@ -221,6 +235,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('thread')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
         .toHaveText('Explain this repo')
         .expect(Locator.attr('data-choice', 'codex'))
@@ -277,6 +293,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(withPlugins), page: true, screen: 'plugins' })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(button('Continue'))
         .toBeAbsent()
         .expect(button('Enable'))
@@ -299,6 +317,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(withPlugins), page: true, screen: 'plugins' })
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: withPlugins }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .click(button('Skip — keep them off'))
         .expectExact(SkipOnboardingStep.make({ plugin: 'harness', step: 'recommended-plugins', skipped: true }), PlaceSetupScreen.make({ screen: 'thread' }))
         .resolve(PlaceSetupScreen, OnboardingMessage.Placed())
@@ -311,6 +331,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('theme')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .click(button('Finish later'))
         .expectExact(LeaveSetup.make({ thread: '', screen: 'theme' }))
         // Leaving writes to the installation first: the button says so, and takes no second press.
@@ -325,6 +347,8 @@ describe('the setup page', () => {
       const left: OnboardingReport = { ...given, resume: { screen: 'harness/approvals', savedAt: 1 } }
       const s = yield* opened('')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expectExact(ResumeSetup.make({ screen: 'harness/approvals' }))
         .expect(title)
         .toHaveText('Choose what agents may do unasked')
@@ -345,6 +369,8 @@ describe('the setup page', () => {
       }
       const s = yield* opened('')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expectExact(ResumeSetup.make({ screen: 'accounts' }))
         .expect(title)
         .toHaveText('Connect your AI accounts')
@@ -357,6 +383,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('theme')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { ...given, resume: { screen: 'harness/approvals', savedAt: 1 } } }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(title)
         .toHaveText('Choose your theme')
     }),
@@ -366,6 +394,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* opened('done')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(button('Finish later'))
         .toBeAbsent()
         .click(button('Open NOTREcode'))
@@ -378,6 +408,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* told('theme')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .send(OnboardingMessage.ThemeNamePicked({ name: 'koi-pond' }))
         .expectExact(PaintSetupTheme.make({ name: 'koi-pond' }), SaveSetupTheme.make({ name: 'koi-pond' }))
         .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
@@ -402,6 +434,8 @@ describe('the setup page', () => {
       for (const answer of [OnboardingMessage.ThemeSaved(), OnboardingMessage.ThemeSaveFailed({ message: 'refused' })]) {
         const s = yield* told('theme')
         s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+          .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+          .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
           .send(OnboardingMessage.ThemeNamePicked({ name: 'moss' }))
           .resolve(PaintSetupTheme, OnboardingMessage.ThemePainted())
           .keepPending(SaveSetupTheme)
@@ -418,6 +452,8 @@ describe('the setup page', () => {
     Effect.gen(function* () {
       const s = yield* told('project')
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .send(OnboardingMessage.ProjectPicked({ project: '/work/acme' }))
         .expectExact(KeepSetupProject.make({ project: '/work/acme' }))
         .resolve(KeepSetupProject, OnboardingMessage.ProjectKept())
@@ -435,12 +471,16 @@ describe('the setup page', () => {
       const kept = yield* opened('thread')
       kept
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(page)
         .toHaveText(/The agent reads acme and explains it/u)
       writeStart({ project: '/work/acme', host: 'build-box' })
       const remote = yield* opened('thread')
       remote
         .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: {} }))
+        .resolve(LoadThemes, OnboardingMessage.ThemesLoaded({ themes: ThemeCards.of([]) }))
         .expect(page)
         .toHaveText(/The agent reads this project and explains it/u)
       assert.deepStrictEqual(readStart(), { project: '/work/acme', host: 'build-box' }, 'opening setup changes nothing')

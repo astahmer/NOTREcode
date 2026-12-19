@@ -35,6 +35,13 @@ const title = (name: string | null, fallback?: string | null) => {
 }
 
 /**
+ * The `threads.create` input of a subagent's thread. The parent turn already streams what its subagent did, and the mirror
+ * never runs a turn of its own, so the parent is not subscribed to it (`thread-notify`'s creator watch).
+ */
+const createInput = (input: { readonly title: string; readonly project: string | undefined }) =>
+  input.project === undefined ? { title: input.title, notifyCreator: false } : { title: input.title, notifyCreator: false, project: input.project }
+
+/**
  * The route a subagent's thread records (`agent-loop.modelRoute`), so its header and composer name what it runs on: the
  * turn's runtime and account, and the model its start or its launch call named, else the turn's own (a subagent that
  * names none runs on its turn's model). Null when no model is known: nothing is recorded rather than a guess.
@@ -74,6 +81,7 @@ export class SubagentThreads {
   static readonly resumedAgent = resumedAgent
   static readonly nameOf = nameOf
   static readonly title = title
+  static readonly createInput = createInput
   static readonly partsOf = partsOf
   static readonly routeOf = routeOf
 }

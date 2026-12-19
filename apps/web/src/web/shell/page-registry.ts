@@ -9,8 +9,8 @@ import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { pageSettingsFixes } from '@notrecode/web-plugin/settings-fix'
 import { pageOperations, pageSlots, pageThemeDecorations, pageToolViews, pageTurns, type SlotSource } from '@notrecode/web-plugin/page-sources'
 import { pageRegistry as pluginPageRegistry } from '@notrecode/web-plugin/page-registry'
+import { agentReads, type AgentReads } from '@notrecode/web-plugin/agent-reads'
 import { Effect, Stream, Struct } from 'effect'
-import { provideAgentReads } from './agent-reads.ts'
 import { provideAttachmentReads } from './attachment-reads.ts'
 import { provideFleetLink } from './fleet-link.ts'
 import { registerSettingPickers } from './setting-pickers.ts'
@@ -101,5 +101,32 @@ pageThemeDecorations.provide(() => import('../theme-decorations.gen.ts').then(mo
 // `attachment-reads`): the panel moves into `plugins/threads` (`4f-panel`), so the page names these views once at boot,
 // as it names the registry above.
 provideFleetLink()
-provideAgentReads()
 provideAttachmentReads()
+
+// The agent loop's and AI accounts' contracts load with the panel's first call, not with the entry (index.html preloads
+// the chunk, so a new thread's agent and model read it without a round trip of their own).
+const agentReadViews = Effect.promise(() => import('./agent-reads.ts')).pipe(
+  Effect.map(module => module.agentReadViews),
+  Effect.cached,
+  Effect.runSync,
+)
+const views = <A, E>(read: (loaded: AgentReads) => Effect.Effect<A, E>) => Effect.flatMap(agentReadViews, read)
+agentReads.provide({
+  run: (client, input, options) => views(loaded => loaded.run(client, input, options)),
+  steer: (client, input, options) => views(loaded => loaded.steer(client, input, options)),
+  interrupt: (client, input) => views(loaded => loaded.interrupt(client, input)),
+  events: (client, input, options) => Stream.unwrap(Effect.map(agentReadViews, loaded => loaded.events(client, input, options))),
+  agents: (client, input) => views(loaded => loaded.agents(client, input)),
+  ofThread: (client, input) => views(loaded => loaded.ofThread(client, input)),
+  accounts: client => views(loaded => loaded.accounts(client)),
+  queue: {
+    list: (client, input) => views(loaded => loaded.queue.list(client, input)),
+    add: (client, input, options) => views(loaded => loaded.queue.add(client, input, options)),
+    move: (client, input) => views(loaded => loaded.queue.move(client, input)),
+    remove: (client, input) => views(loaded => loaded.queue.remove(client, input)),
+    send: (client, input) => views(loaded => loaded.queue.send(client, input)),
+    pause: (client, input) => views(loaded => loaded.queue.pause(client, input)),
+    resume: (client, input) => views(loaded => loaded.queue.resume(client, input)),
+    transfer: (client, input) => views(loaded => loaded.queue.transfer(client, input)),
+  },
+})

@@ -324,6 +324,18 @@ extra_done() {
   echo $(( $(cat "$G/tests.ran" 2>/dev/null || echo 0) + ${n:-0} )) >"$G/tests.ran"
   return "$rc"
 }
+# floor_then_rest <runner>: the floor, then the rest of the selection whatever the floor answered; red when either part
+# is, the rest's code first (a shard's 75 names the host). 2026-12-19 (#2044, test/floor-red-rest-stub.sh): a floor red
+# only on a tree guard main already had red returned before the rest ran, triage excused the guard as "already red on
+# main", and l-dock-sidebar-menu landed a red in a file the rest held.
+floor_then_rest() {
+  local floor rc
+  floor_first "$1"; floor=$?
+  [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
+  "$1" tests $(cat "$G/extra.files"); extra_done $?; rc=$?
+  [ "$rc" != 0 ] && return "$rc"
+  return "$floor"
+}
 plain_run() { # plain_run <name> <file>...: one unsharded vitest run, bounded by $RUNTO
   local n=$1; shift
   timeout "$RUNTO" pnpm exec vitest run --project unit --maxWorkers="$MAX_WORKERS" --reporter=default --reporter=json "--outputFile.json=$G/$n.vitest.json" "$@" >"$G/$n.log" 2>&1
@@ -366,8 +378,8 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
     if [ "$NO_SHARD" != 1 ] && [ "${work:-0}" -gt "$SHARD_ABOVE" ]; then
       echo $misses | tr ' ' '\n' >"$G/selected.files"
       floor_split $misses
-      floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
-      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
+      local floor; floor_first unit_run; floor=$?
+      [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return "$floor"; }
       # Sharded over the fleet within the one gate budget: there is no longer budget to switch to (owner, 2026-12-17);
       # a selection that cannot fit times out at this step and is split or refused by the queue.
       echo "$SELECTNOTE; ~${work}s here, sharding" >"$G/select.note"
@@ -375,16 +387,16 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
       cp "$G/shards/tests.log" "$G/tests.log" 2>/dev/null || cp "$G/shards.out" "$G/tests.log"
       SELECTNOTE="$SELECTNOTE; ~${work}s here, sharded: $(cat "$G/shards/shards.note" 2>/dev/null)"; echo "$SELECTNOTE" >"$G/select.note"
       [ "$rc" = 75 ] && echo "selected unit run: a shard never completed ($(cat "$G/shards/shards.note" 2>/dev/null))" >"$G/tests.host"
-      extra_done $rc; return
+      extra_done $rc; rc=$?
+      [ "$rc" != 0 ] && return "$rc"
+      return "$floor"
     fi
     # Per-file cache: a file whose imports did not change since a signed pass is a hit and does not run; the cache names
     # failing files, not tests, so unit_run runs those again plainly. The file list the cache would have planned: a gate
     # that ran without one still lets the verdict say what no test read.
     echo $files | tr ' ' '\n' >"$G/selected.files"
     floor_split $files
-    floor_first unit_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
-    [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
-    unit_run tests $(cat "$G/extra.files"); extra_done $?; return
+    floor_then_rest unit_run; return
   fi
   local reason; reason=$(lander select-reason "$G")
   # The selector refused, so it could not name the readers. The gate still never runs the whole unit project (owner target,
@@ -434,9 +446,7 @@ unit_tests() { # → tests.log; SELECTNOTE says what ran and why
   [ "$FULL_BUDGET" = off ] && RUNTO=${LAND_RUN_TIMEOUT:-1800} || RUNTO=$(( FULL_BUDGET + 300 ))
   floor_split $misses
   [ "$floor_only" = 1 ] && { cp "$G/floor.files" "$G/selected.files"; : >"$G/extra.files"; }
-  floor_first plain_run || { cp "$G/floor.log" "$G/tests.log"; return 1; }
-  [ -s "$G/extra.files" ] || { cp "$G/floor.log" "$G/tests.log"; return 0; }
-  plain_run tests $(cat "$G/extra.files"); extra_done $?
+  floor_then_rest plain_run
 }
 
 # 2026-12-08 (tooling/land-queue/README.md): triage used to answer "is this test red on main?" by
@@ -522,8 +532,9 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
   known_reds "$G/$n.failing"
-  local answered; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null || echo 0)
-  [ "$answered" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record ($(grep -c '^red ' "$G/main-record.txt" 2>/dev/null || echo 0) red on main)"
+  # `grep -c` prints 0 and exits 1 on no match: `|| echo 0` made that "0\n0", which named 0 files in #2044's note.
+  local answered reds; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null); reds=$(grep -c '^red ' "$G/main-record.txt" 2>/dev/null)
+  [ "${answered:-0}" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record (${reds:-0} red on main)"
   lander triage-new "$G" "$n"
   : >"$G/$n.flaky"
   known_flaky "$n"
@@ -578,7 +589,25 @@ drop_stale_package_dirs() { lander drop-stale-package-dirs; } # run in $W after 
 # rewrite would come back to every workspace as a stranger and its original would linger (2026-12-17). Each commit the
 # rebase wrote (base..HEAD) gets back the change id of the original it replays, matched by author, date and message (a
 # rebase keeps all three); its children are rewritten onto it. Prints the tip to stage. A fast-forward wrote nothing.
-carry_change_ids() { lander carry-change-ids "$1" "$2"; }
+# A third argument, the branch, also stamps `Work-Item:` from LAND_WORK_ITEMS (the queuing thread's work links, WH25) on
+# each replayed commit that names no work.
+carry_change_ids() { lander carry-change-ids "$1" "$2" "${3:-}"; }
+
+# conflict_peers <branch> <file>... → "<file> (with <who>) …": each conflicted file named with the batch members staged
+# before it that touch it, else the main commit that changed it since the branch forked. 2026-12-19: a bare file list
+# left the line's agent guessing which landing it clashed with.
+conflict_peers() {
+  local b=$1 f who m fork
+  shift
+  [ $# = 0 ] && { head -1 /tmp/land-git-pick.log; return; }
+  fork=$(git merge-base origin/main "origin/$b")
+  for f in "$@"; do
+    who=""
+    for m in "${MEMBERS[@]}"; do git diff --name-only "origin/main...origin/$m" -- "$f" | grep -q . && who="$who${who:+,}$m"; done
+    [ -n "$who" ] || who="main $(git log -1 --format=%h "$fork..origin/main" -- "$f")"
+    printf '%s (with %s) ' "$f" "$who"
+  done
+}
 
 stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
@@ -615,12 +644,12 @@ stage() { # stage <branch>... → sets MEMBERS, TESTS; prints CONFLICTS/NO_TIP v
       GIT_EDITOR=true git rebase --continue >>/tmp/land-git-pick.log 2>&1 && ok=1
     done
     if [ $ok = 0 ]; then
-      files=$(git diff --name-only --diff-filter=U | tr '\n' ' ' | cut -c1-150)
+      files=$(git diff --name-only --diff-filter=U)
       git rebase --abort >/dev/null 2>&1; git checkout -q -f _lander
-      echo "VERDICT agent-imp-$b CONFLICTS ${files:-$(head -1 /tmp/land-git-pick.log | cut -c1-150)}"
+      echo "VERDICT agent-imp-$b CONFLICTS $(conflict_peers "$b" $files | cut -c1-300)"
       continue
     fi
-    git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b")"
+    git checkout -q -B _lander "$(carry_change_ids "$base" "origin/$b" "$b")"
     MEMBERS+=("$b")
     git diff --name-only "origin/main...origin/$b" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=$((BTOUCH + 1))
     [ "$BTOUCH" -ge 2 ] && BUDGETS=1
@@ -1012,6 +1041,23 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   return 0
 }
 
+# keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
+# LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
+# 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
+GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt'
+keep_gate_logs() {
+  local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
+  [ "$1" = refused ] || a=$a-$1
+  mkdir -p "$a" || return 0
+  cp "$G"/*.log "$a"/ 2>/dev/null
+  for f in $GATE_KEEP_FILES; do [ -f "$G/$f" ] && cp "$G/$f" "$a/"; done
+  printf '%s\n' "${MEMBERS[@]}" >"$a/members"
+  [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-host' -o -name '*-batch' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  echo "$a"
+}
+
 # This host never pushes main: it leaves the verified commit in this clone and prints `LANDED <token> <sha>`. The queue
 # host fetches that sha over ssh and pushes main fast-forward only (lead, 2026-12-07), so a sleeping or stale lander has
 # nothing to push with.
@@ -1019,6 +1065,7 @@ land() { # land <branch>...
   stage "$@"
   [ ${#MEMBERS[@]} = 0 ] && return
   if gates; then
+    keep_gate_logs ready >/dev/null
     sha=$(git rev-parse HEAD)
     PRECHECKNOTE=""
     if [ "${LAND_PRECHECK:-0}" = 1 ]; then
@@ -1044,6 +1091,7 @@ land() { # land <branch>...
     return
   fi
   if [ "${FAILGATE:-}" = host ]; then  # the host failed, not the lines: no refusal, no bisect; the queue requeues them
+    keep_gate_logs host >/dev/null
     [ -n "${GATETIME:-}" ] && gate_record "VERDICT agent-imp-${MEMBERS[0]} HOST_FAILED $FAILLINE $GATETIME" >/dev/null
     for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b HOST_FAILED $FAILLINE ${GATETIME:-}"; done
     return
@@ -1051,7 +1099,7 @@ land() { # land <branch>...
   if [ ${#MEMBERS[@]} = 1 ]; then
     regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
       --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
-    A=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]}; mkdir -p "$A" && cp "$G"/*.log "$A"/ 2>/dev/null; find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
+    A=$(keep_gate_logs refused)
     local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
     # The kept output and the runnable repro: written before the verdict names the commit, and kept beside the gate logs.
     log_tail "${FAILGATE:-gates}" >"$tailfile"
@@ -1068,6 +1116,7 @@ land() { # land <branch>...
   # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
   # Each passing half prints its own LANDED; the queue pushes them in order and re-gates whatever main moved under.
   local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
+  keep_gate_logs batch >/dev/null
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
   land "${ms[@]:0:$half}"
   land "${ms[@]:$half}"

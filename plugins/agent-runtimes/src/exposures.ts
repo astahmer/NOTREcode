@@ -35,4 +35,11 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'agent.external.handover',
     reason: 'server handoff seam: the draining `notre serve` hands its kept external CLI turns to the successor',
   },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.codex.guardHook',
+    reason:
+      'seam: the Codex runtime reads, trusts or revokes its guard hook in one Codex home; accounts.guardHook and its trust and revoke are the exposed person-only actions',
+  },
 ]

@@ -47,8 +47,7 @@ export interface StartServerOptions extends ServerSettings {
 }
 
 /**
- * A listener handoff: the first bind found the port taken, so `ask` tells the server holding it to stop accepting, and
- * the bind is retried until it succeeds or `within` passes. The kernel is booted before the bind, so the port is closed
+ * A listener handoff: `ask` tells the server holding the port to stop accepting, then the bind is retried until it succeeds or `within` passes. The kernel is booted before the bind, so the port is closed
  * only for the moments between the old listener's close and this one's listen.
  */
 export interface ServerHandoff {
@@ -418,14 +417,12 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   const firstBind =
     handoff === undefined
       ? bind(options.config, first.web)
-      : bind(options.config, first.web).pipe(
-          Effect.catchIf(addressInUse, () =>
-            handoff.ask.pipe(
-              Effect.andThen(
-                bind(options.config, first.web).pipe(
-                  Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoff.within })) }),
-                ),
-              ),
+      : // Ask before binding: macOS lets a bind on another host (the Wi-Fi press moves loopback to the LAN) share the
+        // port with the old listener, so waiting for a collision left both servers serving.
+        handoff.ask.pipe(
+          Effect.andThen(
+            bind(options.config, first.web).pipe(
+              Effect.retry({ while: addressInUse, schedule: Schedule.spaced('10 millis').pipe(Schedule.upTo({ duration: handoff.within })) }),
             ),
           ),
           Effect.withSpan('runtime server handoff'),

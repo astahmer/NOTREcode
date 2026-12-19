@@ -1,5 +1,6 @@
+import { Clauses } from '@notrecode/kernel/clause'
 import { Record, type Schema } from 'effect'
-import type { Condition, WhereClause } from './contracts.ts'
+import type { WhereClause } from './contracts.ts'
 
 export type Json = typeof Schema.Json.Type
 type JsonObject = { readonly [key: string]: Json }
@@ -13,14 +14,7 @@ const objectOf = (value: Json | undefined | null): JsonObject => (value !== unde
 /** One field of an object value, or null. */
 const fieldOf = (value: Json | undefined | null, key: string): Json => objectOf(value)[key] ?? null
 
-/** Reads `a.b.0.c` from a JSON value; `undefined` when a segment is missing. */
-const readPath = (value: Json, path: string): Json | undefined =>
-  path.split('.').reduce<Json | undefined>((current, segment) => {
-    if (current === undefined || current === null || typeof current !== 'object') return undefined
-    if (isJsonObject(current)) return Object.hasOwn(current, segment) ? current[segment] : undefined
-    const index = Number(segment)
-    return Array.isArray(current) && Number.isInteger(index) ? current[index] : undefined
-  }, value)
+const readPath = Clauses.readPath
 
 const asText = (value: Json | undefined): string => (value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -44,81 +38,19 @@ const renderText = (template: string, context: Json): string => {
   return typeof rendered === 'string' ? rendered : asText(rendered)
 }
 
-/**
- * Structural equality, so key insertion order never decides: `undefined` equals only `undefined` (a missing path is not
- * `null`), arrays match index by index, objects need the same own keys with equal values, primitives use `===`.
- */
-const sameJson = (left: Json | undefined, right: Json | undefined): boolean => {
-  if (left === undefined || right === undefined) return left === right
-  if (Array.isArray(left) || Array.isArray(right))
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameJson(item, right[index]))
-  if (isJsonObject(left) && isJsonObject(right)) {
-    const keys = Object.keys(left)
-    return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
-  }
-  return left === right
-}
-
-/** The tests of one condition, as text for a `not (…) failed` reason. */
-const conditionText = (condition: Condition): string => {
-  const tests = [
-    ...(condition.exists === undefined ? [] : [`exists: ${condition.exists}`]),
-    ...(condition.equals === undefined ? [] : [`equals: ${asText(condition.equals)}`]),
-    ...(condition.in === undefined ? [] : [`in: ${condition.in.map(asText).join(', ')}`]),
-    ...(condition.matches === undefined ? [] : [`matches: /${condition.matches}/`]),
-  ]
-  return tests.join(', ') || 'holds'
-}
-
-/** Why one condition does not hold, or null when it does. */
-const failureOf = (condition: Condition, event: Json): string | null => {
-  const value = readPath(event, condition.path)
-  const present = value !== undefined && value !== null
-  if (condition.exists !== undefined && present !== condition.exists) return `${condition.path} ${condition.exists ? 'is missing' : 'exists'}`
-  if (condition.equals !== undefined && !sameJson(value, condition.equals))
-    return `${condition.path} is ${asText(value) || 'empty'}, not ${asText(condition.equals)}`
-  if (condition.in !== undefined && !condition.in.some(candidate => sameJson(candidate, value)))
-    return `${condition.path} is ${asText(value) || 'empty'}, not one of ${condition.in.map(asText).join(', ')}`
-  if (condition.matches !== undefined) {
-    const pattern = safeRegExp(condition.matches)
-    if (pattern === null || !pattern.test(asText(value))) return `${condition.path} does not match /${condition.matches}/`
-  }
-  return null
-}
-
-/** Why one `where` entry does not hold, or null when it does: `not` inverts its condition, `any` needs one member. */
-const clauseFailure = (clause: WhereClause, event: Json): string | null => {
-  if ('any' in clause) {
-    const failures = clause.any.map(condition => failureOf(condition, event))
-    if (failures.some(failure => failure === null)) return null
-    return `none of: ${failures.join('; ')}`
-  }
-  const failed = failureOf(clause, event)
-  if (clause.not !== true) return failed
-  return failed === null ? `${clause.path}: not (${conditionText(clause)}) failed` : null
-}
-
 /** Whether every clause held, and the first one that did not. */
 interface ClauseCheck {
   readonly ok: boolean
   readonly failed: string | null
 }
 
-/** Every entry must hold; the first failure says why. A broken regular expression fails its condition, not the trigger. */
-const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json): ClauseCheck => {
-  for (const clause of clauses) {
-    const failed = clauseFailure(clause, event)
-    if (failed !== null) return { ok: false, failed }
-  }
-  return { ok: true, failed: null }
-}
-
-const safeRegExp = (source: string): RegExp | null => {
-  try {
-    return new RegExp(source, 'u')
-  } catch {
-    return null
-  }
+/**
+ * Every entry must hold; the first failure says why. A trigger reads two-valued: a missing path fails its test, and a
+ * broken regular expression fails its condition, not the trigger. `now` is what an `olderThan` measures from.
+ */
+const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json, now?: number): ClauseCheck => {
+  const outcome = Clauses.check({ clauses, value: event, missing: 'fails', ...(now === undefined ? {} : { now }) })
+  return { ok: outcome.status === 'holds', failed: outcome.reason }
 }
 
 /**
@@ -253,7 +185,7 @@ export const Template = {
   renderText,
   present,
   matchesAll,
-  safeRegExp,
+  safeRegExp: Clauses.safeRegExp,
   bounded,
   templatePaths,
   eventPaths,

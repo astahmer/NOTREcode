@@ -628,7 +628,15 @@ const subscriptions = <M>(
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel),
   ...(model.threadView.threadId === ''
-    ? []
+    ? // The first words typed on a new thread fetch what its first send draws, so the turn never waits on its code.
+      model.threadView.draft === ''
+      ? []
+      : [
+          Subscription.make(
+            `${panel}/first-turn-chunks`,
+            Stream.fromEffect(Effect.promise(() => Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()]))).pipe(Stream.drain),
+          ),
+        ]
     : [
         Subscription.make(
           `${panel}/turn-scope/${model.threadView.threadId}`,
@@ -1358,7 +1366,7 @@ const contextView = <M>(
   h: Html.H<M>,
   inputs: {
     readonly panel: string
-    readonly part: 'meter' | 'plan' | 'plus'
+    readonly part: 'meter' | 'plan' | 'plus' | 'quota'
     readonly wrap: (message: ThreadPanelMessage) => M
   },
 ) =>
@@ -1713,6 +1721,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                               {
                                                 'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
                                                 'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                                                'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
                                                 // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
                                                 'core:folder': () =>
                                                   model.threadView.threadId === ''

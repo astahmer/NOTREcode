@@ -16,6 +16,7 @@ import { modelsTab } from './panel-models.ts'
 import {
   accountsUrl,
   ChangeSettings,
+  GuardHook,
   LoadAccounts,
   LoadRules,
   LoadSettings,
@@ -51,6 +52,8 @@ const initial: PanelModel = {
   query: '',
   tab: 'models',
   settings: null,
+  guardHook: null,
+  guardPending: '',
   modelQuery: '',
   expanded: false,
   addingModel: false,
@@ -74,6 +77,7 @@ const selection = (target: string, showDetail: boolean) => ({
   selected: target,
   showDetail,
   tab: 'models' as const,
+  guardHook: null,
   modelQuery: '',
   expanded: false,
   addingModel: false,
@@ -145,13 +149,17 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
     LoadedRules: ($, { rules }) => $.evolve({ rules }),
+    // An answer for an account no longer open is dropped: the open one asks again when its Settings shows.
+    LoadedGuardHook: ($, { answer }) =>
+      $.evolve(answer.account === accountOf($.model.selected) ? { guardHook: answer, guardPending: '' } : { guardPending: '' }),
+    PressedGuardHook: ($, { account, action }) => $.evolve({ guardPending: action, error: '' }).run(GuardHook.make({ account, action })),
     PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
     Changed: ($, { notice }) => {
       const next = $.evolve({ busy: false, notice, error: '' })
       return $.model.tab === 'usage' ? next.run(LoadAccounts.make(), LoadRules.make()) : next.run(LoadAccounts.make())
     },
     StoreChanged: $ => $.run(LoadAccounts.make()),
-    Failed: ($, { message }) => $.evolve({ busy: false, checking: '', error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, checking: '', guardPending: '', error: message }),
     Selected: ($, { target }) => {
       const next = $.evolve({ ...selection(target, true), menu: null })
       const account = accountOf(target)
@@ -161,7 +169,15 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     ReadUrl: ($, { q }) => $.evolve({ query: q }),
     TypedQuery: ($, { value }) => $.evolve({ query: value }).run(accountsUrl.save({ q: value })),
     TypedModelQuery: ($, { value }) => $.evolve({ modelQuery: value }),
-    PickedTab: ($, { tab }) => (tab === 'usage' ? $.evolve({ tab }).run(LoadRules.make()) : $.evolve({ tab })),
+    PickedTab: ($, { tab }) => {
+      const next = $.evolve({ tab })
+      if (tab === 'usage') return next.run(LoadRules.make())
+      const account = $.model.accounts.find(view => `account:${view.account.id}` === $.model.selected)?.account
+      // Asking Codex starts its app-server for a moment: only when the Shell guard section is about to show.
+      if (tab !== 'settings' || account?.kind !== 'codex') return next
+
+      return next.evolve({ guardPending: 'status' }).run(GuardHook.make({ account: account.id, action: 'status' }))
+    },
     OpenedMenu: ($, { target, x, y }) => $.evolve({ menu: { target, x, y } }),
     ClosedMenu: $ => $.evolve({ menu: null }),
     PickedMenu: ($, { value }) => {

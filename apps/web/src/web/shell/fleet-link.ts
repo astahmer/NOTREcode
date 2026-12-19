@@ -1,4 +1,4 @@
-import { FleetCatalog, FleetLinks } from '@notrecode/web-app/fleet-link'
+import { FleetLinks } from '@notrecode/web-app/fleet-link'
 import { fleetLink } from '@notrecode/web-plugin/fleet-link'
 
 /**
@@ -7,5 +7,5 @@ import { fleetLink } from '@notrecode/web-plugin/fleet-link'
  * this module; the page can, and hands its three reads and its paired-server catalog down as the page's view.
  */
 export const provideFleetLink = (): void => {
-  fleetLink.provide({ links: FleetLinks, catalog: FleetCatalog })
+  fleetLink.provide({ links: FleetLinks, catalog: FleetLinks.catalog })
 }

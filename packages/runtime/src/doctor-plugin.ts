@@ -705,6 +705,7 @@ export const doctorPlugin = definePlugin({
             slash: 'doctor',
             title: 'Doctor',
             description: 'Check this installation and say what to fix',
+            icon: 'shield',
             section: 'commands',
             run: { _tag: 'Operation', operation: 'installation.doctor', input: {} },
           },

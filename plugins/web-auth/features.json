@@ -234,9 +234,9 @@
     {
       "id": "pair-phone",
       "title": "Pair a phone from the rail",
-      "summary": "The rail foot's QR, right before Settings, opens a popover (dshfiles' PairingQrButton) that mints one single-use sign-in link (web.login) per open on an origin a phone reaches (web.origins: a Tailscale serve, the tailnet, an allowed Wi-Fi address, never loopback), drawn inline as a QR code with the host it opens on (never the token), its expiry and the operation's warnings, forgotten on close; a Tailscale / Wi-Fi picker shows only with several, and with none one press turns on Tailscale serve. Open in a tab opens the Pair a phone panel, where nothing is minted before the press.",
+      "summary": "The rail foot's QR, right before Settings, opens a popover (dshfiles' PairingQrButton) that mints one single-use sign-in link (web.login) per open on an origin a phone reaches (web.origins: a Tailscale serve, the tailnet, a Wi-Fi address, never loopback), drawn inline as a QR code with the host it opens on (never the token), its expiry and the operation's warnings, forgotten on close; a Wi-Fi / Tailscale picker defaults to Wi-Fi, and a kind not reachable yet draws its one press (Listen on Wi-Fi restarts `notre serve` on the LAN through web.listenOnLan, Turn on Tailscale starts a Tailscale serve). Open in a tab opens the Pair a phone panel, where nothing is minted before the press.",
       "surfaces": ["web"],
-      "operations": ["web.login", "web.origins"],
+      "operations": ["web.login", "web.origins", "web.listenOnLan"],
       "proof": [
         {
           "kind": "unit",
@@ -256,7 +256,7 @@
         {
           "kind": "unit",
           "file": "plugins/web-auth/test/pair-phone-ui.effect.test.ts",
-          "test": "scene: with Tailscale and Wi-Fi both reachable, a picker mints a code on the one picked"
+          "test": "scene: with Wi-Fi and Tailscale both reachable, Wi-Fi is drawn first and the picker mints on the one picked"
         },
         {
           "kind": "unit",

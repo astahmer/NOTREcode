@@ -3,17 +3,18 @@ import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { visibleTick } from '@notrecode/web-plugin/visibility'
-import { Clock, Effect, Schema, Stream } from 'effect'
-import { type HostMetrics, hostMetrics } from '../contracts.ts'
+import { PageVisibility } from '@notrecode/web-plugin/visibility'
+import { Duration, Effect, Schema, Stream } from 'effect'
+import { type HostStatusReading, hostStatus } from '../contracts.ts'
 import { HostFormat } from './format.ts'
 
 /**
  * This machine in the status bar (owner round 35, r35-img7), as Stats and iStat Menus put it in the macOS menu bar: one
  * item per reading — CPU %, memory used and free disk — each a short label and the value, the account chips' 20 px line.
- * The thin meter beside the value is opt-in (`host-monitor.statusMeters`, owner 2026-12-07): the words carry the reading. A press opens the Host panel. Each item is offered hidden (`hiddenByDefault`): it reads
- * `host.metrics` every few seconds, which starts `ps`, `df` and `vm_stat` on the server, so a person adds it from the
- * status bar's items menu.
+ * The thin meter beside the value is opt-in (`host-monitor.statusMeters`, owner 2026-12-07): the words carry the reading. A press opens the Host panel. Each item is offered hidden (`hiddenByDefault`): while
+ * its page is shown it follows `host.status`, which samples the machine every few seconds on the server (`ps`, `df`,
+ * `vm_stat`) and pushes a reading only when the words it shows change; a hidden tab follows nothing. A person adds it
+ * from the status bar's items menu.
  */
 
 const Metric = Schema.Literals(['cpu', 'memory', 'disk'])
@@ -31,20 +32,18 @@ const Reading = Schema.Struct({
 type Reading = typeof Reading.Type
 
 const Message = UiSchema.TaggedEnum({
-  Ticked: {},
-  /** `meters`: the `host-monitor.statusMeters` setting, read with the metrics. */
-  Loaded: { reading: Schema.NullOr(Reading), meters: Schema.Boolean },
+  /** `meters`: the `host-monitor.statusMeters` setting, read once each time the item starts following. */
+  Seen: { reading: Schema.NullOr(Reading), meters: Schema.Boolean },
+  Failed: {},
+  Retried: {},
   Pressed: {},
 })
 
-/** How often an item reads; the server shares one reading between calls closer than its own interval. */
-const readEvery = '5 seconds'
-
-/** A read the server has not answered by then ends, so the next tick can start another. */
-const readWithin = '30 seconds'
+/** A feed that failed (a server without host-monitor, a dropped connection) is followed again after this wait. */
+const retryAfter = Duration.seconds(30)
 
 /** The reading one metric shows, or null when its probe did not answer (the item then draws nothing). */
-const readingOf = (metric: Metric, metrics: HostMetrics): Reading | null => {
+const readingOf = (metric: Metric, metrics: HostStatusReading): Reading | null => {
   if (metric === 'cpu')
     return metrics.cpuPercent === null
       ? null
@@ -73,45 +72,31 @@ const readingOf = (metric: Metric, metrics: HostMetrics): Reading | null => {
       }
 }
 
-/**
- * The page's last reading, shared by its items: three items mounted together read once per tick rather than three
- * times. Module state on purpose: it is a cache of a server answer, not any item's model.
- */
-let shared: { readonly at: number; readonly metrics: HostMetrics; readonly meters: boolean } | undefined
-
 const metersKey = 'host-monitor.statusMeters'
 const metersByDefault = false
 const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
-class ReadHost extends Command.Service<ReadHost>()('host-monitor-status/ReadHost', { args: { metric: Metric }, success: Message, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ metric }) =>
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis
-          const fresh = shared !== undefined && now - shared.at < 2_000 ? shared : undefined
-          if (fresh !== undefined) return Message.Loaded({ reading: readingOf(metric, fresh.metrics), meters: fresh.meters })
-          const [metrics, meters] = yield* Effect.all([
-            client.invoke(hostMetrics, {}),
-            // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
-            client.invokeById('config.get', { key: metersKey }, { readOnly: true }).pipe(
-              Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
-              Effect.map(found => found.settings[0]?.value === true),
-              Effect.orElseSucceed(() => metersByDefault),
-            ),
-          ])
-
-          shared = { at: now, metrics, meters }
-          return Message.Loaded({ reading: readingOf(metric, metrics), meters })
-        }).pipe(
-          Effect.timeout(readWithin),
-          // A status bar reports no errors: a machine this page cannot read is an item that is not there.
-          Effect.orElseSucceed(() => Message.Loaded({ reading: null, meters: metersByDefault })),
-        )
-    }),
+/** The item's feed: the meters setting once, then each reading the server pushes, only while the page is shown. */
+const follow = (metric: Metric) =>
+  PageVisibility.follow(
+    Stream.unwrap(
+      KernelClient.use(client =>
+        // Read by id, so the item needs no dependency on the config plugin; a server without it keeps the default.
+        client.invokeById('config.get', { key: metersKey }, { readOnly: true }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+          Effect.map(found => found.settings[0]?.value === true),
+          Effect.orElseSucceed(() => metersByDefault),
+          Effect.map(meters => client.stream(hostStatus, {}).pipe(Stream.map(reading => Message.Seen({ reading: readingOf(metric, reading), meters })))),
+        ),
+      ),
+    ),
+  ).pipe(
+    // A status bar reports no errors: a machine this page cannot read is an item that is not there.
+    Stream.catch(() => Stream.make(Message.Failed())),
   )
+
+class RetryLater extends Command.Service<RetryLater>()('host-monitor-status/RetryLater', { args: {}, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.sleep(retryAfter).pipe(Effect.as(Message.Retried()))))
 }
 
 const styles = {
@@ -163,21 +148,22 @@ const toneOf = (fill: number) => (fill >= 95 ? 'full' : fill >= 80 ? 'high' : 'o
 
 const HostStatusDef = Html.component({
   name: 'HostStatus',
-  /** `inFlight`: a read runs, so a tick starts none (a busy server's slow answer is waited for, not cancelled). */
-  model: Schema.Struct({ metric: Metric, reading: Schema.NullOr(Reading), meters: Schema.Boolean, inFlight: Schema.Boolean }),
+  /** `following`: false between a failed feed and its retry. */
+  model: Schema.Struct({ metric: Metric, reading: Schema.NullOr(Reading), meters: Schema.Boolean, following: Schema.Boolean }),
   message: Message,
   events: IslandEvents,
 })
 
 const make = (metric: Metric) =>
   HostStatusDef.make({
-    init: $ => $.set({ metric, reading: null, meters: metersByDefault, inFlight: true }).run(ReadHost.make({ metric })),
+    init: $ => $.set({ metric, reading: null, meters: metersByDefault, following: true }),
     update: {
-      Ticked: $ => ($.model.inFlight ? $ : $.evolve({ inFlight: true }).run(ReadHost.make({ metric: $.model.metric }))),
-      Loaded: ($, { reading, meters }) => $.evolve({ reading, meters, inFlight: false }),
+      Seen: ($, { reading, meters }) => $.evolve({ reading, meters }),
+      Failed: $ => $.evolve({ reading: null, following: false }).run(RetryLater.make()),
+      Retried: $ => $.evolve({ following: true }),
       Pressed: $ => $.emit(IslandEvents.OpenPanel({ kind: 'host', params: {} })),
     },
-    subscriptions: () => [Subscription.make('tick', visibleTick(readEvery).pipe(Stream.map(() => Message.Ticked())))],
+    subscriptions: ({ model }) => [model.following && Subscription.make('status', follow(model.metric))],
     view: (h, model) => {
       const reading = model.reading
       if (reading === null) return h.span([])
@@ -213,10 +199,10 @@ const make = (metric: Metric) =>
 /** One status item per reading; each module (`./ui/status-cpu`…) draws one of them. */
 export class HostStatus {
   static readonly module = (metric: Metric) =>
-    ({ component: make(metric).pipe(Component.provide([ReadHost.layer], { local: true })), events: IslandEvents }) satisfies IslandModule
-  /** The item before its read is provided: what a scene drives. */
+    ({ component: make(metric).pipe(Component.provide([RetryLater.layer], { local: true })), events: IslandEvents }) satisfies IslandModule
+  /** The item before its retry wait is provided: what a scene drives. */
   static readonly scene = make
-  static readonly read = ReadHost
+  static readonly retry = RetryLater
   static readonly message = Message
   static readonly readingOf = readingOf
   static readonly metersKey = metersKey

@@ -49,6 +49,8 @@ const CardAction = Schema.Struct({
   quiet: Schema.optionalKey(Schema.Boolean),
   /** A fact's label: the action is that fact's own (Open in editor on the folder), an icon at the end of its row. */
   beside: Schema.optionalKey(Schema.NonEmptyString),
+  /** `true`: drawn in the card's title row where the card is wide enough, an icon when it has one; its footer otherwise. */
+  head: Schema.optionalKey(Schema.Boolean),
 })
 type CardAction = typeof CardAction.Type
 
@@ -177,6 +179,8 @@ const ActionView = Schema.Struct({
   quiet: Schema.Boolean,
   /** The fact whose row draws it, when it is that fact's own; absent: the card's footer. */
   beside: Schema.optionalKey(Schema.String),
+  /** Drawn in the card's title row where it is wide enough; absent: the card's footer. */
+  head: Schema.optionalKey(Schema.Boolean),
 })
 
 const RowView = Schema.Struct({
@@ -304,6 +308,7 @@ const actionViewOf = (action: CardAction, values: Schema.Json): typeof ActionVie
   places: action.places ?? true,
   quiet: action.quiet ?? false,
   ...(action.beside === undefined ? {} : { beside: action.beside }),
+  ...(action.head === true ? { head: true } : {}),
 })
 
 /**

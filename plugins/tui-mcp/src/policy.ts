@@ -24,7 +24,7 @@ export class Policies {
     options.approvals.has(options.action) || consentDecisions.has(options.action) || decisionShapes.test(options.action)
 
   /** The channel's own control plane, which no call may reach: pairing and the operations that drive a paired terminal. */
-  static readonly internal = (action: string): boolean => /^tui\.(?:pair|tools|call)$/u.test(action)
+  static readonly internal = (action: string): boolean => /^tui\.(?:pair|offers|tools|call)$/u.test(action)
 
   /** What a call must never reach, directly or by an indirection: the control plane and a person's decision. */
   static readonly control = (options: { readonly action: string; readonly approvals: ReadonlySet<string> }): boolean =>

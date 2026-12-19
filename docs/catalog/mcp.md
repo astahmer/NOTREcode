@@ -19,3 +19,4 @@ One declaration exposes an operation everywhere: as an agent tool, an MCP tool o
 2. `mcp.surface`: the tool surface a channel lists (`mode` `auto` | `flat` | `progressive`, `core`, `maxTools` 40, `maxTokens` 10 000, `flatClients`); past the size limit `auto` switches to the progressive surface.
 3. `mcp.defaultExposures`: also expose the harness's own reads, `threads.create`, `messages.send` and the live lists to MCP callers; off means only what plugins mark is served.
 4. `mcp.http`: serve the Streamable HTTP MCP endpoint on the server profile (authenticated by `server.tokens`); off by default, stdio is the default transport.
+5. `mcp.exposeReadToolsFrom` lists trusted server names whose read-only tools appear in the shared catalog. It defaults to an empty list.

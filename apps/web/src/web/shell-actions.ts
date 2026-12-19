@@ -2621,7 +2621,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
     run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
     palette: () => [
-      { label: 'Organize rail…', icon: 'sidebar', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
+      { label: 'Organize rail…', icon: 'pencil', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true },
     ],
   }),
   action({
@@ -2836,7 +2836,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [
       {
         label: 'Status bar items…',
-        icon: 'panel',
+        icon: 'gauge',
         keywords: 'status bar items chips add remove hide show host cpu memory disk',
         input: { open: true },
         onQuery: true,
@@ -2892,9 +2892,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Fold or open a context card',
     description:
-      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device.',
-    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean }),
-    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded })],
+      'Folds one card of the context column to its one line (`folded: true`) or opens it (`false`), as its title does: `card` is its id (`workspace.changes`; ui.contextCards lists them). Kept on this device: a folded card stays folded until something new needs the person (`attention`, what needed them when it was folded; left out, anything that needs them opens it). Run only when the user asked.',
+    input: Schema.Struct({ card: Schema.NonEmptyString, folded: Schema.Boolean, attention: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+    run: call => [call.m.FoldedContextCard({ card: call.input.card, folded: call.input.folded, attention: call.input.attention ?? null })],
+  }),
+  action({
+    name: 'context.arrange',
+    affects: ['kernel', 'context.column'],
+    paletteless: "it needs an order: the context column's Arrange drags, moves and hides its cards",
+    webmcpLocal: true,
+    title: 'Arrange the context cards',
+    description:
+      "Sets the person's order of the thread context column's cards (`order`, card ids as ui.contextCards lists them, first on top) and the cards taken off it (`hidden`), as the column's Arrange does; both empty give the column its own order back (what needs you first). A hidden card that needs the person still shows. Kept in web.regions, so every page and device follows.",
+    input: Schema.Struct({ order: Schema.Array(Schema.NonEmptyString), hidden: Schema.Array(Schema.NonEmptyString) }),
+    run: call => [call.m.ArrangedContextCards({ order: call.input.order, hidden: call.input.hidden })],
   }),
   action({
     name: 'context.width',

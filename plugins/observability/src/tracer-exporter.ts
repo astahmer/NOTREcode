@@ -21,6 +21,8 @@ export interface SpanExporter {
   readonly export: (span: FinishedSpan) => void
 }
 
+const interrupted = (exit: Exit.Exit<unknown, unknown>) => exit._tag === 'Failure' && Cause.hasInterruptsOnly(exit.cause)
+
 class ExportingSpan extends Tracer.NativeSpan {
   readonly #exporter: SpanExporter
 
@@ -38,9 +40,11 @@ class ExportingSpan extends Tracer.NativeSpan {
       parentSpanId: Option.getOrUndefined(Option.map(this.parent, parent => parent.spanId)),
       startTimeNanos: this.startTime,
       endTimeNanos: endTime,
-      attributes: new Map(this.attributes),
+      // Marked, so durations leave out a call its caller stopped waiting for (a card's timeout) instead of timing the wait.
+      attributes: interrupted(exit) ? new Map([...this.attributes, ['exit.interrupted', true]]) : new Map(this.attributes),
+      // `exit.outcome`: the operation ended with an error it names as a planned outcome (see `Operation.outcomes`).
       // A subscriber closing its stream interrupts it: that is how it ends, not a failure (Effect's OTLP tracer agrees).
-      status: exit._tag === 'Success' || Cause.hasInterruptsOnly(exit.cause) ? 'ok' : 'error',
+      status: exit._tag === 'Success' || Cause.hasInterruptsOnly(exit.cause) || this.attributes.has('exit.outcome') ? 'ok' : 'error',
     })
   }
 }

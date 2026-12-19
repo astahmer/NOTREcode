@@ -9,7 +9,7 @@ import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Config, Effect, FileSystem, Option, Schema } from 'effect'
+import { Config, Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import {
   HostMetrics,
   HostMonitorFailure,
@@ -21,6 +21,7 @@ import {
   hostLimits,
   hostMetrics,
   hostProcesses,
+  hostStatus,
   type HostTarget,
   hostTargets,
   KillRefused,
@@ -32,6 +33,7 @@ import {
 import { surplusOf } from './limits.ts'
 import { listProcesses } from './process-list.ts'
 import { processRows, makeSampler } from './sampler.ts'
+import { HostStatusFeed } from './status-feed.ts'
 import { hostMonitorUi } from './ui-metadata.ts'
 
 /**
@@ -43,6 +45,8 @@ import { hostMonitorUi } from './ui-metadata.ts'
 export interface HostMonitorOptions {
   /** Two reads closer than this share one reading. Default 1000. */
   readonly intervalMs?: number | undefined
+  /** How often `host.status` samples while somebody follows it; it sends a reading only when the shown words change. Default 5000. */
+  readonly statusIntervalMs?: number | undefined
   /** Points of history kept (one per reading). Default 120: four minutes at the dashboard's two seconds. */
   readonly historySize?: number | undefined
   /** The volume the Disk tile shows. Default the installation home (`NOTRECODE_HOME`, else `HOME`). */
@@ -99,7 +103,18 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
   definePlugin({
     id: 'host-monitor',
     version: '0.1.0',
-    operations: [hostMetrics, hostProcesses, hostTargets, hostKill, hostLimits, hostEndSurplus, peersHostMetrics, peersHostProcesses, harnessProcesses],
+    operations: [
+      hostMetrics,
+      hostStatus,
+      hostProcesses,
+      hostTargets,
+      hostKill,
+      hostLimits,
+      hostEndSurplus,
+      peersHostMetrics,
+      peersHostProcesses,
+      harnessProcesses,
+    ],
     setup: Effect.gen(function* () {
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -288,6 +303,15 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               : input.host === undefined
                 ? Effect.flatMap(sampler.current, reading => titled(reading.metrics))
                 : remote(input.host, peersHostMetrics, { host: input.host }),
+        }),
+        contribute(hostStatus).impl({
+          name: 'sample',
+          run: () =>
+            Stream.tick(Duration.millis(options.statusIntervalMs ?? 5000)).pipe(
+              Stream.mapEffect(() => sampler.current),
+              Stream.map(reading => HostStatusFeed.statusOf(reading.metrics)),
+              Stream.changesWith(HostStatusFeed.sameShown),
+            ),
         }),
         contribute(hostProcesses).impl({
           name: 'sample',

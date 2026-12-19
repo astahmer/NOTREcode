@@ -84,17 +84,27 @@ export class LocalSignIn {
    * sign-in here too (`web-auth.localSignIn`) or named the origin browsers reach it at (`web-auth.publicUrl`: a proxy
    * forwards other machines to this loopback bind).
    */
-  static readonly mode = (config: { readonly plugins: { readonly builtin: BuiltinEntries }; readonly server: { readonly host: string } }): LocalMode => {
+  static readonly mode = (config: {
+    readonly plugins: { readonly builtin: BuiltinEntries }
+    readonly server: { readonly host: string; readonly lan?: { readonly enabled: boolean; readonly host: string } }
+  }): LocalMode => {
     if (LocalSignIn.off(config)) return 'no-sign-in'
-    if (config.plugins.builtin['web-app']?.enabled === false || !OwnerTokens.isLoopbackHost(config.server.host)) return 'sign-in'
+    const thisMachineReaches =
+      OwnerTokens.isLoopbackHost(config.server.host) || (config.server.lan?.enabled === true && config.server.host === config.server.lan.host)
+    if (config.plugins.builtin['web-app']?.enabled === false || !thisMachineReaches) return 'sign-in'
     const settings = Schema.decodeUnknownOption(WebAuthLocal)(config.plugins.builtin['web-auth']?.config ?? {})
     if (Option.isNone(settings)) return 'sign-in'
     return settings.value.localSignIn === true || settings.value.publicUrl !== undefined ? 'sign-in' : 'local-page'
   }
 
-  /** A request a browser on this machine made at a loopback name, not one a proxy forwarded from elsewhere. */
+  /**
+   * A request a browser on this machine made at a loopback name, not one a proxy forwarded from elsewhere. The connected
+   * socket decides, not the Host header: on a LAN bind a visitor can send `Host: 127.0.0.1`, never a loopback peer.
+   */
   static readonly fromThisMachine = (request: HttpServerRequest.HttpServerRequest): boolean =>
-    OwnerTokens.isLoopbackHost(splitHost(request.headers['host'] ?? '').name) && !forwarded(request)
+    OwnerTokens.isLoopbackHost(splitHost(request.headers['host'] ?? '').name) &&
+    !forwarded(request) &&
+    Option.match(request.peerAddress, { onNone: () => true, onSome: peer => OwnerTokens.isLoopbackHost(peer.replace(/^::ffff:/u, '')) })
 
   /** `notre serve` says it before booting, and the server again on a live rebind. */
   static readonly remoteBindRefusal = remoteBindRefusal

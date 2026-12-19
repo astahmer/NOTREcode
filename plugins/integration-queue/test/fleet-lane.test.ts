@@ -133,6 +133,17 @@ describe('fleet lane', () => {
     assert.isTrue(command.startsWith('LANDQ_TOKEN=t1 LANDER_CONFIG=/c LAND_SHARD_ABOVE=0 $(command -v systemd-inhibit'))
     assert.isTrue(command.includes('--why=landq-gate:l-a,l-b --mode=block)'))
     assert.isTrue(command.endsWith(' bash /b/land-git.sh l-a l-b '))
+    const stamped = LaneGate.command({
+      token: 't1',
+      host,
+      mode: 'alone',
+      branches: ['l-a', 'l-b'],
+      workItems: [
+        { branch: 'l-a', items: ['bbbb0002'] },
+        { branch: 'l-b', items: [] },
+      ],
+    })
+    assert.isTrue(stamped.startsWith("LAND_WORK_ITEMS='l-a=bbbb0002' LANDQ_TOKEN=t1 "))
     assert.deepStrictEqual(LaneGate.records('x\nGATE_RECORD {"verdict":"READY"}\ny', true), ['{"verdict":"PUSHED"}'])
     assert.strictEqual(LaneGate.over(600, ''), 'gate over its 600 s budget, after every step ended, after landing what it had')
   })

@@ -27,10 +27,27 @@ const originsOf = (options: WebAuthPluginOptions) =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('web.origins', () => {
-  it.effect('a loopback bind lists nothing a phone could open', () =>
+  it.effect('a loopback bind lists nothing a phone could open, and offers to listen on the local network', () =>
     Effect.gen(function* () {
       const answer = yield* originsOf({ address: Effect.succeed(Option.some('127.0.0.1:7340')), networkAddresses: interfaces })
-      assert.deepStrictEqual(answer, { origins: [], enable: [] })
+      assert.deepStrictEqual(answer, { origins: [], enable: [{ reach: 'lan', operation: 'web.listenOnLan' }] })
+    }),
+  )
+
+  it.effect('LAN listening the owner turned on lists the Wi-Fi address with no allowInsecureOrigins, and offers nothing more', () =>
+    Effect.gen(function* () {
+      const answer = yield* originsOf({
+        address: Effect.succeed(Option.some('0.0.0.0:7340')),
+        server: Effect.succeed({ host: '0.0.0.0', port: 7340, lan: { enabled: true, host: '0.0.0.0' } }),
+        networkAddresses: interfaces,
+      })
+      assert.deepStrictEqual(answer, {
+        origins: [
+          { reach: 'tailnet', origin: 'http://100.101.102.103:7340' },
+          { reach: 'lan', origin: 'http://192.168.1.44:7340' },
+        ],
+        enable: [],
+      })
     }),
   )
 

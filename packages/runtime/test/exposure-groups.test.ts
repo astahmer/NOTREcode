@@ -23,7 +23,7 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
   it('requires @admin to pair a terminal, list its actions or run one: it reads a screen and drives its composer', () => {
-    for (const operation of ['tui.pair', 'tui.tools', 'tui.call']) {
+    for (const operation of ['tui.pair', 'tui.offers', 'tui.tools', 'tui.call']) {
       assert.isTrue(mayCall(['@admin'], operation))
       assert.isFalse(mayCall(['@default', '@ui', guestExposure], operation))
     }

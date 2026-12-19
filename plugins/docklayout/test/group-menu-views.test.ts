@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
+import { Popover, PopoverEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
@@ -42,8 +43,8 @@ const opened = (focusedThreadId?: string) =>
     return s
       .resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
       .click(Locator.attr('data-wb-menu', 'g1'))
-      .mounted(LayoutMenus.place)
       .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+      .mounted(LayoutMenus.keys)
       .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
   })
 
@@ -52,7 +53,9 @@ describe('the group menu’s views', () => {
     Effect.gen(function* () {
       const bare = yield* opened()
       bare
-        .expect(kind('counter'))
+        .expect(Locator.attr('data-wb-menu', 'g1'))
+        .toHaveAttribute('aria-controls', 'wb-group-g1')
+        .expect(Locator.inside(Locator.attr('data-wb-menu-popover', 'wb-group-g1'), kind('counter')))
         .toExist()
         .expect(kind('new-tab'))
         .toBeAbsent()
@@ -95,6 +98,25 @@ describe('the group menu’s views', () => {
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(Locator.attr('data-tip', 'Inbox'))
         .toExist()
+    }),
+  )
+
+  it.effect('backs out of the naming form on Escape, the menu kept open, and closes the menu on the next Escape', () =>
+    Effect.gen(function* () {
+      const escape = PopoverEvents.RequestedClose({ reason: 'escape-key' })
+      const s = yield* opened()
+      s.click(Locator.attr('data-wb-preset-new'))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(Locator.attr('data-wb-preset-name', 'new'))
+        .toExist()
+        .childEmit(Popover, 'wb-group-g1', escape)
+        .expect(Locator.attr('data-wb-preset-name', 'new'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-preset-new'))
+        .toExist()
+        .childEmit(Popover, 'wb-group-g1', escape)
+        .expect(Locator.attr('data-wb-preset-new'))
+        .toBeAbsent()
     }),
   )
 })

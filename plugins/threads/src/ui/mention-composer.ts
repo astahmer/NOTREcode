@@ -142,6 +142,29 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
   }),
+  /** The `+` menu's filter (Raycast's and Linear's command menus) and its search glyph: pinned above the rows while they scroll. */
+  filterBox: css.class({ position: 'sticky', top: 0, zIndex: 1, flex: 'none', marginBottom: 0.5, backgroundColor: 'bg-raised', color: 'fg-subtle' }),
+  filterIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
+  filter: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '32px',
+    paddingBlock: 0,
+    paddingRight: 1.25,
+    paddingLeft: 4,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    appearance: 'none',
+    outline: 'none',
+    _focusVisible: { borderColor: 'field-edge' },
+    phone: { height: '44px' },
+  }),
   group: css.class({ margin: 0, paddingInline: 1.25, paddingTop: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
   hint: css.class({ margin: 0, paddingInline: 1.25, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
   // DSH's row: one line, an icon, the name, then the muted handle and caption cut with an ellipsis.
@@ -289,6 +312,8 @@ type OpenEvent =
   | { readonly _tag: 'Closed' }
   /** The composer's `+`: every command and skill, for no draft of the person's own. */
   | { readonly _tag: 'Browse' }
+  /** The `+` menu's filter changed: the commands and skills are ranked against it. */
+  | { readonly _tag: 'Filtered' }
   /** A command row's operation failed once the list had closed: the list comes back to say why. */
   | { readonly _tag: 'RunFailed'; readonly error: string }
   | {
@@ -326,6 +351,25 @@ export const compose = (host: Host) =>
       menu.className = styles.menu
       menu.setAttribute('role', 'listbox')
       menu.setAttribute('aria-label', 'Mentions and commands')
+      /** The `+` menu's combobox: it takes the keys while the menu answers no draft of the field's. */
+      const filter = document.createElement('input')
+      filter.type = 'text'
+      filter.className = styles.filter
+      filter.setAttribute('role', 'combobox')
+      filter.setAttribute('aria-autocomplete', 'list')
+      filter.setAttribute('aria-label', 'Filter commands and skills')
+      filter.autocomplete = 'off'
+      filter.spellcheck = false
+      const filterIcon = document.createElement('span')
+      filterIcon.className = styles.filterIcon
+      filterIcon.setAttribute('aria-hidden', 'true')
+      const glyph = document.createElement('span')
+      glyph.className = iconMasks.search
+      filterIcon.append(glyph)
+      const filterBox = document.createElement('div')
+      filterBox.className = styles.filterBox
+      filterBox.dataset['part'] = 'filter'
+      filterBox.append(filterIcon, filter)
       /**
        * The list generation: bumped by every edit and every close, so an answer or a tap that belongs to an earlier list
        * is recognised and dropped. A tap names the generation of the rows it landed on, never a position in a later list.
@@ -388,16 +432,23 @@ export const compose = (host: Host) =>
         if (next === null) {
           menu.remove()
           announce(field, null)
+          announce(filter, null)
           return
         }
         // Sources still out make the list busy too: a screen reader, and a test, learn when it holds every answer.
         menu.setAttribute('aria-busy', next.loading === true ? 'true' : 'false')
-        menu.replaceChildren(...drawn(next, pick(rowsGeneration), menu.id))
-        announce(field, { id: menu.id, active: next.rows.length === 0 ? -1 : next.active })
+        // The filter stays the same node while its rows change: taking it out would drop its focus and caret.
+        for (const child of menu.querySelectorAll(':scope > :not([data-part="filter"])')) child.remove()
+        const filtering = browse && filterBox.parentNode !== menu
+        if (filtering) menu.prepend(filterBox)
+        if (!browse) filterBox.remove()
+        menu.append(...drawn(next, pick(rowsGeneration), menu.id))
+        announce(browse ? filter : field, { id: menu.id, active: next.rows.length === 0 ? -1 : next.active })
         if (!menu.isConnected) {
           globalThis.document.body.append(menu)
           follow()
         }
+        if (filtering) filter.focus()
         place()
         KeyboardList.reveal(menu.querySelector('[data-active="true"]'))
       }
@@ -411,7 +462,7 @@ export const compose = (host: Host) =>
       const onClosed = () => Queue.offerUnsafe(events, { _tag: 'Closed' })
       const onKey = (event: KeyboardEvent) => {
         const current = shown()
-        if (current === null || event.target !== field || event.isComposing) return
+        if (current === null || (event.target !== field && event.target !== filter) || event.isComposing) return
         // The rows a pending read left on screen answer an earlier draft, so the list takes no key of its own from them:
         // Escape still dismisses it, and every other key falls through to the field.
         if (busy && event.key !== 'Escape') return
@@ -429,8 +480,10 @@ export const compose = (host: Host) =>
       }
 
       const onViewport = () => place()
-      /** A tap on a row keeps the caret in the field: the list is not a place to type, only a choice to make. */
-      const onPointer = (event: PointerEvent) => event.preventDefault()
+      /** A tap on a row keeps the caret where it is, in the field or the `+` menu's filter: a row is a choice, not a place to type. */
+      const onPointer = (event: PointerEvent) => {
+        if (event.target !== filter) event.preventDefault()
+      }
       /** A press anywhere but the list and its field closes the list, as a popover does (owner round 9). */
       const onOutside = (event: PointerEvent) => {
         if (shown() === null || !(event.target instanceof Node) || menu.contains(event.target) || field.contains(event.target)) return
@@ -441,6 +494,8 @@ export const compose = (host: Host) =>
       yield* bindReferences({ field }).pipe(Effect.forkScoped)
 
       field.addEventListener('input', onInput)
+      const onFilter = () => Queue.offerUnsafe(events, { _tag: 'Filtered' })
+      filter.addEventListener('input', onFilter)
       // The chunk loads after the field draws: a draft typed (or filled) before this listener existed is read now.
       if (field.value !== '') onInput()
       globalThis.document.addEventListener('selectionchange', onCaret)
@@ -454,6 +509,7 @@ export const compose = (host: Host) =>
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           field.removeEventListener('input', onInput)
+          filter.removeEventListener('input', onFilter)
           globalThis.document.removeEventListener('selectionchange', onCaret)
           form.removeEventListener('submit', onClosed)
           globalThis.document.removeEventListener('keydown', onKey, true)
@@ -466,7 +522,8 @@ export const compose = (host: Host) =>
       )
 
       /** The rows the draft's mention asks for: the same sources every other view reads, on the page's one connection. */
-      const read = (draft: string, browse: boolean) => MentionRows.load({ draft, threadId: mode.dataset.thread ?? '', browse })
+      const read = (draft: string, browse: boolean) =>
+        MentionRows.load({ draft, threadId: mode.dataset.thread ?? '', browse, filter: browse ? filter.value : '' })
       /** Whether the list on screen is the `+` menu's, which answers no draft. */
       let browse = false
 
@@ -511,8 +568,11 @@ export const compose = (host: Host) =>
         generation += 1
         list = null
         speaking = null
+        const filtering = globalThis.document.activeElement === filter
         browse = false
         paint(null, generation)
+        filter.value = ''
+        if (filtering) field.focus()
       }
 
       /** A picked row: a command runs and leaves the draft without its `/query`; any other row writes its token. */
@@ -579,12 +639,27 @@ export const compose = (host: Host) =>
           if (lookup !== null) yield* Fiber.interrupt(lookup)
           generation += 1
           browse = true
-          field.focus()
+          filter.value = ''
           speaking = typed()
           const threadId = mode.dataset.thread ?? ''
           // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in
           const answered = generation
           lookup = yield* read(speaking, true).pipe(
+            Stream.runForEach(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
+            Effect.forkScoped,
+          )
+          continue
+        }
+        if (event._tag === 'Filtered') {
+          if (!browse) continue
+          if (lookup !== null) yield* Fiber.interrupt(lookup)
+          generation += 1
+          busy = true
+          menu.setAttribute('aria-busy', 'true')
+          const threadId = mode.dataset.thread ?? ''
+          // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in
+          const answered = generation
+          lookup = yield* read(speaking ?? '', true).pipe(
             Stream.runForEach(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
             Effect.forkScoped,
           )

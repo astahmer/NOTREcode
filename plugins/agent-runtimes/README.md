@@ -297,6 +297,11 @@ parks on `quota-reset:<n>` until the earliest reset the account plugin names (an
 else its cooldown), then runs on the account it proved. Without a known reset the strict admission refuses, so nothing
 spins.
 
+`agent-runtimes.quotaResume` is thread-scoped too (`notre config set agent-runtimes.quotaResume true --thread <id>`): the
+composer's auto-retry chip writes that thread layer, and the turn reads it with `config.resolve` before the follow-up
+starts, so one thread waits for a reset while another fails as before. With no layer set the value the plugin's generation
+was built with (the project's or the installation's) applies, and a kernel without `config.resolve` keeps it.
+
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
 after three in a row. A turn a person starts begins a new chain. A person's message sent through `agent.run` while a
 follow-up is still `waiting` cancels it and runs a turn of its own, which reads both messages. A run settled by
@@ -464,9 +469,12 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     answering, or another secrets backend, it falls back to `notre agent-runtimes shell-hook`, which boots a kernel
     of its own (about 0.5–2 s).
     The account's own settings are never edited for Claude Code. Codex runs a session-flag hook only once its config
-    trusts the hook's hash, so before a turn a short `codex app-server` lists the hooks and records that trust through
-    Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust cannot be recorded fails with the
-    way out. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
+    trusts the hook's hash, so before a turn in a Codex home notrecode made a short `codex app-server` lists the hooks
+    and records that trust through Codex's own `config/batchWrite` (`src/codex-hook-trust.ts`); a turn whose trust
+    cannot be recorded fails with the way out. A home notrecode did not make (an adopted `~/.codex`, an imported one)
+    is never written on its own (owner, 2026-12-19): its turns run with the guard off until a person trusts it with
+    `notre accounts guard-hook trust <account>` or Shell guard in the account's Settings, which call this plugin's
+    `agent.codex.guardHook` seam; revoke removes only notrecode's own entries. Limits: a background Bash call frees its slot when it starts, slots are shared only while `notre serve`
     runs, and Codex runs a command when the hook process itself dies.
 
 ## Tests

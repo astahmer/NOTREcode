@@ -71,6 +71,7 @@ describe('threads migrations', () => {
           '010-thread-folder',
           '011-project-position',
           '012-thread-purges',
+          '013-messages-model-changes',
         ],
       )
     }).pipe(Effect.provide(database)),

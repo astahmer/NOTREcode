@@ -205,6 +205,7 @@ export const runtimePlugin = (
               slash: 'status',
               title: 'Status',
               description: 'The profile, home, project, plugins and server this installation runs with',
+              icon: 'activity',
               section: 'commands',
               run: { _tag: 'Operation', operation: 'runtime.info', input: {} },
             },

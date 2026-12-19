@@ -22,7 +22,7 @@ const heads = (page: import('@playwright/test').Page) =>
 describe('web: the slash menu', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      "lists the skills a typed `/` names, DSH's sections in a thread, runs a command, and opens from the `+`",
+      "lists the skills a typed `/` names, DSH's sections in a thread, runs a command, and opens from the `+` with a filter",
       () =>
         Effect.gen(function* () {
           const { open, home, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]))
@@ -54,6 +54,24 @@ describe('web: the slash menu', () => {
               page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === '/release-notes ', null, { timeout: 5_000 }),
             )
             yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
+
+            // The `+` menu opens with its filter focused: the arrows move, and typing narrows the rows to the ones it names.
+            yield* fill(page, '#message-draft', '')
+            yield* Effect.promise(() => page.locator('[data-context-island="plus"] button').click())
+            yield* seeText(page, `${menu} [data-active="true"]`, 'File/file')
+            yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
+            yield* seeText(page, `${menu} [data-active="true"]`, 'Model/model')
+            yield* Effect.promise(() => page.keyboard.type('release'))
+            yield* Effect.promise(() =>
+              page.waitForFunction(selector => document.querySelectorAll(`${selector} [data-mention]`).length === 1, menu, { timeout: 5_000 }),
+            )
+            yield* seeText(page, `${menu} [data-active="true"]`, 'release-notes')
+            yield* paths.shoot(page, `web-thread-ux/plus-menu-filtered-${viewport.name}.png`)
+            yield* Effect.promise(() => page.keyboard.press('Enter'))
+            yield* Effect.promise(() =>
+              page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === '/release-notes ', null, { timeout: 5_000 }),
+            )
+            yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
             yield* Effect.promise(() => page.close())
           }
 
@@ -67,7 +85,7 @@ describe('web: the slash menu', () => {
           assert.deepStrictEqual(yield* heads(page), ['This thread', 'Commands', 'MCP servers', 'Skills'])
           for (const handle of ['/file', '/plan', '/compact', '/model', '/archive', '/diffs', '/mcp-servers']) yield* seeText(page, menu, handle)
           yield* paths.shoot(page, 'web-thread-ux/slash-commands-desktop.png')
-          yield* fill(page, '#message-draft', '/pla')
+          yield* fill(page, '#message-draft', '/plan')
           yield* seeText(page, `${menu} [data-active="true"]`, 'Plan mode/plan')
           yield* press(page, '#message-draft', 'Enter')
           // `/plan` ran agent.mode: the draft is empty again and the row shows the Plan chip.

@@ -123,14 +123,14 @@ const bootModules = [
   '/apps/web/src/web/shell/tips-host.ts',
   '/apps/web/src/web/shell/panel-badge-counts.ts',
   '/apps/web/src/web/shell/row-press.ts',
-  '/apps/web/src/web/shell-actions.ts',
-  '/apps/web/src/web/ui-control/run-command.ts',
   '/apps/web/src/web/views/column-handle-component.ts',
   '/plugins/threads/src/ui/composer-component.ts',
   '/plugins/threads/src/ui/composer-tray-component.ts',
   '/plugins/docklayout/src/ui/sources.ts',
   '/plugins/docklayout/src/keys.ts',
   '/packages/web-plugin/src/column-handle.ts',
+  // The agent loop's contracts a new thread's agent and model read on the first frame (`shell/page-registry.ts`).
+  '/apps/web/src/web/shell/agent-reads.ts',
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',
 ]

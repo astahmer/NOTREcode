@@ -2,6 +2,7 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { meterBar } from '@notrecode/web-plugin/meter-bar'
 import { SelectField } from '@notrecode/web-plugin/select-field'
@@ -94,6 +95,9 @@ const styles = {
   }),
   sub: css.class({ display: 'block', color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   cellText: css.class({ maxWidth: '20ch', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  callerCell: css.class({ whiteSpace: 'nowrap', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  caller: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.5 }),
+  callerIcon: css.class({ flex: 'none' }),
   status: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, whiteSpace: 'nowrap' }),
   dot: css.class({ width: '8px', height: '8px', borderRadius: 'full', flex: 'none', backgroundColor: 'currentColor' }),
   ok: css.class({ color: 'success-ink' }),
@@ -434,11 +438,95 @@ const requestsTab = (h: Html.H<UsageMsg>, model: UsageModel, requests: ReadonlyA
 const statTile = (h: Html.H<UsageMsg>, label: string, value: string) =>
   h.div.class(styles.tile).children(h.span.class(styles.tileLabel).children(label), h.span.class(styles.tileValue).attr('data-tip', value).children(value))
 
-/** `agent 12 · human 3`, busiest caller kind first; the en dash for an operation nobody called. */
-const callersOf = (row: OperationRow) => {
-  const entries = Object.entries(row.callers).sort((left, right) => right[1] - left[1])
-  return entries.length === 0 ? '–' : entries.map(([caller, calls]) => `${caller} ${UsageFormat.count(calls)}`).join(' · ')
+/** One glyph per participant kind the kernel names; a kind it does not know draws a neutral one, named by its tip. */
+const callerIcons = new Map([
+  ['human', iconMasks.users],
+  ['agent', iconMasks.bot],
+  ['automation', iconMasks.clock],
+  ['service', iconMasks.package],
+  ['mcp', iconMasks.layers],
+  ['webhook', iconMasks.link],
+  ['worker', iconMasks.wrench],
+  ['bot', iconMasks.command],
+])
+
+/** The caller kinds the table splits Callers into, busiest over every row first, so each kind keeps one column. */
+const callerKinds = (operations: ReadonlyArray<OperationRow>) => {
+  const totals = new Map<string, number>()
+  for (const row of operations) for (const [caller, calls] of Object.entries(row.callers)) totals.set(caller, (totals.get(caller) ?? 0) + calls)
+  return [...totals].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])).map(([caller]) => caller)
 }
+
+/** Grafana's and PostHog's breakdown: one aligned cell per caller kind, its glyph and count, blank where the kind never called. */
+const callerCells = (h: Html.H<UsageMsg>, row: OperationRow, kinds: ReadonlyArray<string>) =>
+  kinds.length === 0
+    ? [h.td.class(styles.td, UsageParts.partStyles.muted).children('–')]
+    : kinds.map(kind => {
+        const calls = row.callers[kind] ?? 0
+        return h.td
+          .class(styles.td, styles.callerCell)
+          .attr('data-caller', kind)
+          .children(
+            calls > 0 &&
+              h.span
+                .class(styles.caller)
+                .attr('data-tip', kind)
+                .children(
+                  h.span
+                    .class(styles.callerIcon, callerIcons.get(kind) ?? iconMasks.dots)
+                    .attr('role', 'img')
+                    .attr('aria-label', kind),
+                  UsageFormat.count(calls),
+                ),
+          )
+      })
+
+/** One table of the Tools tab's operations, in the tab's order. */
+const operationsTable = (
+  h: Html.H<UsageMsg>,
+  model: UsageModel,
+  options: { readonly id: string; readonly rows: ReadonlyArray<OperationRow>; readonly kinds: ReadonlyArray<string>; readonly largest: number },
+) =>
+  h.table
+    .attr('id', options.id)
+    .class(styles.table)
+    .children(
+      h.thead(
+        h.tr.children(
+          ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+          // The meter's column has no words to sort by: it draws the share of the busiest operation.
+          head(h, ''),
+          h.th
+            .attr('scope', 'colgroup')
+            .attr('colspan', String(Math.max(1, options.kinds.length)))
+            .class(styles.th)
+            .children('Callers'),
+          ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+        ),
+      ),
+      h.tbody(
+        UsageSort.orderBy(options.rows, toolsColumns, model.toolsSort).map(row =>
+          h.tr
+            .key(row.operationId)
+            .attr('data-part', 'usage-tool')
+            .children(
+              h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
+              h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
+              num(h, UsageFormat.count(row.calls)),
+              h.td
+                .class(styles.td)
+                .children(h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / options.largest) * 100}%` }))),
+              ...callerCells(h, row, options.kinds),
+              num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
+              num(h, UsageFormat.duration(row.p50Ms)),
+              num(h, UsageFormat.duration(row.p95Ms)),
+              num(h, UsageFormat.bytes(row.bytesOut)),
+              num(h, UsageFormat.bytes(row.p50Bytes)),
+              num(h, UsageFormat.bytes(row.p95Bytes)),
+            ),
+        ),
+      ),
+    )
 
 /** Tools: every operation agents and the page called in the window, from the trace store, busiest first. */
 const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyArray<OperationRow>) => {
@@ -446,7 +534,10 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
   const failures = operations.reduce((total, row) => total + row.failures, 0)
   const busiest = operations[0]
   const largest = Math.max(1, ...operations.map(row => row.calls))
-  const ordered = UsageSort.orderBy(operations, toolsColumns, model.toolsSort)
+  const kinds = callerKinds(operations)
+  // Streams and runs last as long as what they follow: ranked with the calls someone waits on, they hide the slow ones.
+  const waited = operations.filter(row => row.openEnded !== true)
+  const openEnded = operations.filter(row => row.openEnded === true)
   return h.div
     .attr('id', 'usage-tools')
     .class(panelClasses.section)
@@ -465,46 +556,13 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
       ),
       operations.length === 0
         ? PanelParts.empty(h, { title: 'No operation traced in this window', text: 'Tracing stores spans while the tracing plugin is on.' })
-        : h.div.class(styles.scroll).children(
-            h.table
-              .attr('id', 'usage-tools-table')
-              .class(styles.table)
-              .children(
-                h.thead(
-                  h.tr.children(
-                    ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
-                    // The meter's column has no words to sort by: it draws the share of the busiest operation.
-                    head(h, ''),
-                    head(h, 'Callers'),
-                    ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
-                  ),
-                ),
-                h.tbody(
-                  ordered.map(row =>
-                    h.tr
-                      .key(row.operationId)
-                      .attr('data-part', 'usage-tool')
-                      .children(
-                        h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
-                        h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
-                        num(h, UsageFormat.count(row.calls)),
-                        h.td
-                          .class(styles.td)
-                          .children(
-                            h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / largest) * 100}%` })),
-                          ),
-                        h.td.class(styles.td, UsageParts.partStyles.muted).children(callersOf(row)),
-                        num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
-                        num(h, UsageFormat.duration(row.p50Ms)),
-                        num(h, UsageFormat.duration(row.p95Ms)),
-                        num(h, UsageFormat.bytes(row.bytesOut)),
-                        num(h, UsageFormat.bytes(row.p50Bytes)),
-                        num(h, UsageFormat.bytes(row.p95Bytes)),
-                      ),
-                  ),
-                ),
-              ),
-          ),
+        : h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-table', rows: waited, kinds, largest })),
+      openEnded.length > 0 &&
+        UsageParts.card(
+          h,
+          { id: 'usage-tools-open', title: 'Streams and runs' },
+          h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-open-table', rows: openEnded, kinds, largest })),
+        ),
     )
 }
 

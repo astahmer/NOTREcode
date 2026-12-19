@@ -10,7 +10,7 @@ import { connect } from '@notrecode/transport/client'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { webAppPlugin } from '@notrecode/web-app'
 import { Effect, Exit } from 'effect'
-import { FleetCatalog } from '@notrecode/web-app/fleet-link'
+import { FleetCatalog } from '@notrecode/web-app/fleet-catalog'
 import { KernelClient } from '../src/web/kernel-client.ts'
 
 /**

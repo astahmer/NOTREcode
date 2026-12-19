@@ -341,7 +341,10 @@ export const leftoversRemove = defineOperation({
     project: Schema.optionalKey(Schema.String).annotate({ description: 'The project the preview was narrowed to, if any.' }),
     idempotencyKey: idempotencyKeyField,
   }),
-  output: Schema.Struct({ outcomes: Schema.Array(Outcome) }),
+  output: Schema.Struct({
+    outcomes: Schema.Array(Outcome),
+    freedBytes: Schema.optionalKey(Schema.Int).annotate({ description: 'Free space the volume gained across the removal, when a disk plugin measured it.' }),
+  }),
   idempotencyKey: input => input.idempotencyKey,
 })
 

@@ -124,6 +124,42 @@ describe('traffic redaction', () => {
     assert.strictEqual(binary.bytes, 4)
   })
 
+  it('keeps an input’s shape with its paging values, so a list read past its first page shows, and no free text', () => {
+    const page = frame({
+      atMs: 0,
+      direction: 'sent',
+      payload: {
+        _tag: 'Invoke',
+        id: 'r1',
+        operation: 'threads.list',
+        input: { limit: 50, cursor: 'opaque-cursor-value', view: 'compact', roots: true, query: 'private words', ids: ['a', 'b'], filter: { by: 'me' } },
+      },
+    })
+    assert.deepStrictEqual(page.inputShape, {
+      cursor: 'string:19',
+      filter: 'object',
+      ids: 'array:2',
+      limit: 50,
+      query: 'string',
+      roots: 'boolean',
+      view: 'compact',
+    })
+    const stored = JSON.stringify(page)
+    assert.notInclude(stored, 'private words')
+    assert.notInclude(stored, 'opaque-cursor-value')
+
+    const firstPage = frame({
+      atMs: 1,
+      direction: 'sent',
+      payload: { _tag: 'Stream', id: 's2', operation: 'inbox.watch', input: { cursor: null, view: 'free text view' } },
+    })
+    assert.deepStrictEqual(firstPage.inputShape, { cursor: null, view: 'string' }, 'a view that is not a short token is only its kind')
+
+    const wide = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`k${String(index).padStart(2, '0')}`, index]))
+    const capped = frame({ atMs: 2, direction: 'sent', payload: { _tag: 'Invoke', id: 'r3', operation: 'x.y', input: wide } })
+    assert.strictEqual(Object.keys(capped.inputShape ?? {}).length, 24, 'at most 24 keys are kept')
+  })
+
   it('redacts a HAR: no header, cookie, query value, body or secret survives', () => {
     const har = {
       log: {

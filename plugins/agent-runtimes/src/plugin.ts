@@ -25,6 +25,7 @@ import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Config, Deferred, Duration, Effect, Exit, FiberSet, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { agentCodexGuardHook } from '@notrecode/agent-runtime-contracts/accounts'
 import { agentExternalCli, type ExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
@@ -34,6 +35,7 @@ import { ExternalReasoningEffort, ExternalTurnInput } from '@notrecode/agent-run
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
+import { codexGuardHook } from './codex-hook-trust.ts'
 import { artifactScheme, decodeArtifactBytes, externalTurnBody, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
@@ -41,7 +43,7 @@ import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
-import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, makeCliCacheWarmer } from './cli-cache-warm.ts'
+import { claudeCacheLifetimeMs, claudeCacheWarmDefaultMs, claudeCacheWarmMinPromptTokens, makeCliCacheWarmer } from './cli-cache-warm.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { agentRunDomain } from './contributions/agent-run.ts'
@@ -239,11 +241,18 @@ const choiceOf = (model: string | undefined, selectedModel: string | undefined):
  * (`claudeCodeRuntime`, `codexRuntime`) only choose the protocol, id and defaults. The protocols it may name come from
  * the `Protocols` layer; `extra.protocols` adds to them for this one runtime, for a test or a one-off adapter.
  */
+const isCodexProtocol = (protocol: string) => protocol === codexProtocolId || protocol === codexAppServerProtocol.id
+
 export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { readonly protocols?: ReadonlyArray<ExternalProtocol> }) =>
   definePlugin({
     id: `agent-runtimes-${options.id}`,
     version: '0.1.0',
-    operations: options.protocol === claudeCodeProtocolId ? [agentExternalSessionsUnposted, agentExternalSessionsWake] : [],
+    operations:
+      options.protocol === claudeCodeProtocolId
+        ? [agentExternalSessionsUnposted, agentExternalSessionsWake]
+        : isCodexProtocol(options.protocol)
+          ? [agentCodexGuardHook]
+          : [],
     setup: Effect.gen(function* () {
       const definition = yield* Schema.decodeUnknownEffect(ExternalAgentDefinitionSchema)(options)
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -645,14 +654,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         Effect.catchCause(cause => Effect.logWarning('the keeper spool sweep did not finish; it runs again at the next boot', { cause })),
       )
       /**
-       * A turn every account refused for quota before any output fails; with `quotaResume` on, one follow-up reads the same
-       * input in strict quota mode, so it parks on the earliest reset the account plugin names and starts a CLI only once
-       * an account proves headroom. It waits for the failed run to settle first, whichever drive settles it, and its run
-       * id derives from that run, so one failure starts at most one follow-up and a chain stops at `maxQuotaResumes`.
+       * Whether this thread wants the follow-up: its own `agent-runtimes.quotaResume`, else the value the generation was
+       * built with (the project's or the installation's). A kernel without `config.resolve` keeps the latter.
+       */
+      const resumeQuotaIn = (threadId: string) =>
+        resolveSetting({ key: 'agent-runtimes.quotaResume', threadId, schema: Schema.Boolean, threadOnly: true }).pipe(
+          Effect.map(Option.getOrElse((): boolean => definition.quotaResume === true)),
+        )
+      /**
+       * A turn every account refused for quota before any output fails; with `quotaResume` on for its thread, one follow-up
+       * reads the same input in strict quota mode, so it parks on the earliest reset the account plugin names and starts a
+       * CLI only once an account proves headroom. It waits for the failed run to settle first, whichever drive settles it,
+       * and its run id derives from that run, so one failure starts at most one follow-up and a chain stops at
+       * `maxQuotaResumes`.
        */
       const resumeAfterQuota = (spent: { readonly runId: string; readonly threadId: string }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          if (!(yield* resumeQuotaIn(spent.threadId))) return
           const runId = quotaResumeOf(spent.runId)
           if (runId === null)
             return yield* Effect.logWarning('a turn was refused for quota again after its follow-ups; no further follow-up starts', {
@@ -698,11 +717,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : null,
         cacheWarm:
           protocol.id === claudeCodeProtocolId && (definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs) > 0
-            ? { warmer: yield* makeCliCacheWarmer(2), lifetimeMs: claudeCacheLifetimeMs, durationMs: definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs }
+            ? {
+                warmer: yield* makeCliCacheWarmer({ concurrency: 2, minPromptTokens: definition.claudeCacheWarmMinTokens ?? claudeCacheWarmMinPromptTokens }),
+                lifetimeMs: claudeCacheLifetimeMs,
+                durationMs: definition.claudeCacheWarmMs ?? claudeCacheWarmDefaultMs,
+              }
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
-        quotaSpent: spent => (definition.quotaResume === true ? Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)) : Effect.void),
+        quotaSpent: spent => Effect.asVoid(Effect.forkIn(resumeAfterQuota(spent), forkScope)),
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => bus.publish(agentEventsTopic, event),
@@ -1031,6 +1054,36 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         isClaudeCode: options.protocol === claudeCodeProtocolId,
       }
 
-      return runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources))
+      const gateway = yield* McpGateway
+      /** The person's own trust action on a Codex home: the CLI and hook command a turn of this runtime would run with. */
+      const guardHook = isCodexProtocol(definition.protocol)
+        ? [
+            contribute(agentCodexGuardHook).impl({
+              name: definition.id,
+              run: input =>
+                Effect.flatMap(currentCli, cli =>
+                  codexGuardHook(
+                    {
+                      spawner,
+                      binary: cli.binary,
+                      extraArgs: cli.args,
+                      gateway,
+                      cwd: input.codexHome,
+                      environment: { CODEX_HOME: input.codexHome },
+                      extendEnv: true,
+                      ownsHome: false,
+                    },
+                    input.action,
+                  ),
+                ).pipe(
+                  Effect.catchTag('ExternalAgentFailure', failure =>
+                    Effect.succeed({ state: 'unavailable' as const, command: gateway?.shellHook ?? null, message: failure.message, hint: failure.hint }),
+                  ),
+                ),
+            }),
+          ]
+        : []
+
+      return [...runtimeContributionDomains.toSorted((left, right) => left.order - right.order).flatMap(domain => domain.build(sources)), ...guardHook]
     }),
   })

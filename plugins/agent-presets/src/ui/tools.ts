@@ -59,10 +59,14 @@ export const Message = UiSchema.TaggedEnum({
   Loaded: {
     thread: Schema.String,
     agents: Schema.Array(Profile),
-    presets: Schema.Array(Entry),
     current: Schema.String,
   },
   Failed: { error: Schema.String },
+  /** The pointer or the keys reached the chip: the menu's details are about to need the presets. */
+  Approached: {},
+  PresetsLoaded: { presets: Schema.Array(Entry) },
+  /** The presets did not answer: the details keep their policy lines blank, and the next approach reads again. */
+  PresetsFailed: {},
   /** The wait before the next read after a failed one is over. */
   Retried: {},
   Toggled: { open: Schema.Boolean },
@@ -88,8 +92,8 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
               Effect.orElseSucceed(() => picked),
             )
       return () =>
-        Effect.all([client.invoke(agentsList, {}), client.invoke(agentPresetsList, {}), current], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([agents, list, currentId]) => {
+        Effect.all([client.invoke(agentsList, {}), current], { concurrency: 'unbounded' }).pipe(
+          Effect.map(([agents, currentId]) => {
             const profiles = agents.flatMap(agent =>
               agent.external === true || agent.available === false || agent.enabled === false
                 ? []
@@ -108,7 +112,6 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
             return Message.Loaded({
               thread: threadId,
               agents: profiles,
-              presets: list.presets.map(preset => ({ id: preset.id, name: preset.name, tools: preset.tools ?? null })),
               // A thread whose agent is a CLI runtime (its model route) runs the default profile.
               current: profiles.some(profile => profile.id === currentId) ? currentId : (profiles.find(profile => profile.isDefault)?.id ?? ''),
             })
@@ -119,6 +122,24 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
             orElse: () => Effect.succeed(Message.Failed({ error: 'The agents could not be read: the server did not answer. Open the menu to try again.' })),
           }),
           Effect.catch(error => Effect.succeed(Message.Failed({ error: failure(error, 'read') }))),
+        )
+    }),
+  )
+}
+
+/** The presets the open menu's details name: read only once a person reaches for the chip, which most composers never do. */
+export class LoadPresets extends Command.Service<LoadPresets>()('agent-presets-tools/LoadPresets', { args: {}, success: Message }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invoke(agentPresetsList, {}).pipe(
+          Effect.map(list =>
+            Message.PresetsLoaded({ presets: list.presets.map(preset => ({ id: preset.id, name: preset.name, tools: preset.tools ?? null })) }),
+          ),
+          Effect.timeoutOrElse({ duration: readWithin, orElse: () => Effect.succeed(Message.PresetsFailed()) }),
+          Effect.catch(() => Effect.succeed(Message.PresetsFailed())),
         )
     }),
   )
@@ -263,7 +284,9 @@ const styles = {
 const Model = Schema.Struct({
   threadId: Schema.String,
   agents: Schema.Array(Profile),
-  presets: Schema.Array(Entry),
+  /** `null` until the chip was approached and they answered. */
+  presets: Schema.NullOr(Schema.Array(Entry)),
+  readingPresets: Schema.Boolean,
   /** The profile the thread runs (a new thread: the page's pick, else the default). */
   current: Schema.String,
   open: Schema.Boolean,
@@ -279,10 +302,21 @@ const ToolsDef = Html.component({ name: 'ThreadAgent', model: Model, message: Me
 
 export const ThreadToolsNoDeps = ToolsDef.make({
   init: $ =>
-    $.set({ threadId: '', agents: [], presets: [], current: '', open: false, highlighted: null, busy: true, error: null, failures: 0 }).run(Load.make()),
+    $.set({
+      threadId: '',
+      agents: [],
+      presets: null,
+      readingPresets: false,
+      current: '',
+      open: false,
+      highlighted: null,
+      busy: true,
+      error: null,
+      failures: 0,
+    }).run(Load.make()),
   update: {
-    Loaded: ($, { thread, agents, presets, current }) => {
-      const next = $.evolve({ threadId: thread, agents, presets, current, busy: false, error: null, failures: 0 })
+    Loaded: ($, { thread, agents, current }) => {
+      const next = $.evolve({ threadId: thread, agents, current, busy: false, error: null, failures: 0 })
       // A new thread runs the profile's own policy: an older tools pick drafted on the page is dropped.
       return thread === '' ? next.emit(IslandEvents.ThreadSettingDrafted({ key: presetSetting, value: null })) : next
     },
@@ -294,10 +328,14 @@ export const ThreadToolsNoDeps = ToolsDef.make({
     // A press already read them again: the waited read has nothing left to do.
     Retried: $ => ($.model.error === null ? $.evolve({}) : $.run(Load.make())),
     // A press on a chip that could not read the profiles reads them again at once.
-    Toggled: ($, { open }) =>
-      open && $.model.error !== null && $.model.agents.length === 0
-        ? $.evolve({ busy: true, error: null }).run(Load.make())
-        : $.evolve({ open, highlighted: null }),
+    Toggled: ($, { open }) => {
+      if (open && $.model.error !== null && $.model.agents.length === 0) return $.evolve({ busy: true, error: null }).run(Load.make())
+      const toggled = $.evolve({ open, highlighted: null })
+      return open && $.model.presets === null && !$.model.readingPresets ? toggled.evolve({ readingPresets: true }).run(LoadPresets.make()) : toggled
+    },
+    Approached: $ => ($.model.presets === null && !$.model.readingPresets ? $.evolve({ readingPresets: true }).run(LoadPresets.make()) : $.evolve({})),
+    PresetsLoaded: ($, { presets }) => $.evolve({ presets, readingPresets: false }),
+    PresetsFailed: $ => $.evolve({ readingPresets: false }),
     Highlighted: ($, { value }) => $.evolve({ highlighted: value }),
     // The default profile is no role of its own: the thread runs it with nothing stored (`agent: ''`).
     Picked: ($, { value }) =>
@@ -317,14 +355,17 @@ export const ThreadToolsNoDeps = ToolsDef.make({
     const current = ordered.find(agent => agent.id === model.current)
     // Owner d22#1099: the select reads "Agent" while the thread runs the default profile.
     const label = current === undefined || current.isDefault ? 'Agent' : current.name
-    const policyOf = (profile: Profile) => model.presets.find(preset => preset.id === profile.policy)
+    const policyOf = (profile: Profile) => model.presets?.find(preset => preset.id === profile.policy)
     const shown = ordered.find(agent => agent.id === (model.highlighted ?? model.current)) ?? ordered[0]
     const items = ordered.map(agent => ({ value: agent.id, label: agent.name }))
     const policyLine = (profile: Profile) => {
+      // A no-break space holds the line's height until the presets name the policy.
+      if (profile.policy !== null && model.presets === null) return '\u00a0'
       const policy = policyOf(profile)
       return policy === undefined ? 'All tools.' : `${policy.name}: ${toolsLine(policy)}`
     }
-    return Menu(h, {
+    // The menu's view draws in the menu's own component: the approach is heard around it, where this menu's messages go.
+    const menu = Menu(h, {
       key: 'thread-tools',
       props: { open: model.open, id: `thread-tools-menu${suffix}`, items, side: 'top', align: 'start', disabled: model.busy },
       onEmit: {
@@ -400,10 +441,15 @@ export const ThreadToolsNoDeps = ToolsDef.make({
           ),
         ),
     })
+    return h.span
+      .style({ display: 'contents' })
+      .on('mouseenter', () => Message.Approached())
+      .on('focusin', () => Message.Approached())
+      .children(menu)
   },
 })
 
 /** The control on Effect UI: its reads take this instance's thread (`local`), never a sibling island's. */
-export const ThreadTools = ThreadToolsNoDeps.pipe(Component.provide([Load.layer, Retry.layer], { local: true }))
+export const ThreadTools = ThreadToolsNoDeps.pipe(Component.provide([Load.layer, LoadPresets.layer, Retry.layer], { local: true }))
 
 export default { component: ThreadTools, events: IslandEvents } satisfies IslandModule

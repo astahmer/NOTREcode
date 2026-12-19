@@ -44,6 +44,7 @@ const thread = (id: string, title: string, unique: number, total: number) => ({
   sharedBytes: total - unique,
   roles: { checkout: total / 4, dependencies: total / 2, scratch: total / 8, artifacts: total / 8 },
   lastWriteAt: 1_700_000_000_000,
+  complete: true,
 })
 
 const usageFixture = (): DiskUsage =>
@@ -120,6 +121,14 @@ describe('Storage on Effect UI', () => {
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)
       for (const id of ['t1', 't2', 't3'])
         scene.expect(Locator.inside(Locator.attr('data-disk-thread', id), Locator.text('dependencies', { exact: false }))).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: the threads share of the bar is the bytes only threads hold, not every copy counted in full', () =>
+    Effect.gen(function* () {
+      const scene = yield* fresh()
+      // t1 walks 8 GB but holds 1 GB alone: the other 7 GB are clones the store already counts.
+      scene.expect(Locator.attr('aria-label', '21.0 GB threads, 22.0 GB shared caches, 377.0 GB other, 40.0 GB free')).toHaveCount(1)
     }),
   )
 
@@ -204,7 +213,7 @@ describe('Storage on Effect UI', () => {
       // The copy that holds work is not sent: only the ids the receipt said would go, held to its token.
       scene.resolve(
         RemoveCopies.make({ batches: [{ ids: ['workspace:t3'], token: 'workspace:t3:token|workspace:t9:token' }] }),
-        DiskMessage.RemovedCopies({ removed: 1, refused: [] }),
+        DiskMessage.RemovedCopies({ removed: 1, refused: [], freedBytes: 14 * gib }),
       )
       scene.resolve(
         Reclaim.make({ kind: 'store-prune', ids: ['cache:pnpm-store'], expectedFreeBytes: 3 * gib }),
@@ -219,7 +228,7 @@ describe('Storage on Effect UI', () => {
         }),
       )
       scene.resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' })).resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
-      scene.expect(Locator.text('Removed 1 thread copy. Freed 3.0 GB of 3.0 GB promised.')).toHaveCount(1)
+      scene.expect(Locator.text('Removed 1 thread copy, freed 14.0 GB. Freed 3.0 GB of 3.0 GB promised.')).toHaveCount(1)
       scene.expect(Locator.text('0 B reclaimable')).toHaveCount(1)
     }),
   )

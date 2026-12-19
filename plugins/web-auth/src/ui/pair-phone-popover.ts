@@ -26,7 +26,7 @@ export const PairPopoverMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   PressedAgain: {},
   Picked: { reach: OriginReach },
-  PressedEnable: { operation: Schema.String },
+  PressedEnable: { operation: Schema.String, reach: OriginReach },
   PressedTab: {},
   Ticked: { now: Schema.Number },
 })
@@ -54,17 +54,17 @@ export class Mint extends Command.Service<Mint>()('pair-phone-popover/Mint', {
   )
 }
 
-/** "Turn on Tailscale": the plugin's operation, then a code on the origin it added. */
+/** "Listen on Wi-Fi" or "Turn on Tailscale": the plugin's operation, then a code on the kind it turned on. */
 export class Enable extends Command.Service<Enable>()('pair-phone-popover/Enable', {
-  args: { operation: Schema.String },
+  args: { operation: Schema.String, reach: OriginReach },
   success: PairPopoverMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
-      client => (args: { readonly operation: string }) =>
-        PairingFlow.enableThenMint(client, args.operation).pipe(
+      client => (args: { readonly operation: string; readonly reach: OriginReach }) =>
+        PairingFlow.enableThenMint(client, args.operation, args.reach).pipe(
           Effect.map(minted => PairPopoverMessage.Minted(minted)),
           Effect.catch(error => Effect.succeed(PairPopoverMessage.Failed({ message: describeError(error) }))),
         ),
@@ -133,7 +133,7 @@ const body = Def.fragment((h, model: Model) => {
     now: model.now,
     busy: model.busy,
     onPick: reach => PairPopoverMessage.Picked({ reach }),
-    onEnable: operation => PairPopoverMessage.PressedEnable({ operation }),
+    onEnable: (operation, reach) => PairPopoverMessage.PressedEnable({ operation, reach }),
     again: PairPopoverMessage.PressedAgain(),
     actions: [
       h.button
@@ -163,9 +163,9 @@ export const PairPhonePopoverNoDeps = Def.make({
     Closed: $ => $.evolve({ open: false, pairing: null, busy: false, error: '' }),
     Minted: ($, { pairing, now }) => ($.model.open ? $.evolve({ pairing, now, busy: false, error: '' }) : $),
     Failed: ($, { message }) => ($.model.open ? $.evolve({ busy: false, error: message }) : $),
-    PressedAgain: $ => $.evolve({ busy: true, error: '' }).run(Mint.make({ reach: $.model.pairing?.code?.reach ?? null })),
+    PressedAgain: $ => $.evolve({ busy: true, error: '' }).run(Mint.make({ reach: $.model.pairing?.picked ?? null })),
     Picked: ($, { reach }) => $.evolve({ busy: true, error: '' }).run(Mint.make({ reach })),
-    PressedEnable: ($, { operation }) => $.evolve({ busy: true, error: '' }).run(Enable.make({ operation })),
+    PressedEnable: ($, { operation, reach }) => $.evolve({ busy: true, error: '' }).run(Enable.make({ operation, reach })),
     PressedTab: $ => $.evolve({ open: false, pairing: null }).emit(IslandEvents.OpenPanel({ kind: 'pair-phone', params: {} })),
     Ticked: ($, { now }) => $.evolve({ now }),
   },

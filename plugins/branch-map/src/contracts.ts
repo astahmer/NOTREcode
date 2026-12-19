@@ -120,6 +120,8 @@ export const BranchMapCounts = Schema.Struct({
   working: Schema.Int,
   live: Schema.Int,
   parked: Schema.Int,
+  /** The states that hold a branch, the one that needs the person soonest first, parked last: the card's rows. */
+  states: Schema.Array(Schema.Struct({ label: Schema.String, mark: Schema.Literals(['waiting', 'failed', 'running', 'idle']), branches: Schema.Int })),
   readAt: Schema.Number,
 })
 export type BranchMapCounts = typeof BranchMapCounts.Type

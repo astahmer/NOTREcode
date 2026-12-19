@@ -7,10 +7,10 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processesPlugin } from '@notrecode/processes'
-import { Effect, Exit, FileSystem, Ref, Schema } from 'effect'
+import { Effect, Exit, FileSystem, Ref, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { HostMonitorFailure, KillRefused, SurplusRefused } from '../src/contracts.ts'
-import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
+import { hostEndSurplus, hostKill, hostLimits, hostMetrics, hostProcesses, hostStatus, hostTargets, makeHostMonitorPlugin } from '../src/index.ts'
 
 /** The pid of this test's process: the "server" the plugin attributes to, since it runs the kernel here. */
 const selfPid = globalThis.process.pid
@@ -160,6 +160,17 @@ const fleetReader = (asks: Ref.Ref<ReadonlyArray<string>>) =>
   })
 
 describe('host-monitor', () => {
+  it.live('host.status answers the status bar’s reading at once, without the dashboard’s history, processes or threads', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const first = yield* kernel.stream(hostStatus, {}).pipe(Stream.take(1), Stream.runCollect)
+      assert.lengthOf(first, 1)
+      const [reading] = first
+      assert.deepStrictEqual(Object.keys(reading ?? {}).sort(), ['cpuPercent', 'disk', 'host', 'load', 'memory'])
+      assert.isAbove(reading?.host.cores ?? 0, 0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('lists this machine, the paired hosts it may read and the fleet workers with what each last reported', () =>
     Effect.gen(function* () {
       const lone = yield* boot()

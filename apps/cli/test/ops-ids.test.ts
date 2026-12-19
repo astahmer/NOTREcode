@@ -81,6 +81,7 @@ budgets.remove
 budgets.resume
 budgets.set
 budgets.status
+budgets.watch
 capabilities.accept
 capabilities.grant
 capabilities.list
@@ -178,6 +179,7 @@ fleet.run
 fleet.workers
 fs.applyPatch
 fs.browseRoots
+fs.checkImages
 fs.edit
 fs.glob
 fs.grep

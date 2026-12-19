@@ -82,7 +82,7 @@ describe('ContextCard', () => {
       ],
       actions: [
         { id: 'open', title: 'Open in editor', command: 'page.hostopen.open', input: {}, beside: 'Folder' },
-        { id: 'land', title: 'Land', command: 'page.workspace.land', input: {} },
+        { id: 'land', title: 'Land', command: 'page.workspace.land', input: {}, head: true },
       ],
     } as const
     assert.strictEqual(decode(card)._tag, 'Success')
@@ -96,10 +96,10 @@ describe('ContextCard', () => {
       ['2 revisions into main', 'main'],
     )
     assert.deepStrictEqual(
-      shown(2)?.actions.map(action => [action.id, action.beside]),
+      shown(2)?.actions.map(action => [action.id, action.beside, action.head]),
       [
-        ['open', 'Folder'],
-        ['land', undefined],
+        ['open', 'Folder', undefined],
+        ['land', undefined, true],
       ],
     )
   })

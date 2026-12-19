@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type Message, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -223,6 +223,115 @@ describe('pictures an agent names are copied as the message is posted', () => {
         .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `![](${dir.join('tmp', 'shot.png')})` }] })
         .pipe(withInvocation(agent))
       assert.strictEqual(posted.parts.length, 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+/** `workspace.root` as the workspaces plugin answers it: the thread's own folder in its scope, the server's checkout outside. */
+const threadWorkspaceAt = (input: { readonly thread: string; readonly server: string }) =>
+  definePlugin({
+    id: 'test-thread-workspace',
+    version: '0.0.0',
+    operations: [workspaceRoot],
+    setup: Effect.succeed([
+      contribute(workspaceRoot).impl({
+        name: 'test',
+        strength: 'default',
+        run: () => Effect.map(CurrentInvocation, invocation => ({ root: invocation.scope.thread === undefined ? input.server : input.thread })),
+      }),
+    ]),
+  })
+
+/** A thread working in `thread/` on a server whose own checkout is `server/`. */
+const threadFixture = Effect.gen(function* () {
+  const dir = yield* scratch
+  const fs = yield* FileSystem.FileSystem
+  yield* fs.makeDirectory(dir.join('thread', 'plugins', 'triggers', 'artifacts'), { recursive: true })
+  yield* fs.makeDirectory(dir.join('thread', 'plugins', 'other', 'artifacts'), { recursive: true })
+  yield* fs.makeDirectory(dir.join('server'), { recursive: true })
+  const kernel = yield* artifactsKernel({ scratch: dir, providers: [threadWorkspaceAt({ thread: dir.join('thread'), server: dir.join('server') })] })
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'shots' }).pipe(withInvocation(alice))
+
+  return { dir, fs, kernel, thread }
+})
+
+// Owner 2026-12-19: `phone-trigger-chip-01-message.webp` previewed as `<server checkout>/phone-trigger-chip-01-message.webp`.
+describe('a bare or relative name resolves where the thread’s agent meant it', () => {
+  it.live('against the thread’s workspace, not the server’s checkout, when the poster’s call names no thread', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread } = yield* threadFixture
+      yield* fs.writeFile(dir.join('thread', 'phone.png'), pngBytes())
+      const posted = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See `phone.png`.' }] })
+        .pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(
+        copies(posted).map(ref => ref.named),
+        ['phone.png'],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('as the one file of that name the run wrote or read, wherever in the workspace it sits', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread } = yield* threadFixture
+      const written = dir.join('thread', 'plugins', 'triggers', 'artifacts', 'chip.webp')
+      yield* fs.writeFile(written, pngBytes())
+      yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [{ _tag: 'ToolCall', callId: 'w1', tool: 'Write', input: { file_path: written } }],
+        })
+        .pipe(withInvocation(mcpAgent))
+      const posted = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Proof: `chip.webp`.' }] })
+        .pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(
+        copies(posted).map(ref => ref.named),
+        ['chip.webp'],
+      )
+      assert.deepStrictEqual(unshown(posted), [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('two files of that name stay words with why, never a picture of the wrong one', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread } = yield* threadFixture
+      const first = dir.join('thread', 'plugins', 'triggers', 'artifacts', 'chip.webp')
+      const second = dir.join('thread', 'plugins', 'other', 'artifacts', 'chip.webp')
+      yield* fs.writeFile(first, pngBytes())
+      yield* fs.writeFile(second, pngBytes())
+      yield* kernel
+        .invoke(messagesSend, {
+          thread: thread.id,
+          parts: [
+            { _tag: 'ToolCall', callId: 'r1', tool: 'Read', input: { file_path: first } },
+            { _tag: 'ToolResult', callId: 'l1', output: `plugins/other/artifacts/chip.webp\n`, isError: false },
+          ],
+        })
+        .pipe(withInvocation(mcpAgent))
+      const posted = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Proof: `chip.webp`.' }] })
+        .pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(copies(posted), [])
+      assert.deepStrictEqual(
+        unshown(posted).map(each => each.path),
+        ['chip.webp'],
+      )
+      assert.include(unshown(posted)[0]?.reason, 'plugins/other/artifacts/chip.webp')
+      assert.notInclude(unshown(posted)[0]?.reason, dir.join('server'))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('copied on demand from the page, the name resolves in the message’s thread too', () =>
+    Effect.gen(function* () {
+      const { dir, fs, kernel, thread } = yield* threadFixture
+      const posted = yield* kernel
+        .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Soon: `later.png`.' }] })
+        .pipe(withInvocation(mcpAgent))
+      assert.deepStrictEqual(copies(posted), [])
+      yield* fs.writeFile(dir.join('thread', 'later.png'), pngBytes())
+      const stored = yield* kernel.invoke(artifactsCopyNamed, { thread: thread.id, seq: posted.seq, named: 'later.png' }).pipe(withInvocation(alice))
+      assert.strictEqual(stored.mediaType, 'image/png')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -157,6 +157,9 @@ describe('vcs history', () => {
         assert.strictEqual(shown.commitId, a.commitId)
         assert.strictEqual(shown.description.trim(), 'a')
         assert.deepStrictEqual(shown.files, [{ path: 'a.txt', status: 'added', additions: 1, deletions: 0 }])
+        // Inline code shaped like a revision (a thread id prefix) asks too: no such revision is not-found, not a failed command.
+        const missing = yield* kernel.invoke(vcsShow, { root, revision: 'abcdef12' }).pipe(Effect.flip)
+        assert.strictEqual(missing._tag, 'VcsRevisionNotFound')
         // DSH's lazy patch: one file's diff, read when a person opens it.
         const patched = yield* kernel.invoke(vcsDiff, { root, revision: a.changeId, path: 'a.txt' })
         assert.include(patched.patch, '+++ b/a.txt')
@@ -354,6 +357,8 @@ describe('vcs history', () => {
 
         const shown = yield* kernel.invoke(vcsShow, { root, revision: feature.commitId })
         assert.strictEqual(shown.description, 'feature work')
+        const missing = yield* kernel.invoke(vcsShow, { root, revision: 'abcdef12' }).pipe(Effect.flip)
+        assert.strictEqual(missing._tag, 'VcsRevisionNotFound')
         assert.deepStrictEqual(shown.files, [{ path: 'feature.txt', status: 'added', additions: 1, deletions: 0 }])
         assert.include((yield* kernel.invoke(vcsDiff, { root, revision: feature.commitId })).patch, '+++ b/feature.txt')
 

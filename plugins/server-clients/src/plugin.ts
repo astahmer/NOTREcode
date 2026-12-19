@@ -4,6 +4,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { webGuestRevoke, webRevoke } from '@notrecode/web-auth/contracts'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import type { ConnectionRegistry, SessionRecord } from '@notrecode/transport'
 import { Clock, Duration, Effect, Option, Queue, Ref, Schema, Stream } from 'effect'
@@ -458,8 +459,6 @@ const clientActions = (options: {
         hint: 'notre web sessions lists the browser logins; revoke it there.',
       })
 
-      // The login's every socket would be refused on its next call; closing them now makes the revoke visible at once.
-      for (const record of open.registry.snapshot()) if (record.login === found.target) open.registry.disconnect(record.id)
       return { ...answer, revoked: true }
     })
 
@@ -490,6 +489,31 @@ const clientActions = (options: {
     contribute(clientsDisconnect).impl({ name: 'registry', strength: 'default', run: disconnect }),
     contribute(clientsRevoke).impl({ name: 'registry', strength: 'default', run: revoke }),
     contribute(clientsRename).impl({ name: 'registry', strength: 'default', run: rename }),
+    // A revoked login's sockets would only be refused on their next call; closing them before the revoke answers pushes
+    // the sign-out to its tabs at once, whoever revoked it (notre web revoke, Settings, clients.revoke).
+    whenLoaded(
+      contribute(webRevoke).finalize({
+        name: 'close-revoked-login',
+        map: (output, input) =>
+          Effect.sync(() => {
+            const registry = options.registry
+            if (registry !== undefined) for (const record of registry.snapshot()) if (record.login === input.id) registry.disconnect(record.id)
+            return output
+          }),
+      }),
+    ),
+    whenLoaded(
+      contribute(webGuestRevoke).finalize({
+        name: 'close-revoked-guests',
+        map: (output, input) =>
+          Effect.sync(() => {
+            const registry = options.registry
+            if (registry !== undefined)
+              for (const record of registry.snapshot()) if (record.participant.id.startsWith(`${input.prefix}:`)) registry.disconnect(record.id)
+            return output
+          }),
+      }),
+    ),
   ]
 }
 

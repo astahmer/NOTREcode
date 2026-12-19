@@ -251,6 +251,8 @@ export interface ExternalLaunch {
   readonly environment: Readonly<Record<string, string | undefined>>
   /** Whether `environment` is laid over the server's own environment or is the whole of it. */
   readonly extendEnv: boolean
+  /** The lease's `ownsHome`: only then may a launch write the CLI's config in the profile on its own. */
+  readonly ownsHome: boolean
 }
 
 /**

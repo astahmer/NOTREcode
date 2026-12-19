@@ -800,7 +800,7 @@ export const RunControl = RunControlDef.make({
                     RunControlMessage.ClickedDeclared({ index }),
                     each.hint === '' ? undefined : each.hint,
                     styles.skip,
-                    iconMasks.panel,
+                    iconMasks.list,
                   ),
             ),
           ),
@@ -852,7 +852,7 @@ export const RunControl = RunControlDef.make({
     const declaredLook = (each: DeclaredAnswer): DeclaredLook => {
       const main = each.primary && question === null
       if (question !== null && each.formLabel !== '')
-        return { label: each.formLabel, style: buttonClasses.ghost, tip: each.hint === '' ? undefined : each.hint, icon: iconMasks.panel }
+        return { label: each.formLabel, style: buttonClasses.ghost, tip: each.hint === '' ? undefined : each.hint, icon: iconMasks.list }
       if (facts.asksQuestion && each.quiet) return { label: each.label, style: buttonClasses.ghost, tip: each.hint === '' ? undefined : each.hint }
       if (main) return { label: each.label, style: buttonClasses.primarySm, tip: each.hint === '' ? `${each.label} (⌘/Ctrl+Enter)` : each.hint }
       return { label: each.label, style: each.quiet ? buttonClasses.ghostSm : buttonClasses.secondarySm, tip: each.hint === '' ? undefined : each.hint }

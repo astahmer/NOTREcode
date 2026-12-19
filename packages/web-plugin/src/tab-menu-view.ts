@@ -132,7 +132,7 @@ const viewEntries = (facts: TabFacts): ReadonlyArray<Entry> =>
   facts.threadViews.map(view => ({
     value: `view:${view.kind}`,
     label: view.title.replace(/^Thread /, '').replace(/^./, first => first.toUpperCase()),
-    icon: 'panel',
+    icon: 'tab',
     mask: view.icon,
   }))
 
@@ -142,18 +142,18 @@ const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
     return [
       { value: 'layout:toMain', label: 'Move to main area', icon: 'tab' },
       facts.place === 'left'
-        ? { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'panel' }
-        : { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'panel' },
+        ? { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'sidebar' }
+        : { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'sidebar' },
     ]
   const floating = facts.place === 'floating'
   return [
-    { value: 'layout:splitRight', label: 'Split right', icon: 'panel' },
-    { value: 'layout:splitDown', label: 'Split down', icon: 'panel' },
+    { value: 'layout:splitRight', label: 'Split right', icon: 'splitRight' },
+    { value: 'layout:splitDown', label: 'Split down', icon: 'splitDown' },
     floating ? { value: 'layout:dock', label: 'Dock', icon: 'tab' } : { value: 'layout:float', label: 'Float', icon: 'expand' },
     ...(floating ? [] : [{ value: 'layout:maximize', label: facts.maximized ? 'Restore' : 'Maximize', icon: 'expand' } satisfies Entry]),
     { value: 'layout:zen', label: 'Zen mode', icon: 'expand' },
-    { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'panel' },
-    { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'panel' },
+    { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'sidebar' },
+    { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'sidebar' },
   ]
 }
 
@@ -194,7 +194,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
           { value: 'mention', label: 'Mention thread', icon: 'at' },
           { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
           { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
-          ...(facts.threadViews.length === 0 ? [] : [{ value: 'views', label: 'Views', icon: 'panel', entries: viewEntries(facts) } satisfies Entry]),
+          ...(facts.threadViews.length === 0 ? [] : [{ value: 'views', label: 'Views', icon: 'eye', entries: viewEntries(facts) } satisfies Entry]),
           ...(header ? [{ value: 'replay', label: 'Replay this thread', icon: 'clock' } satisfies Entry] : []),
         ] satisfies ReadonlyArray<Entry>,
       ]),
@@ -210,8 +210,8 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
   ...(facts.place === 'main'
     ? [
         [
-          { value: 'sidebar:left', label: 'Add to left sidebar', icon: 'panel' },
-          { value: 'sidebar:right', label: 'Add to right sidebar', icon: 'panel' },
+          { value: 'sidebar:left', label: 'Add to left sidebar', icon: 'sidebar' },
+          { value: 'sidebar:right', label: 'Add to right sidebar', icon: 'sidebar' },
         ] satisfies ReadonlyArray<Entry>,
       ]
     : []),
@@ -225,7 +225,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
         ] satisfies ReadonlyArray<Entry>,
       ]),
   // A rail icon's two moves are rows of their own: a two-row Layout › only adds a hover (council 2026-12-13).
-  rail(facts) ? layoutEntries(facts) : [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
+  rail(facts) ? layoutEntries(facts) : [{ value: 'layout', label: 'Layout', icon: 'layers', entries: layoutEntries(facts) }],
   // A rail item's own (VS Code's activity bar menu). Collapse folds the dock, so only the open icon offers it, in a group
   // of its own: a quick press on it never lands on Hide from rail, which changes the rail itself (council 2026-12-13).
   ...(rail(facts) && facts.shown ? [[{ value: 'rail:collapse', label: 'Collapse sidebar', icon: 'collapse' }] satisfies ReadonlyArray<Entry>] : []),

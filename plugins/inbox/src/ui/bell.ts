@@ -10,7 +10,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Array, Clock, Effect, Option, Schema, Stream } from 'effect'
-import { type AttentionKind, inboxArchive, inboxCounts, InboxItem, inboxList, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
+import { type AttentionKind, inboxArchive, inInboxTab, inboxCounts, InboxItem, inboxList, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
 import { unreadInbox } from './inbox-feed.ts'
 
 /**
@@ -36,12 +36,14 @@ type Row = typeof Row.Type
 export const BellMessage = UiSchema.TaggedEnum({
   Configured: { compact: Schema.Boolean },
   Changed: {},
-  Counted: { unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number, forYouAndNeedsAction: Schema.Number },
+  Counted: { unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number },
   Toggled: { open: Schema.Boolean },
   Filtered: { filter: Filter },
   /** `now` is when the list was read: the day headings count from it, so a redraw never moves a row to another day. */
   Listed: { filter: Filter, rows: Schema.Array(Row), now: Schema.Number },
   Failed: { message: Schema.String },
+  /** A read or archive the server refused: the counts read again, as the rows will on the next list. */
+  Unwritten: { message: Schema.String },
   Picked: { value: Schema.String },
   PressedRead: { ids: Schema.Array(Schema.String) },
   PressedArchive: { id: Schema.String },
@@ -54,13 +56,11 @@ const Counts = Schema.Struct({
   forYou: Schema.Number,
   needsAction: Schema.Number,
   agents: Schema.Number,
-  // A device that kept counts before the field existed draws no pill until inbox.counts answers.
-  forYouAndNeedsAction: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 })
 type Counts = typeof Counts.Type
 
 const countsKey = 'notrecode.inbox.bell-counts'
-const noCounts: Counts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, forYouAndNeedsAction: 0 }
+const noCounts: Counts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
 const decodeCounts = Schema.decodeUnknownOption(Schema.fromJsonString(Counts))
 
 /**
@@ -107,7 +107,6 @@ export class Count extends Command.Service<Count>()('inbox-bell/Count', { args: 
             forYou: counts.forYou,
             needsAction: counts.needsAction,
             agents: counts.agents,
-            forYouAndNeedsAction: counts.forYouAndNeedsAction,
           })),
           Effect.tap(rememberCounts),
           Effect.map(counts => BellMessage.Counted(counts)),
@@ -168,7 +167,7 @@ export class Write extends Command.Service<Write>()('inbox-bell/Write', {
       }
       return written(input).pipe(
         Effect.as(BellMessage.Done()),
-        Effect.catch(error => Effect.succeed(BellMessage.Failed({ message: `${describeError(error)} Try again, or open the Notifications panel.` }))),
+        Effect.catch(error => Effect.succeed(BellMessage.Unwritten({ message: `${describeError(error)} Try again, or open the Notifications panel.` }))),
       )
     }),
   )
@@ -242,7 +241,7 @@ const styles = {
   }),
   head: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingTop: 1.25, paddingBottom: 0.75 }),
   title: css.class({ flex: '1 1 auto', margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
-  tabs: css.class({ paddingInline: 1 }),
+  tabs: css.class({ flex: 'none', paddingInline: 1 }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 0.5 }),
   day: css.class({
     display: 'flex',
@@ -381,7 +380,6 @@ const Model = Schema.Struct({
   forYou: Schema.Number,
   needsAction: Schema.Number,
   agents: Schema.Number,
-  forYouAndNeedsAction: Schema.Number,
   open: Schema.Boolean,
   filter: Filter,
   rows: Schema.NullOr(Schema.Array(Row)),
@@ -484,7 +482,7 @@ const listBody = <A>(h: BellH, model: Model, entry: (row: Row) => A) => {
 const emptyNote = {
   'for-you': 'You’re all caught up.',
   'needs-action': 'Nothing needs you.',
-  agents: 'No runs finished or failed.',
+  agents: 'No finished turns.',
 } as const satisfies Record<Filter, string>
 
 const tabs = [
@@ -525,6 +523,22 @@ const head = (h: BellH, model: Model) => [
     ),
 ]
 
+/** Reads shown before the server answers (owner 2026-12-19): the rows and counts flip at the press, a refusal counts again. */
+const readNow = (model: Model, ids: ReadonlyArray<string> | 'all') => {
+  const reads = (row: Row) => row.item.status === 'unread' && (ids === 'all' || ids.includes(row.item.id))
+  const rows = model.rows?.map(row => (reads(row) ? { ...row, item: { ...row.item, status: 'read' as const } } : row)) ?? null
+  if (ids === 'all') return { rows, unread: 0, forYou: 0, needsAction: 0, agents: 0 }
+  const kinds = (model.rows ?? []).filter(reads).map(row => row.item.kind)
+  const less = (count: number, tab: Filter) => Math.max(0, count - kinds.filter(kind => inInboxTab(tab, kind)).length)
+  return {
+    rows,
+    unread: Math.max(0, model.unread - kinds.length),
+    forYou: less(model.forYou, 'for-you'),
+    needsAction: less(model.needsAction, 'needs-action'),
+    agents: less(model.agents, 'agents'),
+  }
+}
+
 export const InboxBellNoDeps = Def.make({
   init: $ =>
     $.set({ compact: null, ...lastCounts(), open: false, filter: 'for-you', rows: null, now: 0, error: '' })
@@ -540,20 +554,21 @@ export const InboxBellNoDeps = Def.make({
   update: {
     Configured: ($, { compact }) => $.evolve({ compact }),
     Changed: $ => ($.model.open ? $.run(Count.make()).run(List.make({ filter: $.model.filter })) : $.run(Count.make())),
-    Counted: ($, { unread, forYou, needsAction, agents, forYouAndNeedsAction }) => $.evolve({ unread, forYou, needsAction, agents, forYouAndNeedsAction }),
+    Counted: ($, { unread, forYou, needsAction, agents }) => $.evolve({ unread, forYou, needsAction, agents }),
     // Opening reads the list again: a notice may have landed since the last look.
     Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(List.make({ filter: $.model.filter })) : $.evolve({ open })),
     Filtered: ($, { filter }) => ($.model.filter === filter ? $ : $.evolve({ filter, rows: null, error: '' }).run(List.make({ filter }))),
     // A late answer for the filter the person left is dropped.
     Listed: ($, { filter, rows, now }) => (filter === $.model.filter ? $.evolve({ rows, now, error: '' }) : $),
     Failed: ($, { message }) => $.evolve({ error: message }),
+    Unwritten: ($, { message }) => $.evolve({ error: message }).run(Count.make()),
     Picked: ($, { value }) => {
-      if (value === 'read-all') return $.run(Write.make({ write: 'readAll', ids: [] }))
+      if (value === 'read-all') return $.evolve(readNow($.model, 'all')).run(Write.make({ write: 'readAll', ids: [] }))
       if (value === 'open-tab') return $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
       const row = $.model.rows?.find(candidate => candidate.item.id === value)
       if (row === undefined) return $
       const closed = $.evolve({ open: false })
-      const read = row.item.status === 'unread' ? closed.run(Write.make({ write: 'read', ids: [row.item.id] })) : closed
+      const read = row.item.status === 'unread' ? closed.evolve(readNow($.model, [row.item.id])).run(Write.make({ write: 'read', ids: [row.item.id] })) : closed
       // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
       const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
       if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
@@ -563,14 +578,14 @@ export const InboxBellNoDeps = Def.make({
           : IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }),
       )
     },
-    PressedRead: ($, { ids }) => $.run(Write.make({ write: 'read', ids })),
+    PressedRead: ($, { ids }) => $.evolve(readNow($.model, ids)).run(Write.make({ write: 'read', ids })),
     PressedArchive: ($, { id }) => $.evolve({ rows: $.model.rows?.filter(row => row.item.id !== id) ?? null }).run(Write.make({ write: 'archive', ids: [id] })),
     Done: $ => $,
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
-    // What is for the person (owner 2026-12-15), as the Notifications panel badges it. Agents' runs keep their tab count.
-    const count = model.forYouAndNeedsAction
+    // Only rows the owner's rule admits (2026-12-19) enter the inbox, so every unread row counts, as the panel badges it.
+    const count = model.unread
     const label = count === 0 ? 'Notifications' : `Notifications, ${count} waiting`
     const pill = (placement: string) =>
       count === 0

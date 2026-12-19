@@ -1,7 +1,21 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
-import { fsApplyPatch, fsEdit, fsGlob, fsGrep, fsList, fsMentions, fsRead, fsReadImage, fsReadText, fsWatch, fsWrite, workspaceRoot } from './contracts.ts'
+import {
+  fsApplyPatch,
+  fsCheckImages,
+  fsEdit,
+  fsGlob,
+  fsGrep,
+  fsList,
+  fsMentions,
+  fsRead,
+  fsReadImage,
+  fsReadText,
+  fsWatch,
+  fsWrite,
+  workspaceRoot,
+} from './contracts.ts'
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
@@ -24,7 +38,7 @@ export const toolsCoreFsPlugin = (options: ToolsCoreFsOptions) =>
   definePlugin({
     id: 'tools-core-fs',
     version: '1.0.0',
-    operations: [workspaceRoot, fsRead, fsReadImage, fsReadText, fsWrite, fsEdit, fsApplyPatch, fsGlob, fsGrep, fsMentions, fsList, fsWatch],
+    operations: [workspaceRoot, fsRead, fsReadImage, fsCheckImages, fsReadText, fsWrite, fsEdit, fsApplyPatch, fsGlob, fsGrep, fsMentions, fsList, fsWatch],
     setup: Effect.gen(function* () {
       const limits = { ...defaultLimits, ...options.limits }
       const resolve = yield* makeResolver

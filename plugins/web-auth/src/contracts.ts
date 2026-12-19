@@ -248,6 +248,21 @@ export const webOrigins = defineOperation({
   }),
 })
 
+/** The pair screen's LAN choice: the press is the owner's consent to listen on the local network. */
+export const webListenOnLan = defineOperation({
+  id: 'web.listenOnLan',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Listen on the local network so a phone on the same Wi-Fi opens this server: sets `server.lan.enabled` in the installation config, then restarts `notre serve` onto the LAN address without interrupting anything. Server tokens stay required on a LAN bind. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    /** False when this server already listens on the LAN address. */
+    restarted: Schema.Boolean,
+  }),
+  error: WebFailure,
+})
+
 export const webLogin = defineOperation({
   id: 'web.login',
   kind: 'mutation',
@@ -413,4 +428,5 @@ export const operations = [
   webDenyAccess,
   webPublicOrigin,
   webOrigins,
+  webListenOnLan,
 ] as const

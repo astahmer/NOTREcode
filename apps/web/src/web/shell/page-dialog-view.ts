@@ -1,8 +1,8 @@
-import { Mount, UiSchema } from '@effect/ui'
+import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { AlertDialog, type AlertDialogParts, Dialog } from '@effect/ui-kit'
 import { DialogChoice } from '@notrecode/ui-control/dialog'
-import { Effect, Schema } from 'effect'
+import { Schema } from 'effect'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -26,9 +26,7 @@ const PageDialogProps = Schema.Struct({
   choices: Schema.Array(DialogChoice),
 })
 
-const FrameKind = Schema.Literals(['alert', 'plain'])
-
-const PageDialogMessage = UiSchema.TaggedEnum({ Answered: { choice: Schema.String }, Connected: { kind: FrameKind } })
+const PageDialogMessage = UiSchema.TaggedEnum({ Answered: { choice: Schema.String } })
 
 /** What a person answered; the shell checks it against the open dialog and settles it as a person's answer. */
 const PageDialogEvents = UiSchema.TaggedEnum({ Answered: { choice: Schema.String } })
@@ -72,81 +70,63 @@ const styles = {
   }),
 }
 
-/**
- * The kit hides everything outside an opening dialog from assistive tech, and it does so as the dialog's frame mounts,
- * before the frame is in the page: a frame that mounts already open hides itself too. The frame stays mounted while
- * closed and opens once the frame of its kind is in the page.
- */
-const FrameConnected = Mount.make('PageDialogFrameConnected', { args: {} }, (node: HTMLElement) =>
-  Effect.gen(function* () {
-    while (!node.isConnected) yield* Effect.yieldNow
-  }),
-)
-
 const PageDialogDef = Html.component({
   name: 'PageDialog',
   props: PageDialogProps,
-  model: Schema.NullOr(FrameKind),
+  model: Schema.Null,
   message: PageDialogMessage,
   events: PageDialogEvents,
 })
 
 export const PageDialogView = PageDialogDef.make({
   init: () => null,
-  update: {
-    Answered: ($, { choice }) => $.emit(PageDialogEvents.Answered({ choice })),
-    Connected: ($, { kind }) => $.set(kind),
-  },
-  view: (h, drawn) => {
-    const kind = h.props.choices.some(choice => choice.tone === 'danger') ? 'alert' : 'plain'
+  update: { Answered: ($, { choice }) => $.emit(PageDialogEvents.Answered({ choice })) },
+  view: h => {
     const options = {
-      props: { open: h.props.open && drawn === kind, id: 'page-dialog-frame', keepMounted: true },
+      props: { open: h.props.open, id: 'page-dialog-frame' },
       onEmit: {
         RequestedOpen: () => undefined,
         RequestedClose: () => PageDialogMessage.Answered({ choice: 'cancel' }),
         Settled: () => undefined,
       },
       view: (dialog: AlertDialogParts) =>
-        h.div
-          .attr('data-page-dialog', '')
-          .onMount(FrameConnected({}).pipe(Mount.map(() => PageDialogMessage.Connected({ kind }))))
-          .children(
-            dialog.portal(h.dialog)?.children(
-              dialog.backdrop(h.div.class(styles.backdrop)),
-              dialog.viewport(h.div.class(styles.viewport)).children(
-                dialog.popup(h.div.class(classes(styles.popup, phoneTargets))).children(
-                  // The popup's id is the dialog's own (its title and description point at it): the page's handle is this box.
-                  h.div
-                    .attr('id', 'page-dialog')
-                    .class(styles.content)
-                    .children(
-                      dialog.title(h.h2.class(styles.title)).children(h.props.title),
-                      ...(h.props.body === '' ? [] : [dialog.description(h.p.class(styles.body)).children(h.props.body)]),
-                      h.div.class(styles.actions).children(
-                        dialog
-                          .initialFocus(h.button)
+        h.div.attr('data-page-dialog', '').children(
+          dialog.portal(h.dialog)?.children(
+            dialog.backdrop(h.div.class(styles.backdrop)),
+            dialog.viewport(h.div.class(styles.viewport)).children(
+              dialog.popup(h.div.class(classes(styles.popup, phoneTargets))).children(
+                // The popup's id is the dialog's own (its title and description point at it): the page's handle is this box.
+                h.div
+                  .attr('id', 'page-dialog')
+                  .class(styles.content)
+                  .children(
+                    dialog.title(h.h2.class(styles.title)).children(h.props.title),
+                    ...(h.props.body === '' ? [] : [dialog.description(h.p.class(styles.body)).children(h.props.body)]),
+                    h.div.class(styles.actions).children(
+                      dialog
+                        .initialFocus(h.button)
+                        .attr('type', 'button')
+                        .attr('id', 'page-dialog-cancel')
+                        .class(buttonClasses.secondary)
+                        .on('click', PageDialogMessage.Answered({ choice: 'cancel' }))
+                        .children(h.props.cancelLabel),
+                      ...h.props.choices.map(choice =>
+                        h.button
+                          .key(choice.id)
                           .attr('type', 'button')
-                          .attr('id', 'page-dialog-cancel')
-                          .class(buttonClasses.secondary)
-                          .on('click', PageDialogMessage.Answered({ choice: 'cancel' }))
-                          .children(h.props.cancelLabel),
-                        ...h.props.choices.map(choice =>
-                          h.button
-                            .key(choice.id)
-                            .attr('type', 'button')
-                            .attr('id', `page-dialog-${choice.id}`)
-                            .attr('data-tone', choice.tone)
-                            .class(tones[choice.tone])
-                            .on('click', PageDialogMessage.Answered({ choice: choice.id }))
-                            .children(choice.label),
-                        ),
+                          .attr('id', `page-dialog-${choice.id}`)
+                          .attr('data-tone', choice.tone)
+                          .class(tones[choice.tone])
+                          .on('click', PageDialogMessage.Answered({ choice: choice.id }))
+                          .children(choice.label),
                       ),
                     ),
-                ),
+                  ),
               ),
             ),
           ),
+        ),
     }
-    return kind === 'alert' ? AlertDialog(h, options) : Dialog(h, options)
+    return h.props.choices.some(choice => choice.tone === 'danger') ? AlertDialog(h, options) : Dialog(h, options)
   },
 })

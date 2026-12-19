@@ -2,18 +2,20 @@
  * When a page that `web.reloadOnUpdate` lets reload onto a newer build does it (owner 2026-12-19: "auto-reload the page
  * instead of showing a notification, only when needed"). A reload keeps the address, the layout and the composer's draft
  * (`data-draft-kept`); it loses an open dialog, menu or popover, the text of any other field the person typed in, an IME
- * composition, playing media and the gesture under way. So a hidden tab reloads at once (Slack and Linear update a
- * background client the same way); a visible one waits until nothing is open or playing and the person paused, and hands
- * the choice to the "Reload to update" card when a field they typed in still holds text, when the wait runs past
- * `longestWaitMs`, or when this tab already reloaded for an update a moment ago (a server still answering the old
- * contract would otherwise reload it in a loop).
+ * composition, playing media, the gesture under way and, in a long transcript, the reading position. So only a tab the
+ * person left (hidden, or its window lost focus) reloads by itself, once it sat `awayPauseMs` without input and nothing is
+ * open or playing: Slack and Linear update a background client the same way. A tab in front of the person never reloads
+ * itself, however long they read without touching it (megacook 2026-12-19, all three seats: a pause is no proof they
+ * stopped reading; VS Code and Chrome show a pending update instead). The "Reload to update" card takes over when a
+ * field they typed in still holds text, when the wait runs past `longestWaitMs`, or when this tab already reloaded for an
+ * update a moment ago (a server still answering the old contract would otherwise reload it in a loop).
  */
 export type ReloadVerdict = 'now' | 'wait' | 'ask'
 
 /** What decides the moment, read off the page: plain data, so the decision is a pure function a test drives. */
 export interface PageQuiet {
-  /** The tab is in the background: nobody is looking at it. */
-  readonly hidden: boolean
+  /** The tab is hidden or its window lost focus: the person is elsewhere. */
+  readonly away: boolean
   /** A visible dialog, menu, list popup or popover. */
   readonly overlayOpen: boolean
   /** An IME composition under way or media playing. */
@@ -28,15 +30,15 @@ export interface PageQuiet {
   readonly waited: number
 }
 
-/** A reader pauses longer than this between scrolls and a writer between words only when they stopped. */
-const activityPauseMs = 10_000
+/** A person who left a tab this long without input is not coming back mid-gesture. */
+const awayPauseMs = 60_000
 /** Past this, a page that never went quiet asks instead of holding the update back silently. */
 const longestWaitMs = 120_000
 const loopGuardMs = 60_000
 
 const decide = (quiet: PageQuiet): ReloadVerdict => {
   if (quiet.unkeptText || quiet.reloadedRecently) return 'ask'
-  const blocked = quiet.overlayOpen || quiet.busy || (!quiet.hidden && quiet.sinceActivity < activityPauseMs)
+  const blocked = quiet.overlayOpen || quiet.busy || !quiet.away || quiet.sinceActivity < awayPauseMs
   if (!blocked) return 'now'
   return quiet.waited >= longestWaitMs ? 'ask' : 'wait'
 }
@@ -95,7 +97,7 @@ const read = (options: { readonly document: Document; readonly startedAt: number
   for (const field of edited) if (!field.isConnected) edited.delete(field)
   const now = globalThis.performance.now()
   return {
-    hidden: options.document.visibilityState === 'hidden',
+    away: options.document.visibilityState === 'hidden' || !options.document.hasFocus(),
     overlayOpen: [...options.document.querySelectorAll(overlays)].some(shown),
     busy: composing || playing(options.document),
     sinceActivity: now - lastActivityAt,
@@ -111,4 +113,4 @@ const reload = (options: { readonly wallClockMs: number }): void => {
   globalThis.location.reload()
 }
 
-export const ReloadMoment = { decide, read, followInput, reload, activityPauseMs, longestWaitMs }
+export const ReloadMoment = { decide, read, followInput, reload, awayPauseMs, longestWaitMs }

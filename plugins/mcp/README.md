@@ -7,6 +7,11 @@ CLI commands, and agents. The same plugin is an **MCP client**: each configured 
 `mcp.<server>.<tool>`, so agents and plugins call them like any operation. Server notifications become **events**
 (`events.watch`), the seam automations react to.
 
+To offer a trusted server’s reads through the shared tool catalog, run
+`notre config set mcp.exposeReadToolsFrom '["starboard"]'` on the server host.
+The list replaces the previous selection. It defaults to empty. Only tools the named server marks with
+`readOnlyHint: true` qualify, including new ones after refresh. The server must enforce read-only access itself.
+
 Built on Effect's `effect/ai` MCP modules (`McpServer`, `McpClient`, `McpSchema`, `McpTest`) at Effect 4.1.5, protocol
 revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2026-07-28` (stateless HTTP, MCP spec
 [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog)).

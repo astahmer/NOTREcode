@@ -258,6 +258,8 @@ export const OperationRow = Schema.Struct({
   bytesOut: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   p50Bytes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   p95Bytes: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  /** A stream, a subscription or a call that lasts as long as what it runs: its durations are not a wait. Absent from an older server. */
+  openEnded: Schema.optionalKey(Schema.Boolean),
 })
 export type OperationRow = typeof OperationRow.Type
 const decodeOperations = Schema.decodeUnknownEffect(

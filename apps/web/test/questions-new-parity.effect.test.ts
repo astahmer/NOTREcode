@@ -104,10 +104,11 @@ const renderedCard = (threadId: 't-1' | 't-2') =>
       threadId,
       since,
       open: null,
-      folded: [],
+      folds: { 'agent-loop.questions': { open: true, attention: null } },
       width: 320,
       phone: false,
       answering: false,
+      arrangement: { order: [], hidden: [] },
     })
 
     scene.subscription(Subscription.keyOf('read', [threadId, since]), ContextColumnMessage.Refresh())
@@ -178,10 +179,11 @@ describe('the Questions card and the panel across threads dot the same rows', ()
         threadId: 't-1',
         since: null,
         open: null,
-        folded: [],
+        folds: { 'agent-loop.questions': { open: true, attention: null } },
         width: 320,
         phone: false,
         answering: false,
+        arrangement: { order: [], hidden: [] },
       })
       column.subscription(Subscription.keyOf('read', ['t-1', null]), ContextColumnMessage.Refresh())
       column.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't-1', cards: card === null ? [] : [card] }))

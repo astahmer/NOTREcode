@@ -649,6 +649,53 @@ describe('clients.disconnect and clients.revoke', () => {
       assert.deepStrictEqual(loginsEnded, ['web-phone', 'web-mac'])
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
+
+  it.effect('a login revoked anywhere else (notre web revoke, Settings sign-out) closes its open sockets at once', () =>
+    Effect.gen(function* () {
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), webFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      const socket = (id: string, login: string) =>
+        registry.open({ id, transport: 'websocket', participant: person('alice'), remoteAddress: '100.64.0.9', login, disconnect: () => void ended.push(id) })
+      socket('c1', 'web-tablet')
+      socket('c2', 'web-tablet')
+      socket('c3', 'web-desk')
+
+      yield* kernel.invoke(webRevoke, { id: 'web-tablet', confirm: true }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(ended, ['c1', 'c2'], 'only the revoked login’s sockets close')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('an invitation removed in Share closes its guests’ open sockets at once, and no one else’s', () =>
+    Effect.gen(function* () {
+      const webGuestRevoke = defineOperation({
+        id: 'web.guestRevoke',
+        kind: 'mutation',
+        input: Schema.Struct({ prefix: Schema.String }),
+        output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
+      })
+      const guestFixture = definePlugin({
+        id: 'web-guest-fixture',
+        version: '1.0.0',
+        operations: [webGuestRevoke],
+        setup: Effect.succeed([
+          contribute(webGuestRevoke).impl({ name: 'record', strength: 'default', run: () => Effect.succeed({ logins: 0, sessions: 2 }) }),
+        ]),
+      })
+      const registry = yield* makeConnectionRegistry()
+      const kernel = yield* makeKernelWithBus([makeServerClientsPlugin(), guestFixture]).pipe(Effect.provideService(ServerConnections, registry))
+      const ended: Array<string> = []
+      const socket = (id: string, participant: string) =>
+        registry.open({ id, transport: 'websocket', participant: person(participant), login: `web-${id}`, disconnect: () => void ended.push(id) })
+      socket('c1', 'guest:inv_bea:bea')
+      socket('c2', 'guest:inv_bea:bea-phone')
+      socket('c3', 'guest:inv_beatrice:zoe')
+      socket('c4', 'alice')
+
+      yield* kernel.invoke(webGuestRevoke, { prefix: 'guest:inv_bea' }).pipe(withInvocation(as('root')))
+      assert.deepStrictEqual(ended, ['c1', 'c2'], 'only that invitation’s guests close')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
 })
 
 describe('clients.rename', () => {

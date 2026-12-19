@@ -102,6 +102,9 @@ describe('Update notrecode: the checkout it runs from', () => {
         assert.isNull(fetched.blocked)
         assert.isNotNull(fetched.fetchedAt)
         assert.include(fetched.commands.join('\n'), 'git merge --ff-only origin/main')
+        // The checkout's head carries its commit time, so the panel says how old it is.
+        const headAt = Number(yield* git(checkout, 'log', '-1', '--format=%ct', 'HEAD')) * 1000
+        assert.strictEqual(fetched.checkout?.headAt, headAt)
 
         const applied = yield* update.apply()
         assert.strictEqual(applied.count, 3)

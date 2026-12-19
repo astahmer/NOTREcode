@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema, Stream, Tracer } from 'effect'
+import { Effect, Fiber, Schema, Stream, Tracer } from 'effect'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { memoryUsageStore, tracingPlugin, usagePlugin } from '../src/index.ts'
 import { jsonByteSize } from '../src/json-size.ts'
@@ -27,6 +27,36 @@ const transcriptPlugin = definePlugin({
       name: 'scripted',
       run: input => Effect.succeed(Array.from({ length: input.count }, (_, seq) => ({ seq, text: `message ${seq}: é "quoted"\n😀` }))),
     }),
+  ]),
+})
+
+const waitForever = defineOperation({ id: 'wait.forever', kind: 'query', input: Schema.Struct({}), output: Schema.Void })
+
+const waitPlugin = definePlugin({
+  id: 'wait',
+  version: '1.0.0',
+  operations: [waitForever],
+  setup: Effect.succeed([contribute(waitForever).impl({ name: 'never', run: () => Effect.never })]),
+})
+
+class Paused extends Schema.TaggedError<Paused>()('Paused', {}) {}
+class Broken extends Schema.TaggedError<Broken>()('Broken', {}) {}
+
+const pauseOrBreak = defineOperation({
+  id: 'pause.or-break',
+  kind: 'mutation',
+  outcomes: ['Paused'],
+  input: Schema.Struct({ pause: Schema.Boolean }),
+  output: Schema.Void,
+  error: Schema.Union([Paused, Broken]),
+})
+
+const pausePlugin = definePlugin({
+  id: 'pause',
+  version: '1.0.0',
+  operations: [pauseOrBreak],
+  setup: Effect.succeed([
+    contribute(pauseOrBreak).impl({ name: 'scripted', run: input => (input.pause ? Effect.fail(new Paused()) : Effect.fail(new Broken())) }),
   ]),
 })
 
@@ -84,6 +114,35 @@ describe('tracingPlugin', () => {
         [['op chat.invoke', 'error']],
       )
     }).pipe(Effect.provide(memoryUsageStore)),
+  )
+
+  it.effect('an interrupted operation keeps an ok status and says it was cut short', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, waitPlugin])
+      const call = yield* Effect.forkChild(kernel.invoke(waitForever, {}).pipe(Effect.provideService(Tracer.Tracer, tracer)))
+      yield* Effect.yieldNow
+      yield* Fiber.interrupt(call)
+      assert.deepStrictEqual(
+        spans.map(span => [span.name, span.status, span.attributes.get('exit.interrupted')]),
+        [['op wait.forever', 'ok', true]],
+      )
+    }),
+  )
+
+  it.effect('an error the operation names as an outcome keeps an ok status; any other fails', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, pausePlugin])
+      for (const pause of [true, false]) yield* Effect.exit(kernel.invoke(pauseOrBreak, { pause }).pipe(Effect.provideService(Tracer.Tracer, tracer)))
+      assert.deepStrictEqual(
+        spans.map(span => [span.status, span.attributes.get('exit.outcome')]),
+        [
+          ['ok', 'Paused'],
+          ['error', undefined],
+        ],
+      )
+    }),
   )
 
   it.effect('a stream operation gets one span covering the whole stream', () =>

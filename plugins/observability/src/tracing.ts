@@ -25,6 +25,14 @@ type OperationSpanAttributes = {
 /** The one input field that names the run a call acts on, decoded once at the contribution's boundary. */
 const RunInput = Schema.Struct({ runId: Schema.String })
 const decodeRunInput = Schema.decodeUnknownOption(RunInput)
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
+
+/** Marks the span when the call ends with an error its operation names as an outcome, which the exporter keeps ok. */
+const markOutcome = (outcomes: ReadonlyArray<string>) => (error: unknown) =>
+  Option.match(
+    Option.filter(decodeTagged(error), tagged => outcomes.includes(tagged._tag)),
+    { onNone: () => Effect.void, onSome: tagged => Effect.annotateCurrentSpan('exit.outcome', tagged._tag) },
+  )
 
 /** One context read gives the caller and, for a durable run, the pinned plan identity that served it. */
 const attributesOf = (operation: { readonly id: string; readonly kind: string }, context: Context.Context<never>, runId: Option.Option<string>) => {
@@ -71,18 +79,23 @@ export const spanContribution = (tracer: Tracer.Tracer | undefined, skip: Readon
       name: 'span',
       band: 'outermost',
       wrap: next => input => {
+        const outcomes = operation.outcomes ?? []
         const run = next(input)
         const name = `op ${operation.id}`
         // Reads (`runs.get`, `runs.inspect`, `runs.watch`) look at a run without driving it.
         const runId = operation.kind === 'mutation' ? Option.map(decodeRunInput(input), decoded => decoded.runId) : Option.none<string>()
         if (Effect.isEffect(run)) {
           const traced = Effect.flatMap(Effect.context<never>(), context =>
-            Effect.withSpan(Effect.tap(run, annotateOutputBytes), name, { attributes: attributesOf(operation, context, runId) }),
+            Effect.withSpan(Effect.tapError(Effect.tap(run, annotateOutputBytes), markOutcome(outcomes)), name, {
+              attributes: attributesOf(operation, context, runId),
+            }),
           )
           return tracer === undefined ? traced : Effect.withTracer(traced, tracer)
         }
         const traced = Stream.unwrap(
-          Effect.map(Effect.context<never>(), context => Stream.withSpan(run, name, { attributes: attributesOf(operation, context, runId) })),
+          Effect.map(Effect.context<never>(), context =>
+            Stream.withSpan(Stream.tapError(run, markOutcome(outcomes)), name, { attributes: attributesOf(operation, context, runId) }),
+          ),
         )
         return tracer === undefined ? traced : Stream.provideService(traced, Tracer.Tracer, tracer)
       },

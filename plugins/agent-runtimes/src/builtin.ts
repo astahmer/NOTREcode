@@ -47,7 +47,10 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
-      "How long after a Claude Code turn its idle session's prompt cache is kept warm: at 90% of the cache's hour it resumes the session without saving to it, so the next message reads the cached prompt instead of writing it again at 2× input. 0 turns it off. Default 2 h (two pings, each about a twentieth of one rewrite).",
+      "How long after a Claude Code turn its idle session's prompt cache is kept warm: at 90% of the cache's hour it resumes the session without saving to it, so the next message reads the cached prompt instead of writing it again at 2× input. 0 turns it off. Default 1 h (one ping, about a twentieth of one rewrite).",
+  }),
+  claudeCacheWarmMinTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description: 'The smallest prompt, in tokens, whose Claude Code session gets a keep-warm ping: below it a rewrite costs less than the ping. Default 50000.',
   }),
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'With claudeSessions: how long a warm Claude Code session waits unused before it stops. Default 10 min.',
@@ -85,7 +88,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
     description:
-      'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. Off by default. Default false.',
+      'After a turn fails because every account refused it for quota before any output, start one follow-up turn that waits for the earliest reset the account plugin names, then runs the same message. At most 3 in a row; a new message cancels a waiting one. A thread sets its own from the composer, so one thread waits for a reset and another fails as before. Off by default. Default false.',
     default: false,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString.annotate({ [settingKindKey]: 'model' }))).annotate({
@@ -106,6 +109,8 @@ export const agentRuntimesBuiltin = {
     'Claude Code, Codex, OpenCode, Copilot, Vibe, pi and Command Code as agents: turns run through their official CLIs, on the accounts ai-accounts selects.',
   enabledByDefault: false,
   config: AgentRuntimesConfig,
+  // A thread turns the follow-up on or off from the composer, over the project's or the installation's value.
+  threadSettings: ['quotaResume'],
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

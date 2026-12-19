@@ -1,11 +1,11 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
+import { Cause, Clock, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { type GateOutcome, Gates, GatesFailed } from './gates.ts'
 import { type BaseMove, type Commit, type Context, exitCodes, Land, type Prepared, StepRefused, trunk, trunkBookmark } from './jj.ts'
 import { LandLockUnknown, withLock } from './queue.ts'
 import { localHeavyWarning, planSelection } from './selection.ts'
+import { Orchestrator } from '../test-remote/orchestrator.ts'
 
 /**
  * `node --run land -- <workspace> [test paths…] [--accept-flaky] [--no-push] [--keep-workspace] [--local-heavy]`
@@ -81,25 +81,6 @@ const scriptOf = Effect.fn('script of')(function* (fs: FileSystem.FileSystem, pa
   )
 
   return manifest.scripts[name]
-})
-
-/**
- * Whether a remote worker is configured: `NOTRECODE_TEST_REMOTE_WORKERS` names one or several, or the untracked workspace
- * `.notrecode/test-workers.json`, or the user-level `$NOTRECODE_HOME/test-workers.json`. Read before the gates so the land
- * knows which half of the suite it may run here.
- */
-const remoteWorkersConfigured = Effect.fn('remote workers configured')(function* (context: Context) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const listed = yield* Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault(''))
-  if (listed.trim() !== '') return true
-  if (yield* fs.exists(path.join(context.cwd, '.notrecode/test-workers.json'))) return true
-  const notrecodeHome = yield* Config.String('NOTRECODE_HOME').pipe(Config.withDefault(''))
-  const userHome = yield* Config.String('HOME').pipe(Config.withDefault(''))
-  const home = installationHomeOf({ env: { NOTRECODE_HOME: notrecodeHome, HOME: userHome }, path })
-  if (home === undefined) return false
-
-  return yield* fs.exists(path.join(home, 'test-workers.json'))
 })
 
 /**
@@ -210,7 +191,7 @@ const land = Effect.fn('land land')(function* (options: Options, context: Contex
   const regen = yield* scriptOf(fs, path, context.cwd, 'regen')
   const base = yield* Land.mainAtOrigin(context)
   if (options.localHeavy) yield* Console.error(localHeavyWarning)
-  const selection = planSelection({ localHeavy: options.localHeavy, workersConfigured: yield* remoteWorkersConfigured(context) })
+  const selection = planSelection({ localHeavy: options.localHeavy, workersConfigured: yield* Orchestrator.sendsToFleet(context.cwd) })
   const gateInput = {
     cwd: context.cwd,
     env: context.env,

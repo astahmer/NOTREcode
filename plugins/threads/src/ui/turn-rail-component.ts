@@ -317,11 +317,7 @@ export const TurnRail = TurnRailDef.make({
               .attr('data-active', scope !== 'all' ? '' : undefined),
             props: { open: model.menu, popupId: menuId },
             onPress: TurnRailMessage.MenuToggled(),
-          }).children(
-            h.span.class(iconMasks.filter).attr('aria-hidden', 'true'),
-            h.span.class(styles.phoneLabel).children(turnScopeLabels[scope]),
-            h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
-          ),
+          }).children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(styles.phoneLabel).children(turnScopeLabels[scope])),
         ),
         Menu(h, {
           key: 'turn-scopes',

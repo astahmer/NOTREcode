@@ -22,7 +22,7 @@ export const subscriptionsCard = {
   rows: {
     list: 'watching',
     label: ['{title}', '{thread}'],
-    detail: ['{source}', '{events|plural:{count} event|{count} events}'],
+    detail: ['{origin}'],
     // The rows are `watching` only: what this thread hears. `watchers` is who hears it, read in the thread's own header.
     actions: [{ id: 'unsubscribe', title: 'Stop', icon: 'close', command: 'page.threadnotify.unsubscribe', input: { threadId: '{thread}' } }],
   },

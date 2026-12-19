@@ -359,4 +359,22 @@ describe('web app sessions', () => {
       }),
     { server: Effect.succeed({ host: '0.0.0.0', port: 8080 }), exposure: Effect.succeed(['@default']) },
   )
+
+  scenario(
+    'LAN listening the owner turned on mints the terminal link for this machine, and a Wi-Fi origin with the warning bar',
+    ({ kernel }) =>
+      Effect.gen(function* () {
+        const terminal = yield* loginWithoutOrigin(kernel)
+        assert.isTrue(terminal.link.startsWith('http://127.0.0.1:8080/#login='))
+        const phone = yield* login(kernel, { origin: 'http://192.168.1.44:8080' })
+        assert.isTrue(phone.link.startsWith('http://192.168.1.44:8080/#login='))
+        assert.isTrue(
+          phone.warnings.some(warning => warning.includes('plain HTTP')),
+          phone.warnings.join(' '),
+        )
+        const elsewhere = yield* Effect.flip(login(kernel, { origin: 'http://203.0.113.9:8080' }))
+        assert.strictEqual(elsewhere._tag, 'WebFailure')
+      }),
+    { server: Effect.succeed({ host: '0.0.0.0', port: 8080, lan: { enabled: true, host: '0.0.0.0' } }) },
+  )
 })

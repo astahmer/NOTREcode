@@ -174,6 +174,26 @@ export const hostMetrics = defineOperation({
   error: HostMonitorFailure,
 })
 
+/** What the status bar items draw: the host and its CPU, load, memory and disk, without the dashboard's lists. */
+export const HostStatusReading = HostMetrics.mapFields(fields => ({
+  host: fields.host,
+  cpuPercent: fields.cpuPercent,
+  load: fields.load,
+  memory: fields.memory,
+  disk: fields.disk,
+}))
+export type HostStatusReading = typeof HostStatusReading.Type
+
+export const hostStatus = defineOperation({
+  id: 'host.status',
+  kind: 'stream',
+  description:
+    'This machine’s CPU, load, memory and disk for a status bar: one reading at once, then one each time a value it shows reads differently (35% to 36%, 21 GB to 22 GB), sampled every few seconds while somebody follows it. host.metrics is the full reading. Read-only.',
+  input: Schema.Struct({}),
+  output: HostStatusReading,
+  error: HostMonitorFailure,
+})
+
 export const hostProcesses = defineOperation({
   id: 'host.processes',
   kind: 'query',

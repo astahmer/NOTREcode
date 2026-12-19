@@ -38,6 +38,12 @@ export const ExternalAccountLease = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   /** A strict lease whose official CLI does not report quota (`unreported`), or whose quota read failed or is stale (`unknown`). */
   quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])),
+  /**
+   * true: the account plugin made this profile directory (its real path is under the plugin's own profiles root), so a
+   * launch may write the CLI's config there on its own (Codex's hook trust). Absent: the home is the person's, adopted or
+   * inherited, and only the person's explicit action writes to it.
+   */
+  ownsHome: Schema.optionalKey(Schema.Boolean),
 })
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 
@@ -144,4 +150,37 @@ export const agentExternalSessionCarry = defineOperation({
   }),
   output: Schema.Struct({ carried: Schema.Boolean, detail: Schema.String }),
   matchKey: input => input.agent,
+})
+
+/**
+ * Whether one Codex home trusts notrecode's guard hook (the `shell.guard` hook a Codex turn hands its shell tool), as Codex
+ * itself reports it. `changed`: trusted once, but the hook command changed since (a moved `notre`), so Codex skips it.
+ * `managed`: a policy outside notrecode trusts it. `notApplicable`: launched turns run without the hook
+ * (`agent-runtimes.shellHook` off). `unavailable`: Codex could not be asked; `message` and `hint` say why and what to do.
+ */
+export const CodexGuardHookStatus = Schema.Struct({
+  state: Schema.Literals(['trusted', 'untrusted', 'changed', 'managed', 'notApplicable', 'unavailable']),
+  /** The hook command Codex would run, shown before the person trusts it; null when there is none. */
+  command: Schema.NullOr(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+})
+export type CodexGuardHookStatus = typeof CodexGuardHookStatus.Type
+
+/**
+ * The seam the Codex runtime (`@notrecode/agent-runtimes`) fills: read, trust or revoke notrecode's guard hook in one
+ * `CODEX_HOME`, through Codex's own app-server. An account plugin calls it for the person's explicit action; nothing
+ * calls `trust` or `revoke` on its own.
+ */
+export const agentCodexGuardHook = defineOperation({
+  id: 'agent.codex.guardHook',
+  kind: 'mutation',
+  description:
+    "Reads, trusts or revokes notrecode's guard hook in one Codex home through Codex's own app-server. Trust and revoke run only when the user asked.",
+  seam: true,
+  input: Schema.Struct({
+    codexHome: Schema.String,
+    action: Schema.Literals(['status', 'trust', 'revoke']),
+  }),
+  output: CodexGuardHookStatus,
 })

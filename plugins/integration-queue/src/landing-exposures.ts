@@ -46,11 +46,23 @@ const historyLines = {
   ],
 } as const
 
+const enqueueLines = {
+  _tag: 'Text',
+  lines: [
+    {
+      each: 'entries',
+      lines: [queueEntryLine, { when: '{detail}', lines: [{ status: '   {detail|firstLine|brief:160}' }] }],
+      empty: 'the fleet landing queue is empty',
+    },
+    { when: '{warning}', lines: [{ status: 'warning: {warning}' }] },
+  ],
+} as const
+
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: landingQueue.id, render: queueLines },
   { _tag: 'Tool', operation: landingHistory.id, render: historyLines },
   { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] } },
-  { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: queueLines },
+  { _tag: 'Tool', operation: landingEnqueue.id, cli: { positional: ['id', 'bookmark'] }, render: enqueueLines },
   { _tag: 'Tool', operation: landingReorder.id, cli: { positional: ['bookmark', 'before'] }, render: queueLines },
   { _tag: 'Tool', operation: landingDrop.id, cli: { positional: ['bookmark'] }, render: queueLines },
   { _tag: 'Tool', operation: landingRequeue.id, cli: { positional: ['bookmark'] }, render: queueLines },

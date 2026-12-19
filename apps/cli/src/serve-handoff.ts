@@ -160,12 +160,13 @@ const rollBack = (options: {
   readonly successor: number
   readonly hot: boolean
   readonly version: string | undefined
+  readonly explicitHost: string | undefined
 }) =>
   Effect.gen(function* () {
     const home = options.runtime.config.home
     yield* options.runtime.rebind
     yield* served.reclaim(home)
-    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version })
+    yield* served.record({ home, url: options.url, hot: options.hot, version: options.version, explicitHost: options.explicitHost })
     yield* Ref.set(options.draining, false)
     titleProcess(`notre serve :${portOf(options.url)}`)
     yield* options.out.status(
@@ -208,6 +209,7 @@ const whenHandedOff = (options: {
   readonly draining: Ref.Ref<boolean>
   readonly hot: boolean
   readonly version: string | undefined
+  readonly explicitHost: string | undefined
 }) =>
   Effect.gen(function* () {
     const host = yield* Host
@@ -223,10 +225,16 @@ const whenHandedOff = (options: {
       yield* Effect.raceFirst(Queue.take(asked), healLock({ home, url: options.url, out: options.out }))
       const successor = yield* served.holder(home)
       const next = Option.match(successor, { onNone: () => 'its successor', onSome: pid => `pid ${String(pid)}` })
+      // `notre serve stop --drain`: the same drain with nobody to hand to, so nothing is restarted or put on probation.
+      const alone = Option.isNone(successor) || successor.value === host.pid
       yield* Ref.set(options.draining, true)
       yield* options.runtime.release
       titleProcess(`notre serve :${portOf(options.url)} draining for ${next}`)
-      yield* options.out.status(`handed ${options.url} to ${next}; watching it for ${Duration.format(probation)} before trusting it`)
+      yield* options.out.status(
+        alone
+          ? `draining ${options.url}: stopped taking work`
+          : `handed ${options.url} to ${next}; watching it for ${Duration.format(probation)} before trusting it`,
+      )
       const watched = yield* watchSuccessor({ successor, probation })
       if (watched._tag === 'Died') {
         yield* rollBack({ ...options, successor: watched.pid })
@@ -254,13 +262,16 @@ const whenHandedOff = (options: {
       const successorVersion = Option.flatMap(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())), record =>
         Option.fromNullishOr(record.version),
       )
+      if (!alone) {
+        yield* options.out.status(
+          restartedLine({ at: yield* Clock.currentTimeMillis, from: options.version, to: Option.getOrUndefined(successorVersion), pid: next }),
+        )
+        // A restart that serves forgets the one that failed before it.
+        yield* RestartFailures.clear(home).pipe(Effect.ignore)
+      }
+      const finishing = `finishing the current step of ${String(own.length)} run(s) before exiting (at most ${Duration.format(cap)})`
       yield* options.out.status(
-        restartedLine({ at: yield* Clock.currentTimeMillis, from: options.version, to: Option.getOrUndefined(successorVersion), pid: next }),
-      )
-      // A restart that serves forgets the one that failed before it.
-      yield* RestartFailures.clear(home).pipe(Effect.ignore)
-      yield* options.out.status(
-        `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; finishing the current step of ${String(own.length)} run(s) before exiting (at most ${Duration.format(cap)})`,
+        alone ? finishing : `${next} passed its probation${handed.size === 0 ? '' : ` and re-attaches to ${String(handed.size)} CLI turn(s)`}; ${finishing}`,
       )
       if (own.length === 0) return yield* Fiber.join(fleet)
       const left = yield* driving(options.kernel).pipe(
@@ -321,6 +332,7 @@ const recoverUnclaimed = (options: { readonly kernel: KernelShape; readonly prev
 const restartWith = Effect.fn('serve restart prepare')(function* (options: {
   readonly home: string
   readonly address: Deferred.Deferred<string>
+  readonly host: string | undefined
   readonly ownerPipe: boolean
   readonly hot: boolean
   readonly profile?: string | undefined
@@ -363,6 +375,7 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     const started = yield* startSuccessor({
       home: options.home,
       url,
+      host: options.host,
       previousPid: host.pid,
       ownerPipe: options.ownerPipe,
       hot: options.hot,

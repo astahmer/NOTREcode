@@ -6,8 +6,9 @@ import type { UpdateApplied, UpdateStatus } from './contracts.ts'
  * new build once no run is driving (`idle`, the default), restart right away (`immediately`: `serve.restart` still hands
  * CLI turns over through their keepers and lets every other run finish its step), or leave the restart to a person.
  * `coalesce` (owner 2026-12-19: "restart only when agents aren't working or at most once an hour") restarts at once when no
- * run is driving, and otherwise waits for that or until `updates.coalesceMinutes` (default 60) passed since this server
- * started, so busy hours of lands cost one restart, not one per land.
+ * run is driving, and otherwise waits for that or until `updates.coalesceMinutes` (default 60) passed since the oldest land
+ * still waiting, so busy hours of lands cost one restart, not one per land. `restartWindow` adds a batch and a minimum
+ * uptime in front of every mode.
  */
 export const AutoRestart = Schema.Literals(['idle', 'coalesce', 'immediately', 'off'])
 export type AutoRestart = typeof AutoRestart.Type
@@ -80,15 +81,70 @@ export const watchLands = Effect.fn('installation watch lands')(function* <E, R1
   yield* Effect.forever(Effect.andThen(Effect.sleep(input.every), look))
 })
 
-/** An update that moved the checkout and ran every step is worth restarting for; a failed build is not. */
-export const restartsAfter = (applied: UpdateApplied) => applied.problem === null && applied.from !== applied.to
+/** Paths no server runs: notes, plans, docs, tests, benchmarks and proofs of concept. */
+const inert = (file: string) =>
+  file.endsWith('.md') || /^(plans|docs|research|verification|poc)\//.test(file) || /(^|\/)test\//.test(file) || /\.test\.tsx?$/.test(file)
 
-/** How long `coalesce` lets runs hold a built update back, counted from the server's start: its last restart. */
-export const defaultCoalesceMinutes = 60
+/** Paths a `--hot` server serves in place: built-in plugin sources (its watcher) and the web UI (its watch build). */
+const servedInPlace = (file: string) => /^(plugins\/[^/]+\/(src|ui)\/|apps\/web\/src\/)/.test(file)
 
 /**
- * Waits, in `idle` mode, until `driving` answers no run, then runs `restart`; in `coalesce` mode, until no run drives or
- * the clock reaches `latestAt` (epoch milliseconds), whichever comes first. `driving` reads the runs this server holds a
+ * What a land asks of the server that runs the checkout: `nothing` when it changed no code the server runs, `in-place`
+ * when a `--hot` server's watchers serve every change (a plugin or web land), `restart` otherwise: a core package, the
+ * CLI, a manifest or the lockfile, any land under a bundle, and a land whose files could not be listed.
+ */
+const landReach = (input: { readonly files: ReadonlyArray<string> | null; readonly hot: boolean }): 'nothing' | 'in-place' | 'restart' => {
+  if (input.files === null) return 'restart'
+  const served = input.files.filter(file => !inert(file))
+  if (served.length === 0) return 'nothing'
+  return input.hot && served.every(servedInPlace) ? 'in-place' : 'restart'
+}
+
+/** An update that moved the checkout, ran every step and changed code only a new process serves is worth restarting for. */
+const restartsAfter = (input: { readonly applied: UpdateApplied; readonly hot: boolean }) =>
+  input.applied.problem === null && input.applied.from !== input.applied.to && landReach({ files: input.applied.files, hot: input.hot }) === 'restart'
+
+/** How long `coalesce` lets runs hold a built update back, counted from the oldest land waiting for the restart. */
+const defaultCoalesceMinutes = 60
+
+/**
+ * The pacing an installation gets for each knob it leaves unset (megacook 2026-12-19, two seats: Chrome's relaunch, VS
+ * Code's pending restart): a 5 minute batch so a train of lands costs one restart, and 30 minutes of uptime so a
+ * person browsing sees at most about two restarts an hour.
+ */
+const pacing = (updates: {
+  readonly batchSeconds?: number | undefined
+  readonly minimumUptimeMinutes?: number | undefined
+  readonly coalesceMinutes?: number | undefined
+}) => ({
+  batchSeconds: updates.batchSeconds ?? 300,
+  minimumUptimeMinutes: updates.minimumUptimeMinutes ?? 30,
+  longestWaitMinutes: updates.coalesceMinutes ?? defaultCoalesceMinutes,
+})
+
+/**
+ * When a restart for pending lands may run (megacook 2026-12-19, three seats: Erlang/OTP release handling, Kubernetes
+ * readiness-gated rollouts, VS Code's pending restart): not before `batchSeconds` after the newest land, so a train of
+ * lands costs one restart, nor before `minimumUptimeMinutes` after this server started; and at the latest
+ * `longestWaitMinutes` after the oldest land waiting, so a train never holds a build back past that. Epoch milliseconds.
+ */
+const restartWindow = (input: {
+  readonly batchSeconds: number
+  readonly minimumUptimeMinutes: number
+  readonly longestWaitMinutes: number
+  readonly startedAt: number
+  readonly oldestLandAt: number
+  readonly newestLandAt: number
+}) => {
+  const uptimeEndsAt = input.startedAt + input.minimumUptimeMinutes * 60_000
+  const latestAt = Math.max(input.oldestLandAt + input.longestWaitMinutes * 60_000, uptimeEndsAt)
+  const earliestAt = Math.min(Math.max(uptimeEndsAt, input.newestLandAt + input.batchSeconds * 1000), latestAt)
+  return { earliestAt, latestAt }
+}
+
+/**
+ * Waits until `earliestAt` (epoch milliseconds), then, in `idle` mode, until `driving` answers no run, then runs `restart`;
+ * in `coalesce` mode, until no run drives or the clock reaches `latestAt`, whichever comes first. `driving` reads the runs this server holds a
  * lease on (`runs.driving`); a failed read counts as busy, so a broken read never cuts a turn.
  */
 export const restartWhenIdle = Effect.fn('installation auto-restart')(function* <E, R1, R2>(input: {
@@ -96,11 +152,14 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
   readonly driving: Effect.Effect<ReadonlyArray<string>, E, R1>
   readonly restart: Effect.Effect<void, never, R2>
   readonly checkEvery: Duration.Input
+  readonly earliestAt?: number | undefined
   readonly latestAt?: number | undefined
   /** Whether the generation that set this up still serves; a retired one stops waiting and never restarts. */
   readonly current?: Effect.Effect<boolean> | undefined
 }) {
   const current = input.current ?? Effect.succeed(true)
+  const untilEarliest = (input.earliestAt ?? 0) - (yield* Clock.currentTimeMillis)
+  if (untilEarliest > 0) yield* Effect.sleep(Duration.millis(untilEarliest))
   const latestAt = input.mode === 'coalesce' ? (input.latestAt ?? 0) : Number.POSITIVE_INFINITY
   const quiet = Effect.gen(function* () {
     if (!(yield* current)) return true
@@ -113,3 +172,6 @@ export const restartWhenIdle = Effect.fn('installation auto-restart')(function* 
   if (!(yield* current)) return
   yield* input.restart
 })
+
+/** What a land asks of the server and when a restart for it may run. */
+export const LandPolicy = { reach: landReach, restartsAfter, restartWindow, pacing }

@@ -116,6 +116,15 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '005-inbox-waiting-on',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN waiting_on TEXT`).pipe(Effect.asVoid),
   },
+  {
+    // The people who wrote in a thread: only they hear about its agents' finished and failed turns.
+    id: '006-inbox-thread-writers',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE TABLE inbox_thread_writers (thread TEXT NOT NULL, participant TEXT NOT NULL, participant_id TEXT NOT NULL, installation TEXT)`
+      yield* sql`CREATE UNIQUE INDEX inbox_thread_writers_key ON inbox_thread_writers (thread, participant_id, json_array(installation))`
+    }),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -158,6 +167,7 @@ const ClosureRow = Schema.Struct({ revision: Schema.NullOr(Schema.Int), closed_a
 
 const decodeItems = Schema.decodeUnknownEffect(Schema.Array(ItemRow))
 const decodeIds = Schema.decodeUnknownEffect(Schema.Array(IdRow))
+const decodeWriters = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ participant: ParticipantJson })))
 const decodeCursor = Schema.decodeUnknownEffect(Schema.Array(CursorRow))
 const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
@@ -584,6 +594,22 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         storageFailure,
       ),
 
+    recordWriter: (input: { readonly thread: string; readonly participant: ParticipantRef }) =>
+      Effect.mapError(
+        Effect.flatMap(
+          encodeParticipant(input.participant),
+          participant =>
+            sql`INSERT INTO inbox_thread_writers (thread, participant, participant_id, installation)
+            VALUES (${input.thread}, ${participant}, ${input.participant.id}, ${input.participant.installation}) ON CONFLICT DO NOTHING`,
+        ),
+        storageFailure,
+      ).pipe(Effect.asVoid),
+
+    writersOf: (thread: string) =>
+      Effect.mapError(Effect.flatMap(sql`SELECT participant FROM inbox_thread_writers WHERE thread = ${thread}`, decodeWriters), storageFailure).pipe(
+        Effect.map(rows => rows.map(row => row.participant)),
+      ),
+
     /** The run rows in `thread` waiting on `tool` for `participant`: a notice about that tool's subject replaces them. */
     runRowsWaitingOn: (input: { readonly participant: ParticipantRef; readonly thread: string; readonly tool: string }) =>
       Effect.mapError(
@@ -654,6 +680,31 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           const rows = yield* Effect.flatMap(
             sql`UPDATE inbox_items SET ${clause.set}, updated_at = ${input.now}
           WHERE ${ownedBy(input.participant)} AND ${sql.in('id', ids)} AND ${clause.guard} RETURNING ${sql.literal(columns)}`,
+            decodeItems,
+          )
+          return yield* Effect.forEach(rows, row => changeOf(row, input.now))
+        }),
+      ),
+
+    /**
+     * Archives what nobody needs to see again: read rows that ask nothing after `readMs`, unread ones after `unreadMs`,
+     * and read failures after `failedReadMs` (0 skips that rule). An unread failure, an open approval, a snoozed row and
+     * a row waiting on a tool stay; a material new event unarchives a row as before.
+     */
+    autoArchive: (input: { readonly now: number; readonly readMs: number; readonly unreadMs: number; readonly failedReadMs: number }) =>
+      atomically(
+        Effect.gen(function* () {
+          const never = input.now + 1
+          const readBefore = input.readMs > 0 ? input.now - input.readMs : -never
+          const unreadBefore = input.unreadMs > 0 ? input.now - input.unreadMs : -never
+          const failedReadBefore = input.failedReadMs > 0 ? input.now - input.failedReadMs : -never
+          const rows = yield* Effect.flatMap(
+            sql`UPDATE inbox_items SET archived_at = ${input.now}, updated_at = ${input.now}
+          WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL
+            AND ((needs_you = 0 AND status = 'read' AND updated_at <= ${readBefore})
+              OR (needs_you = 0 AND status = 'unread' AND created_at <= ${unreadBefore})
+              OR (kind = 'failed' AND status = 'read' AND updated_at <= ${failedReadBefore}))
+          RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
           return yield* Effect.forEach(rows, row => changeOf(row, input.now))

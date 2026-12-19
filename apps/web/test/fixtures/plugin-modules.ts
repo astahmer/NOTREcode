@@ -6,7 +6,7 @@ import { IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer, type Schema, type Stream } from 'effect'
 import { mountIsland } from '../../src/web/effect-ui/island.ts'
 import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
-import './popover-api.ts'
+import '@notrecode/web-plugin/testing-popover-api'
 
 /** A call by operation id with encoded JSON, as the page sends it over the transport. */
 type InvokeById = (operation: string, input: Schema.Json) => Effect.Effect<unknown, unknown>

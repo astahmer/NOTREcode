@@ -5,11 +5,12 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, expect, it } from '@effect/vitest'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, Layouts } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
 import { FocusSelector, LoadLayout, makeLayoutPart } from '../src/ui/update.ts'
-import { makeLayoutView } from '../src/ui/view.ts'
+import { makeLayoutView, RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
 
 /**
@@ -114,6 +115,13 @@ const twoGroups = (): Layout => {
   return Layouts.focusGroup(docked, { group: 'g1' })
 }
 
+/** Three thread tabs in one group, the last shown: `p0`, `p2` and `p3` (the group is `g1`). */
+const threeThreads = (): Layout =>
+  ['t2', 't3'].reduce(
+    (layout: Layout, threadId) => Layouts.openPanel(layout, { kind: 'thread', params: { threadId } }),
+    Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } }),
+  )
+
 describe('strip controls', () => {
   it.effect('opens a new tab in the group whose `+` was pressed, not in the focused one', () =>
     Effect.gen(function* () {
@@ -194,6 +202,29 @@ describe('strip controls', () => {
         .keydown(tab('p0'), 'F10', { shift: true })
         .expect(Locator.attr('data-menu-open'))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('lists a group’s tabs in its All tabs menu, the shown one current, and shows the picked one', () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
+      const s = yield* HtmlScene.make(host(), {})
+      const row = (panel: string) => Locator.attr('data-wb-tab-list-item', panel)
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: threeThreads(), states: {} }, notice: '' }))
+        .click(Locator.attr('data-wb-tabs-menu', 'g1'))
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .expect(row('p0'))
+        .toHaveAttribute('data-menu-item', 'data-wb-tab-list-item=p0')
+        .expect(row('p0'))
+        .toHaveAttribute('aria-current', 'false')
+        .expect(row('p3'))
+        .toHaveAttribute('aria-current', 'true')
+        .childEmit(Menu, 'wb-tabs-g1', MenuEvents.Picked({ value: 'data-wb-tab-list-item=p0' }))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(Locator.attr('data-wb-tab', 'p0'))
+        .toHaveAttribute('aria-selected', 'true')
+        .expect(Locator.attr('data-wb-tabs-menu', 'g1'))
+        .toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

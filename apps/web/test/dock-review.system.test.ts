@@ -108,7 +108,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
           yield* click(page, '[data-wb-preset-save]')
           yield* seeAttached(page, '[data-wb-layout-chip="Write"]')
           yield* click(page, '[data-wb-layout-chip]')
-          yield* seeVisible(page, '[role="menu"][data-wb-placed] [data-wb-preset="Review"]', 30_000)
+          yield* seeVisible(page, '[data-wb-menu-popover] [role="menu"] [data-wb-preset="Review"]', 30_000)
           yield* paths.shoot(page, 'dock-review/layout-chip-menu-desktop.png')
           yield* click(page, '[data-wb-preset="Review"]')
           yield* seeAttached(page, '[data-wb-layout-chip="Review"]')
@@ -121,7 +121,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
           const small = yield* open(phone)
           yield* waitStep({ page: small, step: 'the phone connects', locator: small.locator('#connection[data-status="connected"]'), state: 'attached' })
           yield* click(small, '[data-wb-layout-chip]')
-          yield* seeVisible(small, '[role="menu"][data-wb-placed] [data-wb-preset="Review"]', 30_000)
+          yield* seeVisible(small, '[data-wb-menu-popover] [role="menu"] [data-wb-preset="Review"]', 30_000)
           yield* paths.shoot(small, 'dock-review/layout-chip-menu-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

@@ -4,6 +4,7 @@ import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
@@ -105,6 +106,56 @@ describe('leftovers', () => {
         { kind: 'fixture', state: 'ok', count: 2, message: null },
         { kind: 'nobody', state: 'unavailable', count: 0, message: 'Enable the plugin that owns nobody leftovers, or drop it from leftovers.kinds.' },
       ])
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('sizes a copy by the bytes only it holds, what removing it frees, not by its full walk', () =>
+    Effect.gen(function* () {
+      // The Storage panel's seam, by id only: on a cloning volume a copy's walk counts bytes other copies also hold.
+      const diskSizes = defineOperation({
+        id: 'disk.sizes',
+        kind: 'query',
+        input: Schema.Struct({ paths: Schema.Array(Schema.String) }),
+        output: Schema.Struct({
+          sizes: Schema.Array(
+            Schema.Struct({
+              path: Schema.String,
+              sizeBytes: Schema.NullOr(Schema.Int),
+              uniqueBytes: Schema.NullOr(Schema.Int),
+              measuredAt: Schema.NullOr(Schema.Int),
+              estimated: Schema.Boolean,
+            }),
+          ),
+        }),
+      })
+      const cloned = definePlugin({
+        id: 'leftovers-cloned-fixture',
+        version: '1.0.0',
+        operations: [diskSizes],
+        setup: Effect.succeed([
+          contribute(diskSizes).impl({
+            name: 'fixture',
+            strength: 'default',
+            run: input =>
+              Effect.succeed({
+                sizes: input.paths.map(path => ({ path, sizeBytes: 2_300_000_000, uniqueBytes: 464_000_000, measuredAt: 1_000, estimated: false })),
+              }),
+          }),
+          whenLoaded(
+            contribute(leftoversScan).impl({
+              name: 'fixture',
+              match: { keys: ['sized'] },
+              run: () => Effect.succeed([{ ...item('sized:copy'), path: '/threads/copy' }]),
+            }),
+          ),
+        ]),
+      })
+      const kernel = yield* makeKernel([runtimeFixture, cloned, leftoversPlugin({ kinds: ['sized'] })]).pipe(Effect.provide(NodeServices.layer))
+      const listed = yield* kernel.invoke(leftoversList, {})
+      assert.deepStrictEqual(
+        listed.items.map(entry => [entry.id, entry.sizeBytes]),
+        [['sized:copy', 464_000_000]],
+      )
     }).pipe(Effect.scoped),
   )
 

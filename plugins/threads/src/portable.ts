@@ -25,7 +25,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Option, Semaphore, Stream, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -108,6 +108,7 @@ const folderOperations = new Set([
   'workspace.root',
   'fs.read',
   'fs.readImage',
+  'fs.checkImages',
   'fs.readText',
   'fs.list',
   'fs.watch',
@@ -118,6 +119,9 @@ const folderOperations = new Set([
   'fs.grep',
   'shell.run',
 ])
+
+/** `messages.list` reads running at once across every thread; the rest queue, served thread by thread in turn. */
+const concurrentPageReads = 4
 
 export interface ThreadsOptions {
   /**
@@ -233,6 +237,7 @@ export const makePortableThreadsPlugin = (
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
+      const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
       const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
@@ -971,6 +976,7 @@ export const makePortableThreadsPlugin = (
                 order: input.order ?? 'asc',
                 limit: limit + 1,
                 correlationId: input.correlationId,
+                extension: input.extension,
               })
 
               const messages = rows.slice(0, limit)
@@ -978,6 +984,10 @@ export const makePortableThreadsPlugin = (
               return { messages, next: rows.length > limit && last ? last.seq : null }
             }),
         }),
+        // A page can weigh 1 MB and a burst of views asked for hundreds at once, which held them all in the heap together:
+        // an around, so every implementation (SQLite, a paired server's, a shared thread's) waits its turn the same way.
+        // Keyed by thread, so a burst queued on one thread does not hold another thread's first page behind all of it.
+        contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => pageReads.withPermit(input.thread)(next(input)) }),
         // A finalize, so every implementation (a paired server's, a shared thread's) answers the text view the same way.
         contribute(messagesList).finalize({
           name: 'text-view',

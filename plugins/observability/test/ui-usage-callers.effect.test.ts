@@ -1,0 +1,75 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { defaultFilters } from '../src/ui/usage-model.ts'
+import { LoadTools, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+
+/**
+ * The Tools table's Callers (owner 2026-12-19): "human 75,083 · agent 18,540 · …" wrapped each row onto two or three
+ * lines. Like Grafana's and PostHog's breakdowns, it is one aligned column per caller kind, busiest over the table first,
+ * each cell the kind's glyph (named by its tip and label) and its count, blank where that kind never called.
+ */
+
+const operation = (operationId: string, callers: Readonly<Record<string, number>>) => ({
+  operationId,
+  plugin: 'threads',
+  calls: Object.values(callers).reduce((total, calls) => total + calls, 0),
+  failures: 0,
+  callers,
+  p50Ms: 1,
+  p95Ms: 2,
+})
+
+const tools = (operations: ReadonlyArray<ReturnType<typeof operation>>) =>
+  Effect.gen(function* () {
+    globalThis.history.replaceState(null, '', '/?p.usage.tab=tools')
+    const s = yield* HtmlScene.make(UsageNoDeps, {})
+    s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+      .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+      .resolve(LoadTools, UsageMessage.LoadedTools({ key: UsageUrl.toolsKey(defaultFilters), operations }))
+
+    return s
+  })
+
+const cellsOf = (s: { all: (locator: Locator.Locator) => ReadonlyArray<Locator.Node> }, operationId: string) =>
+  s
+    .all(Locator.attr('data-part', 'usage-tool'))
+    .filter(row => Locator.textOf(row).startsWith(operationId))
+    .flatMap(row => Locator.all(row, Locator.attr('data-caller')))
+    .map(cell => [cell.attrs?.['data-caller'], Locator.textOf(cell)])
+
+describe('the Tools table callers', () => {
+  it.effect('splits callers into one column per kind, busiest over the table first, a glyph and a count each', () =>
+    Effect.gen(function* () {
+      const s = yield* tools([operation('chat.invoke', { human: 75_083, agent: 18_540 }), operation('threads.list', { agent: 9, automation: 6_425 })])
+      s.expect(Locator.attr('scope', 'colgroup')).toHaveText('Callers')
+      s.expect(Locator.attr('scope', 'colgroup')).toHaveAttribute('colspan', '3')
+      assert.deepStrictEqual(cellsOf(s, 'chat.invoke'), [
+        ['human', '75,083'],
+        ['agent', '18,540'],
+        ['automation', ''],
+      ])
+      assert.deepStrictEqual(cellsOf(s, 'threads.list'), [
+        ['human', ''],
+        ['agent', '9'],
+        ['automation', '6,425'],
+      ])
+      const glyphs = s.all(Locator.inside(Locator.attr('data-caller', 'human'), Locator.attr('role', 'img')))
+      assert.deepStrictEqual(
+        glyphs.map(glyph => glyph.attrs?.['aria-label']),
+        ['human'],
+      )
+      s.expect(Locator.inside(Locator.attr('data-caller', 'automation'), Locator.attr('data-tip', 'automation'))).toExist()
+    }),
+  )
+
+  it.effect('an operation table nobody called draws one quiet dash per row', () =>
+    Effect.gen(function* () {
+      const s = yield* tools([operation('runs.start', {})])
+      s.expect(Locator.attr('scope', 'colgroup')).toHaveAttribute('colspan', '1')
+      s.expect(Locator.attr('data-caller')).toBeAbsent()
+    }),
+  )
+})

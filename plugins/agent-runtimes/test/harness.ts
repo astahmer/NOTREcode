@@ -35,7 +35,7 @@ import {
 const NoConfig = Schema.Struct({})
 
 /** Provides a plugin's spawner from the test entry point, as the real CLI does at boot. */
-const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
+export const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provided>): Plugin<Exclude<R, Provided>> =>
   definePlugin({
     id: plugin.id,
     version: plugin.version,

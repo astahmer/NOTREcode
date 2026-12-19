@@ -244,7 +244,7 @@
     {
       "id": "inbox-popover",
       "title": "The notification center from the rail's bell",
-      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed runs); its pill counts every unread notice the Notifications view lists, finished runs included. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it, hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
+      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, notices), Needs action (approvals you may decide, failed runs) and Agents (finished turns of threads you wrote in); its pill counts their unread rows. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it, hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
       "surfaces": ["web"],
       "operations": ["inbox.list", "inbox.watch", "inbox.counts", "inbox.markRead", "inbox.markAllRead", "inbox.archive"],
       "proof": [
@@ -256,7 +256,7 @@
         {
           "kind": "unit",
           "file": "plugins/inbox/test/bell.effect.test.ts",
-          "test": "wears the unread For you and Needs action rows, in danger while something needs the person"
+          "test": "wears the unread rows, in danger while something needs the person"
         },
         {
           "kind": "unit",

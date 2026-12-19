@@ -176,6 +176,20 @@
           "test": "a terminal notification escape the CLI prints becomes one neutral inbox row for the user, sourced to the agent and thread"
         }
       ]
+    },
+    {
+      "id": "codex-guard-hook",
+      "title": "The Codex guard hook is trusted only in a Codex home and only on request",
+      "summary": "The Codex runtime reads, trusts or revokes its shell guard hook in one Codex home through Codex's own app-server, and a launch writes hook trust only into a home notrecode made.",
+      "surfaces": ["agent"],
+      "operations": ["agent.codex.guardHook"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/codex-guard-hook.system.test.ts",
+          "test": "trust, then revoke, through Codex itself; a launch into a home notrecode did not make writes nothing"
+        }
+      ]
     }
   ]
 }

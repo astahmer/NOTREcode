@@ -62,8 +62,10 @@ export const ExternalRuntimeOptions = Schema.Struct({
    */
   claudeCompactWindow: Schema.optionalKey(Schema.Union([Schema.Int.check(Schema.isGreaterThanOrEqualTo(100_000)), Schema.Literal('auto')])),
   /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
-  /** How long after a Claude Code turn its idle session's prompt cache is kept warm; 0 turns it off. Default 2 h. */
+  /** How long after a Claude Code turn its idle session's prompt cache is kept warm; 0 turns it off. Default 1 h (one ping). */
   claudeCacheWarmMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** The smallest prompt, in tokens, worth a keep-warm ping. Default 50k. */
+  claudeCacheWarmMinTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
   claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),

@@ -683,6 +683,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedEmbeds: { uris: Schema.Array(Schema.String) },
   /** An image a message names could not be read (outside the workspace, missing, too large). */
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
+  /** The named image paths the server says cannot be read, checked in one call when their messages arrived. */
+  CheckedNamedImages: { unreadable: Schema.Array(Schema.Struct({ uri: Schema.String, reason: Schema.String })) },
   /** A drawn picture did not load from `src`: past its read handle's expiry it is read again, else it is unreadable. */
   BrokeImage: { uri: Schema.String, src: Schema.String },
   /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
@@ -1046,6 +1048,39 @@ const ReadNamedImages = Command.make('ReadNamedImages', { args: { texts: Schema.
  * The local paths `texts` show in place (`![](path)`) that their message holds no copy of and no reason for (`skip`):
  * a person's message, or an answer posted where the copy is off. The page reads those through `fs.readImage`.
  */
+/**
+ * Every image path the texts name, checked in one `fs.checkImages` call: a broken link then looks broken before anyone
+ * hovers it. Only its refusals come back; a failed check marks nothing, and the hover still reads.
+ */
+class CheckNamedImages extends Command.Service<CheckNamedImages>()('CheckNamedImages', {
+  args: { entries: Schema.Array(Schema.Struct({ text: Schema.String, skip: Schema.Array(Schema.String) })), threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ entries, threadId }) =>
+        Effect.gen(function* () {
+          const refs = yield* inlineRefs
+          const paths = [
+            ...new Set(
+              entries.flatMap(entry =>
+                refs.InlineRefs.imagesOf(entry.text)
+                  .map(image => image.uri)
+                  .filter(uri => !httpImage.test(uri) && !uri.startsWith('artifact:') && !entry.skip.includes(uri)),
+              ),
+            ),
+          ]
+          if (paths.length === 0) return ThreadViewMessage.CheckedNamedImages({ unreadable: [] })
+          const io = yield* attachmentIo
+
+          return ThreadViewMessage.CheckedNamedImages({ unreadable: yield* io.checkImages(client, { paths, threadId }) })
+        }).pipe(Effect.orElseSucceed(() => ThreadViewMessage.CheckedNamedImages({ unreadable: [] })))
+    }),
+  )
+}
+
 const ReadEmbeds = Command.make(
   'ReadEmbeds',
   { args: { entries: Schema.Array(Schema.Struct({ text: Schema.String, skip: Schema.Array(Schema.String) })) } },
@@ -1557,6 +1592,7 @@ const layer = Layer.mergeAll(
   LoadReplay.layer,
   LoadReplayPage.layer,
   LoadThumb.layer,
+  CheckNamedImages.layer,
   RestoreCopied.layer,
   RefreshImage.layer,
   LoadFull.layer,
@@ -1576,6 +1612,7 @@ const layer = Layer.mergeAll(
 
 type ThreadViewServices =
   | LoadContext
+  | CheckNamedImages
   | LoadReplay
   | LoadReplayPage
   | InvalidateMessages
@@ -1635,16 +1672,27 @@ const coveredPaths = (message: ThreadMessage): ReadonlyArray<string> => [
   ...TimelineRead.unshown(message).map(item => item.path),
 ]
 
+/** Only a text that names an image file is parsed for its paths. */
+const imagePathHint = /\.(?:png|jpe?g|webp|gif|svg|avif|bmp)\b/iu
+
+const copiesNamedPaths = (message: ThreadMessage) => ['agent', 'automation', 'service'].includes(message.author.kind)
+
 const withThumbs = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessage>): ThreadViewStep => {
   const uris = missingThumbs(model.thumbs, messages)
+  const texts = messages.map(message => ({ message, text: message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n') }))
   // Only a text that shows something in place (`![`) is parsed, so a long thread costs nothing more to open.
-  const embeds = messages.flatMap(message => {
-    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-    return text.includes('![') ? [{ text, skip: coveredPaths(message) }] : []
-  })
+  const embeds = texts.flatMap(entry => (entry.text.includes('![') ? [{ text: entry.text, skip: coveredPaths(entry.message) }] : []))
+  // A path an agent names is copied by the server on its read, so only a read can tell it is broken.
+  const named = texts.flatMap(entry =>
+    !copiesNamedPaths(entry.message) && imagePathHint.test(entry.text) ? [{ text: entry.text, skip: coveredPaths(entry.message) }] : [],
+  )
   return {
     model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
-    commands: [...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })), ...(embeds.length === 0 ? [] : [ReadEmbeds.make({ entries: embeds })])],
+    commands: [
+      ...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+      ...(embeds.length === 0 ? [] : [ReadEmbeds.make({ entries: embeds })]),
+      ...(named.length === 0 ? [] : [CheckNamedImages.make({ entries: named, threadId: model.threadId })]),
+    ],
   }
 }
 
@@ -2618,6 +2666,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
     ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
     UnreadableImage: (message): ThreadViewStep => only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } }),
+    CheckedNamedImages: (message): ThreadViewStep => {
+      const broken = message.unreadable.filter(image => !model.thumbs[image.uri] && namingSeq(model, image.uri) === undefined)
+      return broken.length === 0
+        ? only(model)
+        : only({ ...model, unreadable: { ...model.unreadable, ...Object.fromEntries(broken.map(image => [image.uri, image.reason])) } })
+    },
     BrokeImage: (message): ThreadViewStep => {
       // Only the address a picture is drawn from now: an older one's error arrives after its refresh already landed.
       if (model.thumbs[message.uri] !== message.src && model.full[message.uri] !== message.src) return only(model)
@@ -2665,6 +2719,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const settled = next.model.find.open
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
+      // Playback has no page cache. Even a no-op invalidation would emit an unrecorded InvalidatedMessages.
+      if (model.replay) return settled
       // The thread changed: the pages this tab (or another view of it) holds are from before this event, so the next read
       // of any of them asks the server. Nothing else drops them, which is why a render or a seek never reads them again.
       return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId })] }
@@ -3525,9 +3581,7 @@ const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/
 
 /** The latest message an agent, an automation or a service posted that names `uri`: the server copies the paths it names. */
 const namingSeq = (model: ThreadViewModel, uri: string) =>
-  model.messages.findLast(
-    message => ['agent', 'automation', 'service'].includes(message.author.kind) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)),
-  )?.seq
+  model.messages.findLast(message => copiesNamedPaths(message) && message.parts.some(part => part._tag === 'Text' && part.text.includes(uri)))?.seq
 
 /** Reads the named images not read, being read or refused yet; an http(s) one needs no read. */
 const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadViewStep => {
@@ -4062,4 +4116,6 @@ export class ThreadViewPart {
   static readonly rows = rowsOf
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf
+  /** The timeline's chunk, fetched ahead of its first draw: a new thread's page has no timeline until its first send. */
+  static readonly preloadTimeline = () => Timeline.preload()
 }

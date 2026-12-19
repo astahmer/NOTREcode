@@ -11,12 +11,12 @@ import { fill, openSession, pairedTools, platform, seeAttached, seeText, type Vi
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
-/** The open layout menu's box against the window, once `PlaceMenu` placed it. */
+/** The open layout menu's box against the window, once its popover placed it. */
 const placedMenu = (page: Page) =>
   Effect.promise(async () => {
-    await page.locator('[role="menu"][data-wb-placed]').first().waitFor({ timeout: 10_000 })
+    await page.locator('[data-wb-menu-popover] [role="menu"]').first().waitFor({ timeout: 10_000 })
     return page.evaluate(() => {
-      const menu = document.querySelector('[role="menu"][data-wb-placed]')
+      const menu = document.querySelector('[data-wb-menu-popover] [role="menu"]')
       const box = menu?.getBoundingClientRect()
       return {
         top: box?.top ?? -1,

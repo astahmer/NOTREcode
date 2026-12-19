@@ -1,6 +1,6 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Effect, Schema, Stream } from 'effect'
+import { Schema, Stream } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { PluginComposer, composerRemoteEdit, composerSharedRevision } from '@notrecode/web-plugin/composer'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
@@ -14,6 +14,7 @@ import { RecallStep } from '@notrecode/threads/web/composer-recall'
 import { RunControlFacts, runControlChannels } from '@notrecode/web-plugin/run-control'
 import { adoptDrawn } from '@notrecode/threads/web/echoes'
 import { DraftCaret } from '@notrecode/threads/web/image-draft'
+import { mentionsWhenAsked } from '@notrecode/threads/web/mention-asked'
 
 /**
  * A thread tab's composer field as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the growing draft and its
@@ -70,12 +71,11 @@ export const ComposerEvents = UiSchema.TaggedEnum({
 })
 
 /**
- * The `@` completion binds the field, its list and its keys (`mention-composer.ts`, loaded with this mount). It reports
- * no message: a pick reaches this composer as an `input` event on the field, the same one typing produces.
+ * The `@` completion binds the field, its list and its keys (`mention-composer.ts`, loaded once a draft first asks for it:
+ * `mention-asked.ts`). It reports no message: a pick reaches this composer as an `input` event on the field, the same one
+ * typing produces.
  */
-export const Mentions = Mount.makeStream('ComposerMentions', { args: {} }, (element: Element) =>
-  Stream.unwrap(Effect.promise(() => import('./mention-composer.ts')).pipe(Effect.map(widget => widget.compose({ element })))),
-)
+export const Mentions = Mount.makeStream('ComposerMentions', { args: {} }, (element: Element) => mentionsWhenAsked({ element }))
 
 /** `ThreadRegions.composerBinder`, spelled here so the field never imports the shell's region table. */
 const composerBinderSlot = 'thread.composer.binder'

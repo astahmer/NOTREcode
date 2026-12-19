@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, expect, it } from '@effect/vitest'
+import '@notrecode/web-plugin/testing-popover-api'
 import type { IslandParams } from '@notrecode/web-plugin'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Effect, Layer, Record, Ref } from 'effect'
@@ -8,7 +9,7 @@ import { LayoutStore } from '../src/store.ts'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
 import { ApplyPreset, layoutCommands, type LayoutStep, makeLayoutPart, RemovePreset, RenamePreset, SaveLayout } from '../src/ui/update.ts'
-import { makeLayoutView } from '../src/ui/view.ts'
+import { RailPopoversChunk, makeLayoutView } from '../src/ui/view.ts'
 import { appeared, emptyDocument, layoutHost, registerDemoKinds } from './ui-host.ts'
 
 /**
@@ -133,6 +134,8 @@ describe('switching named layouts', () => {
   it.effect('draws a status-bar chip naming the shown layout, whose menu switches, saves as, renames, deletes and resets', () =>
     Effect.gen(function* () {
       const { registry, send, current } = setup()
+      yield* Effect.promise(RailPopoversChunk.fetch)
+      send(LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
       send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
       send(
         LayoutMessage.LoadedPresets({
@@ -159,9 +162,11 @@ describe('switching named layouts', () => {
       const chip = closed.querySelector('[data-wb-layout-chip]')
       expect(chip?.textContent).toContain('Review')
       expect(chip?.getAttribute('aria-haspopup')).toBe('menu')
+      expect(chip?.getAttribute('aria-controls')).toBe('wb-layouts')
       expect(closed.querySelector('[data-wb-preset]')).toBeNull()
       send(LayoutMessage.ToggledMenu({ menu: 'layouts' }))
       const open = yield* draw(current())
+      assert.isNotNull(open.querySelector('[data-wb-menu-popover="wb-layouts"] [role="menu"][aria-label="Layouts"] [data-wb-preset]'))
       expect([...open.querySelectorAll('[data-wb-preset]')].map(item => item.getAttribute('data-wb-preset'))).toEqual(['Review', 'Write'])
       for (const hook of ['data-wb-preset-revert', 'data-wb-preset-new', 'data-wb-preset-rename', 'data-wb-preset-delete', 'data-wb-reset'])
         assert.isNotNull(open.querySelector(`[${hook}]`), hook)
@@ -174,6 +179,8 @@ describe('switching named layouts', () => {
   it.effect('lists the layouts with their maps and a check, then actions that name the shown layout, and asks a name only on demand', () =>
     Effect.gen(function* () {
       const { registry, send, current } = setup()
+      yield* Effect.promise(RailPopoversChunk.fetch)
+      send(LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
       send(LayoutMessage.AppliedDocument({ document: layoutDoc('notes'), preset: 'Review' }))
       send(
         LayoutMessage.LoadedPresets({

@@ -1,4 +1,4 @@
-import { Component } from '@effect/ui'
+import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { IslandEvents, IslandParams } from './island.ts'
@@ -67,7 +67,7 @@ export const slotItemChild = (slot: string, id: string, params: Readonly<Record<
  * hosts them in a `span`, inside a line of text (`markdown.inline:<scheme>`); `onEmit` takes what an item asks its host
  * for (open a panel), which a slot without it drops.
  */
-export const slotItems = <Msg>(
+export const slotItems = <Msg, R = never>(
   h: Html.H<Msg>,
   options: {
     readonly slot: string
@@ -77,9 +77,12 @@ export const slotItems = <Msg>(
     readonly only?: string | undefined
     readonly inline?: boolean
     readonly onEmit?: (event: IslandEvents) => Msg | undefined
+    /** What an item draws while its chunk loads: the host's own rendering of the same data, never an empty box. */
+    readonly pending?: () => View.Content<Msg, R>
   },
 ) => {
   const onEmit = options.onEmit
+  const pending = options.pending
   return slotSource()
     .ordered(options.slot, options.params)
     .filter(item => options.only === undefined || item.id === options.only)
@@ -97,7 +100,10 @@ export const slotItems = <Msg>(
             props: {},
             // What an item emits is decoded before the host sees it: an event it does not know is dropped.
             onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
-            fallback: result => (result._tag === 'Failure' ? h.span.children(`${item.id} could not load: reload the page, or update the plugin.`) : h.span),
+            fallback: result => {
+              if (result._tag === 'Failure') return h.span.children(`${item.id} could not load: reload the page, or update the plugin.`)
+              return pending === undefined ? h.span : pending()
+            },
           }),
         ),
     )

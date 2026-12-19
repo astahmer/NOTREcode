@@ -35,6 +35,7 @@ export const inboxBuiltin = {
       resolveAudience: NotificationRoutes.resolveAudience,
       terminalNotifications: config.terminalNotifications,
       categories: config.categories,
+      autoArchive: config.autoArchive,
       deliveryPolicy: routedDeliveryPolicy,
     }
     const center = definePlugin({

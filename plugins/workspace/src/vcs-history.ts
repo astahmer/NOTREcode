@@ -304,6 +304,8 @@ const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 /** Git's uncommitted changes as a revision: jj's name for the working copy, the one id no git commit takes in the log. */
 const workingCopyId = '@'
+/** What `git show` prints for a name no commit answers: an unknown name, or a full id it does not hold. */
+const gitMissingRevision = /unknown revision|bad object|bad revision/u
 const uncommittedTitle = 'Uncommitted changes'
 /** Untracked files each need their own `git diff --no-index`: past this many, the patch lists the first ones only. */
 const untrackedPatches = 200
@@ -763,13 +765,18 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     return paths.filter(path => files.has(path))
   })
 
+  const revisionNotFound = (root: string, revision: string) =>
+    new VcsRevisionNotFound({ revision, message: `No revision ${revision} in ${root}.`, hint: 'Pick a revision the graph lists, or refresh it.' })
+
   const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
     // A row of the graph names a frozen revision: three reads, none of which may snapshot. The uncommitted row is `@`.
     const frozen = revision !== workingCopyId
-    const head = yield* jj.text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', jjShowTemplate], {
-      cwd: root,
-      ignoreWorkingCopy: frozen,
-    })
+    const head = yield* jj.text(['log', '--no-graph', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root, ignoreWorkingCopy: frozen }).pipe(
+      Effect.catchIf(
+        failed => failed.kind === 'missing-revision',
+        () => Effect.fail(revisionNotFound(root, revision)),
+      ),
+    )
     const decoded = decodeJjShow(head)
     if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`, 'Pick a revision the graph lists, or refresh it.')
     const summary = yield* jj.text(['diff', '--summary', '-r', decoded.value.commitId], {
@@ -784,7 +791,12 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   })
 
   const gitShow = Effect.fn('vcs show git')(function* (root: string, revision: string) {
-    const head = yield* git.text(['show', '--no-patch', '--no-color', '--format=%H%x1f%B', '--end-of-options', revision], { cwd: root })
+    const head = yield* git.text(['show', '--no-patch', '--no-color', '--format=%H%x1f%B', '--end-of-options', revision], { cwd: root }).pipe(
+      Effect.catchIf(
+        failed => gitMissingRevision.test(failed.stderr),
+        () => Effect.fail(revisionNotFound(root, revision)),
+      ),
+    )
     const [commitId = '', ...body] = head.split('\u001f')
     const changes = yield* git.text(['diff-tree', '--no-commit-id', '--name-status', '-r', '-M', '--root', '--end-of-options', commitId], {
       cwd: root,

@@ -6,10 +6,10 @@ import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-fie
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { type AccountView, noLocalProfile } from '../src/contracts.ts'
-import type { AccountModelRow, AccountModelSettings } from '../src/panel-contracts.ts'
+import type { AccountModelRow, AccountModelSettings, GuardHookAnswer } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
-import { accountsUrl, ChangeSettings, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
+import { accountsUrl, ChangeSettings, GuardHook, LoadAccounts, LoadRules, LoadSettings, PanelMessage, WriteAccount } from '../src/ui/panel-state.ts'
 
 /**
  * DSH's AI accounts panel on Effect UI (owner round 7, r7-img3): the list of accounts (only real ones), the
@@ -291,8 +291,9 @@ describe('AI accounts panel', () => {
         .resolve(LoadAccounts, loaded())
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .click(Locator.attr('data-tab', 'settings'))
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: { account: 'work', codexHome: '/profiles/work', state: 'trusted', command: null } }))
         .expect(Locator.attr('data-tab-panel', 'settings'))
-        .toHaveText(/Account details.*Model defaults.*Routing priority.*1 of 2 Codex accounts.*Extra usage/)
+        .toHaveText(/Account details.*Shell guard.*Model defaults.*Routing priority.*1 of 2 Codex accounts.*Extra usage/)
         .click(Locator.attr('id', 'extra-work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'ExtraUsage', account: 'work', enabled: true } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
@@ -301,6 +302,66 @@ describe('AI accounts panel', () => {
         .click(Locator.attr('data-move', 'later'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Move', account: 'work', direction: 'later' } }))
         .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
+    }),
+  )
+
+  it.effect('scene: a Codex account says its shell guard is off until a person trusts the hook it shows, and can turn it off again', () =>
+    Effect.gen(function* () {
+      const hook = "/bin/sh -c 'exec notre agent-runtimes shell-hook'"
+      const guard = (state: GuardHookAnswer['state']): GuardHookAnswer => ({ account: 'work', codexHome: '/profiles/work', state, command: hook })
+      const s = yield* opened()
+      s.click(Locator.attr('data-tab', 'settings'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'status' }))
+        .expect(Locator.attr('data-guard-state', 'loading'))
+        .toHaveText('Checking…')
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: guard('untrusted') }))
+        .expect(Locator.attr('data-guard-state', 'untrusted'))
+        .toHaveText('Guard off')
+        .expect(Locator.attr('data-guard-command', ''))
+        .toHaveText(hook)
+        .click(Locator.attr('data-guard-action', 'trust'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'trust' }))
+        .expect(Locator.attr('data-guard-action', 'trust'))
+        .toBeDisabled()
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: guard('trusted') }))
+        .expect(Locator.attr('data-guard-state', 'trusted'))
+        .toHaveText('Guard on')
+        .expect(Locator.attr('data-guard-command', ''))
+        .toBeAbsent()
+        .click(Locator.attr('data-guard-action', 'revoke'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'revoke' }))
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: guard('untrusted') }))
+        .expect(Locator.attr('data-guard-state', 'untrusted'))
+        .toHaveText('Guard off')
+    }),
+  )
+
+  it.effect('scene: a Codex home Codex could not answer for says why and offers to ask again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-tab', 'settings'))
+        .resolve(
+          GuardHook,
+          PanelMessage.LoadedGuardHook({
+            answer: {
+              account: 'work',
+              codexHome: '/profiles/work',
+              state: 'unavailable',
+              command: null,
+              message: 'codex did not start',
+              hint: 'Check that `codex --version` runs, then try again.',
+            },
+          }),
+        )
+        .expect(Locator.attr('data-tab-panel', 'settings'))
+        .toHaveText(/Guard status unknown.*Check again.*codex did not start Check that `codex --version` runs/)
+        .click(Locator.attr('data-guard-action', 'status'))
+        .expectExact(GuardHook.make({ account: 'work', action: 'status' }))
+        .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: { account: 'work', codexHome: '/profiles/work', state: 'managed', command: null } }))
+        .expect(Locator.attr('data-guard-state', 'managed'))
+        .toHaveText('Guard on · managed by this machine')
+        .expect(Locator.attr('data-guard-action', 'status'))
+        .toBeAbsent()
     }),
   )
 
@@ -366,6 +427,9 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
         .toHaveText(/Not checked yet.*Not checked/)
         .click(Locator.attr('data-tab', 'settings'))
+        // Only a Codex home runs notrecode's guard hook: another kind has no Shell guard and asks nothing.
+        .expect(Locator.attr('data-settings-section', 'Shell guard'))
+        .toBeAbsent()
         .click(Locator.attr('data-settings-check', ''))
         .expectExact(WriteAccount.make({ write: { _tag: 'Check', account: 'vibe-1' } }))
         // Pending, before any answer: the header's status and the button both say so.

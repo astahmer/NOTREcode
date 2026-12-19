@@ -235,6 +235,19 @@ export const makeAccounts = (deps: AccountsDeps) => {
   }
 
   /**
+   * Whether notrecode made this account's local profile, judged on real paths: a link under the profiles root that points
+   * at the person's own `~/.codex` is theirs. Anything unreadable is the person's.
+   */
+  const ownsProfile = (account: Account): Effect.Effect<boolean> => {
+    const directory = account.profileDir
+    if (directory === null || account.host !== localHost) return Effect.succeed(false)
+    return Effect.all([deps.fs.realPath(deps.settings.profilesRoot), deps.fs.realPath(directory)]).pipe(
+      Effect.map(([root, real]) => real.startsWith(`${root}${deps.path.sep}`)),
+      Effect.orElseSucceed(() => false),
+    )
+  }
+
+  /**
    * `accounts.login` can run long after the account was added, and a profile directory can disappear in between: the
    * printed command would then create the CLI's default profile instead of signing in to this account. Recreate the
    * private profile; an adopted external one is the user's, so report the way back rather than re-create it.
@@ -1482,5 +1495,6 @@ export const makeAccounts = (deps: AccountsDeps) => {
     select,
     environmentOf,
     leaseEnvironmentOf,
+    ownsProfile,
   }
 }

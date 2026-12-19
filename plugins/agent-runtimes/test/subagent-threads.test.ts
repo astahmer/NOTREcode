@@ -26,6 +26,14 @@ describe("a CLI subagent's own thread", () => {
     }),
   )
 
+  // Owner 2026-12-19: 199 "create" subscriptions on one orchestrator, one per mirrored subagent, none ever woke it.
+  it.effect('is made without subscribing its parent: the parent turn already reads what it did', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(SubagentThreads.createInput({ title: 'Map', project: undefined }), { title: 'Map', notifyCreator: false })
+      assert.deepStrictEqual(SubagentThreads.createInput({ title: 'Map', project: 'p1' }), { title: 'Map', notifyCreator: false, project: 'p1' })
+    }),
+  )
+
   it.effect("records the route it runs on: its own model, else its launch call's, else its turn's, on the turn's account", () =>
     Effect.sync(() => {
       const turn = { agent: 'claude-code', turnModel: 'opus', account: 'claude-a' }
