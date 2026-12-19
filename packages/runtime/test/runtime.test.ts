@@ -119,6 +119,7 @@ describe('local profile', () => {
               'project-scripts',
               'host-monitor',
               'branch-map',
+              'guards',
               'reviews',
               'agent-loop',
               'replay',

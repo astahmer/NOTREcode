@@ -1,0 +1,29 @@
+{
+  "plugin": "guards",
+  "features": [
+    {
+      "id": "eval",
+      "title": "Done-when conditions decided with no model",
+      "summary": "guards.create stores query reads and clauses; guards.eval runs the reads and holds the clauses: met, unmet with the offending items, or unknown when a read failed, returned a further page or lacked a field.",
+      "surfaces": ["agent", "server"],
+      "operations": ["guards.create", "guards.eval", "guards.revise", "guards.get", "guards.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/guards/test/guards.test.ts",
+          "test": "met, then unmet with the offending items as the residual, from the same stored guard"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/guards/test/guards.test.ts",
+          "test": "an unfinished read is unknown, never met; a violation it did see is still unmet"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/guards/test/guards.test.ts",
+          "test": "reads only query operations, and refuses a guard reading a mutation, an unknown operation or another guard"
+        }
+      ]
+    }
+  ]
+}
