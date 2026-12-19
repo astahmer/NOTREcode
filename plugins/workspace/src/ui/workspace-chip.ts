@@ -1,3 +1,4 @@
+import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
@@ -8,7 +9,6 @@ import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { classes, idText } from '@notrecode/web-plugin/design'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { workspacesIntegrate, workspacesStatus } from '../contracts.ts'
@@ -296,8 +296,7 @@ const behavior = {
       ? [false]
       : [
           Subscription.make('answers', model.thread, (threadId: string) =>
-            Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-              Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+            threadChanged({ thread: threadId, changes: event => event._tag === 'Delta' && event.message.author.kind !== 'human' }).pipe(
               Stream.map(() => Message.Refreshed()),
               Stream.catchCause(() => Stream.empty),
             ),

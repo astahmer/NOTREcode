@@ -1,9 +1,9 @@
+import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox, Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, truncate } from '@notrecode/web-plugin/design'
@@ -469,13 +469,14 @@ export const ThreadMeterNoDeps = Def.make({
     model.thread === ''
       ? false
       : Subscription.make('answers', model.thread, (thread: string) =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread, tail: 1 })))).pipe(
+          threadChanged({
+            thread,
             // A fast first answer can land between the empty usage read and the watch. It is then in the snapshot, never a delta.
-            Stream.filter(event =>
+            changes: event =>
               event._tag === 'Delta'
                 ? event.message.author.kind !== 'human'
                 : model.usage?.steps === 0 && event.messages.some(message => message.author.kind !== 'human'),
-            ),
+          }).pipe(
             Stream.map(() => ThreadMeterMessage.Refreshed()),
             Stream.catchCause(() => Stream.empty),
           ),

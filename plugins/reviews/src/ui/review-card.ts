@@ -1,7 +1,7 @@
+import { threadChanged } from '@notrecode/threads/latest-messages'
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { messagesWatch } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -144,12 +144,13 @@ const mayRequestChanges = (model: ReviewCardModel) =>
 
 /** A message carrying a review card part (in the snapshot or as it arrives) means the thread's newest review moved. */
 const watchCards = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-    Stream.filter(event =>
+  threadChanged({
+    thread: threadId,
+    changes: event =>
       (event._tag === 'Snapshot' ? event.messages : [event.message]).some(message =>
         message.parts.some(part => part._tag === 'Extension' && part.kind === reviewPartKind),
       ),
-    ),
+  }).pipe(
     Stream.map(() => ReviewCardMessage.Refreshed()),
     Stream.catchCause(() => Stream.empty),
   )

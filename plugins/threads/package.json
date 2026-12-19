@@ -28,6 +28,7 @@
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
     "./timeline": "./src/ui/timeline.ts",
+    "./latest-messages": "./src/ui/latest-messages.ts",
     "./web/clone-draft": "./src/ui/clone-draft.ts",
     "./web/message-copy": "./src/ui/message-copy.ts",
     "./web/recent-threads": "./src/ui/recent-threads.ts",
@@ -116,6 +117,7 @@
     "id": "threads",
     "extends": [
       "./facts",
+      "./latest-messages",
       "./projects",
       "./seen",
       "./thread-sections",
