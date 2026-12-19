@@ -44,6 +44,17 @@ export class ReadParams extends Command.Service<ReadParams>()('revision-chip/Rea
   )
 }
 
+/**
+ * Refs the thread's repository answered "no such revision" for, across every chip on the page: a message that repeats a
+ * thread id prefix as inline code would otherwise ask `vcs.show` again on each draw. The oldest leave first.
+ */
+const misses = new Set<string>()
+const missKey = (ref: string, thread: string) => `${thread}\u0000${ref}`
+const rememberMiss = (key: string) => {
+  misses.add(key)
+  if (misses.size > 500) misses.delete(misses.values().next().value ?? key)
+}
+
 /** The thread workspace's revision for `ref` (`vcs.show`); any refusal reads as "not found", which is what the chip says. */
 export class Resolve extends Command.Service<Resolve>()('revision-chip/Resolve', {
   args: { ref: Schema.String, thread: Schema.String },
@@ -54,7 +65,7 @@ export class Resolve extends Command.Service<Resolve>()('revision-chip/Resolve',
       const client = yield* KernelClient
 
       return ({ ref, thread }) =>
-        ref === ''
+        ref === '' || misses.has(missKey(ref, thread))
           ? Effect.succeed(Message.Missing())
           : client.invoke(vcsShow, thread === '' ? { revision: ref } : { thread, revision: ref }).pipe(
               Effect.map(shown =>
@@ -68,6 +79,7 @@ export class Resolve extends Command.Service<Resolve>()('revision-chip/Resolve',
                   },
                 }),
               ),
+              Effect.tapError(error => (error._tag === 'VcsRevisionNotFound' ? Effect.sync(() => rememberMiss(missKey(ref, thread))) : Effect.void)),
               Effect.orElseSucceed(() => Message.Missing()),
             )
     }),
