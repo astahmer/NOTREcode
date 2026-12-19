@@ -168,6 +168,8 @@ interface WorkerSession {
    */
   readonly tickets: Map<string, string | undefined>
   readonly covered: Set<string>
+  /** Pending host readings (`ReadHost`): they take no slot, so a worker answering one is still idle. */
+  readonly reads: Set<string>
   /** One more than the last epoch: a rejoin under this worker id is a new session, and old admissions do not follow it. */
   readonly epoch: number
   /** What the worker's last cache report listed as still on disk: the worker's own view, never guessed on this side. */
@@ -305,9 +307,9 @@ const decodeInbound = Schema.decodeUnknownExit(WorkerMessageJson)
  * What a worker still holds: requests it has not answered, plus streams that are still producing frames, plus the slots
  * callers reserved before their first snapshot await. A reserved ticket already counts the frames its own work sends
  * (`covered`), so one unit of work is never counted twice. A streamed command is its own request id and never enters
- * `pending`, so counting only `pending` would call a streaming worker idle.
+ * `pending`, so counting only `pending` would call a streaming worker idle. A host reading is no work and counts nothing.
  */
-const inFlight = (session: WorkerSession) => session.pending.size + session.streams.size + session.tickets.size - session.covered.size
+const inFlight = (session: WorkerSession) => session.pending.size + session.streams.size + session.tickets.size - session.covered.size - session.reads.size
 
 const infoOf = (session: WorkerSession): WorkerInfo => ({
   id: session.id,
@@ -606,6 +608,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const pending of session.pending.values())
         Deferred.doneUnsafe(pending, Effect.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.pending.clear()
+      session.reads.clear()
       for (const stream of session.streams.values()) Queue.failCauseUnsafe(stream, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
       session.covered.clear()
@@ -649,6 +652,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         streams: new Map(),
         tickets: new Map(),
         covered: new Set(),
+        reads: new Set(),
         epoch: ++sessionEpoch,
         runs: [],
         lastHeardAt: WallClock.currentTimeMillis(),
@@ -854,19 +858,25 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   }
 
   /** One request to a worker, valid only while its lease holds. A reply that arrives after expiry finds no pending entry and is rejected. */
-  const request = (session: WorkerSession, build: (requestId: string) => CoordinatorMessage, admission?: Admission) =>
+  const request = (
+    session: WorkerSession,
+    build: (requestId: string) => CoordinatorMessage,
+    held: { readonly admission?: Admission | undefined; readonly slotless?: boolean } = {},
+  ) =>
     Effect.gen(function* () {
       const requestId = yield* random.uuidV4()
       const reply = yield* Deferred.make<WorkerMessage, WorkerUnavailable>()
       session.pending.set(requestId, reply)
       // The ticket already counts this work's frames: recording the id keeps one unit of work one slot on every reply.
-      if (admission !== undefined) session.covered.add(requestId)
+      if (held.admission !== undefined) session.covered.add(requestId)
+      if (held.slotless === true) session.reads.add(requestId)
       yield* session.connection.send(build(requestId))
       return yield* Effect.raceFirst(Deferred.await(reply), watchLease(session)).pipe(
         Effect.ensuring(
           Effect.sync(() => {
             session.pending.delete(requestId)
             session.covered.delete(requestId)
+            session.reads.delete(requestId)
           }),
         ),
       )
@@ -884,7 +894,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       const lost = admissionHeld(session, admission)
       if (lost !== undefined) return yield* lost
     }
-    const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }), admission)
+    const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }), { admission })
     if (need._tag !== 'Need') return yield* unexpectedReply(session, need)
     const sizes = new Map(snapshot.manifest.map(entry => [entry.hash, entry.size]))
     const planned = blobBatches(need.missing, sizes, options.blobBatchBytes ?? defaultBlobBatchBytes)
@@ -1250,7 +1260,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         message: `worker ${input.workerId} runs a notrecode without host readings`,
         hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
-    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask: input.ask }))
+    const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask: input.ask }), { slotless: true })
     if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
     if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
     return yield* unexpectedReply(session, reply)
