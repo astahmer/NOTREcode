@@ -168,8 +168,12 @@ events.publish
 events.recent
 events.watch
 federation.installation.info
+fleet.candidates
 fleet.drain
 fleet.enroll
+fleet.hostForget
+fleet.hostSet
+fleet.hosts
 fleet.run
 fleet.workers
 fs.applyPatch

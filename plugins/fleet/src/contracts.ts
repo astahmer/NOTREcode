@@ -623,4 +623,15 @@ export const fleetExec = defineOperation({
 })
 
 /** The fleet operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
-export const operations = [fleetEnroll, fleetWorkers, testsPlan, testsRun, fleetRun, fleetDrain] as const
+export const operations = [
+  fleetEnroll,
+  fleetWorkers,
+  fleetHosts,
+  fleetHostSet,
+  fleetHostForget,
+  fleetCandidates,
+  testsPlan,
+  testsRun,
+  fleetRun,
+  fleetDrain,
+] as const
