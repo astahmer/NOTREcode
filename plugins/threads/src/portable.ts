@@ -120,6 +120,9 @@ const folderOperations = new Set([
   'shell.run',
 ])
 
+/** `messages.list` reads running at once; the rest queue. */
+const concurrentPageReads = 4
+
 export interface ThreadsOptions {
   /**
    * The installation's own participant (`participant` in config): its calls are local for `projects.*` whatever door
@@ -234,6 +237,7 @@ export const makePortableThreadsPlugin = (
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
+      const pageReads = yield* Semaphore.make(concurrentPageReads)
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
       const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
@@ -976,6 +980,9 @@ export const makePortableThreadsPlugin = (
               return { messages, next: rows.length > limit && last ? last.seq : null }
             }),
         }),
+        // A page can weigh 1 MB and a burst of views asked for hundreds at once, which held them all in the heap together:
+        // an around, so every implementation (SQLite, a paired server's, a shared thread's) waits its turn the same way.
+        contribute(messagesList).around({ name: 'bounded-reads', band: 'resilience', wrap: next => input => Semaphore.withPermit(pageReads, next(input)) }),
         // A finalize, so every implementation (a paired server's, a shared thread's) answers the text view the same way.
         contribute(messagesList).finalize({
           name: 'text-view',
