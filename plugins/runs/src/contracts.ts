@@ -1290,6 +1290,7 @@ export const runsElsewhereLines = defineOperation({
 export const runsDrive = defineOperation({
   id: 'runs.drive',
   kind: 'mutation',
+  openEnded: true,
   version: `${runMachineId}@${runMachineVersion}`,
   description: 'Internal to the runs plugin: runs.start, runs.resume and runs.retry call it on the run pin. Runs only when the user asked.',
   input: Schema.Struct({
@@ -1306,6 +1307,7 @@ export const runsDrive = defineOperation({
 export const runsBody = defineOperation({
   id: 'runs.body',
   kind: 'mutation',
+  openEnded: true,
   description: 'Internal to the runs plugin: the body of one run kind, called by runs.drive inside a run. Runs only when the user asked.',
   seam: true,
   input: Schema.Struct({ runId: Schema.String, kind: Schema.String, input: Schema.Json }),

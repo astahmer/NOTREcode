@@ -63,6 +63,11 @@ export interface OperationDef<I, O, E, K extends Kind> {
    */
   readonly idempotent?: boolean
   /**
+   * A call that lasts as long as what it carries out (a whole run's drive, a run body), not as long as a request: like a
+   * stream or a subscription, latency statistics list it apart from the calls someone waits on.
+   */
+  readonly openEnded?: boolean
+  /**
    * The reads this write can change, as operation ids or `prefix.*` patterns. A client that shares reads in flight
    * keeps every other one; absent, a write ends them all.
    */

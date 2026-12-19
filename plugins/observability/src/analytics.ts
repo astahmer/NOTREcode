@@ -33,6 +33,11 @@ const OperationStats = Schema.Struct({
   bytesOut: Schema.NullOr(Count),
   p50Bytes: Schema.NullOr(Count),
   p95Bytes: Schema.NullOr(Count),
+  /**
+   * A stream, a subscription or a call that lasts as long as what it carries out (`runs.drive`): its durations measure
+   * how long it was followed, not how long someone waited, so it ranks apart from the calls.
+   */
+  openEnded: Schema.Boolean,
 })
 
 /** An operation the current generation declares that no call reached in the window. */
@@ -102,6 +107,8 @@ const TotalsRequest = Schema.Struct({
   sinceUs: Schema.NullOr(Schema.Number),
   untilUs: Schema.NullOr(Schema.Number),
   rows: Schema.Int,
+  /** Their interrupted calls still time how long they were followed; every other operation's measure a wait cut short. */
+  openEnded: Schema.Array(Schema.String),
 })
 
 const TotalsRow = Schema.Struct({
@@ -152,7 +159,8 @@ export const operationAnalytics =
         ),
         spans AS (
           SELECT operation_id, MAX(0, end_us - start_us) AS duration_us,
-            CAST(json_extract(attributes, '$."output.bytes"') AS INTEGER) AS bytes
+            CAST(json_extract(attributes, '$."output.bytes"') AS INTEGER) AS bytes,
+            json_extract(attributes, '$."exit.interrupted"') IS 'true' AND operation_id NOT IN ${sql.in(query.openEnded)} AS cut
           FROM trace_spans
           WHERE operation_id IN (SELECT operation_id FROM tallies) AND (${query.sinceUs} IS NULL OR start_us >= ${query.sinceUs})
             AND (${query.untilUs} IS NULL OR start_us < ${query.untilUs})
@@ -162,7 +170,7 @@ export const operationAnalytics =
           SELECT operation_id, duration_us,
             ROW_NUMBER() OVER (PARTITION BY operation_id ORDER BY duration_us) AS position,
             COUNT(*) OVER (PARTITION BY operation_id) AS total
-          FROM spans
+          FROM spans WHERE NOT cut
         ),
         sized AS (
           SELECT operation_id, bytes,
@@ -189,8 +197,15 @@ export const operationAnalytics =
       const invocation = yield* CurrentInvocation
       const sinceHour = hourOf(input.since)
       const untilHour = untilHourOf(input.until)
+      const declaredOperations = yield* kernel.operations
+      const openEnded = new Set(
+        declaredOperations
+          .filter(operation => operation.kind === 'stream' || operation.kind === 'subscription' || operation.openEnded === true)
+          .map(operation => operation.id),
+      )
       const [rows, called, countedSince] = yield* Effect.all([
         totals({
+          openEnded: [...openEnded],
           sinceHour,
           untilHour,
           sinceUs: input.since === undefined ? null : input.since * 1_000,
@@ -213,10 +228,11 @@ export const operationAnalytics =
           bytesOut: row.bytesOut,
           p50Bytes: row.p50Bytes,
           p95Bytes: row.p95Bytes,
+          openEnded: openEnded.has(row.operationId),
         })),
       )
       const reached = new Set(called.map(row => row.operationId))
-      const declared = (yield* kernel.operations).filter(operation => !reached.has(operation.id))
+      const declared = declaredOperations.filter(operation => !reached.has(operation.id))
       const idle = yield* Effect.forEach(declared, operation =>
         Effect.map(pluginFor(kernel, invocation, operation.id), plugin => ({ operationId: operation.id, plugin })),
       )

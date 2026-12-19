@@ -481,14 +481,63 @@ const callerCells = (h: Html.H<UsageMsg>, row: OperationRow, kinds: ReadonlyArra
           )
       })
 
+/** One table of the Tools tab's operations, in the tab's order. */
+const operationsTable = (
+  h: Html.H<UsageMsg>,
+  model: UsageModel,
+  options: { readonly id: string; readonly rows: ReadonlyArray<OperationRow>; readonly kinds: ReadonlyArray<string>; readonly largest: number },
+) =>
+  h.table
+    .attr('id', options.id)
+    .class(styles.table)
+    .children(
+      h.thead(
+        h.tr.children(
+          ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+          // The meter's column has no words to sort by: it draws the share of the busiest operation.
+          head(h, ''),
+          h.th
+            .attr('scope', 'colgroup')
+            .attr('colspan', String(Math.max(1, options.kinds.length)))
+            .class(styles.th)
+            .children('Callers'),
+          ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
+        ),
+      ),
+      h.tbody(
+        UsageSort.orderBy(options.rows, toolsColumns, model.toolsSort).map(row =>
+          h.tr
+            .key(row.operationId)
+            .attr('data-part', 'usage-tool')
+            .children(
+              h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
+              h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
+              num(h, UsageFormat.count(row.calls)),
+              h.td
+                .class(styles.td)
+                .children(h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / options.largest) * 100}%` }))),
+              ...callerCells(h, row, options.kinds),
+              num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
+              num(h, UsageFormat.duration(row.p50Ms)),
+              num(h, UsageFormat.duration(row.p95Ms)),
+              num(h, UsageFormat.bytes(row.bytesOut)),
+              num(h, UsageFormat.bytes(row.p50Bytes)),
+              num(h, UsageFormat.bytes(row.p95Bytes)),
+            ),
+        ),
+      ),
+    )
+
 /** Tools: every operation agents and the page called in the window, from the trace store, busiest first. */
 const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyArray<OperationRow>) => {
   const calls = operations.reduce((total, row) => total + row.calls, 0)
   const failures = operations.reduce((total, row) => total + row.failures, 0)
   const busiest = operations[0]
   const largest = Math.max(1, ...operations.map(row => row.calls))
-  const ordered = UsageSort.orderBy(operations, toolsColumns, model.toolsSort)
   const kinds = callerKinds(operations)
+  // Streams and runs last as long as what they follow: ranked with the calls someone waits on, they hide the slow ones.
+  const waited = operations.filter(row => row.openEnded !== true)
+  const openEnded = operations.filter(row => row.openEnded === true)
   return h.div
     .attr('id', 'usage-tools')
     .class(panelClasses.section)
@@ -507,50 +556,13 @@ const toolsTab = (h: Html.H<UsageMsg>, model: UsageModel, operations: ReadonlyAr
       ),
       operations.length === 0
         ? PanelParts.empty(h, { title: 'No operation traced in this window', text: 'Tracing stores spans while the tracing plugin is on.' })
-        : h.div.class(styles.scroll).children(
-            h.table
-              .attr('id', 'usage-tools-table')
-              .class(styles.table)
-              .children(
-                h.thead(
-                  h.tr.children(
-                    ...toolsColumns.slice(0, 3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
-                    // The meter's column has no words to sort by: it draws the share of the busiest operation.
-                    head(h, ''),
-                    h.th
-                      .attr('scope', 'colgroup')
-                      .attr('colspan', String(Math.max(1, kinds.length)))
-                      .class(styles.th)
-                      .children('Callers'),
-                    ...toolsColumns.slice(3).map(column => sortHead(h, { table: 'tools', sort: model.toolsSort, column })),
-                  ),
-                ),
-                h.tbody(
-                  ordered.map(row =>
-                    h.tr
-                      .key(row.operationId)
-                      .attr('data-part', 'usage-tool')
-                      .children(
-                        h.td.class(styles.td).children(h.span.class(styles.cellText).children(row.operationId)),
-                        h.td.class(styles.td, UsageParts.partStyles.muted).children(row.plugin ?? '–'),
-                        num(h, UsageFormat.count(row.calls)),
-                        h.td
-                          .class(styles.td)
-                          .children(
-                            h.span.class(styles.meterTrack).children(h.span.class(styles.meterFill).style({ width: `${(row.calls / largest) * 100}%` })),
-                          ),
-                        ...callerCells(h, row, kinds),
-                        num(h, row.failures === 0 ? '–' : `${UsageFormat.count(row.failures)} · ${UsageFormat.percent(row.failures, row.calls)}`),
-                        num(h, UsageFormat.duration(row.p50Ms)),
-                        num(h, UsageFormat.duration(row.p95Ms)),
-                        num(h, UsageFormat.bytes(row.bytesOut)),
-                        num(h, UsageFormat.bytes(row.p50Bytes)),
-                        num(h, UsageFormat.bytes(row.p95Bytes)),
-                      ),
-                  ),
-                ),
-              ),
-          ),
+        : h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-table', rows: waited, kinds, largest })),
+      openEnded.length > 0 &&
+        UsageParts.card(
+          h,
+          { id: 'usage-tools-open', title: 'Streams and runs' },
+          h.div.class(styles.scroll).children(operationsTable(h, model, { id: 'usage-tools-open-table', rows: openEnded, kinds, largest })),
+        ),
     )
 }
 

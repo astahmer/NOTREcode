@@ -5,7 +5,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema, Stream, Tracer } from 'effect'
+import { Effect, Fiber, Schema, Stream, Tracer } from 'effect'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { memoryUsageStore, tracingPlugin, usagePlugin } from '../src/index.ts'
 import { jsonByteSize } from '../src/json-size.ts'
@@ -28,6 +28,15 @@ const transcriptPlugin = definePlugin({
       run: input => Effect.succeed(Array.from({ length: input.count }, (_, seq) => ({ seq, text: `message ${seq}: é "quoted"\n😀` }))),
     }),
   ]),
+})
+
+const waitForever = defineOperation({ id: 'wait.forever', kind: 'query', input: Schema.Struct({}), output: Schema.Void })
+
+const waitPlugin = definePlugin({
+  id: 'wait',
+  version: '1.0.0',
+  operations: [waitForever],
+  setup: Effect.succeed([contribute(waitForever).impl({ name: 'never', run: () => Effect.never })]),
 })
 
 describe('tracingPlugin', () => {
@@ -84,6 +93,20 @@ describe('tracingPlugin', () => {
         [['op chat.invoke', 'error']],
       )
     }).pipe(Effect.provide(memoryUsageStore)),
+  )
+
+  it.effect('an interrupted operation keeps an ok status and says it was cut short', () =>
+    Effect.gen(function* () {
+      const { spans, tracer } = recordingTracer()
+      const kernel = yield* makeKernel([tracingPlugin, waitPlugin])
+      const call = yield* Effect.forkChild(kernel.invoke(waitForever, {}).pipe(Effect.provideService(Tracer.Tracer, tracer)))
+      yield* Effect.yieldNow
+      yield* Fiber.interrupt(call)
+      assert.deepStrictEqual(
+        spans.map(span => [span.name, span.status, span.attributes.get('exit.interrupted')]),
+        [['op wait.forever', 'ok', true]],
+      )
+    }),
   )
 
   it.effect('a stream operation gets one span covering the whole stream', () =>
