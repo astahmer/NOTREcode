@@ -59,7 +59,7 @@ export const recordingConnection = (options: RecordingConnectionOptions): TuiCon
     Effect.gen(function* () {
       // A capture declares no plugin generation and no terminal lease: both are live state of the process that ran the
       // session, not an answer a kernel gave, so the archive leaves them out and a replay pairs with its own lease.
-      if (operationId === 'tui.pair') return Option.none<string>()
+      if (operationId === 'tui.pair' || operationId === 'tui.offers') return Option.none<string>()
       const projection = options.projectors.projectInput({ operation: operationId, input })
       if (projection.kind === 'gap') {
         yield* options.gap(projection.gap)

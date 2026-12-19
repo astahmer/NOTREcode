@@ -252,6 +252,8 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
     stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) =>
       Stream.unwrap(
         Effect.gen(function* () {
+          // The replay lease is never offered work: a recording leaves the lease's follow out, like the lease itself.
+          if (operation.id === 'tui.offers') return Stream.empty
           const claimed = yield* claim(operation.id, operation.input, input)
           const deliveries = options.records.filter(
             record => (record.kind === 'item' || record.kind === 'end' || record.kind === 'cancel') && record.call === claimed.call,
