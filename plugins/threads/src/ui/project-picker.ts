@@ -45,8 +45,10 @@ const PickerProps = Schema.Struct({
   host: Schema.optionalKey(Schema.String),
   /** Add mode's trigger drawn as a rail tile (the rail's Add project): its class, and the popup opens to its right. */
   railTrigger: Schema.optionalKey(Schema.String),
+  /** Add mode's trigger drawn as a head icon (the thread list's toolbar): its class, a folder-plus, the popup under its end. */
+  headTrigger: Schema.optionalKey(Schema.String),
   /**
-   * Add mode opened from elsewhere (the thread list's View menu, `folderPicker.open`): its trigger is drawn unseen, as
+   * Add mode opened from elsewhere (`folderPicker.open`): its trigger is drawn unseen, as
    * the anchor, and closing gives focus to the element with this id instead of that trigger.
    */
   returnFocus: Schema.optionalKey(Schema.String),
@@ -604,7 +606,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         autoHighlight: true,
         id: props.id,
         side: props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top',
-        align: 'start',
+        align: props.headTrigger !== undefined ? 'end' : 'start',
         sideOffset: 4,
       },
       onEmit: {
@@ -628,11 +630,12 @@ export const ProjectPickerNoDeps = PickerDef.make({
               ? combobox
                   .trigger(h.button)
                   .attr('type', 'button')
+                  .attr('id', `${props.id}-trigger`)
                   .attr('aria-label', 'Add project')
                   .attr('data-tip', 'Add project')
                   .attr('data-tip-side', props.railTrigger !== undefined ? 'right' : 'bottom')
-                  .class(props.railTrigger ?? classes(buttonClasses.iconSm, phoneTargets))
-                  .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'))
+                  .class(props.railTrigger ?? props.headTrigger ?? classes(buttonClasses.iconSm, phoneTargets))
+                  .children(h.span.class(props.headTrigger !== undefined ? iconMasks.folderPlus : iconMasks.plus).attr('aria-hidden', 'true'))
               : combobox
                   .trigger(h.button)
                   .attr('type', 'button')

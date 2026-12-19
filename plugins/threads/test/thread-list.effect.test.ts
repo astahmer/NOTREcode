@@ -19,7 +19,6 @@ import {
   ExpireToast,
   undoToastMs,
   isUndoKey,
-  OpenAddProject,
   LoadChildren,
   LoadThreadsPage,
   CopyLink,
@@ -587,18 +586,14 @@ describe('the View and Display menus', () => {
     }),
   )
 
-  // Toolbar council (2026-12-18): the view's name takes the head's width and New is its one filled button; Add project
-  // is rare, so it moved into the View menu beside the projects, and opens the head's unseen picker.
-  it.effect('scene: Add project… sits in the View menu, closes it and opens the folder picker under the head', () =>
+  // Owner (2026-12-19): Add project buried in the View menu felt clunky, so it is the head's own folder-plus, beside a
+  // quiet New; the View menu keeps only what the list shows.
+  it.effect('scene: Add project is a head button, not a View menu row', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
-      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', 'view:add-project'))).toHaveText('Add project…')
+      s.expect(Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', 'view:add-project'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('id', 'thread-list-toolbar'), Locator.attr('data-add-project'))).toExist()
       s.expect(Locator.attr('id', 'new-thread')).toHaveAttribute('aria-label', 'New thread')
-      s.childEmit(Menu, 'list-filters', MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: 'thread-filters' }))
-      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('aria-expanded', 'true')
-      listOption(s, 'view:add-project')
-      s.expectExact(OpenAddProject.make({})).resolve(OpenAddProject, Component.noop)
-      s.expect(Locator.attr('id', 'thread-filters')).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

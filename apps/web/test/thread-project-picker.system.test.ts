@@ -137,6 +137,10 @@ describe('web: the thread list project picker', () => {
           yield* Effect.promise(() => page.keyboard.press('ArrowDown'))
           yield* Effect.promise(() => page.locator('#thread-filters-menu').waitFor({ timeout: 5_000 }))
           yield* arrowTo(page, '[data-list-option="view:project"][data-highlighted]', 16)
+          // The row is marked highlighted a moment before the kit moves the caret to it: ArrowRight goes to the caret's row.
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.activeElement?.getAttribute('data-list-option') === 'view:project', null, { timeout: 5_000, polling: 100 }),
+          )
           yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
           yield* placed(page).pipe(Effect.catchCause(() => Effect.die(new Error('ArrowRight on the highlighted Project row does not open its submenu'))))
           assert.isTrue(yield* coveredByPopup(page), 'the popup is on top at its centre and at every row')

@@ -75,3 +75,10 @@ Each round also scored the saved views' `⋯` (Rename / Remove), the compact pho
 4. Round 7: three ways to start a thread on desktop (title bar compose, tab `+`, New) (Opus); the toast's left edge
    matches nothing and could show its shortcut (Opus); folder paths truncate their tail (Opus); a phone's icons end
    short of the search field's edge (Opus); Display and Select need tooltips and 40 px targets (Flash).
+
+## Revised by the owner (2026-12-19)
+
+The owner found the left-hand View trigger odd, since its menu opens right of the pane, and disliked the filled New
+and Add project buried in the menu. The toolbar now reads `[+ New] ── [Add project] [Display] [Select] [All threads ⌄]`:
+New is a ghost button, Add project a folder-plus icon opening the same picker, and the view's name sits last beside its
+menu. The View menu no longer lists Add project…. Checked in Chromium at 1280 × 800; no council round.

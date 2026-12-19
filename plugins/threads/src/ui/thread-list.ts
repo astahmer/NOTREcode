@@ -50,7 +50,6 @@ import { DisplayOption, readListDisplay, RememberListDisplay } from './list-disp
 import { ProjectMark } from './project-mark.ts'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 import { RowUsage, rowCardLines } from './thread-row-card.ts'
 import { projectNames } from './project-names.ts'
@@ -342,8 +341,6 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ChoseGroup: { group: ThreadGroup },
   /** The View menu opened or closed; Clear filters (`ResetList`) shows every thread of every project again. */
   ToggledFilters: { open: Schema.Boolean },
-  /** The View menu's Add project…: the menu closes and the folder picker opens under the head. */
-  OpenedAddProject: {},
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
   ToggledChildren: { threadId: Schema.String },
   /** An opened row's Show more: the next `web.subagentsMore` of its subagents, read from the server when not loaded. */
@@ -1181,11 +1178,6 @@ class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkT
   )
 }
 
-/** The View menu's Add project…: the head's unseen picker opens, as a press on its trigger would. */
-export const OpenAddProject = Command.make('thread-list-island/OpenAddProject', { args: {} }, () =>
-  Effect.sync(() => folderPicker.open('add-project')).pipe(Effect.as(Component.noop)),
-)
-
 /**
  * The one toast leaves after five seconds, eight when it offers Undo (there is something to read and then decide); its
  * id keeps an older timer from dismissing a newer toast.
@@ -1828,16 +1820,16 @@ const styles = {
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
   /**
-   * The head (toolbar council 2026-12-18): the view's name takes the free width on the left, its two quiet tools beside
-   * it, and New the one filled button on the right. Its own width decides when New drops its word (`@container`).
+   * The head (owner, 2026-12-19): a quiet New on the left; Add project, Display and Select as icons; the view's name
+   * last, at the edge its menu opens past. Its own width decides when New drops its word (`@container`).
    */
   toolbar: css.class({ position: 'relative', display: 'flex', alignItems: 'center', gap: 1, marginBottom: 1, containerType: 'inline-size' }),
   /** The phone's bar floats its own New (`#phone-nav-new`) over the list: the head's would be a second one. */
-  newThread: css.class({ flex: 'none', marginInlineStart: '4px', gap: 0.5, paddingInline: 1, phone: { display: 'none' } }),
+  newThread: css.class({ flex: 'none', marginInlineEnd: 'auto', gap: 0.5, paddingInline: 1, phone: { display: 'none' } }),
   /** New's word: a narrow head keeps the plus alone, its name in the tip and for a screen reader. */
   newWord: css.class({ '@container (inline-size < 15rem)': { display: 'none' } }),
-  /** The View menu's control: every width the others leave, so the name reads whole before it is cut. */
-  viewControl: css.class({ flex: '1 1 auto', minWidth: '96px' }),
+  /** The View menu's control: the head's end, beside the menu it opens; the first to give way when the head is narrow. */
+  viewControl: css.class({ flex: '0 1 auto', flexShrink: 2, minWidth: '72px', marginInlineStart: 'auto' }),
   /** The view's name as the head's title: no box, the fill on hover hugs the name and its chevron. */
   viewTrigger: css.class({
     borderColor: 'transparent',
@@ -1851,24 +1843,7 @@ const styles = {
   viewChevron: css.class({ flex: 'none', width: '14px', height: '14px', color: 'fg-muted' }),
   /** Display and Select: icons with no box, the pressed one tinted. */
   headGhost: css.class({ borderColor: 'transparent', color: 'fg-muted', _hover: { color: 'fg' }, phone: { color: 'fg' } }),
-  /**
-   * Add project lives in the View menu (toolbar council): its picker is drawn here unseen, at the search's bottom-left
-   * edge, so it opens under the head and the search instead of across the field (`folderPicker.open`). Its popup stays
-   * visible (`positioner`).
-   */
-  addProjectAnchor: css.class({
-    position: 'absolute',
-    insetInlineStart: 0,
-    bottom: 0,
-    width: 0,
-    height: 0,
-    overflow: 'visible',
-    visibility: 'hidden',
-    // The picker hangs off its trigger's bottom edge: a flat trigger in a flat wrapper puts that edge on the search's.
-    '& :has(> [id$="-trigger"])': { display: 'block', height: 0 },
-    '& [id$="-trigger"]': { display: 'block', height: 0, minHeight: 0, padding: 0, borderWidth: 0 },
-  }),
-  headControl: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0, '&:first-child': { flexShrink: 2 } }),
+  headControl: css.class({ display: 'flex', flex: '0 1 auto', minWidth: 0 }),
   headButton: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -3195,7 +3170,6 @@ const makeThreadList = (compact: boolean) =>
           ...(open ? { views: ListViews.read(), recentProjects: ListViews.recentProjects(), displayOpen: false } : {}),
         })
       },
-      OpenedAddProject: $ => $.evolve({ filtersOpen: false, viewSubmenu: '' }).run(OpenAddProject.make({})),
       ToggledDisplayMenu: ($, { open }) => $.evolve({ displayOpen: open, viewSubmenu: '', ...(open ? { filtersOpen: false } : {}) }),
       ToggledChildren: ($, { threadId }) => {
         // A fold keeps a running row folded and an opening shows every subagent, also the settled ones.
@@ -3821,7 +3795,6 @@ const makeThreadList = (compact: boolean) =>
           { value: 'view:states', label: 'More states' },
           ...recent.map(path => ({ value: `recent:${path}`, label: names.get(path)?.name ?? ThreadRow.projectLabel(path) })),
           { value: 'view:project', label: 'Project' },
-          ...(model.startsThreads ? [{ value: 'view:add-project', label: 'Add project…' }] : []),
           ...model.views.flatMap((view, index) =>
             editingView !== null && ListViews.same(view, editingView.view)
               ? []
@@ -3844,7 +3817,6 @@ const makeThreadList = (compact: boolean) =>
         const picked = (value: string): ThreadListMessage | undefined => {
           const at = value.indexOf(':')
           const [kind, option] = at === -1 ? [value, ''] : [value.slice(0, at), value.slice(at + 1)]
-          if (value === 'view:add-project') return ThreadListMessage.OpenedAddProject()
           if (kind === 'saved' && option === 'save') return ThreadListMessage.SavedCurrentView()
           if (kind === 'viewrename') return ThreadListMessage.BeganViewRename({ index: Number(option) })
           if (kind === 'viewremove') return ThreadListMessage.RemovedView({ index: Number(option) })
@@ -4108,8 +4080,8 @@ const makeThreadList = (compact: boolean) =>
         const filters = Menu(h, {
           key: 'list-filters',
           // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters (owner,
-          // 2026-12-18). It hangs off the toolbar, not the button: New and Add project sit right of View, and a menu beside
-          // the button would land on the rows. A phone has no room beside it and draws it as a bottom sheet (`filtersPopup`).
+          // 2026-12-18). Its button is the head's last, at the edge the menu opens past (owner, 2026-12-19); the menu hangs
+          // off the whole toolbar so it clears the sidebar. A phone has no room beside it and draws it as a bottom sheet (`filtersPopup`).
           props: {
             open: model.filtersOpen,
             id: 'thread-filters-menu',
@@ -4218,19 +4190,6 @@ const makeThreadList = (compact: boolean) =>
                       false,
                       pickedProjects.length === 0 ? [`project:${allProjects}`] : pickedProjects.map(project => `project:${project}`),
                     ),
-                    // Adding a folder is rare, so it sits with the projects it adds to, not in the head (toolbar council).
-                    ...(model.startsThreads
-                      ? [
-                          menu
-                            .item({ element: h.div, value: 'view:add-project', closeOnClick: true })
-                            .class(styles.menuEntry)
-                            .attr('data-list-option', 'view:add-project')
-                            .children(
-                              h.span.class(iconMasks.folderPlus).attr('aria-hidden', 'true'),
-                              h.span.class(classes(styles.menuLabel, truncate)).children('Add project…'),
-                            ),
-                        ]
-                      : []),
                     ...(model.views.length === 0 && viewActions.length === 0
                       ? []
                       : [
@@ -4373,21 +4332,27 @@ const makeThreadList = (compact: boolean) =>
                 .class(classes(styles.headButton, styles.headIcon, styles.headGhost))
                 .children(h.span.class(iconMasks.listChecks).attr('aria-hidden', 'true'))
             : null
-        return [filters, display, select]
+        return { filters, display, select }
       }
 
-      /** t3code's Add project, opened from the View menu's Add project…: the path field over the recent projects and Browse folders…. */
+      /** t3code's Add project, a folder-plus in the head (owner: a menu row buried it): the path field over the recent projects and Browse folders…. */
       const addProject = () =>
         !model.startsThreads
           ? null
           : h.span
               .key('add-project')
-              .class(styles.addProjectAnchor)
+              .class(styles.headControl)
               .attr('data-add-project', '')
               .children(
                 ProjectPicker(h, {
                   key: 'add-project',
-                  props: { id: 'add-project', mode: 'add', project: '', threadId: '', returnFocus: 'thread-filters' },
+                  props: {
+                    id: 'add-project',
+                    mode: 'add',
+                    project: '',
+                    threadId: '',
+                    headTrigger: classes(styles.headButton, styles.headIcon, styles.headGhost),
+                  },
                   onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
                 }),
               )
@@ -5567,25 +5532,29 @@ const makeThreadList = (compact: boolean) =>
         .class(sections.length === 0 ? styles.list : styles.listShrinks)
         .children(
           ...headItems,
-          // The head (the design's): View, Project and New, then the search under them. The compact landing leaves the
-          // View menu and Add project to the dock's own list: the rows are what it is for.
+          // The head: New, Add project, Display, Select and the View menu last, at the edge its menu opens past; the
+          // search under them. The compact landing leaves them to the dock's own list: the rows are what it is for.
           !model.compact &&
-            h.div
-              .attr('id', 'thread-list-toolbar')
-              .class(styles.toolbar)
-              .children(
-                ...viewMenu(),
-                !!model.startsThreads &&
-                  Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-                    .attr('id', 'new-thread')
-                    .attr('aria-label', 'New thread')
-                    .attr('data-tip', 'New thread')
-                    .class(classes(buttonClasses.primarySm, styles.newThread))
-                    .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), h.span.class(styles.newWord).children('New')),
-              ),
+            (() => {
+              const { filters, display, select } = viewMenu()
+              return h.div
+                .attr('id', 'thread-list-toolbar')
+                .class(styles.toolbar)
+                .children(
+                  !!model.startsThreads &&
+                    Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+                      .attr('id', 'new-thread')
+                      .attr('aria-label', 'New thread')
+                      .attr('data-tip', 'New thread')
+                      .class(classes(styles.headButton, styles.headGhost, styles.newThread))
+                      .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), h.span.class(styles.newWord).children('New')),
+                  addProject(),
+                  display,
+                  select,
+                  filters,
+                )
+            })(),
           h.div.class(styles.searchBox).children(
-            // The compact landing has no View menu, so no Add project… to open it.
-            !model.compact && addProject(),
             h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
             h.input
               .attr('id', 'thread-search')
