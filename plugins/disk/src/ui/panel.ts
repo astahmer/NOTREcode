@@ -1,8 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -11,8 +11,9 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Array, Effect, Layer, Schema } from 'effect'
+import { Array, Effect, Layer, Option, Schema } from 'effect'
 import { safeCopiesOf } from '../safe-copies.ts'
+import { diskActionEvent } from '../ui-metadata.ts'
 import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
 import { LeftoverPreview, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -74,7 +75,13 @@ const emptyWords = (count: number): string => (count === 1 ? '1 empty workspace'
 
 const minutesAgo = (at: number | null): string => (at === null ? 'never' : TextKit.age({ now: WallClock.currentTimeMillis(), at, style: 'detail' }))
 
+/** What a Storage action asks of the panel `panel` names (`page.disk.rescan`, `page.disk.reclaimall`). */
+const DiskAction = Schema.Struct({ panel: Schema.String, action: Schema.Literals(['rescan', 'reclaim-all']) })
+const decodeAction = Schema.decodeUnknownOption(DiskAction)
+
 export const DiskMessage = UiSchema.TaggedEnum({
+  Placed: { panel: Schema.String },
+  HeardAction: DiskAction.fields,
   Loaded: { usage: diskUsage.output, focus: Schema.String },
   Failed: { message: Schema.String },
   ClickedScan: {},
@@ -448,6 +455,8 @@ const styles = {
 const IslandPathParams = Schema.Struct({ path: Schema.optionalKey(Schema.String) })
 
 const DiskModel = Schema.Struct({
+  /** The layout panel this view is drawn in (`IslandInstance`), so an action from its own bar reaches it and no other. */
+  panel: Schema.String,
   focusPath: Schema.String,
   caveatOpen: Schema.Boolean,
   sort: Schema.String,
@@ -620,9 +629,26 @@ const askReclaimAll = (receipt: DiskReceipt | null, copies: ReadonlyArray<Leftov
   })
 }
 
+/** The layout panel id this view is drawn in; `''` outside a layout, where no panel action names it. */
+export const ReadPanel = Command.make('disk-island/ReadPanel', { args: {} }, () =>
+  Effect.serviceOption(IslandInstance).pipe(
+    Effect.map(found => DiskMessage.Placed({ panel: Option.match(found, { onNone: () => '', onSome: instance => instance.id }) })),
+  ),
+)
+
+/** The click a heard action stands for, so the bar's button and the panel's own path run one update. */
+export const PressAction = Command.make('disk-island/PressAction', { args: { action: DiskAction.fields.action } }, ({ action }) =>
+  Effect.succeed(action === 'rescan' ? DiskMessage.ClickedScan() : DiskMessage.ClickedReclaimAll()),
+)
+
+const actionHeard = HtmlSubscription.onCustomEvent(diskActionEvent, ({ detail }) =>
+  Option.getOrUndefined(Option.map(decodeAction(detail), heard => DiskMessage.HeardAction(heard))),
+)
+
 export const DiskNoDeps = DiskDef.make({
   init: $ =>
     $.set({
+      panel: '',
       focusPath: '',
       caveatOpen: false,
       sort: 'reclaimable',
@@ -637,11 +663,19 @@ export const DiskNoDeps = DiskDef.make({
       showEmpty: false,
       showErrors: false,
     }).run(
+      ReadPanel.make(),
       LoadUsage.make(),
       LoadSafeCopies.make(),
       diskUrl.load(values => DiskMessage.ReadUrl({ sort: values.sort, breakdown: values.breakdown })),
     ),
+  subscriptions: () => [actionHeard],
   update: {
+    Placed: ($, { panel }) => $.evolve({ panel }),
+    HeardAction: ($, { panel, action }) => {
+      if (panel === '' || panel !== $.model.panel || $.model.busy || $.model.usage === null) return $
+      if (action === 'reclaim-all' && $.model.usage.stores.length === 0 && $.model.safe.length === 0) return $
+      return $.run(PressAction.make({ action }))
+    },
     ReadUrl: ($, { sort, breakdown }) => $.evolve({ sort, breakdown }),
     ClickedSort: ($, { sort }) => $.evolve({ sort }).run(diskUrl.save({ sort })),
     ToggledBreakdown: $ => {
@@ -759,22 +793,7 @@ export const DiskNoDeps = DiskDef.make({
       .class(panelClasses.pageLane)
       .class(phoneTargets)
       .children(
-        PanelParts.header(h, {
-          title: 'Storage',
-          actions: [
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DiskMessage.ClickedScan() })
-              .attr('data-disk-action', 'scan')
-              .class(buttonClasses.secondarySm)
-              .children('Rescan'),
-            Button(h, {
-              props: { type: 'button', disabled: model.busy || (usage.stores.length === 0 && model.safe.length === 0) },
-              onPress: DiskMessage.ClickedReclaimAll(),
-            })
-              .attr('data-disk-action', 'reclaim-all')
-              .class(buttonClasses.secondarySm)
-              .children('Reclaim all safe…'),
-          ],
-        }),
+        PanelParts.header(h, { title: 'Storage' }),
         h.div
           .attr('data-disk-summary', '')
           .class(styles.summary)

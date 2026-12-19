@@ -863,7 +863,11 @@ const panelActionAction = action({
   run: call => {
     const declared = registry.kind(call.input.kind)?.actions?.find(entry => entry.id === call.input.action)
     if (declared === undefined) return 'This panel no longer offers that action. Reopen the palette to choose one it offers now.'
-    return [call.m.PressedCommand({ command: { id: declared.command, input: declared.input ?? {} } })]
+    const focused = ShellRead.focusedPanel(call.model.panels.layout)
+    const panel = focused?.kind === call.input.kind ? focused : Object.values(call.model.panels.layout.panels).find(open => open.kind === call.input.kind)
+    if (panel === undefined && Object.values(declared.input ?? {}).includes('{panel}'))
+      return `This action acts on an open ${call.input.kind} panel: open one first (page.panel.open { kind: '${call.input.kind}' }).`
+    return [call.m.PressedCommand({ command: { id: declared.command, input: PanelActions.inputFor(declared.input, panel?.id ?? '') } })]
   },
   palette: query => {
     const commands = registry.pageCommands()

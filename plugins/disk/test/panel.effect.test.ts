@@ -14,12 +14,15 @@ import {
   ForgetGone,
   LoadSafeCopies,
   LoadUsage,
+  PressAction,
   PreviewAll,
   previewCopies,
+  ReadPanel,
   Reclaim,
   removeBatches,
   RemoveCopies,
 } from '../src/ui/panel.ts'
+import { diskActionEvent } from '../src/ui-metadata.ts'
 
 /**
  * The Storage panel on Effect UI: two instances keep their own sort and their own breakdown toggle (writing plugins rule 7),
@@ -91,10 +94,14 @@ const fresh = () =>
   Effect.map(HtmlScene.make(DiskNoDeps, {}), scene => {
     scene
       .resolve(diskUrl.reading, diskUrl.defaults)
+      .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
       .resolve(LoadUsage, DiskMessage.Loaded({ usage: usageFixture(), focus: '' }))
       .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: safeCopies }))
     return scene
   })
+
+/** The page event `page.disk.reclaimall` and `page.disk.rescan` send, as the panel's subscription keys it. */
+const actionKey = `@effect/ui/html/document:${JSON.stringify(diskActionEvent)}`
 
 describe('Storage on Effect UI', () => {
   it.effect('scene: ranks threads by reclaimable bytes, with the four facts one click away', () =>
@@ -181,7 +188,9 @@ describe('Storage on Effect UI', () => {
         token: 'workspace:t3:token|workspace:t9:token',
         blocked: null,
       }
-      scene.click(HtmlLocator.role('button', { name: 'Reclaim all safe…' }))
+      scene
+        .subscription(actionKey, DiskMessage.HeardAction({ panel: 'p1', action: 'reclaim-all' }))
+        .resolve(PressAction.make({ action: 'reclaim-all' }), DiskMessage.ClickedReclaimAll())
       scene.resolve(PreviewAll.make({ stores: ['cache:pnpm-store'], copies: ['workspace:t3'] }), DiskMessage.PreviewedAll({ receipt, copies: [copies] }))
       scene.resolve(
         AskReclaim.make({
@@ -252,9 +261,12 @@ describe('Storage on Effect UI', () => {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: ids.map(id => ({ id, path: `/workspaces/${id}` })) }))
-      scene.click(HtmlLocator.role('button', { name: 'Reclaim all safe…' }))
+      scene
+        .subscription(actionKey, DiskMessage.HeardAction({ panel: 'p1', action: 'reclaim-all' }))
+        .resolve(PressAction.make({ action: 'reclaim-all' }), DiskMessage.ClickedReclaimAll())
       scene.resolve(
         PreviewAll.make({ stores: [], copies: ids }),
         DiskMessage.PreviewedAll({ receipt: null, copies: yield* previewCopies({ client: kernel.client, ids }) }),
@@ -276,6 +288,44 @@ describe('Storage on Effect UI', () => {
     }),
   )
 
+  it.effect('two Storage panels: Reclaim all from one bar previews and asks in that panel only', () =>
+    Effect.gen(function* () {
+      const placed = (panel: string) =>
+        Effect.map(HtmlScene.make(DiskNoDeps, {}), scene =>
+          scene
+            .resolve(diskUrl.reading, diskUrl.defaults)
+            .resolve(ReadPanel, DiskMessage.Placed({ panel }))
+            .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
+            .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: safeCopies })),
+        )
+      const left = yield* placed('p1')
+      const right = yield* placed('p2')
+      const fromRightBar = DiskMessage.HeardAction({ panel: 'p2', action: 'reclaim-all' })
+      // Every open panel hears the page event; only the one it names starts (the end check fails on any stray command).
+      left.subscription(actionKey, fromRightBar)
+      right.subscription(actionKey, fromRightBar).resolve(PressAction.make({ action: 'reclaim-all' }), DiskMessage.ClickedReclaimAll())
+      const preview: LeftoverPreview = {
+        action: 'remove',
+        steps: ['remove'],
+        items: [{ id: 'workspace:t3', title: 'Land the batch', path: '/workspaces/t3', outcome: 'will', commits: 0, files: 0, bytes: 16 * gib, note: null }],
+        bytes: 16 * gib,
+        counts: { will: 1, blocked: 0, skipped: 0 },
+        token: 'workspace:t3:token',
+        blocked: null,
+      }
+      // The docked path keeps the confirm: nothing is removed until the person answers it.
+      right.resolve(PreviewAll.make({ stores: [], copies: ['workspace:t3'] }), DiskMessage.PreviewedAll({ receipt: null, copies: [preview] })).resolve(
+        AskReclaim.make({
+          title: 'Reclaim 16.0 GB?',
+          body: '1 thread copy holding no work: removed permanently, each through the operation that owns it.',
+          confirmLabel: 'Reclaim',
+          intent: 'reclaim',
+        }),
+        DiskMessage.Cancelled(),
+      )
+    }),
+  )
+
   it.effect('reclaimable counts only the thread copies Leftovers calls safe, never every stale one', () =>
     Effect.gen(function* () {
       const scene = yield* fresh()
@@ -284,10 +334,12 @@ describe('Storage on Effect UI', () => {
       const none = yield* HtmlScene.make(DiskNoDeps, {})
       none
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), stores: [] }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       none.expect(Locator.text('0 B reclaimable')).toHaveCount(1)
-      none.expect(HtmlLocator.role('button', { name: 'Reclaim all safe…' })).toHaveAttribute('disabled', '')
+      // Nothing to reclaim: the action is heard and starts nothing (the scene's end check fails on any command it issued).
+      none.subscription(actionKey, DiskMessage.HeardAction({ panel: 'p1', action: 'reclaim-all' }))
     }),
   )
 
@@ -296,12 +348,14 @@ describe('Storage on Effect UI', () => {
       const scene = yield* HtmlScene.make(DiskNoDeps, {})
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [], stores: [], roots: [] }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-empty')).toHaveCount(1)
       const failed = yield* HtmlScene.make(DiskNoDeps, {})
       failed
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Failed({ message: 'the free space of this machine could not be read' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       failed.expect(Locator.attr('data-disk-error')).toHaveCount(1)
@@ -330,6 +384,7 @@ describe('Storage on Effect UI', () => {
       ]
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-cleanup', 'gone')).toHaveCount(1)
@@ -349,6 +404,7 @@ describe('Storage on Effect UI', () => {
       const busy = { ...thread('t9', 'Still writing', 2 * gib, 2 * gib), state: 'idle' as const, blocked: 'written 2 min ago' }
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), threads: [busy] }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-thread', 't9')).toHaveCount(1)
@@ -362,6 +418,7 @@ describe('Storage on Effect UI', () => {
       const gone = ['1', '2', '3', '4', '5'].map(n => ({ thread: `g${n}`, title: `Spike ${n}`, path: `/workspaces/g${n}` }))
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: { ...usageFixture(), gone }, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.text('Spike 1 · Spike 2 · Spike 3 and 2 more')).toHaveCount(1)
@@ -379,6 +436,7 @@ describe('Storage on Effect UI', () => {
       }
       scene
         .resolve(diskUrl.reading, diskUrl.defaults)
+        .resolve(ReadPanel, DiskMessage.Placed({ panel: 'p1' }))
         .resolve(LoadUsage, DiskMessage.Loaded({ usage: withEmpty, focus: '' }))
         .resolve(LoadSafeCopies, DiskMessage.LoadedSafe({ copies: [] }))
       scene.expect(Locator.attr('data-disk-thread')).toHaveCount(3)

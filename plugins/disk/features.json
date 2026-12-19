@@ -62,6 +62,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/disk/test/panel.effect.test.ts",
+          "test": "two Storage panels: Reclaim all from one bar previews and asks in that panel only"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/disk/test/scenes.test.ts",
           "test": "the populated scene decodes as a disk.usage answer with a reclaimable workspace and a blocked one"
         },

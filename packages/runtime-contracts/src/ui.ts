@@ -640,7 +640,9 @@ const ThemeEntry = Schema.TaggedStruct('Theme', {
  * command it runs with `input`, its title (the button's name and tip) and an icon the page knows. Where the panel sits
  * picks the bar: the view's own title row in the main area and on a phone, the sidebar's title bar in a sidebar. The bar
  * draws the `primary` ones as icon buttons, in this order, as many as it holds (two in a sidebar), and folds the rest
- * into its ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why.
+ * into its ⋯ menu; one whose command cannot run now stays drawn, dimmed, its tip saying why. An `input` value `'{panel}'`
+ * becomes the id of the panel the action is drawn for (from the palette: the focused one of its kind, else the first open),
+ * so a view open twice acts on its own instance; any other value passes as written.
  */
 const PanelAction = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u)),
