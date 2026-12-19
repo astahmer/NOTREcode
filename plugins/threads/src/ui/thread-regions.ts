@@ -85,13 +85,22 @@ export const composerPopoverSlot = 'thread.composer.popover'
  */
 type ThreadSlotItem = Omit<Extract<UiContribution, { readonly _tag: 'SlotItem' }>, 'source'>
 
-const coreItem = (slot: ThreadRegionName, id: string, rank: number): ThreadSlotItem => ({
+const coreItem = (slot: ThreadRegionName, id: string, rank: number, when?: ThreadSlotItem['when']): ThreadSlotItem => ({
   _tag: 'SlotItem',
   plugin: 'core',
   slot,
   id,
   rank,
+  ...(when === undefined ? {} : { when }),
 })
+
+/**
+ * The `scope` a region's `when` carries: `draft` on a new thread's page until its first send. An item that only a thread
+ * with turns can fill declares `threadOnly`, so a new tab neither draws it nor loads its code.
+ */
+export const threadScope = { param: 'scope', draft: 'draft' } as const
+
+const threadOnly: ThreadSlotItem['when'] = [{ param: threadScope.param, not: threadScope.draft }]
 
 /**
  * The panel's own content, as the items it stands in for. `rank` is the order the panel draws them in: the lead control,
@@ -113,8 +122,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:trail', 700),
   coreItem(ThreadRegions.body, 'core:landing', 100),
   coreItem(ThreadRegions.body, 'core:onboarding', 200),
-  coreItem(ThreadRegions.body, 'core:timeline', 300),
-  coreItem(ThreadRegions.body, 'core:run-control', 400),
+  coreItem(ThreadRegions.body, 'core:timeline', 300, threadOnly),
+  coreItem(ThreadRegions.body, 'core:run-control', 400, threadOnly),
   coreItem(ThreadRegions.composer, 'core:notices', 100),
   coreItem(ThreadRegions.composer, 'core:composer', 200),
   // A person who may not send reads one line in the card's place; a plugin may stand in for it (the Comment bar).

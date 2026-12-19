@@ -46,7 +46,7 @@ import { PhoneNav } from './phone-nav.ts'
 import { sidebarView } from './sidebar.ts'
 import { ThemeMessage } from './theme-part.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
-import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions } from '@notrecode/threads/web/thread-regions'
+import { composerPopoverSlot, threadRegionExtra, type ThreadRegionName, ThreadRegions, threadScope } from '@notrecode/threads/web/thread-regions'
 import { ThreadAccess } from '@notrecode/threads/web/thread-rights'
 import { ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
@@ -440,8 +440,14 @@ export const makeShellView = (options: ShellViewOptions) => {
                 },
           // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
           // and a remote view keeps neither — the starters are what the card hands over to (`firstRun` gates their item).
+          // A new thread is a draft until its first send: what only a thread with turns draws stays out (`threadScope`).
           when:
-            threadId === '' ? { firstRun: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible ? 'done' : 'open' } : regionWhen(name),
+            threadId === ''
+              ? {
+                  firstRun: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible ? 'done' : 'open',
+                  ...(threadView.sending === null ? { [threadScope.param]: threadScope.draft } : {}),
+                }
+              : regionWhen(name),
           key: `${panel}:${threadId}`,
           core,
           onItemEvent,

@@ -582,4 +582,6 @@ export class RunControlPart {
   static readonly subscriptions = subscriptions
   static readonly approvalViewChanges = approvalViewChanges
   static readonly view = view
+  /** The card's chunk, fetched ahead of its first draw: a new thread's page has no card until its first send. */
+  static readonly preload = () => RunControl.preload()
 }

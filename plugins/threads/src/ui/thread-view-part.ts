@@ -4062,4 +4062,6 @@ export class ThreadViewPart {
   static readonly rows = rowsOf
   static readonly preferencesOf = preferencesOf
   static readonly roleOf = roleOf
+  /** The timeline's chunk, fetched ahead of its first draw: a new thread's page has no timeline until its first send. */
+  static readonly preloadTimeline = () => Timeline.preload()
 }

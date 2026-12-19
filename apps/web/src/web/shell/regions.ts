@@ -201,9 +201,10 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
   const { registry } = options
   const itemView = makeLayoutView<ShellBodyRequirements>({ ...registry, slotItems: name => registry.slotItems(name).map(settled) })
   const region = (h: H, model: ShellModel, input: RegionOptions) => {
-    const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name)
-    // A plugin item whose `when` does not hold for this region's input takes no wrapper either.
-    const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params: { ...input.input, ...input.when } }))
+    const params = { ...input.input, ...input.when }
+    // An item whose `when` does not hold for this region's input, core or plugin, takes no wrapper either.
+    const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name && slotWhenHolds({ when: item.when, params }))
+    const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params }))
     const settled = arranged(resolveSlot([...core, ...items]).ordered, model.regionLayout[input.name])
     const pick = input.pick
     const ordered =

@@ -38,6 +38,12 @@ const regions = {
   'thread.context': ['core:context'],
 } as const
 
+/** A new thread's page until its first send: the timeline and the run's card are a thread's, so it neither draws nor loads them. */
+const draftBody = ['core:landing', 'core:onboarding']
+
+/** One region's core items in the panel of `threadId`: `''` is a new thread's page. */
+const expectedOf = (threadId: string, name: Region): ReadonlyArray<string> => (threadId === '' && name === 'thread.body' ? draftBody : regions[name])
+
 /** One of the panel's regions, as this file names them. */
 type Region = keyof typeof regions
 
@@ -84,7 +90,7 @@ const conform = (root: Element, threadId: string) => {
         assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${name} is an item: <${item.tagName.toLowerCase()}> is not`)
       }
     }
-    assert.deepStrictEqual(itemsOf(root, threadId, name), regions[name])
+    assert.deepStrictEqual(itemsOf(root, threadId, name), expectedOf(threadId, name))
   }
 }
 
@@ -125,8 +131,7 @@ describe('the thread panel’s regions as slots', () => {
       assert.strictEqual(inside(page.element, '', 'thread.header', 'core:title', '#thread-title')?.textContent, '')
       assert.isNotNull(inside(page.element, '', 'thread.header', 'core:run-state', '#run-state'))
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:onboarding', '#onboarding-island'))
-      assert.isNotNull(inside(page.element, '', 'thread.body', 'core:timeline', '[data-timeline-island]'))
-      assert.isNotNull(inside(page.element, '', 'thread.body', 'core:run-control', '[data-run-control-island]'))
+      assert.isNull(page.element.querySelector('[data-thread-panel=""] [data-timeline-island], [data-thread-panel=""] [data-run-control-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer', 'core:composer', '[data-composer-island]'))
       // The card's control row: two regions inside the card, DSH's start and end groups.
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '[data-context-island="plus"]'))
@@ -158,7 +163,7 @@ describe('the thread panel’s regions as slots', () => {
         assert.deepStrictEqual(itemsOf(page.element, threadId, 'thread.header'), ordered)
         // A thread that exists draws no start bar: it never moves.
         for (const name of untouched.filter(region => threadId === '' || region !== 'thread.start'))
-          assert.deepStrictEqual(itemsOf(page.element, threadId, name), regions[name])
+          assert.deepStrictEqual(itemsOf(page.element, threadId, name), expectedOf(threadId, name))
       }
 
       yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-item="core:send"] button')

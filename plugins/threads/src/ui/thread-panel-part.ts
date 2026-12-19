@@ -628,7 +628,15 @@ const subscriptions = <M>(
   ...RunControlPart.subscriptions(model.runControl, message => wrap(fromRunControl(message)), `${panel}/`),
   ...ThreadViewPart.subscriptions(model.threadView, message => wrap(fromThreadView(message)), panel),
   ...(model.threadView.threadId === ''
-    ? []
+    ? // The first words typed on a new thread fetch what its first send draws, so the turn never waits on its code.
+      model.threadView.draft === ''
+      ? []
+      : [
+          Subscription.make(
+            `${panel}/first-turn-chunks`,
+            Stream.fromEffect(Effect.promise(() => Promise.all([ThreadViewPart.preloadTimeline(), RunControlPart.preload()]))).pipe(Stream.drain),
+          ),
+        ]
     : [
         Subscription.make(
           `${panel}/turn-scope/${model.threadView.threadId}`,
