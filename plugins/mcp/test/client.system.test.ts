@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
-import { HarnessEvent, mcpServersAdd, mcpServersList, mcpServersRemove } from '../src/contracts.ts'
+import { HarnessEvent, mcpServersAdd, mcpServersList, mcpServersRemove, toolsCall, toolsSearch } from '../src/contracts.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { awaitGeneration, fixtureServer, hasOperation, services } from './harness.ts'
 
@@ -21,7 +21,7 @@ describe('MCP client', () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const kernel = yield* makeKernel([mcpPlugin()])
+          const kernel = yield* makeKernel([mcpPlugin({ exposeReadToolsFrom: ['fake'] })])
           const events = yield* Queue.unbounded<HarnessEvent>()
           // `after: 0` makes the watch gap-free across the generation swaps the tool changes cause.
           yield* kernel.streamEncoded('events.watch', { sources: ['mcp:*'], after: 0 }).pipe(
@@ -42,6 +42,18 @@ describe('MCP client', () => {
             content: [{ type: 'text', text: 'echo: hi' }],
             structured: null,
           })
+
+          const matches = yield* kernel.invoke(toolsSearch, { query: 'fake echo' })
+          assert.include(
+            matches.tools.map(tool => tool.operation),
+            'mcp.fake.echo',
+          )
+          assert.deepStrictEqual(yield* kernel.invoke(toolsCall, { operation: 'mcp.fake.echo', input: { text: 'gateway' } }), {
+            text: 'echo: gateway',
+            content: [{ type: 'text', text: 'echo: gateway' }],
+            structured: null,
+          })
+          assert.strictEqual((yield* Effect.flip(kernel.invoke(toolsCall, { operation: 'mcp.fake.bump' })))._tag, 'ToolNotExposed')
 
           // The remote JSON Schema is what tools.list (and `ops describe`) show.
           const listed = yield* kernel.invoke(toolsList, { include: ['mcp.*'] })
@@ -80,6 +92,7 @@ describe('MCP client', () => {
         Effect.gen(function* () {
           const kernel = yield* makeKernel([mcpPlugin()])
           yield* kernel.invoke(mcpServersAdd, { server: { name: 'fake', transport: fake.transport } })
+          assert.strictEqual((yield* Effect.flip(kernel.invoke(toolsCall, { operation: 'mcp.fake.echo' })))._tag, 'ToolNotExposed')
           const lost = yield* Effect.flip(kernel.invokeEncoded('mcp.fake.exit', {}))
           assert.match(JSON.stringify(lost), /next call reconnects.*check whether exit ran/)
           assert.isTrue(hasOperation('mcp.fake.echo')(yield* kernel.operations), 'the tools stay listed while the server is down')

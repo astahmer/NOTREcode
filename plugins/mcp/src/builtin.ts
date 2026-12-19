@@ -42,6 +42,7 @@ export const mcpBuiltin = {
     const options: Types.Mutable<McpPluginOptions> = {}
     if (config.connectTimeoutSeconds !== undefined) options.connectTimeout = `${config.connectTimeoutSeconds} seconds`
     if (config.retainEvents !== undefined) options.retainEvents = config.retainEvents
+    if (config.exposeReadToolsFrom !== undefined) options.exposeReadToolsFrom = config.exposeReadToolsFrom
     if (config.defaultExposures !== undefined) options.defaultExposures = config.defaultExposures
     if (config.callerWrites !== undefined) options.callerWrites = config.callerWrites
     if (config.surface !== undefined) options.surfaces = { mcp: config.surface }
