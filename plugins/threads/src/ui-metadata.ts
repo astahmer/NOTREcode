@@ -18,6 +18,8 @@ export const threadListPanel = {
   // A list that fills a sidebar or a pane, as DSH's thread list does: no centered page.
   pageColumn: false,
   keywords: 'conversations sessions history sidebar',
+  // Lists the threads of the project the page's project scope chooses; its own project picker hides while scope is on.
+  project: 'follows',
   source: { _tag: 'Island', module: '@notrecode/threads/ui/thread-list' },
 } satisfies UiContribution
 

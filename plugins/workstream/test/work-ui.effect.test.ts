@@ -6,6 +6,7 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { panelClasses } from '@notrecode/web-plugin/panel'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Option, Schema } from 'effect'
 import type { BoardRow, BoardView, HistoryEntry } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
@@ -181,7 +182,7 @@ const workScene = () =>
     return s
   })
 
-const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', instance: '' })) =>
+const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' })) =>
   Effect.gen(function* () {
     const s = yield* workScene()
 
@@ -196,17 +197,41 @@ describe('Workstreams panel', () => {
     Effect.sync(() => {
       assert.deepStrictEqual(workPanel.source, { _tag: 'Island', module: '@notrecode/workstream/ui/work' })
       assert.strictEqual(workPanel.multiple, true)
-      assert.deepStrictEqual(workPanel.params, ['thread', 'item'])
+      assert.deepStrictEqual(workPanel.params, ['thread', 'item', 'project'])
       assert.strictEqual(workIsland.component !== undefined, true)
       assert.deepStrictEqual(workCard.query, { operation: 'workstream.board', input: { threadId: '{threadId}' } })
       assert.deepStrictEqual(workCard.rows.open.input, { kind: 'workstream.work', params: { thread: '{threadId}', item: '{key}' } })
     }),
   )
 
+  // Views-and-projects VP21: opened while the bubbles chose a project, the layout hands it over in `params.project`, so the
+  // board opens filtered on it; its own Project filter changes this panel only, and the panel keeps the pick in its params.
+  it.effect('opened on the chosen project, filters on it, keeps its own pick, and an unscoped panel stays unfiltered (VP21)', () =>
+    Effect.gen(function* () {
+      const scoped = yield* workScene()
+      scoped
+        .resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '/dev/other', instance: 'p1' }))
+        .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
+      scoped.expectHas(workUrl.save({ ...workUrl.defaults, project: '/dev/other' })).resolve(workUrl.writing, undefined)
+      scoped.expect(Locator.attr('data-work-row', 'ak000002')).toExist()
+      scoped.expect(Locator.attr('data-work-row', 'tm000002')).toBeAbsent()
+      // A second panel opened with no project (All, or the bubbles off) shows every project: the first one's filter is its own.
+      const every = yield* opened({}, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p2' }))
+      every.expect(Locator.attr('data-work-row', 'ak000002')).toExist()
+      every.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
+      // Its own filter moves it to every project, and it writes that into its params so a reload keeps the pick.
+      scoped.childEmit(SelectField, 'project', SelectFieldEvents.Changed({ value: '' })).emitted(IslandEvents.ParamsChanged({ params: { project: '' } }))
+      scoped.resolve(workUrl.writing, undefined)
+      scoped.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
+      every.expect(Locator.attr('data-work-row', 'tm000002')).toExist()
+    }),
+  )
+
   // Owner, 2026-12-18: a message's ask chip opens the panel by the ask's id alone; the board names the project it lives in.
   it.effect('opened on a bare ask id, settles on that row once the board names its project', () =>
     Effect.gen(function* () {
-      const s = yield* opened({}, WorkMessage.Opened({ thread: '', item: 'ak000002', instance: '' }))
+      const s = yield* opened({}, WorkMessage.Opened({ thread: '', item: 'ak000002', project: '', instance: '' }))
       s.expectHas(workUrl.save({ ...workUrl.defaults, item: '/dev/other:ak000002' }))
         .resolve(workUrl.writing, undefined)
         .resolve(workUrl.writing, undefined)
@@ -343,7 +368,7 @@ describe('Workstreams panel', () => {
       )
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: plans }, now }))
         .expect(Locator.inside(Locator.attr('data-work-row', 'bt000000'), Locator.attr('data-work-source')))
         .toHaveText('Alpha')
@@ -402,7 +427,7 @@ describe('Workstreams panel', () => {
       ]
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
       assert.deepStrictEqual(
         WorkRows.drawnOrder(queued, { expanded: [], item: '' })
@@ -429,7 +454,7 @@ describe('Workstreams panel', () => {
       const one = yield* workScene()
       one
         .resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued.filter(each => each.id.startsWith('qa')) }, now }))
         .expect(Locator.inside(Locator.attr('data-work-row', 'qa000001'), Locator.attr('data-work-place')))
         .toHaveText('#1')
@@ -465,7 +490,7 @@ describe('Workstreams panel', () => {
       const described = rows.map(each => (each.id === 'tm000003' ? { ...each, body: 'Draw a minimap beside the file.\nIt follows the scroll.' } : each))
       const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000003' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: described }, now }))
         .expect(Locator.inside(Locator.attr('data-work-section', 'description'), Locator.attr('data-work-detail-body')))
         .toHaveCount(2)
@@ -484,7 +509,7 @@ describe('Workstreams panel', () => {
       const folded = yield* workScene()
       folded
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000003' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: longRows }, now }))
         .expect(Locator.attr('data-work-detail-body'))
         .toHaveCount(4)
@@ -499,7 +524,7 @@ describe('Workstreams panel', () => {
       const bare = yield* workScene()
       bare
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000002' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-detail-body', 'none'))
         .toHaveText('No description')
@@ -509,7 +534,7 @@ describe('Workstreams panel', () => {
       const dated = yield* workScene()
       dated
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000001' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-changed'))
         .toHaveText('last changed 1d ago')
@@ -550,7 +575,7 @@ describe('Workstreams panel', () => {
       const same: BoardView = { ...board, rows: rows.map(each => ({ ...each, plan: { id: 'pn000001', title: 'Highlighting' } })) }
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: same, now }))
         .expect(Locator.inside(Locator.attr('data-panel-header', ''), Locator.text('Highlighting')))
         .toExist()
@@ -631,7 +656,7 @@ describe('Workstreams panel', () => {
       const withWaiting: BoardView = { ...board, rows: [...rows, waiting] }
       const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000030' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: withWaiting, now }))
         .expect(Locator.attr('data-work-detail', 'tm000030'))
         .toHaveAttribute('data-work-sheet', 'true')
@@ -709,7 +734,7 @@ describe('Workstreams panel', () => {
       const bare = { ...board, rows: [row({ id: 'tm000010', text: 'Bare line', stage: 'queued' })] }
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: bare, now }))
         .expect(Locator.attr('data-work-row', 'tm000010'))
         .toExist()
@@ -736,7 +761,7 @@ describe('Workstreams panel', () => {
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
       const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
       // Cards fit their content (council round 20): every third card is a two-line 140 px card, the rest 100 px.
       const tall = (index: number) => (index % 3 === 0 ? 140 : 100)
@@ -779,7 +804,7 @@ describe('Workstreams panel', () => {
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
       const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
       measured(s, 1, 10).fire(Locator.attr('data-work-cards'), 'scroll', { top: 4000, left: 0 })
       measured(s, 1, 10)
@@ -871,7 +896,7 @@ describe('Workstreams panel', () => {
       assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '/dev/notrecode:nw000033' }).length, 34, 'the open row stays drawn')
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
         .expect(Locator.attr('data-work-row', 'nw000034'))
         .toBeAbsent()
@@ -889,7 +914,7 @@ describe('Workstreams panel', () => {
       const filtered = yield* workScene()
       filtered
         .resolve(workUrl.reading, { ...workUrl.defaults, q: 'Queued' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
         .expect(Locator.attr('data-work-results', '35'))
         .toHaveText('35 items')
@@ -909,7 +934,7 @@ describe('Workstreams panel', () => {
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, built: 25 } }
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
         .expect(Locator.attr('data-work-more', 'built'))
         .toHaveText('Show 13 more')
@@ -935,7 +960,7 @@ describe('Workstreams panel', () => {
       const long: BoardView = { ...board, rows: around }
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
         .focus(Locator.attr('data-work-row', 'bt000003'))
         .click(Locator.attr('data-work-collapse', 'built'))
@@ -949,7 +974,7 @@ describe('Workstreams panel', () => {
       const stretched = yield* workScene()
       stretched
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:bt000020' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
         .expect(Locator.attr('data-work-row', 'bt000020'))
         .toExist()
@@ -966,7 +991,7 @@ describe('Workstreams panel', () => {
     Effect.gen(function* () {
       const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-row-meta'))
         .toHaveCount(board.rows.length)
@@ -1040,7 +1065,7 @@ describe('Workstreams panel', () => {
       const tags = yield* workScene()
       tags
         .resolve(workUrl.reading, { ...workUrl.defaults, item: tagged.key })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: [tagged] }, now }))
         .expect(Locator.inside(Locator.attr('data-work-row', 'tg000001'), Locator.attr('data-work-text')))
         .toHaveText('The composer keeps its model')
@@ -1067,7 +1092,7 @@ describe('Workstreams panel', () => {
       const asks = yield* workScene()
       asks
         .resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: [decided] }, now }))
         .expect(Locator.inside(Locator.attr('data-work-row', 'ak000009'), Locator.attr('data-work-kind')))
         .toHaveAttribute('class', new RegExp(`\\b${panelClasses.chip.split(' ').at(-1) ?? ''}\\b`, 'u'))
@@ -1162,7 +1187,7 @@ describe('Workstreams panel', () => {
       const bare = row({ id: 'tm000009', text: 'Built and quiet', stage: 'built', state: 'built', plan: null })
       const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: [...rows, bare] }, now }))
       measured(s, 4)
       s.expect(Locator.inside(Locator.attr('data-work-card', 'tm000009'), Locator.attr('data-work-card-top')))
@@ -1466,7 +1491,7 @@ describe('Workstreams panel', () => {
 
   it.effect('scene: opened from a thread card, the panel shows that thread and the pressed row', () =>
     Effect.gen(function* () {
-      const s = yield* opened({}, WorkMessage.Opened({ thread: 't-2', item: '/dev/other:ak000002', instance: '' }))
+      const s = yield* opened({}, WorkMessage.Opened({ thread: 't-2', item: '/dev/other:ak000002', project: '', instance: '' }))
       s.resolve(workUrl.writing, undefined)
         .expect(Locator.attr('data-work-thread-filter', 't-2'))
         .toHaveText(/Diff tree/u)
@@ -1487,14 +1512,14 @@ describe('Workstreams panel', () => {
       two.expect(Locator.attr('data-work-needs-filter')).toHaveAttribute('aria-pressed', 'false')
       const search = '?p.workstream.p1.needs=yes&p.workstream.p2.view=board'
       // Each instance's ids are its own: a label, an aria-controls and the Filters sheet never point into the other panel.
-      const left = yield* opened({ kind: 'ask' }, WorkMessage.Opened({ thread: '', item: '', instance: 'p1' }))
-      const right = yield* opened({ kind: 'ask' }, WorkMessage.Opened({ thread: '', item: '', instance: 'p2' }))
+      const left = yield* opened({ kind: 'ask' }, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p1' }))
+      const right = yield* opened({ kind: 'ask' }, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p2' }))
       left.expect(Locator.attr('id', 'work-panel-p1')).toExist()
       right.expect(Locator.attr('id', 'work-panel-p2')).toExist()
       const failed = yield* workScene()
       failed
         .resolve(workUrl.reading, workUrl.defaults)
-        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: 'p3' }))
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: 'p3' }))
         .resolve(LoadBoard, WorkMessage.Failed({ message: 'jj could not read the repository' }))
         .expect(Locator.attr('id', 'work-error-p3'))
         .toExist()

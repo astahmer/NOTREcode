@@ -5,6 +5,7 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@notrecode/web-plugin'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { ScopedProject, pageScope } from '@notrecode/web-plugin/scoped-project'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -140,6 +141,13 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   PickedByUrl: { root: Schema.String, q: Schema.String, landed: Schema.String },
   /** The page's focused thread now (`''` for none). */
   FollowedThread: { threadId: Schema.String },
+  /**
+   * The page's project scope changed (views-and-projects VP7): a project path, `''` for All, absent once scope is off and
+   * the panel's own picker chooses again.
+   */
+  ScopedProject: { project: Schema.optionalKey(Schema.String) },
+  /** The layout's bubble projects changed (views-and-projects VP12, VP18): absent once it names none. */
+  LayoutProjects: { projects: Schema.optionalKey(Schema.Array(Schema.String)) },
   /** The target picker: its menu opened or closed, and the landmark picked from it. */
   ToggledTarget: { open: Schema.Boolean },
   ToggledActions: { open: Schema.Boolean },
@@ -165,7 +173,18 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
    * (`IslandParams['threadId']`), its pick, its search and whether it shows the landed revisions in the address bar, and
    * the page's focused thread, each `''` for none.
    */
-  Opened: { revision: Schema.String, thread: Schema.String, pick: Schema.String, query: Schema.String, landed: Schema.String, focused: Schema.String },
+  Opened: {
+    revision: Schema.String,
+    thread: Schema.String,
+    pick: Schema.String,
+    query: Schema.String,
+    landed: Schema.String,
+    focused: Schema.String,
+    /** The page's project scope as the panel opened (`ScopedProject`): absent while it is off. */
+    scoped: Schema.optionalKey(Schema.String),
+    /** The layout's bubble projects as the panel opened (`data-layout-projects`): absent while it names none. */
+    view: Schema.optionalKey(Schema.Array(Schema.String)),
+  },
   /** Hide or show the revisions that change nothing (owner round 8: hidden by default, the current one kept). */
   ToggledEmpty: {},
   /**
@@ -253,12 +272,19 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
   )
 }
 
+/** The page's project scope as `Opened` carries it: absent while scope is off. */
+const scopedField = (scoped: string | undefined) => (scoped === undefined ? {} : { scoped })
+
+/** The layout's bubble projects as `Opened` carries them: absent while it names none. */
+const viewField = (view: ReadonlyArray<string> | undefined) => (view === undefined ? {} : { view })
+
 /** What the panel opens on: its revision and thread params, this panel's pick and search in the address bar, the focused thread. */
 export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/ReadOpening', { args: {}, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const focused = yield* FocusedThread
+      const scope = yield* ScopedProject
       const instance = yield* instanceId
 
       const opened = vcsUrl.read.pipe(Effect.provideService(IslandInstance, IslandInstance.of({ id: instance })))
@@ -271,6 +297,8 @@ export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/Rea
             query: url.q,
             landed: url.landed,
             focused: focused.current(),
+            ...scopedField(scope.current()),
+            ...viewField(pageScope.layoutProjects()),
           }),
         )
     }),
@@ -826,6 +854,13 @@ const matches = (revision: VcsRevision, query: string): boolean => {
 const VcsHistoryModel = Schema.Struct({
   /** The repository the picker named; null reads the panel's own thread, else the focused thread's. */
   root: Schema.NullOr(Schema.String),
+  /**
+   * The page's project scope: `null` while it is off and the picker chooses; a project path reads that project and hides
+   * the picker; `''` (All) names no one repository, so the panel follows its thread with the picker hidden.
+   */
+  scoped: Schema.NullOr(Schema.String),
+  /** The layout's bubble projects (VP12, VP18): the picker offers only these; `null` when the layout names none. */
+  layoutProjects: Schema.NullOr(Schema.Array(Schema.String)),
   /** The panel's own thread (`threadId`), `''` for one that follows the focused thread. */
   ownThread: Schema.String,
   /** The page's focused thread, `''` for none. */
@@ -1418,6 +1453,12 @@ const checkoutTip = (log: Log): string => {
   return `${system} ${what} ${log.checkout.name} of ${log.checkout.repository}`
 }
 
+/** The repositories the picker offers: under a bubble list, only its projects (VP12); else every one it read. */
+export const offeredRoots = (model: Pick<VcsHistoryModel, 'roots' | 'layoutProjects'>) => {
+  const view = model.layoutProjects
+  return view === null ? model.roots : model.roots.filter(option => view.includes(option.root))
+}
+
 const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const log = model.log
   const root = log?.root ?? ''
@@ -1438,7 +1479,9 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       label: picked === null && root !== '' ? `${onServerProject(model) ? 'Server project' : follow} · ${rootLabel}` : `Follow ${follow.toLowerCase()}`,
     },
     ...(picked === null ? [] : [{ value: picked, label: pickedLabel(picked) }]),
-    ...model.roots.filter(option => option.root !== picked).map(option => ({ value: option.root, label: option.label })),
+    ...offeredRoots(model)
+      .filter(option => option.root !== picked)
+      .map(option => ({ value: option.root, label: option.label })),
   ]
   const busy = model.writing !== null || log === null
   const writeButton = (write: Write) =>
@@ -1451,24 +1494,26 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       .children(writeLabel[write])
   return h.div.class(styles.toolbar).children(
     h.div.class(styles.scope).children(
-      h.span
-        .class(styles.picker)
-        .attr('data-vcs-source', picked !== null ? 'pick' : onServerProject(model) ? 'server-project' : 'thread')
-        .children(
-          SelectField(h, {
-            key: 'root',
-            props: {
-              id: 'vcs-history-root',
-              label: 'Repository',
-              value: picked ?? followValue,
-              wide: true,
-              disabled: options.length < 2,
-              placeholder: model.loading ? 'Reading…' : 'No repository',
-              options,
-            },
-            onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
-          }),
-        ),
+      // While the page's project scope is on, the rail's bubbles choose the repository: no picker of its own (VP7).
+      model.scoped === null &&
+        h.span
+          .class(styles.picker)
+          .attr('data-vcs-source', picked !== null ? 'pick' : onServerProject(model) ? 'server-project' : 'thread')
+          .children(
+            SelectField(h, {
+              key: 'root',
+              props: {
+                id: 'vcs-history-root',
+                label: 'Repository',
+                value: picked ?? followValue,
+                wide: true,
+                disabled: options.length < 2,
+                placeholder: model.loading ? 'Reading…' : 'No repository',
+                options,
+              },
+              onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
+            }),
+          ),
       log !== null &&
         h.span
           .attr('data-vcs-kind', log.vcs)
@@ -1634,14 +1679,19 @@ type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, Islan
 
 /** The repository the panel reads: its pick, else its own thread's, else the focused thread's; null for none. */
 const targetOf = (model: VcsHistoryModel): { readonly root: string; readonly thread: string } | null => {
-  if (model.root !== null) return { root: model.root, thread: '' }
+  if (model.scoped !== null && model.scoped !== '') return { root: model.scoped, thread: '' }
+  if (model.root !== null && model.scoped === null) return { root: model.root, thread: '' }
   const thread = model.ownThread === '' ? model.followed : model.ownThread
   if (thread !== '') return { root: '', thread }
   return model.serverProject === null ? null : { root: model.serverProject, thread: '' }
 }
 
+/** The panel reads the focused thread: no project scoped (All scopes none and ignores a pick), no pick, no thread of its own. */
+const followsFocus = (model: VcsHistoryModel) => model.ownThread === '' && (model.scoped === null ? model.root === null : model.scoped === '')
+
 /** Following, with no thread to follow: the panel reads the server's own project. */
-const onServerProject = (model: VcsHistoryModel) => model.root === null && model.ownThread === '' && model.followed === '' && model.serverProject !== null
+const onServerProject = (model: VcsHistoryModel) =>
+  model.scoped === null && model.root === null && model.ownThread === '' && model.followed === '' && model.serverProject !== null
 
 /** Reads the log the Model names (its repository, revset, empties and page size); with no repository, shows none. */
 const reading = (step: Step): Step => {
@@ -1759,6 +1809,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
   init: $ =>
     $.set({
       root: null,
+      scoped: null,
+      layoutProjects: null,
       ownThread: '',
       followed: '',
       serverProject: null,
@@ -1804,10 +1856,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
-    Opened: ($, { revision, thread, pick, query, landed, focused }) =>
+    Opened: ($, { revision, thread, pick, query, landed, focused, scoped, view }) =>
       reading(
         $.evolve({
           opened: true,
+          scoped: scoped ?? null,
+          layoutProjects: view ?? null,
           focus: revision,
           ownThread: thread,
           root: pick === '' ? null : pick,
@@ -1820,10 +1874,17 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     FollowedThread: ($, { threadId }) => {
       if (threadId === $.model.followed) return $.evolve({})
       const next = $.evolve({ followed: threadId })
-      // A pick or the panel's own thread holds it: only a panel that follows reads the newly focused thread.
-      if (!$.model.opened || $.model.root !== null || $.model.ownThread !== '') return next
+      // A scoped project, a pick or the panel's own thread holds it: only a panel that follows reads the newly focused thread.
+      if (!$.model.opened || !followsFocus($.model)) return next
       return reading(next.evolve(moved))
     },
+    ScopedProject: ($, { project }) => {
+      const scoped = project ?? null
+      if (scoped === $.model.scoped) return $.evolve({})
+      const next = $.evolve({ scoped })
+      return $.model.opened ? reading(next.evolve(moved)) : next
+    },
+    LayoutProjects: ($, { projects }) => $.evolve({ layoutProjects: projects ?? null }),
     LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
     RootsLoaded: ($, { roots, serverProject }) => {
       const next = $.evolve({ roots, serverProject })
@@ -2091,6 +2152,19 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       'vcsFocusedThread',
       Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes))).pipe(Stream.map(threadId => VcsHistoryMessage.FollowedThread({ threadId }))),
     ),
+    Subscription.make(
+      'vcsScopedProject',
+      Stream.unwrap(
+        ScopedProject.use(scope =>
+          Effect.succeed(scope.changes.pipe(Stream.map(project => VcsHistoryMessage.ScopedProject(project === undefined ? {} : { project })))),
+        ),
+      ),
+    ),
+    // The layout's bubble projects (VP12, VP18): the picker offers only them.
+    Subscription.make(
+      'vcsLayoutProjects',
+      pageScope.layoutProjectsChanges.pipe(Stream.map(projects => VcsHistoryMessage.LayoutProjects(projects === undefined ? {} : { projects }))),
+    ),
     // Back and Forward: this panel's pick and search are what the address bar names now.
     Subscription.make('vcsPickUrl', vcsUrl.changes.pipe(Stream.map(values => VcsHistoryMessage.PickedByUrl(values)))),
   ],
@@ -2104,13 +2178,14 @@ export const VcsHistory = VcsHistoryNoDeps.pipe(
     [
       LoadLog.layer,
       LoadRoots.layer,
-      ReadOpening.layer.pipe(Layer.provide(FocusedThread.layer)),
+      ReadOpening.layer.pipe(Layer.provide([FocusedThread.layer, ScopedProject.layer])),
       ShowRevision.layer,
       ReadPatch.layer,
       RunWrite.layer,
       RunRewrite.layer,
       CopyId.layer,
       FocusedThread.layer,
+      ScopedProject.layer,
     ],
     {
       local: true,

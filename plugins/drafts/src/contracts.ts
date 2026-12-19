@@ -250,6 +250,27 @@ export const draftsUpdate = defineOperation({
   error: UpdateError,
 })
 
+export const draftsAppend = defineOperation({
+  id: 'drafts.append',
+  kind: 'mutation',
+  description:
+    "Add to the end of a shared draft without reading its state: `text` joins the body (a blank line between them, nothing added to an empty body) and `items` join the JSON array kept under the meta key `metaKey` (a composer's pictures and files under `parts`). Both land as minimal CRDT edits, so a person typing in the draft keeps their position and their words. Runs only when the user asked (a message moved into a thread's composer). Returns the draft and its new log position; past the character bound nothing changes.",
+  input: Schema.Struct({
+    draftId: DraftId.annotate({ description: 'The shared draft to add to.' }),
+    text: Schema.optionalKey(
+      Schema.String.check(Schema.isMaxLength(maxDraftCharacters)).annotate({ description: 'Text to join to the body after a blank line.' }),
+    ),
+    metaKey: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*$/u), Schema.isMaxLength(64)).annotate({
+        description: 'The meta key whose JSON array the items join (never the title).',
+      }),
+    ),
+    items: Schema.optionalKey(Schema.Array(Schema.Json).annotate({ description: 'JSON values to add after the array already under the meta key.' })),
+  }),
+  output: Schema.Struct({ draft: DraftSummary, seq: Count }),
+  error: UpdateError,
+})
+
 export const draftsCursor = defineOperation({
   id: 'drafts.cursor',
   kind: 'mutation',
@@ -326,4 +347,16 @@ export const draftsWatch = defineOperation({
   },
 })
 
-export const operations = [draftsList, draftsGet, draftsCreate, draftsOpen, draftsCursor, draftsUpdate, draftsClaim, draftsSnapshot, draftsRemove, draftsWatch]
+export const operations = [
+  draftsList,
+  draftsGet,
+  draftsCreate,
+  draftsOpen,
+  draftsCursor,
+  draftsUpdate,
+  draftsAppend,
+  draftsClaim,
+  draftsSnapshot,
+  draftsRemove,
+  draftsWatch,
+]

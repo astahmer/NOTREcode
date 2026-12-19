@@ -132,6 +132,11 @@ export interface ThreadsOptions {
    * otherwise; `like` always takes the fallback, which tests use to prove both paths return the same result.
    */
   readonly search?: 'auto' | 'like'
+  /**
+   * Show a project folder's own logo or favicon in its bubble while no picture is set (read-only, read once per server
+   * start). Default on; `false` shows initials until a person sets one.
+   */
+  readonly detectProjectImages?: boolean
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
@@ -267,6 +272,8 @@ export const makePortableThreadsPlugin = (
         localFolders: options.localFolders === true,
         installation: options.installation ?? localParticipant,
         serverProject: options.serverProject,
+        detectImages: options.detectProjectImages !== false,
+        detected: new Map<string, string | null>(),
       }
       return [
         ...projectContributions(projects),
@@ -599,6 +606,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const page = yield* store.listThreadsPage({
                 project: input.project,
+                projects: input.projects,
                 includeArchived: input.includeArchived,
                 parent: input.parent,
                 roots: input.roots,

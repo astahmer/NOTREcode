@@ -18,8 +18,11 @@ export const workPanel = {
   description: 'Every work item and ask across projects, by stage, with the landed changelog.',
   icon: 'listChecks',
   multiple: true,
-  params: ['thread', 'item'],
+  // `project`: opened while the bubbles chose a project, the board opens filtered on it (views-and-projects VP21); its
+  // own Project filter still changes this panel only.
+  params: ['thread', 'item', 'project'],
   instanceKey: 'thread',
+  project: 'opens',
   keywords: 'work workstream asks changelog landed queued board',
   source: { _tag: 'Island', module: '@notrecode/workstream/ui/work' },
 } satisfies UiContribution

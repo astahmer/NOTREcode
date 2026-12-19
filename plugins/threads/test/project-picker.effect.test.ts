@@ -1,6 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Combobox, ComboboxEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { AddProject, BrowseFolders, LoadProjects, PickerMessage, ProjectPickerEvents, ProjectPickerNoDeps } from '../src/ui/project-picker.ts'
 
@@ -48,6 +49,37 @@ describe('the folder picker', () => {
     }),
   )
 
+  // The project bubbles' `+` (views-and-projects): the picker adds to a view, so the projects that view already names are
+  // left out, and its trigger says what it adds to.
+  it.effect('Add mode leaves out the projects it is told to, and names its trigger as asked', () =>
+    Effect.gen(function* () {
+      const known = (name: string) => ({
+        path: `${home}/dev/${name}`,
+        name,
+        addedAt: 1,
+        lastUsedAt: 1,
+        threads: 0,
+        position: null,
+        image: null,
+        imageSource: null,
+      })
+      const s = yield* HtmlScene.make(ProjectPickerNoDeps, {
+        id: 'view-add',
+        mode: 'add',
+        project: '',
+        threadId: '',
+        addLabel: 'Add a project to this view',
+        exclude: [`${home}/dev/app`],
+      })
+      s.expect(Locator.attr('aria-label', 'Add a project to this view')).toExist()
+      s.childEmit(Combobox, 'project-picker', ComboboxEvents.RequestedOpen({ reason: 'trigger-press' }))
+      s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known('app'), known('lib')], server: '', home }))
+      s.expect(Locator.attr('data-folder-option', `pick:${home}/dev/lib`)).toExist()
+      s.expect(Locator.attr('data-folder-option', `pick:${home}/dev/app`)).toBeAbsent()
+      s.expect(Locator.attr('data-folder-option', `open:${home}`)).toHaveText('Browse folders…~')
+    }),
+  )
+
   it.effect("a paired server's thread names its machine and never offers this machine's folders", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: 'server:build-box/t1' })
@@ -59,7 +91,7 @@ describe('the folder picker', () => {
   it.effect('the folder chip: a known project or no folder (a plain chat) is chosen at once; a refused add says why and stays open', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
-      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null }
+      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
@@ -82,7 +114,7 @@ describe('the folder picker', () => {
   it.effect('Clone a repository…: the new-thread chip offers it beside Browse, and a pasted URL offers to clone it, beside the latest project', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
-      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null }
+      const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0, position: null, image: null, imageSource: null }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: '', home }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))

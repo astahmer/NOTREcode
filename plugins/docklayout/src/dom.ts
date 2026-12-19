@@ -187,11 +187,13 @@ interface Box {
 /**
  * Where a layout menu goes (Floating UI's flip, shift and size): below its button, right-aligned to it; above when it
  * does not fit below and there is more room above; shifted inside the window; as tall as the room it gets, scrolling past it.
+ * At a right click's pointer (`pointer`) it starts at the pointer instead, as a desktop context menu does.
  */
 const menuPlacement = (options: {
   readonly anchor: Box
   readonly menu: { readonly width: number; readonly height: number }
   readonly viewport: { readonly width: number; readonly height: number }
+  readonly pointer?: boolean
 }) => {
   const { anchor, menu, viewport } = options
   const below = viewport.height - anchor.bottom - menuMargin
@@ -200,17 +202,28 @@ const menuPlacement = (options: {
   return {
     top: up ? undefined : anchor.bottom,
     bottom: up ? viewport.height - anchor.top : undefined,
-    left: Math.max(menuMargin, Math.min(anchor.right - menu.width, viewport.width - menu.width - menuMargin)),
+    left: Math.max(menuMargin, Math.min(options.pointer === true ? anchor.left : anchor.right - menu.width, viewport.width - menu.width - menuMargin)),
     maxHeight: up ? above : below,
   }
 }
 
-/** Places a drawn menu by its open button (`aria-expanded="true"` beside it) in the window, out of every clipping box. */
+/** The pointer a right click opened the menu at (`data-menu-point="x,y"` on the control around it), as a zero-size box. */
+const pointBox = (menu: HTMLElement): Box | undefined => {
+  const [x, y] = (menu.closest('[data-menu-point]')?.getAttribute('data-menu-point') ?? '').split(',').map(Number)
+  return x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y) ? undefined : { left: x, top: y, right: x, bottom: y }
+}
+
+/**
+ * Places a drawn menu in the window, out of every clipping box: at the pointer a right click opened it at, otherwise by
+ * its open button (`aria-expanded="true"` beside it).
+ */
 const placeMenu = (menu: HTMLElement) => {
-  const anchor = (menu.parentElement?.querySelector('[aria-expanded="true"]') ?? menu.parentElement)?.getBoundingClientRect()
+  const point = pointBox(menu)
+  const anchor = point ?? (menu.parentElement?.querySelector('[aria-expanded="true"]') ?? menu.parentElement)?.getBoundingClientRect()
   if (anchor === undefined) return
   const place = menuPlacement({
     anchor,
+    pointer: point !== undefined,
     menu: { width: menu.offsetWidth, height: menu.scrollHeight },
     viewport: { width: window.innerWidth, height: window.innerHeight },
   })

@@ -1117,6 +1117,27 @@ describe('the thread list rows', () => {
     }),
   )
 
+  // Owner 2026-12-18: a right click on a row opens its menu at the mouse (a desktop context menu); the context-menu key,
+  // which reports no pointer (0, 0), and the row's ⋯ hang it under the ⋯.
+  it.effect("scene: a right click opens the row menu at the pointer, the context-menu key under the row's ⋯", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const row = Locator.attr('data-thread', 'a')
+      s.fire(row, 'contextmenu', { x: 90, y: 260 })
+      s.expect(row).toHaveAttribute('data-open', 'true')
+      s.expect(row).toHaveAttribute('data-menu-point', '90,260')
+      s.fire(row, 'contextmenu', { x: 90, y: 260 })
+      s.expect(row).toHaveAttribute('data-open', 'false')
+      s.fire(row, 'contextmenu', { x: 0, y: 0 })
+      s.expect(row).toHaveAttribute('data-open', 'true')
+      assert.isUndefined(s.current.get(row).attrs?.['data-menu-point'], 'no pointer: under the ⋯')
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.expect(row).toHaveAttribute('data-open', 'true')
+      assert.isUndefined(s.current.get(row).attrs?.['data-menu-point'], 'the ⋯: under the ⋯')
+    }),
+  )
+
   it.effect('scene: a failed unpin puts the row back in Pinned at once and names the failure', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
