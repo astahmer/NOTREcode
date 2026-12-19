@@ -8,9 +8,12 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { followRead } from '@notrecode/web-plugin/followed-reads'
+import { runsWatch } from '@notrecode/runs/contracts'
 import { pageShown, visibleTick } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
+  AccountChange,
   AccountKind,
   accountsDisable,
   accountsEnable,
@@ -230,8 +233,30 @@ const readChips = Effect.fn('account chips read')(function* (refresh: boolean, e
   )
 })
 
+/**
+ * Idle for 5 minutes, the chips read `accounts.working` 6 times while no run started or ended. Who works for which
+ * thread changes with a run's lifecycle or an account's routing (a `state` change, which a quota reading also
+ * announces); live, `runs.watch` sent 669 events in 5 minutes, mostly tool calls and progress, and a renamed account or
+ * new settings change neither.
+ */
+const workingChanges = [
+  {
+    changes: runsWatch.id,
+    changesInput: { fromNow: true },
+    changedBy: Schema.is(Schema.Struct({ event: Schema.Struct({ _tag: Schema.Literal('Lifecycle') }) })),
+    writes: 'runs.',
+  },
+  { changes: accountsWatch.id, changedBy: (event: Schema.Json) => Schema.is(AccountChange)(event) && event.change !== 'updated', writes: 'accounts.' },
+]
+const chipFollows = [
+  { read: accountsList.id, changes: accountsWatch.id, writes: 'accounts.' },
+  ...workingChanges.flatMap(changes => [accountsWorking.id, accountsThread.id].map(read => ({ read, ...changes }))),
+]
+
 const chipReader = Effect.fn('account chips reader')(function* (refresh: boolean) {
   const context = yield* Effect.context<KernelClient | IslandParams | FocusedThread>()
+  const client = yield* KernelClient
+  yield* Effect.forEach(chipFollows, follow => followRead({ client, follow }), { discard: true })
 
   return ({ edits }: { readonly edits: number }) => readChips(refresh, edits).pipe(Effect.provide(context))
 })
