@@ -186,6 +186,11 @@
           "kind": "screenshot",
           "desktop": "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
           "phone": "plugins/fleet/artifacts/fleet-phone-01-hosts.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/fleet-watch.test.ts",
+          "test": "says when a person pauses or resumes a host"
         }
       ]
     }

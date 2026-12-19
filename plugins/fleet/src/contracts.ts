@@ -262,6 +262,16 @@ export const fleetHosts = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
 
+export const fleetWatch = defineOperation({
+  id: 'fleet.watch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    'Says when what fleet.hosts answers moved: a host joined, left, was paused, resumed, renamed, reweighted, noted, forgotten, or turned busy or idle. Carries no hosts; read fleet.hosts on each.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ at: Schema.Number }),
+})
+
 /** What a `ReadHost` asks a worker for: the machine's readings, or its processes cut the way `host.processes` cuts them. */
 export const HostAsk = Schema.Union([
   Schema.TaggedStruct('Metrics', {}),

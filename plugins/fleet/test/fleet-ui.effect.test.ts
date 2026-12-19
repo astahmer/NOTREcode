@@ -421,7 +421,11 @@ describe('fleet: the status bar count', () => {
         .resolve(PollHosts, FleetChipMessage.Seen({ hosts: [] }))
         .expect(chip)
         .toBeAbsent()
-        .expectExact(PollHosts.make({ delayMillis: 10_000 }))
+        // An idle fleet is read again only when fleet.watch says a host changed, never on a timer.
+        .expectNone()
+        .check(current => assert.deepStrictEqual(current.subscriptions(), ['changes']))
+        .subscription('changes', FleetChipMessage.Changed())
+        .expectExact(PollHosts.make({ delayMillis: 0 }))
         .resolve(PollHosts, FleetChipMessage.Seen({ hosts: roster }))
         .expect(chip)
         .toHaveText('2/3 hosts · 1 paused')
@@ -430,12 +434,14 @@ describe('fleet: the status bar count', () => {
         .click(chip)
         .emitted(IslandEvents.OpenPanel({ kind: 'fleet.hosts', params: {} }))
         // A failed read retries later; a refused one stops asking.
+        .subscription('changes', FleetChipMessage.Changed())
         .resolve(PollHosts, FleetChipMessage.Failed({ blocked: false }))
         .expect(chip)
         .toBeAbsent()
         .expectExact(PollHosts.make({ delayMillis: 30_000 }))
         .resolve(PollHosts, FleetChipMessage.Failed({ blocked: true }))
         .expectNone()
+        .check(current => assert.deepStrictEqual(current.subscriptions(), []))
     }),
   )
 })

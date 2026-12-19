@@ -14,7 +14,7 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
-import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, PubSub, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import type { Digest, SecureRandom } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -33,6 +33,7 @@ import {
   fleetHostForget,
   fleetHosts,
   fleetHostSet,
+  fleetWatch,
   type FleetExecInput,
   fleetReadHost,
   FleetFailure,
@@ -459,6 +460,7 @@ export const fleetOperations = [
   fleetEnroll,
   fleetWorkers,
   fleetHosts,
+  fleetWatch,
   fleetReadHost,
   fleetHostSet,
   fleetHostForget,
@@ -478,6 +480,7 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetEnroll,
   fleetWorkers,
   fleetHosts,
+  fleetWatch,
   fleetHostSet,
   fleetHostForget,
   fleetCandidates,
@@ -486,6 +489,9 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetRun,
   fleetDrain,
 ].map(operation => operation.id)
+
+/** How soon a timed pause that ended on its own reaches `fleet.watch`. */
+const pauseExpiryCheck = Duration.seconds(30)
 
 /**
  * Remote work: workers dial out and enroll with a short-lived token, advertise capabilities, receive content-addressed
@@ -1020,6 +1026,25 @@ export const fleetPlugin = (options: FleetOptions) =>
           .sort((left, right) => Number(right.connected) - Number(left.connected) || right.lastSeenAt - left.lastSeenAt || left.id.localeCompare(right.id))
       })
 
+      const rosterWritten = yield* PubSub.unbounded<void>()
+      const announced = <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.tap(write, () => PubSub.publish(rosterWritten, undefined))
+      /**
+       * A change to what `fleet.hosts` answers: workers come and go and take work through the coordinator's events, people
+       * edit the roster, and a timed pause ends on its own (the 30 s tick). Only a moved host is said.
+       */
+      const hostChanges = Stream.mergeAll(
+        [Stream.fromPubSub(coordinator.events).pipe(Stream.as(undefined)), Stream.fromPubSub(rosterWritten), Stream.tick(pauseExpiryCheck)],
+        {
+          concurrency: 'unbounded',
+        },
+      ).pipe(
+        Stream.mapEffect(() => hostList),
+        Stream.map(hosts => hosts.map(host => [host.id, host.name, host.connected, host.status, host.paused, host.weight, host.note].join(' ')).join('\n')),
+        Stream.changes,
+        Stream.drop(1),
+        Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
+      )
+
       return [
         whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
         contribute(fleetEnroll).impl({
@@ -1038,6 +1063,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () => Effect.map(coordinator.liveWorkers, workers => workers.map(summaryOf)),
         }),
         contribute(fleetHosts).impl({ name: 'coordinator', strength: 'default', run: () => Effect.map(hostList, hosts => ({ hosts })) }),
+        contribute(fleetWatch).impl({ name: 'coordinator', strength: 'default', run: () => hostChanges }),
         contribute(fleetReadHost).impl({
           name: 'coordinator',
           run: input =>
@@ -1082,10 +1108,12 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: input =>
             Effect.gen(function* () {
               const now = WallClock.currentTimeMillis()
-              const record = yield* coordinator.hosts.set(
-                input.host,
-                { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
-                now,
+              const record = yield* announced(
+                coordinator.hosts.set(
+                  input.host,
+                  { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },
+                  now,
+                ),
               )
               const live = yield* coordinator.liveWorkers
 
@@ -1128,7 +1156,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                   tokens,
                   summary: `would forget ${what}; it could rejoin only with a fresh \`notre fleet enroll\` token`,
                 }
-              yield* coordinator.forget(host.id)
+              yield* announced(coordinator.forget(host.id))
 
               return { host, forgotten: true, tokens, summary: `forgot ${what}` }
             }),

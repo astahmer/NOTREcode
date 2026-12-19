@@ -1,16 +1,17 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
-import { Duration, Effect, Predicate, Schema } from 'effect'
-import { FleetHost, fleetHosts } from '../contracts.ts'
+import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
+import { FleetHost, fleetHosts, fleetWatch } from '../contracts.ts'
 import { fleetHostsPanel } from '../ui-metadata.ts'
 
 /**
  * `2/3 hosts · 1 paused` in the status bar: how much of the fleet is connected and whether a person paused any of it,
  * the way Tailscale's menu bar counts machines. A press opens the Fleet panel. A home with no host yet draws nothing; a
- * caller the read is refused to, or a server that hosts no coordinator, draws nothing and stops asking.
+ * caller the read is refused to, or a server that hosts no coordinator, draws nothing and stops asking. It reads the
+ * fleet again only when `fleet.watch` says a host moved; a server without that stream gets the old 10 s poll.
  */
 
 const pollMillis = 10_000
@@ -19,6 +20,7 @@ const retryMillis = 30_000
 export const FleetChipMessage = UiSchema.TaggedEnum({
   Seen: { hosts: Schema.Array(FleetHost) },
   Failed: { blocked: Schema.Boolean },
+  Changed: {},
   Opened: {},
 })
 
@@ -45,6 +47,11 @@ export class PollHosts extends Command.Service<PollHosts>()('fleet-chip/Poll', {
     }),
   )
 }
+
+const changes = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(fleetWatch, {})))).pipe(
+  Stream.catch(() => Stream.tick(Duration.millis(pollMillis))),
+  Stream.map(() => FleetChipMessage.Changed()),
+)
 
 const summaryOf = (hosts: ReadonlyArray<FleetHost>) => {
   const connected = hosts.filter(host => host.connected).length
@@ -82,10 +89,12 @@ const FleetChipDef = Html.component({ name: 'FleetChip', model: FleetChipModel, 
 
 export const FleetChipNoDeps = FleetChipDef.make({
   init: $ => $.set({ hosts: null, blocked: false }).run(PollHosts.make({ delayMillis: 0 })),
+  subscriptions: $ => [$.model.blocked ? false : Subscription.make('changes', changes)],
   update: {
-    Seen: ($, seen) => $.set({ hosts: seen.hosts, blocked: false }).run(PollHosts.make({ delayMillis: pollMillis })),
+    Seen: ($, seen) => $.set({ hosts: seen.hosts, blocked: false }),
     Failed: ($, failed) =>
       failed.blocked ? $.set({ hosts: null, blocked: true }) : $.set({ hosts: null, blocked: false }).run(PollHosts.make({ delayMillis: retryMillis })),
+    Changed: $ => $.run(PollHosts.make({ delayMillis: 0 })),
     Opened: $ => $.emit(IslandEvents.OpenPanel({ kind: fleetHostsPanel.id, params: {} })),
   },
   view: (h, model: FleetChipModel) => {
