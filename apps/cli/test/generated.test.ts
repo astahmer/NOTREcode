@@ -347,7 +347,7 @@ describe('planning commands from exposure', () => {
       const directory = path.join(home, 'cache', 'cli-commands')
       yield* fs.makeDirectory(directory, { recursive: true })
       // The format a build writes today: any other one reads as stale, and a stale manifest is refreshed or skipped.
-      const manifest = { format: 8, key: 'x', generation: 'g', operations: [exposed('notes.add', { type: 'object', properties: {} })] }
+      const manifest = { format: 9, key: 'x', generation: 'g', operations: [exposed('notes.add', { type: 'object', properties: {} })] }
       yield* fs.writeFileString(path.join(directory, `${hash}.json`), JSON.stringify(manifest))
       const handWritten = yield* generatedFor.args(['threads', 'show', 'x']).pipe(Effect.provide(env))
       assert.strictEqual(handWritten.commands.length, 0)
@@ -910,7 +910,12 @@ export default definePlugin({
     exposeTools({
       name: 'ledger',
       entries: [
-        { _tag: 'Tool', operation: 'ledger.list', render: { _tag: 'Table', rows: 'entries', columns, after: ['{@count} in this ledger; \`notre ledger show <id>\` shows one'] } },
+        {
+          _tag: 'Tool',
+          operation: 'ledger.list',
+          render: { _tag: 'Table', rows: 'entries', columns, after: ['{@count} in this ledger; \`notre ledger show <id>\` shows one'] },
+          brief: { _tag: 'Text', lines: [{ each: 'entries', lines: ['{id} {title|head:3}'] }] },
+        },
         { _tag: 'Tool', operation: 'ledger.show', cli: { positional: ['id'] }, render: { _tag: 'Formatter', operation: 'ledger.explain' } },
         {
           _tag: 'Tool',
@@ -966,6 +971,16 @@ describe('a generated table reads as a table, not as raw JSON', () => {
         // A script gets the operation's encoded output, never the layout and never the footer.
         const json = yield* notre(dirs, ['ledger', 'list', '--json'])
         assert.deepStrictEqual(JSON.parse(json.stdout), { entries: [{ id: 'ledger-1', title: ledgerTitle }] })
+
+        // `--brief` prints the exposure's one-line-per-row render instead of the table; `--json` still wins.
+        const brief = yield* notre(dirs, ['ledger', 'list', '--brief'])
+        assert.isTrue(brief.success, brief.output)
+        assert.strictEqual(brief.stdout, `ledger-1 ${ledgerTitle.slice(0, 3)}\n`)
+        const briefJson = yield* notre(dirs, ['ledger', 'list', '--brief', '--json'])
+        assert.deepStrictEqual(JSON.parse(briefJson.stdout), { entries: [{ id: 'ledger-1', title: ledgerTitle }] })
+        // A command whose exposure declares no brief render has no such flag.
+        const noBrief = yield* notre(dirs, ['ledger', 'check', '--brief'])
+        assert.isFalse(noBrief.success, noBrief.output)
 
         // `--quiet` hides human success, so there is nothing to format: a formatter that dies proves it never ran.
         const quiet = yield* notre(dirs, ['ledger', 'show', 'ledger-1', '--quiet'])

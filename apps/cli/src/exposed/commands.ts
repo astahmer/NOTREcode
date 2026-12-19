@@ -76,6 +76,8 @@ interface LeafValues {
   readonly arguments: Readonly<Record<string, Option.Option<string> | ReadonlyArray<string>>>
   readonly input: Option.Option<string>
   readonly yes: boolean
+  /** Absent on a command whose exposure declares no `brief` render. */
+  readonly brief?: boolean
   readonly remote: boolean
   readonly remoteUrl: Option.Option<string>
   readonly server: Option.Option<string>
@@ -100,6 +102,7 @@ const handle =
           positionals: command.positionals.map((_, index) => argumentValue(values.arguments[argumentKey(index)])),
           input: Option.getOrUndefined(values.input),
           yes: values.yes,
+          brief: values.brief === true,
           target: targetOf(values),
         }),
     ).pipe(Effect.mapError(cliErrors.renderError))
@@ -122,6 +125,9 @@ const leaf = (command: GeneratedCommand, name: string = command.path.at(-1) ?? c
     yes: command.destructive
       ? Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Confirm without asking (required when nobody can be asked: a pipe, --json).'))
       : Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withHidden),
+    ...(command.exposed.brief === undefined
+      ? {}
+      : { brief: Flag.Boolean('brief').pipe(Flag.withDefault(false), Flag.withDescription('One line per row instead of the full rendering; --json still prints the output.')) }),
     ...remoteFlags,
     // Records, not arrays: effect/cli collects flags and arguments from a config's object fields.
     fields: Object.fromEntries(command.fields.map((field, index) => [fieldKey(index), flagOf(field, command.flagAliases[field.flag] ?? [])])),

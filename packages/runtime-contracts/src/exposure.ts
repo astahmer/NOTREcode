@@ -63,6 +63,8 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   title: Schema.optionalKey(Schema.String),
   /** How the CLI, the TUI and the web palette show the result as text (`@notrecode/runtime-contracts/render`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
+  /** The compact form, one line per row, a generated command prints with `--brief`; omitted, the command takes no `--brief`. */
+  brief: Schema.optionalKey(RenderSpec),
   /** The command-line spelling of the generated `notre` command; without it the path is the id and flags are the fields. */
   cli: Schema.optionalKey(CliNaming),
   /** Input field → the exposed list whose rows complete it, and the dotted path to those rows (`backlog.list`, `columns`). */
@@ -134,6 +136,7 @@ export const ToolDescriptor = Schema.Struct({
   inputSchema: Schema.Json,
   outputSchema: Schema.Json,
   render: Schema.optionalKey(RenderSpec),
+  brief: Schema.optionalKey(RenderSpec),
   cli: Schema.optionalKey(CliNaming),
   complete: Schema.optionalKey(Schema.Record(Schema.String, CompletionSource)),
   audience: Schema.optionalKey(ToolAudience),

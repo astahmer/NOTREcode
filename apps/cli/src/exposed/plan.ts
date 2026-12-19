@@ -75,7 +75,7 @@ export interface GeneratedCommand {
 }
 
 /** Global and generated flags a field must not shadow; a field that would is spelled `--<name>-value`. */
-const reserved = new Set(['json', 'quiet', 'q', 'no-color', 'help', 'h', 'version', 'input', 'yes', 'remote', 'remote-url', 'server'])
+const reserved = new Set(['json', 'quiet', 'q', 'no-color', 'help', 'h', 'version', 'input', 'yes', 'brief', 'remote', 'remote-url', 'server'])
 
 /** An input field that names the one thing a command acts on, also readable as a positional (`notre accounts quota <account>`). */
 const idField = /^(?:id|thread|account|[a-z][A-Za-z]*Id)$/u

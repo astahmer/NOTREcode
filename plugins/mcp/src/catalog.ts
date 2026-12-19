@@ -146,9 +146,10 @@ const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefine
   // A descriptor carries a title, a render spec, CLI naming or completions only when the exposure sets them.
   // A tool with no declared title is named by its description's first sentence: a reader picking tools in Settings
   // lists a name, never only the raw operation id (`mcp.surface.core`).
-  const optional: { -readonly [Key in 'title' | 'render' | 'cli' | 'complete' | 'audience' | 'omit']?: ToolDescriptor[Key] } = {}
+  const optional: { -readonly [Key in 'title' | 'render' | 'brief' | 'cli' | 'complete' | 'audience' | 'omit']?: ToolDescriptor[Key] } = {}
   if (exposure?.title !== undefined) optional.title = exposure.title
   if (exposure?.render !== undefined) optional.render = exposure.render
+  if (exposure?.brief !== undefined) optional.brief = exposure.brief
   if (exposure?.cli !== undefined) optional.cli = exposure.cli
   if (exposure?.complete !== undefined) optional.complete = exposure.complete
   if (exposure?.audience !== undefined) optional.audience = exposure.audience
