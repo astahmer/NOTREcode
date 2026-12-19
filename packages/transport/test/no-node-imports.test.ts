@@ -72,6 +72,9 @@ const adapters = [
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",
+  // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
+  // `existsSync` is the child's import, not this file's.
+  "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",
   // The Claude live-capture PoC records the real CLI against a loopback HTTP model, in a hand-run script with no Effect
   // runtime: the captures it writes are the fixtures under plugins/agent-runtimes/test/fixtures/claude-live.
   "poc/claude-live-capture/capture.mjs: from 'node:http",
