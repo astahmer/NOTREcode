@@ -339,7 +339,8 @@ const formOf = (model: {
   readonly dock: boolean
 }): ReadonlyArray<Question> => {
   // A question the dock holds is answered only there; the timeline card keeps its one waiting line.
-  const answersHere = (question: Question) => model.dock || model.thread === '' || !dockHolds({ question, thread: model.thread })
+  const answersHere = (question: Question) =>
+    model.dock || (question.onRunCard !== true && (model.thread === '' || !dockHolds({ question, thread: model.thread })))
   const own = model.questions.filter(question => waitsOnPerson(question) && answersHere(question))
   if (own.length === 0) return []
   const batches = new Set(model.questions.map(batchOf))

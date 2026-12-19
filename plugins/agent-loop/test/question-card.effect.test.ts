@@ -449,6 +449,20 @@ describe('a question rendered rich, recommended and gathered', () => {
     }),
   )
 
+  it.effect('scene: a question a CLI run parked on is answered on the run card, so the timeline card only says it waits', () =>
+    Effect.gen(function* () {
+      const parked = question({ id: 'q-run', header: 'Layout', question: 'Which layout?', onRunCard: true })
+      const card = yield* Effect.map(HtmlScene.make(QuestionCardNoDeps, {}), scene =>
+        scene.expectHas(ReadQuestion.make()).resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [parked], pending: [parked], thread: 't-1' })),
+      )
+      card
+        .expect(Locator.attr('data-question-waiting', 'q-run'))
+        .toHaveText('Layout — Waiting')
+        .expect(Locator.attr('data-question-choice', 'Yes'))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: an answer the parent agent gave, or the recommended choice a timeout applied, says who answered', () =>
     Effect.gen(function* () {
       const parent = yield* loaded(

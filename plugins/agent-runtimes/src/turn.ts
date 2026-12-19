@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
-import { questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
+import { AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -514,6 +514,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const stored = yield* Deferred.make<void>()
             const asking = yield* kernel.invoke(questionsAsk, { questions: specs, threadId: input.threadId }).pipe(
               Effect.provideService(QuestionStored, () => Deferred.succeed(stored, undefined)),
+              Effect.provideService(AskedOnRunCard, true),
               withInvocation(as),
               Effect.map((outcome): ReadonlyArray<CliAnswer> => outcome.answers.map(entry => ({ selected: entry.selected, custom: entry.custom }))),
               Effect.catch(() => Effect.succeed(blank)),

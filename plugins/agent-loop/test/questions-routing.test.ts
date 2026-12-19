@@ -18,6 +18,7 @@ import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun } from '../src/contracts.ts'
 import {
+  AskedOnRunCard,
   questionOperations,
   questionsAnswer,
   questionsAnswerSubagent,
@@ -388,6 +389,28 @@ describe('answering a question asked without waiting', () => {
         .invoke(questionsAnswer, { id: asked.questionId, selected: ['Yes'] })
         .pipe(withInvocation(alice), Effect.timeout('2 seconds'))
       assert.strictEqual(answered.status, 'answered')
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('marks the question a CLI run parks on, so only the run card answers it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([
+        exposureBase,
+        uiHostPlugin(),
+        threadsPlugin,
+        runsPlugin(),
+        makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
+        definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions({ pollMillis: 10 }) }),
+      ])
+      const thread = yield* createThread(kernel, 'Run card')
+      const ask = (question: string) =>
+        kernel
+          .invoke(questionsAsk, { questions: [{ question, options: [{ label: 'Yes' }] }], wait: false })
+          .pipe(withInvocation(agentIn(thread.id, `run-${question}`)))
+      const parked = yield* ask('Parked?').pipe(Effect.provideService(AskedOnRunCard, true))
+      const plain = yield* ask('Plain?')
+      assert.strictEqual((yield* kernel.invoke(questionsGet, { id: parked.questionId }).pipe(withInvocation(alice))).onRunCard, true)
+      assert.strictEqual((yield* kernel.invoke(questionsGet, { id: plain.questionId }).pipe(withInvocation(alice))).onRunCard, undefined)
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

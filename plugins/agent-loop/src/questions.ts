@@ -42,6 +42,7 @@ import {
   questionsList,
   questionsProposeAnswer,
   QuestionStored,
+  AskedOnRunCard,
   questionsUnlink,
   questionsWithdraw,
   QuestionsOptions,
@@ -1001,6 +1002,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const batchId = WallClock.randomId()
       // A subagent asks the agent that delegated its thread first: the person is asked only when that agent cannot answer.
       const timeout = (input.timeoutSeconds ?? defaultTimeout) * 1_000
+      const onRunCard = yield* AskedOnRunCard
       // Half the timeout at most, so the person still sees the question before a timeout answers it.
       const heldBy = parent === null || detached ? undefined : { threadId: parent, until: now + Math.min(parentWindow * 1_000, Math.floor(timeout / 2)) }
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
@@ -1022,6 +1024,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         answer: null,
         links: [],
         ...(detached ? { detached: true } : {}),
+        ...(onRunCard ? { onRunCard: true } : {}),
         createdAt: now,
         expiresAt: now + timeout,
       }))

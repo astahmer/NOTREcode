@@ -176,6 +176,8 @@ export const Question = Schema.Struct({
   links: Schema.Array(WorkLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<WorkLink>>([]))),
   /** Asked with `wait: false`: no call waits on it, so its answer is posted to the asking thread and wakes its agent. */
   detached: Schema.optionalKey(Schema.Boolean),
+  /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
+  onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
   expiresAt: Schema.Int,
 })
@@ -263,6 +265,9 @@ export const questionsAsk = defineOperation({
 export const QuestionStored = Context.Reference<(question: Question) => Effect.Effect<void>>('notrecode/agent-loop/QuestionStored', {
   defaultValue: () => () => Effect.void,
 })
+
+/** True around a `questions.ask` a CLI turn makes while it parks its run on the question (`Question.onRunCard`). */
+export const AskedOnRunCard = Context.Reference<boolean>('notrecode/agent-loop/AskedOnRunCard', { defaultValue: () => false })
 
 export const questionsAnswer = defineOperation({
   id: 'questions.answer',
