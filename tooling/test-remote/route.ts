@@ -196,7 +196,7 @@ interface LocalStep {
 
 /** The fallback runs what `node --run check` would: the typecheck of what changed, then the selected unit files. */
 export const localSteps = (request: TestRequest): ReadonlyArray<LocalStep> => [
-  ...(request.typecheck ? [{ label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts'] }] : []),
+  ...(request.typecheck ? [{ label: 'typecheck', binary: 'node', args: ['tooling/typecheck/main.ts', '--allow-local'] }] : []),
   ...(request.project === 'none' || request.project === 'preflight'
     ? []
     : [{ label: request.project, binary: 'node', args: ['node_modules/vitest/vitest.mjs', 'run', '--project', request.project, ...request.files] }]),

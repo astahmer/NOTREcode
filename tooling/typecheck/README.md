@@ -4,6 +4,16 @@
 `node --run typecheck -- <pkg>` checks one workspace package. Timings and memory are in
 [verification/bench/typecheck](../../verification/bench/typecheck/README.md).
 
+## Whole repository on the orchestrator
+
+A machine with fleet workers configured (`NOTRECODE_TEST_REMOTE_WORKERS`, `.notrecode/test-workers.json` or
+`$NOTRECODE_HOME/test-workers.json`, the signal `node --run land` and `test:remote` read) hosts the agent threads. On it a
+whole-repository run (`--all`, an affected run widened to everything, or tsrs flags after `--`) refuses before tsrs
+starts and prints `node --run test:remote -- typecheck`. `node --run lint` does the same for its whole-tree steps
+(oxlint without a file list, knip) and prints `node --run test:remote -- preflight`. A cached green answer, one package,
+`--include` and CI still run; `--allow-local` or `NOTRECODE_TEST_REMOTE_ALLOW_LOCAL=1` runs it here anyway
+(`tooling/test-remote/orchestrator.ts`).
+
 ## One package
 
 `<pkg>` is a full name (`@notrecode/acp`), a short name (`acp`) or a repo-relative directory (`plugins/acp`). A package
