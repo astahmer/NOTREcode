@@ -86,8 +86,8 @@ const keeperIdFor = Effect.fn('claude session keeper id')(function* (input: { re
 
 /**
  * Makes room for a new warm session: while `cap` or more idle ones run under this home, stop one, by `reapRank` and
- * then least recently used. A session answering a turn is never stopped; one this process never used (a previous
- * server's) counts as the oldest.
+ * then least recently used. A session answering a turn is never stopped, whichever server drives it; an idle one this
+ * process never used (a previous server's) counts as the oldest.
  */
 const makeRoom = Effect.fn('claude session make room')(function* (input: { readonly home: string; readonly cap: number }) {
   const ids = yield* sessionIds(input.home)
@@ -97,7 +97,8 @@ const makeRoom = Effect.fn('claude session make room')(function* (input: { reado
       Effect.map(KeeperClient.find({ home: input.home, runId: id }), record => Option.map(record, live => ({ id, used: lastUsed.get(id) ?? 0, record: live }))),
     { concurrency: 'unbounded' },
   )
-  const idle = found.flatMap(each => (Option.isSome(each) ? [each.value] : []))
+  // `inFlight` knows only this process's turns: a turn re-attached after a restart, or another server's, is answering too.
+  const idle = found.flatMap(each => (Option.isSome(each) && each.value.record.answering !== true ? [each.value] : []))
   const oldestFirst = idle.toSorted((left, right) => reapRank(left.record) - reapRank(right.record) || left.used - right.used)
   const over = Math.max(0, oldestFirst.length - Math.max(0, input.cap - 1))
   yield* Effect.forEach(
