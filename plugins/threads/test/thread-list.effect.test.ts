@@ -782,6 +782,21 @@ describe('the thread list empty drafts', () => {
     }),
   )
 
+  // Owner 2026-12-19: after a reload Idle read 95 (rows 12 h to 23 h old), then Idle 6 and Done 54 once the slow facts
+  // read answered. A row whose facts are not read yet is placed by its age as soon as the settle delay is known.
+  it.effect('scene: a row past the settle delay sits under Done before its facts are read', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('fresh', 9_000), thread('old', 1)])
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '0:2:9000']),
+        ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, settleAfter: 5_000, sections: { idle: 1, done: 1 } }) }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'fresh'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'old'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('id', 'section-idle'))).toHaveText('Idle1')
+    }),
+  )
+
   // Owner 2026-12-15: past the hundredth loaded row no facts were read, so a settled thread stayed under Idle and a
   // subagent's thread was drawn as a root row.
   it.effect('scene: rows past the hundredth read their facts too: a settled one sits under Done, a subagent under its parent', () =>

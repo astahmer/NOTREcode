@@ -705,6 +705,16 @@ const agedRows = (model: SettleInput): ReadonlyArray<Facts> => {
   })
 }
 
+/**
+ * Where a row whose facts are not read yet goes: past the settle delay it is settled already (owner 2026-12-19: a reload
+ * drew 95 rows under Idle until the slow facts read answered), else it waits for its facts.
+ */
+const unreadPlacement = (model: Pick<SettleInput, 'counts' | 'now'>, thread: Thread) => {
+  const settleAfter = model.counts?.settleAfter ?? null
+  if (settleAfter === null || thread.updatedAt > model.now - settleAfter) return undefined
+  return { pinned: false, done: false, settled: true, snoozedUntil: null, waitingOn: '' }
+}
+
 /** The rows' facts as of the list's clock: a row that aged past the settle delay since its read is settled. */
 const settledFacts = (model: SettleInput): Readonly<Record<string, Facts>> => {
   const aged = agedRows(model)
@@ -3568,7 +3578,11 @@ const makeThreadList = (compact: boolean) =>
 
       /** The section a row sits in, by `threads.counts`' rules, with the live state a run moved it to since. */
       const sectionOf = (thread: Thread): Section =>
-        ThreadSections.sectionOf({ archived: thread.archivedAt !== null, state: stateOf(thread.id), facts: model.facts[thread.id] })
+        ThreadSections.sectionOf({
+          archived: thread.archivedAt !== null,
+          state: stateOf(thread.id),
+          facts: model.facts[thread.id] ?? unreadPlacement(model, thread),
+        })
 
       /** The subagents drawn under a row while it is opened: running first, then the latest, `web.subagentsShown` of them. */
       const shownChildren = (threadId: string) => model.childPages[threadId]?.shown ?? model.subagentsShown
