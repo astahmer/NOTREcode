@@ -3,7 +3,7 @@ import { agentRun } from '@notrecode/agent-loop'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { ModelsConfig } from '@notrecode/models'
 import { messagesSend, threadsCreate, threadsList, threadsTree } from '@notrecode/threads/contracts'
-import { Effect, Exit, FileSystem, Layer } from 'effect'
+import { Effect, FileSystem, Layer } from 'effect'
 import { workspacesGet, workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
 import { agentWorkspaceKernel, autoWorkspaceKernel, conflictMain, initGitRepo, initRepo, publishOrigin, services } from './harness.ts'
 
@@ -242,18 +242,19 @@ describe.concurrent('new-thread start options', () => {
   )
 
   it.live(
-    'a folder no workspace can come from archives the thread it created and says why',
+    'a failed workspace start returns the repository problem and keeps the new thread visible',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const plain = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-plain-' })
         const kernel = yield* autoWorkspaceKernel()
-        const exit = yield* Effect.exit(kernel.invoke(workspacesStartThread, { title: 'Nowhere', project: plain }))
-        assert.isTrue(Exit.isFailure(exit))
+        const error = yield* Effect.flip(kernel.invoke(workspacesStartThread, { title: 'Nowhere', project: plain }))
+        assert.strictEqual(error._tag, 'WorkspaceProjectNotFound')
         const open = yield* kernel.invoke(threadsList, { project: plain })
-        assert.deepStrictEqual(open.threads, [], 'no open thread claims to be isolated')
-        const all = yield* kernel.invoke(threadsList, { project: plain, includeArchived: true })
-        assert.strictEqual(all.threads.length, 1)
+        assert.deepStrictEqual(
+          open.threads.map(thread => thread.title),
+          ['Nowhere'],
+        )
       }).pipe(Effect.provide(services)),
     30_000,
   )
