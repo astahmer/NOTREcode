@@ -8,7 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
-import { pageShown } from '@notrecode/web-plugin/visibility'
+import { pageShown, visibleTick } from '@notrecode/web-plugin/visibility'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   AccountKind,
@@ -1114,6 +1114,9 @@ export type QuotaChip = Chip
 
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
+/** A minute is the countdown's grain, while the page is visible; the refresh re-reads only accounts whose reading outlived the plugin's quota TTL. */
+export const refreshTicks = visibleTick('60 seconds').pipe(Stream.map(() => Message.Ticked()))
+
 export const AccountStatusNoDeps = StatusDef.make({
   init: $ =>
     $.set({
@@ -1211,9 +1214,8 @@ export const AccountStatusNoDeps = StatusDef.make({
     },
     PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
   },
-  // A minute is the countdown's grain; the refresh re-reads only accounts whose reading outlived the plugin's quota TTL.
   subscriptions: () => [
-    Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Ticked()))),
+    Subscription.make('tick', refreshTicks),
     // Back from a terminal or another app (a sign-in finished there): the refresh reads a watched sign-in at once.
     Subscription.make('shown', pageShown.pipe(Stream.map(() => Message.Ticked()))),
     Subscription.make('focused', Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.switches(() => Message.Refreshed()))))),
