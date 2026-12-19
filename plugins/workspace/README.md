@@ -312,7 +312,10 @@ embedding, this plugin's own tests) has no trust model and applies the recipe as
 - `workspacesDirectory`: parent for `thread-<id>` folders (default `<project>/../<project name>-threads`).
 - `environment`: extra environment for the `jj` child process; set `JJ_USER` / `JJ_EMAIL` on a machine without a JJ
   identity. Merged over the host environment.
-- `command` (default `jj`) and `timeoutMs` (default 60 s) for ordinary commands. A checkout waits for `jj workspace add` to exit and can be cancelled.
+- `command` (default `jj`) and `timeoutMs` (default 60 s) for ordinary commands. Cancellable checkouts wait for JJ to finish writing the tree.
+- On macOS, full JJ workspaces can share tracked files with the project through APFS. A Python 3 helper checks each
+  clone against the selected revision. JJ writes everything else, including changed files and symlinks. Sparse
+  workspaces keep their original patterns. Set `NOTRECODE_WORKSPACE_CLONES=false` for ordinary JJ copies.
 - `git`: `{ command, environment, timeoutMs }` for the git side (default `git` on `PATH`, with the plugin's
   `environment` plus these entries). Set `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL` on a machine without a git identity.
 - `setupTimeoutMs` (default 10 min): a recipe setup command still running after this long is killed with its group.

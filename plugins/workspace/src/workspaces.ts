@@ -60,6 +60,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import { JjBase } from './base.ts'
+import { checkout } from './checkout.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -706,7 +707,7 @@ export const workspaceContributions = ({
               const resolved = yield* JjBase.resolve(jj, { project: repo.project, requested, pluginBase: base })
               from = resolved.base
               // JJ can publish the name before it finishes writing the tree.
-              yield* jj.text(['workspace', 'add', directory, '--name', name, '-r', resolved.revision], { cwd: repo.project }).pipe(
+              yield* checkout({ jj, spawner, project: repo.project, directory, name, revision: resolved.revision }).pipe(
                 Effect.interruptible,
                 Effect.onError(() =>
                   Effect.gen(function* () {

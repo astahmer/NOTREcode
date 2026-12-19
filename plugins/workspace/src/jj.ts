@@ -13,6 +13,8 @@ const maxOutputBytes = 64 * 1024
  */
 const globalArgs = ['--no-pager', '--color=never']
 
+const materializesTree = (args: ReadonlyArray<string>) => (args[0] === 'workspace' && args[1] === 'add') || (args[0] === 'sparse' && args[1] === 'reset')
+
 /** What a failed `jj` command says, for a failure message that has to fit in one line. */
 export const commandText = (error: { readonly stderr: string; readonly hint: string }) => error.stderr.trim() || error.hint
 
@@ -138,7 +140,7 @@ export const makeJj = Effect.fn('jj make')(function* (options: JjOptions = {}) {
       Effect.mapError((error: PlatformError.PlatformError) =>
         failure(args, -1, error.message, 'Check that `jj` is installed (`jj --version`) and that the working directory exists.'),
       ),
-      Effect.timeoutOption(args[0] === 'workspace' && args[1] === 'add' ? Duration.infinity : Duration.millis(timeoutMs)),
+      Effect.timeoutOption(materializesTree(args) ? Duration.infinity : Duration.millis(timeoutMs)),
       Effect.flatMap(
         Option.match({
           onNone: () =>
