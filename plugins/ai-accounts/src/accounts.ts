@@ -48,7 +48,7 @@ import { AccountNames } from './account-names.ts'
 import { describeIdentity, identityMatches } from './identity.ts'
 
 interface CliOverride {
-  readonly binary: string
+  readonly binary?: string | undefined
   /** Arguments placed before the driver's own (a wrapper script, a fixture). */
   readonly args?: ReadonlyArray<string> | undefined
 }

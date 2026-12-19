@@ -78,7 +78,7 @@ import {
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
-import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog } from './cli-catalog.ts'
+import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
@@ -669,6 +669,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // models to pick; `cli.<kind>.models` replaces the list whole, and either stays `configured` until a read answers.
           configured: override?.models ?? maintainedModelIds[kind],
           configuredAliases: kind === 'claude' ? maintainedAliases.claude : {},
+          extraModels: override?.extraModels ?? [],
         }
       }
       const isCliKind = (kind: AccountKind): kind is CliKind => kind !== 'api'
@@ -676,20 +677,30 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        * One profile's catalog, re-read when its record is older than the TTL. A profile that lives on a worker is not
        * read here: a remote read would spend that machine's time without the owner asking.
        */
-      const catalogOf = (account: Account, read = true): Effect.Effect<CatalogReading, never, Kernel> =>
+      const catalogOf = (account: Account, read = true): Effect.Effect<CatalogReading, never, Kernel> => {
+        const kind = account.kind
+        if (!isCliKind(kind) || account.profileDir === null || account.host !== localHost)
+          return Effect.succeed({ ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' })
+        // The installation's additions follow whatever answered, and are never recorded as what the CLI listed.
+        return Effect.map(profileCatalogOf({ account, kind, profileDir: account.profileDir, read }), reading =>
+          withExtraModels({ reading, extraModels: cliOf(kind).extraModels, kind }),
+        )
+      }
+      const profileCatalogOf = (input: {
+        readonly account: Account
+        readonly kind: CliKind
+        readonly profileDir: string
+        readonly read: boolean
+      }): Effect.Effect<CatalogReading, never, Kernel> =>
         Effect.gen(function* () {
-          if (!isCliKind(account.kind) || account.profileDir === null || account.host !== localHost)
-            return { ids: [], state: 'unavailable', detail: 'this account has no local CLI profile to read a catalog from' }
-          const kind = account.kind
+          const { account, kind, profileDir, read } = input
           const key = `${kind}:${account.id}`
           const lastRead = (yield* Ref.get(catalogs))[key]
           // Codex and Vibe refresh their own cache when they run: a newer fetch there beats this plugin's last read, with no
           // process, and a CLI with no catalog read of its own answers from its cache however old.
           const cache = profileModelCacheOf(kind)
           const cached =
-            cache === undefined
-              ? Option.none()
-              : Option.flatMap(yield* Effect.option(fs.readFileString(path.join(account.profileDir, cache.file))), cache.parse)
+            cache === undefined ? Option.none() : Option.flatMap(yield* Effect.option(fs.readFileString(path.join(profileDir, cache.file))), cache.parse)
           if (cache?.alone === true && Option.isSome(cached)) return cached.value.reading
           const recorded = Option.isSome(cached) && (lastRead === undefined || cached.value.at > lastRead.at) ? cached.value : lastRead
           const now = yield* Clock.currentTimeMillis
@@ -717,6 +728,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             configured: cli.configured,
             configuredAliases: cli.configuredAliases,
             environment: accounts.environmentOf(account),
+            directory: profileDir,
             runner: localRunner,
             timeout: catalogTimeout,
           })
@@ -812,15 +824,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // order. Merged, a favourite on any account leads, then the best place any account gives the model.
           for (const { view, reading, offered } of read)
             offered.forEach(({ id, favorite }, position) => {
+              const listed = reading.state === 'discovered' && !(reading.extra ?? []).includes(id)
               const known = merged.get(id) ?? {
-                source: reading.state === 'discovered' ? ('discovered' as const) : ('configured' as const),
+                source: listed ? ('discovered' as const) : ('configured' as const),
                 accounts: [],
                 available: false,
                 favorite: false,
                 position,
               }
               merged.set(id, {
-                source: known.source === 'discovered' || reading.state === 'discovered' ? 'discovered' : 'configured',
+                source: known.source === 'discovered' || listed ? 'discovered' : 'configured',
                 accounts: [...known.accounts, view.account.id],
                 available: known.available || usable(view),
                 favorite: known.favorite || favorite,
@@ -867,7 +880,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           match: { keys: [agent] },
           run: () => {
             const override = decoded.cli?.[kind]
-            return Effect.succeed(override === undefined ? null : { binary: override.binary, args: override.args ?? [] })
+            // A model list alone leaves the runtime on its own CLI: only a binary or leading args change what it starts.
+            return Effect.succeed(
+              override === undefined || (override.binary === undefined && override.args === undefined)
+                ? null
+                : { binary: override.binary ?? drivers[kind].binary, args: override.args ?? [] },
+            )
           },
         }),
         contribute(agentExternalAccount).impl({
@@ -894,7 +912,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                * eligible, so an unread account is never silently dropped for a model nobody checked.
                */
               const unlisted =
-                input.model === undefined
+                input.model === undefined || cliOf(kind).extraModels.includes(input.model)
                   ? []
                   : Object.entries(yield* Ref.get(catalogs))
                       // Only a reading the CLI itself answered can drop a profile: a declared list (`cli.<kind>.models`, or

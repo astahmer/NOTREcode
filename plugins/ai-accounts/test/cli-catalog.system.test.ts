@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
-import { Clock, Effect, FileSystem, Path, Tracer } from 'effect'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { Clock, Effect, Exit, FileSystem, Path, Schema, Tracer } from 'effect'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
 import { maintainedModelIds } from '../src/maintained-models.ts'
+import { AiAccountsOptions } from '../src/options.ts'
 import { accountsKernel, recordingTracer } from './harness.ts'
 
 /**
@@ -78,10 +80,46 @@ else {
 }
 `
 
-const catalogKernel = (options: { readonly models?: ReadonlyArray<string> } = {}) => {
+/**
+ * `copilot --acp`, as Copilot CLI 1.0 answers `session/new`: the login's picker models, `auto` first, each flagged by
+ * whether the plan enables it. It answers only a session opened in the profile `COPILOT_HOME` names.
+ */
+const copilotAcp = `
+if (process.argv.at(-1) !== '--acp') {
+  process.stderr.write('fake copilot: unexpected args\\n')
+  process.exitCode = 2
+} else {
+  const home = process.env.COPILOT_HOME ?? ''
+  const model = (modelId, copilotEnablement = 'enabled') => ({ modelId, name: modelId, _meta: { copilotUsage: '1x', copilotEnablement } })
+  const answer = message => {
+    if (message.method === 'initialize') return { jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1, agentInfo: { name: 'Copilot' } } }
+    if (message.method !== 'session/new' || message.params.cwd !== home) return { jsonrpc: '2.0', id: message.id, error: { code: -32600, message: 'unavailable' } }
+    const availableModels = [{ modelId: 'auto', name: 'Auto' }, model('claude-sonnet-9'), model('mai-code-next'), model('gpt-blocked', 'disabled')]
+    return { jsonrpc: '2.0', id: message.id, result: { sessionId: 's-1', models: { availableModels, currentModelId: 'claude-sonnet-9' } } }
+  }
+  let buffer = ''
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', chunk => {
+    buffer += chunk
+    let index = buffer.indexOf('\\n')
+    while (index >= 0) {
+      const line = buffer.slice(0, index)
+      buffer = buffer.slice(index + 1)
+      index = buffer.indexOf('\\n')
+      if (line.trim() !== '') process.stdout.write(JSON.stringify(answer(JSON.parse(line))) + '\\n')
+    }
+  })
+}
+`
+
+const catalogKernel = (options: { readonly models?: ReadonlyArray<string>; readonly extraModels?: ReadonlyArray<string> } = {}) => {
   // The codex stand-in answers model/list; a kind this test does not configure keeps the harness's unstartable binary.
   const codex = { binary: process.execPath, args: ['-e', codexAppServer] }
-  const configured = options.models === undefined ? codex : { ...codex, models: [...options.models] }
+  const configured = {
+    ...codex,
+    ...(options.models === undefined ? {} : { models: [...options.models] }),
+    ...(options.extraModels === undefined ? {} : { extraModels: [...options.extraModels] }),
+  }
   return accountsKernel({ accounts: { cli: { codex: configured }, cliTimeoutMs: 10_000, probeOnSelect: false } })
 }
 
@@ -125,7 +163,7 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
-    'a kind with no machine read answers the exact ids the installation lists, labelled configured',
+    'a Copilot CLI that does not answer falls back to the exact ids the installation lists, labelled configured',
     () =>
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel({
@@ -145,10 +183,10 @@ describe('an account-backed CLI model catalog', () => {
   )
 
   it.live(
-    'a CLI with no machine read and no configured ids offers the ids AI accounts keeps for it, labelled configured',
+    'a Copilot CLI that does not answer and no configured ids offer the ids AI accounts keeps for it, labelled configured',
     () =>
       Effect.gen(function* () {
-        const { kernel } = yield* accountsKernel({ accounts: { probeOnSelect: false } })
+        const { kernel } = yield* accountsKernel({ accounts: { cli: { copilot: { binary: '/nonexistent/copilot' } }, probeOnSelect: false } })
         yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
         const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot', read: true })
         assert.deepStrictEqual(
@@ -350,6 +388,101 @@ describe('an account-backed CLI model catalog', () => {
       }),
     20_000,
   )
+
+  it.live(
+    'Copilot answers the models its picker enables for the login when an ACP session opens in the profile, with no prompt',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, profilesRoot } = yield* accountsKernel({
+          accounts: { cli: { copilot: { binary: process.execPath, args: ['-e', copilotAcp, '--'] } }, cliTimeoutMs: 10_000, probeOnSelect: false },
+        })
+        yield* kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'copilot', read: true })
+        // `auto` is the CLI's own choice, and a model the plan does not enable is not one a turn can run.
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['claude-sonnet-9', 'discovered'],
+          ['mai-code-next', 'discovered'],
+        ])
+        assert.strictEqual(catalog.state, 'discovered')
+        assert.notInclude(JSON.stringify(catalog), profilesRoot)
+      }),
+    20_000,
+  )
+
+  it.live(
+    'extraModels adds ids after what the CLI listed, each labelled configured, and a turn naming one keeps its profile',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* catalogKernel({ extraModels: ['gpt-next', 'gpt-5', 'gpt-next'] })
+        yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+        const catalog = yield* kernel.invoke(agentExternalModels, { agent: 'codex', read: true })
+        assert.deepStrictEqual(idsOf(catalog), [
+          ['gpt-5-codex', 'discovered'],
+          ['gpt-5', 'discovered'],
+          ['gpt-next', 'configured'],
+        ])
+        assert.strictEqual(catalog.state, 'discovered', 'what the CLI listed still reads as discovered')
+        assert.match(catalog.detail, /1 added by cli\.codex\.extraModels/)
+        // The read recorded what the CLI listed: an added id is not in it, yet a turn asking for one keeps the profile.
+        const added = yield* kernel.invoke(agentExternalAccount, { agent: 'codex', threadId: 't1', exclude: [], model: 'gpt-next' })
+        assert.strictEqual(added.account, 'codex-1')
+        const unknown = yield* Effect.exit(kernel.invoke(agentExternalAccount, { agent: 'codex', threadId: 't1', exclude: [], model: 'gpt-unknown' }))
+        assert.isFalse(Exit.isSuccess(unknown) && unknown.value.account === 'codex-1', 'an id nobody listed or added still drops the profile')
+      }),
+    20_000,
+  )
+
+  it.live(
+    'extraModels adds to the kept list, and to a replacing models list, without retyping it',
+    () =>
+      Effect.gen(function* () {
+        const kept = yield* accountsKernel({
+          accounts: { cli: { copilot: { binary: '/nonexistent/copilot', extraModels: ['mai-code-next'] } }, probeOnSelect: false },
+        })
+        yield* kept.kernel.invoke(accountsAdd, { id: 'copilot-1', kind: 'copilot' })
+        const keptCatalog = yield* kept.kernel.invoke(agentExternalModels, { agent: 'copilot', read: true })
+        assert.deepStrictEqual(
+          idsOf(keptCatalog),
+          [...maintainedModelIds.copilot, 'mai-code-next'].map(id => [id, 'configured']),
+        )
+        // Before any read, the plain ask lists the addition too.
+        const unread = yield* kept.kernel.invoke(agentExternalModels, { agent: 'copilot' })
+        assert.include(
+          unread.choices.map(choice => choice.id),
+          'mai-code-next',
+        )
+
+        const replaced = yield* accountsKernel({
+          accounts: { cli: { vibe: { models: ['mistral-a'], extraModels: ['mistral-b', 'mistral-a'] } }, probeOnSelect: false },
+        })
+        yield* replaced.kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe' })
+        const replacedCatalog = yield* replaced.kernel.invoke(agentExternalModels, { agent: 'vibe', read: true })
+        assert.deepStrictEqual(idsOf(replacedCatalog), [
+          ['mistral-a', 'configured'],
+          ['mistral-b', 'configured'],
+        ])
+        assert.strictEqual(replacedCatalog.state, 'configured')
+      }),
+    20_000,
+  )
+
+  it('cli.<kind> settings decode: a model list alone is valid, an empty or non-string extra id is refused', () => {
+    const decode = Schema.decodeUnknownExit(AiAccountsOptions)
+    for (const valid of [
+      { cli: { copilot: { extraModels: ['mai-code-next'] } } },
+      { cli: { copilot: { extraModels: [] } } },
+      { cli: { vibe: { models: ['mistral-a'], extraModels: ['mistral-b'] } } },
+      { cli: { codex: { binary: 'codex', args: ['--x'], extraModels: ['gpt-next'] } } },
+    ])
+      assert.isTrue(Exit.isSuccess(decode(valid)), JSON.stringify(valid))
+    for (const invalid of [
+      { cli: { copilot: { extraModels: [''] } } },
+      { cli: { copilot: { extraModels: 'mai-code-next' } } },
+      { cli: { copilot: { extraModels: [42] } } },
+      { cli: { copilot: { binary: 42 } } },
+    ])
+      assert.isTrue(Exit.isFailure(decode(invalid)), JSON.stringify(invalid))
+  })
 
   it.live(
     'an agent no account maps answers an empty catalog with the reason, never a guessed one',

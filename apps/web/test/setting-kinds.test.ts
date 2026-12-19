@@ -116,6 +116,12 @@ describe('a setting that holds a model, a secret or an account declares it (x-ki
         'ai-accounts: cli.copilot.models[].models',
         'ai-accounts: cli.vibe.models[].models',
         'ai-accounts: vibeAppServer.models[].models',
+        'ai-accounts: cli.claude.extraModels[].extraModels',
+        'ai-accounts: cli.codex.extraModels[].extraModels',
+        'ai-accounts: cli.opencode.extraModels[].extraModels',
+        'ai-accounts: cli.copilot.extraModels[].extraModels',
+        'ai-accounts: cli.vibe.extraModels[].extraModels',
+        'ai-accounts: vibeAppServer.extraModels[].extraModels',
         // A switch: whether to read DSH's stored keys, not a credential.
         'ai-accounts: dshCredentials',
       ])

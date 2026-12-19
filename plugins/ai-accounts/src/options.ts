@@ -1,7 +1,8 @@
 import { Schema } from 'effect'
 
 const CliOverride = Schema.Struct({
-  binary: Schema.String,
+  /** The CLI to run; absent, the kind's own (`claude`, `codex`, …), so a model list can be set alone. */
+  binary: Schema.optionalKey(Schema.String),
   args: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * The exact model ids this CLI offers for its profiles, for a kind whose CLI documents no safe machine read. They are
@@ -9,6 +10,12 @@ const CliOverride = Schema.Struct({
    * picker shows, so nothing here claims an entitlement the plan does not have.
    */
   models: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * Model ids added to whatever list this CLI's profiles answer (its own read, its cache, the kept ids or `models`), so a
+   * model the CLI just gained is pickable before its read lists it, without retyping the whole list. Each is labelled
+   * `configured`, and a turn that names one is never kept off a profile whose read did not list it.
+   */
+  extraModels: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 })
 const Millis = Schema.Int.check(Schema.isGreaterThan(0))
 
@@ -144,7 +151,9 @@ export const AiAccountsOptions = Schema.Struct({
       copilot: Schema.optionalKey(CliOverride),
       vibe: Schema.optionalKey(CliOverride),
     }),
-  ).annotate({ description: 'Override a CLI binary (and leading args, and the exact model ids it offers) per kind.' }),
+  ).annotate({
+    description: 'Override a CLI binary (and leading args) per kind; `models` replaces the model ids it offers, `extraModels` adds ids to the ones it lists.',
+  }),
   vibeAppServer: Schema.optionalKey(CliOverride).annotate({
     description: 'Override the vibe-app-server binary (and leading args) on the account host for status reads.',
   }),

@@ -27,7 +27,7 @@ export interface AccountModelsDeps {
   /** What selects an account's profile: the same environment its status and quota reads run in. */
   readonly environmentOf: (account: Account) => ProfileEnvironment
   /** The `opencode` entry of the plugin's `cli` option (a wrapper script, a fixture), when it has one. */
-  readonly cli: { readonly binary: string; readonly args?: ReadonlyArray<string> | undefined } | undefined
+  readonly cli: { readonly binary?: string | undefined; readonly args?: ReadonlyArray<string> | undefined } | undefined
   /** Bound on the listing: past it the read refuses with what to run by hand, never a hung command. */
   readonly timeout: Duration.Input
 }

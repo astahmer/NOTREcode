@@ -39,7 +39,7 @@ export const agentExternalModels = defineOperation({
   id: 'agent.external.models',
   kind: 'query',
   description:
-    "The exact model ids an external agent's CLI offers for its enabled accounts: discovered when that CLI documents a machine read (Codex, OpenCode), else configured (cli.<kind>.models or the kept list). Answers the recorded readings; `read: true` starts each stale profile's CLI for one page, spending no tokens. Never returns a path or a credential.",
+    "The exact model ids an external agent's CLI offers for its enabled accounts: discovered when that CLI documents a machine read (Claude Code, Codex, OpenCode, Copilot, Vibe's cache), else configured (cli.<kind>.models or the kept list); cli.<kind>.extraModels adds configured ids to either. Answers the recorded readings; `read: true` starts each stale profile's CLI for one page, spending no tokens. Never returns a path or a credential.",
   seam: true,
   input: Schema.Struct({
     agent: Schema.String,
