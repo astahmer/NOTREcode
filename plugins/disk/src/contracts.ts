@@ -306,13 +306,13 @@ export const diskHeadroom = defineOperation({
   id: 'disk.headroom',
   kind: 'query',
   description:
-    'Whether this installation can fit a heavy install or build now: the free bytes against the floor, the reclaimable idle bytes, and the one reclaim that would make room. The pre-flight a build can ask before it fills the disk. Read-only.',
+    'Whether this installation can fit a heavy install or build now: the free bytes against the floor, the bytes the thread copies holding no work would free, and the one reclaim that would make room. The pre-flight a build can ask before it fills the disk. Read-only.',
   input: Schema.Struct({ needBytes: Bytes.annotate({ description: 'How much space the next step needs.' }) }),
   output: Schema.Struct({
     fits: Schema.Boolean,
     availableBytes: Bytes,
     floorBytes: Bytes,
-    reclaimableIdleBytes: Bytes,
+    reclaimableBytes: Bytes.annotate({ description: 'What removing the thread copies Leftovers calls safe would free.' }),
     suggestion: Schema.NullOr(Schema.String).annotate({ description: 'The one reclaim that would make room, when one would.' }),
   }),
   error: DiskFailure,

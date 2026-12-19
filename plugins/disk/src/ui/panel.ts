@@ -12,9 +12,9 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Schema } from 'effect'
+import { safeCopiesOf } from '../safe-copies.ts'
 import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
 import { LeftoverPreview, leftoversList, leftoversPreview, leftoversRemove } from '@notrecode/leftovers/contracts'
-import { Reasons } from '@notrecode/leftovers/reason'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -177,9 +177,7 @@ export class LoadSafeCopies extends Command.Service<LoadSafeCopies>()('disk-isla
         client.invoke(leftoversList, { kinds: ['workspace'] }).pipe(
           Effect.map(listed =>
             DiskMessage.LoadedSafe({
-              copies: listed.items.flatMap(item =>
-                item.removable && item.gone !== true && typeof item.path === 'string' && Reasons.isSafe(item) ? [{ id: item.id, path: item.path }] : [],
-              ),
+              copies: safeCopiesOf(listed.items),
             }),
           ),
           Effect.catch(() => Effect.succeed(DiskMessage.LoadedSafe({ copies: [] }))),

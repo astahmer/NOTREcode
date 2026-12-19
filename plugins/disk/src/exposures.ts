@@ -84,7 +84,7 @@ export const diskExposureEntries = [
     cli: { path: ['disk', 'headroom'] as const },
     render: {
       _tag: 'Text',
-      lines: ['[[fits: {fits} · {availableBytes|bytes} free · floor {floorBytes|bytes} · {reclaimableIdleBytes|bytes} reclaimable]]', '{suggestion}'],
+      lines: ['[[fits: {fits} · {availableBytes|bytes} free · floor {floorBytes|bytes} · {reclaimableBytes|bytes} reclaimable]]', '{suggestion}'],
     },
   },
   {

@@ -13,6 +13,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { leftoversList } from '@notrecode/leftovers/contracts'
 import { migrate } from '@notrecode/storage'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
@@ -40,6 +41,7 @@ import {
   diskUsage,
 } from './contracts.ts'
 import { diskExposureEntries } from './exposures.ts'
+import { safeCopiesOf } from './safe-copies.ts'
 import { diskUi } from './ui-metadata.ts'
 import { previewPrune } from './preview.ts'
 import { makeDiskStore, migrations, type DiskSnapshot } from './store.ts'
@@ -300,12 +302,24 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const warningArmed = yield* Ref.make(true)
       const watcherStarted = yield* Ref.make(false)
 
-      /** What an idle reclaim would free, for the notice's one actionable number. */
-      const idleReclaimable = (snapshot: DiskSnapshot | undefined): number => {
-        if (snapshot === undefined) return 0
-        const idle = new Set(snapshot.threads.filter(thread => thread.state === 'idle' || thread.state === 'stale').map(thread => thread.rootId))
-        return snapshot.roots.filter(usage => idle.has(usage.root.id)).reduce((sum, usage) => sum + usage.uniqueBytes, 0)
-      }
+      /** The thread copies Leftovers calls safe, by path: the Storage panel's reclaimable set; none without Leftovers. */
+      const safePaths = () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const listed = yield* kernel.invoke(leftoversList, { kinds: ['workspace'] })
+
+          return new Set(safeCopiesOf(listed.items).map(copy => copy.path))
+        }).pipe(Effect.orElseSucceed(() => new Set<string>()))
+
+      /** The snapshot's threads whose copy is safe to reclaim, and the bytes removing them frees. */
+      const reclaimable = (snapshot: DiskSnapshot | undefined) =>
+        Effect.gen(function* () {
+          if (snapshot === undefined) return { threads: [], bytes: 0 }
+          const safe = yield* safePaths()
+          const threads = snapshot.threads.filter(thread => safe.has(thread.path))
+
+          return { threads, bytes: threads.reduce((sum, thread) => sum + thread.uniqueBytes, 0) }
+        })
 
       /**
        * One crossing, one notice: publish when free space falls under the floor while armed, then disarm; resolve the same
@@ -321,7 +335,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const dedupeKey = `disk.lowSpace:${volumeValue.path}`
           if (low && armed) {
             yield* Ref.set(warningArmed, false)
-            const reclaimable = idleReclaimable(snapshot)
+            const reclaimableBytes = (yield* reclaimable(snapshot)).bytes
             yield* NotificationKinds.publish({
               kind: lowSpaceKind,
               payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
@@ -331,8 +345,8 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
               title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
               body:
-                reclaimable > 0
-                  ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimable)} is reclaimable from idle threads; open Storage to see the receipt.`
+                reclaimableBytes > 0
+                  ? `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. ${readable(reclaimableBytes)} is reclaimable from thread copies that hold no work; open Storage to see the receipt.`
                   : `${readable(volumeValue.availableBytes)} free, under the ${readable(floor)} floor. Open Storage to see what takes the space.`,
               groupKey: dedupeKey,
               dedupeKey,
@@ -706,17 +720,15 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const snapshot = yield* store.load()
 
           const floor = floorOf(volumeValue)
-          const idle = (snapshot?.threads ?? []).filter(thread => thread.state === 'idle' || thread.state === 'stale')
-          const reclaimableIdleBytes = (snapshot?.roots ?? [])
-            .filter(usageRow => idle.some(thread => thread.rootId === usageRow.root.id))
-            .reduce((sum, usageRow) => sum + usageRow.uniqueBytes, 0)
+          const safe = yield* reclaimable(snapshot)
           const fits = volumeValue.availableBytes - needBytes > floor
-          const candidate = idle.toSorted((left, right) => right.uniqueBytes - left.uniqueBytes)[0]
+          const candidate = safe.threads.toSorted((left, right) => right.uniqueBytes - left.uniqueBytes)[0]
+
           return {
             fits,
             availableBytes: volumeValue.availableBytes,
             floorBytes: floor,
-            reclaimableIdleBytes,
+            reclaimableBytes: safe.bytes,
             suggestion:
               fits || candidate === undefined
                 ? null
