@@ -1828,8 +1828,17 @@ const styles = {
   newThread: css.class({ flex: 'none', marginInlineEnd: 'auto', gap: 0.5, paddingInline: 1, phone: { display: 'none' } }),
   /** New's word: a narrow head keeps the plus alone, its name in the tip and for a screen reader. */
   newWord: css.class({ '@container (inline-size < 15rem)': { display: 'none' } }),
-  /** The View menu's control: the head's end, beside the menu it opens; the first to give way when the head is narrow. */
-  viewControl: css.class({ flex: '0 1 auto', flexShrink: 2, minWidth: '72px', marginInlineStart: 'auto' }),
+  /**
+   * The View menu's control: the head's end, beside the menu it opens; the first to give way when the head is narrow. A
+   * phone opens the menu as a bottom sheet, so its name leads as the screen's title, the icons at the other end.
+   */
+  viewControl: css.class({
+    flex: '0 1 auto',
+    flexShrink: 2,
+    minWidth: '72px',
+    marginInlineStart: 'auto',
+    phone: { order: -1, marginInlineStart: 0, marginInlineEnd: 'auto' },
+  }),
   /** The view's name as the head's title: no box, the fill on hover hugs the name and its chevron. */
   viewTrigger: css.class({
     borderColor: 'transparent',
