@@ -1629,8 +1629,8 @@ const styles = {
   summaryLabel: css.class({ fontSize: 'sm', color: 'fg-muted' }),
   // A group's count beside its title: a quiet number, never a pill.
   groupCount: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
-  /** A state group's title in small capitals (the design's NEEDS YOU, RUNNING, EARLIER). */
-  sectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', textTransform: 'uppercase', letterSpacing: 'open', fontWeight: 'semibold' }),
+  /** A state group's title (Needs you, Running, Earlier): sentence case like every label, DESIGN.md "Principles" 3. */
+  sectionTitle: css.class({ flex: 'none', minWidth: 0, maxWidth: '80%', fontWeight: 'semibold' }),
   /** A group's fold mark: shown while the pointer is on the header, and always once the group is folded. */
   foldChevron: css.class({
     flex: 'none',
@@ -2073,9 +2073,11 @@ const styles = {
     borderRadius: 'sm',
     // The row its `⋯` acts on stays marked while the actions are open (toolbar council 2026-12-18).
     '&:has([data-view-more][data-popup-open])': { backgroundColor: 'bg-hover' },
-    '&:hover [data-view-more], &:focus-within [data-view-more], & [data-view-more][data-highlighted], & [data-view-more][data-popup-open]': {
+    '&:focus-within [data-view-more], & [data-view-more][data-highlighted], & [data-view-more][data-popup-open]': {
       opacity: 1,
     },
+    // Only a pointer that hovers: a tap on a phone fires :hover and would leave the `⋯` stuck on.
+    hoverable: { '&:hover [data-view-more]': { opacity: 1 } },
   }),
   viewPick: css.class({ flex: 1, minWidth: 0 }),
   /** Beside the name of the view the scope came from, once changed: Save to it sits below. */
@@ -5181,7 +5183,7 @@ const makeThreadList = (compact: boolean) =>
       /** The rows a state group draws, in its own order: Running in the stable order its runs started in. */
       const groupRows = (key: StateGroup, threads: ReadonlyArray<Thread>) => inOrder(threads, key === 'running' ? 'active' : undefined)
 
-      /** A state group: its title in small capitals and its count, then its rows; the header folds it. */
+      /** A state group: its title and its count, then its rows; the header folds it. */
       const stateSection = (key: StateGroup, title: string, threads: ReadonlyArray<Thread>, count: number) => {
         const collapsed = groupCollapsed(key)
         return h.li

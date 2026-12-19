@@ -635,7 +635,73 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
   // A backlog item's title, renamed in place, grows with its text like the heading it replaces; the preset has no
   // `field-sizing`.
-  { file: '../../plugins/backlog/src/ui/board.ts', recipe: 'styles.titleField', property: 'fieldSizing', value: 'content', count: 1 },
+  { file: '../../plugins/backlog/src/ui/board.ts', recipe: 'styles.titleField', property: 'fieldSizing', value: 'content', count: 1 }, // A project's badge takes its colour from the project's own hue (`--project-hue`), which no palette token holds.
+  {
+    file: '../../plugins/threads/src/ui/project-mark.ts',
+    recipe: 'styles.badge',
+    property: 'color',
+    value: 'color-mix(in oklch, oklch(0.72 0.14 var(--project-hue)) 72%, var(--notre-color-fg))',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/project-mark.ts',
+    recipe: 'styles.badge',
+    property: 'backgroundColor',
+    value: 'oklch(0.72 0.14 var(--project-hue) / 0.18)',
+    count: 1,
+  },
+  // The project search keeps room for its key hint drawn over the field's right edge; the scale stops at 48 px.
+  { file: '../../plugins/threads/src/ui/project-picker.ts', recipe: 'styles.searchHinted', property: 'paddingRight', value: '96px', count: 1 },
+  // A thread's glyph: the host sets `font-size: 0` so its words stay for a screen reader, and the drawn mark sets its
+  // own size again; the halo of a run waiting on the person is a ring no shadow token draws.
+  { file: '../../plugins/threads/src/ui/thread-glyph.ts', recipe: 'style.&::before', property: 'fontSize', value: '12px', count: 1 },
+  {
+    file: '../../plugins/threads/src/ui/thread-glyph.ts',
+    recipe: 'style.&[data-state="waiting"]::before',
+    property: 'boxShadow',
+    value: '0 0 0 3px color-mix(in srgb, var(--notre-color-warning) 16%, transparent)',
+    count: 1,
+  },
+  // The thread list's rows lay several classes on one element; these escapes override the row's own values, which a
+  // token class can lose to by stylesheet order (atomic classes resolve by sheet order, not by class order).
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.detail', property: 'marginTop', value: '-4px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested', property: 'marginLeft', value: '30px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nestedDeeper', property: 'paddingLeft', value: '36px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.search', property: 'paddingRight', value: '52px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'minHeight', value: 'auto', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'paddingTop', value: '14px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader', property: 'paddingBottom', value: '6px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'minHeight', value: '44px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingTop', value: '0', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.sectionHeader.phone', property: 'paddingBottom', value: '0', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.menuEntry.phone', property: 'fontSize', value: '15px', count: 1 },
+  // A subagent's tree elbow runs from the row above into its own middle: a half-row offset no spacing step spells.
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'top', value: '-17px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'height', value: 'calc(50% + 17px)', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.nested.&::before', property: 'borderBottomLeftRadius', value: '6px', count: 1 },
+  // The filters sheet on a phone clears the home indicator, which no token spells.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.filtersPopup.phone',
+    property: 'paddingBottom',
+    value: 'max(12px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
+  // A menu row's focus and picked rings are drawn inside the row so a scrolled menu never clips them.
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.menuEntry.&:focus-visible',
+    property: 'boxShadow',
+    value: 'inset 0 0 0 2px var(--notre-color-accent)',
+    count: 1,
+  },
+  {
+    file: '../../plugins/threads/src/ui/thread-list.ts',
+    recipe: 'styles.menuPick.&[data-checked][data-highlighted]',
+    property: 'boxShadow',
+    value: 'inset 0 0 0 1px var(--notre-color-accent)',
+    count: 1,
+  },
 ]
 
 describe('raw css escapes', () => {
