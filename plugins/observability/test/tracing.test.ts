@@ -143,6 +143,8 @@ describe('tracingPlugin', () => {
       0,
       -0,
       1.5e-7,
+      [7, -7, 10, 99, 100, -1000, 1734567890123, 1e20, -1e20, 1e21, -1e21, 0.1, -2.5, 2 ** 53 + 2],
+      Object.assign(Object.create({ inherited: 'skipped' }), { own: 1 }),
       Number.NaN,
       Number.POSITIVE_INFINITY,
       'plain',
