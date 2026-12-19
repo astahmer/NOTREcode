@@ -158,7 +158,7 @@
     "@notrecode/ui-control": "workspace:*",
     "@shikijs/langs": "4.6.0",
     "effect": "catalog:",
-    "shiki": "4.6.0",
+    "shiki": "4.6.1",
     "uqr": "0.1.3"
   },
   "devDependencies": {

@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@mcp-b/global": "6.2.0",
+    "@mcp-b/global": "7.1.2",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",

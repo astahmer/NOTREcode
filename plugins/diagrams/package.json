@@ -16,7 +16,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
-    "pele": "1.8.0"
+    "pele": "1.13.0"
   },
   "notrecode": {
     "id": "diagrams"
