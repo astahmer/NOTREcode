@@ -233,6 +233,8 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
   const onboardingCard = (h: H, model: ShellModel) => {
+    // Mounted before the page's own read lands, the card would read the checklist a second time.
+    if (model.onboarding.placed === 0 && model.onboarding.error === '') return h.div.key('onboarding:unread').attr('id', 'onboarding-island').children()
     const compact = model.threadTitles.length > 0
     const key = `onboarding:${model.onboarding.placed}:${compact ? 'line' : 'card'}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
     return h.div

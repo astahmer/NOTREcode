@@ -4,7 +4,15 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { MarketEntry, MarketFeature, OnboardingReport, OnboardingStepStatus } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { LoadOnboarding, OnboardingEvents, OnboardingMessage, OnboardingNoDeps, RunOnboardingAction, SkipOnboardingStep } from '../src/ui/onboarding.ts'
+import {
+  LoadFeatures,
+  LoadOnboarding,
+  OnboardingEvents,
+  OnboardingMessage,
+  OnboardingNoDeps,
+  RunOnboardingAction,
+  SkipOnboardingStep,
+} from '../src/ui/onboarding.ts'
 
 /**
  * The first-run card on Effect UI (`plans/30-effect-ui.md`, phase 1): the page reads `onboarding.status` and hands the
@@ -112,13 +120,14 @@ const catalogEntry = (id: string, over: Partial<MarketEntry> & Pick<MarketEntry,
 
 /** The catalog keyed as the card reads it: one entry per plugin id, never a second copy of the catalog. */
 const catalog = (entries: ReadonlyArray<MarketEntry>) => Object.fromEntries(entries.map(entry => [entry.id, entry]))
+const NO_CATALOG = OnboardingMessage.FeaturesLoaded({ features: {} })
 
 describe('the first-run card', () => {
   /** The card as the page mounts it: the checklist the page read, no step open yet. */
   it.effect('scene: essentials first, one step open, the finished ones folded into one line, extras under More (optional)', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         .expect(Locator.text('Set up NOTREcode'))
@@ -155,7 +164,7 @@ describe('the first-run card', () => {
   it.effect('scene: the done line expands to the finished steps, and More (optional) to the extras', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         .click(button(/✓ 1 done/u))
@@ -184,7 +193,7 @@ describe('the first-run card', () => {
         ...extras,
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(ready) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: ready }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         .expect(inStep('ai-accounts/import-dsh', Locator.text('Import')))
         .toExist()
         .click(inStep('ai-accounts/import-dsh', button('Import')))
@@ -200,7 +209,7 @@ describe('the first-run card', () => {
   it.effect('scene: the card opens the full-page setup flow, the same steps one screen at a time', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         .expect(HtmlLocator.role('link', { name: 'Open setup' }))
         .toHaveAttribute('href', '?setup')
     }),
@@ -213,12 +222,12 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
-        .expect(Locator.attr('data-onboarding-collapsed', ''))
+      s.expect(Locator.attr('data-onboarding-collapsed', ''))
         .toExist()
         .expect(Locator.attr('id', 'onboarding-essentials'))
         .toBeAbsent()
         .click(button('4 left'))
+        .resolve(LoadFeatures, NO_CATALOG)
         .expect(Locator.attr('data-onboarding-collapsed', ''))
         .toBeAbsent()
         .expect(Locator.text('Use the CLI logins already on this machine'))
@@ -231,9 +240,7 @@ describe('the first-run card', () => {
   /** The setup line after Finish later, over `steps`: what it shows is decided by the report alone. */
   const line = (steps: ReadonlyArray<OnboardingStepStatus>) => {
     const left: OnboardingReport = { complete: false, steps: [...steps], resume: { screen: 'accounts', savedAt: 1 } }
-    return HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) }).pipe(
-      Effect.map(s => s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))),
-    )
+    return HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
   }
   const settled = (status: OnboardingStepStatus['status']) => essentials.map(each => ({ ...each, status }))
   const plugins = step({
@@ -264,7 +271,8 @@ describe('the first-run card', () => {
         .expect(Locator.attr('id', 'onboarding-next'))
         .toHaveText('Trust this project')
         .click(button('Trust'))
-        .expectNone()
+        .expectExact(LoadFeatures)
+        .resolve(LoadFeatures, NO_CATALOG)
         .expect(Locator.attr('data-onboarding-collapsed', ''))
         .toBeAbsent()
         .expect(Locator.attr('id', 'onboarding-question'))
@@ -275,7 +283,11 @@ describe('the first-run card', () => {
   it.effect('scene: an account step on the line opens the card at it rather than signing in from the line', () =>
     Effect.gen(function* () {
       const s = yield* line(given.steps)
-      s.click(button('Adopt logins')).expectNone().expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins')).toExist()
+      s.click(button('Adopt logins'))
+        .expectExact(LoadFeatures)
+        .resolve(LoadFeatures, NO_CATALOG)
+        .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
+        .toExist()
     }),
   )
 
@@ -310,7 +322,7 @@ describe('the first-run card', () => {
   it.effect('scene: Skip all of setup moves into the open card’s header', () =>
     Effect.gen(function* () {
       const s = yield* line(given.steps)
-      s.expect(button('Skip all of setup')).toBeAbsent().click(button('4 left')).expect(button('Skip all of setup')).toExist()
+      s.expect(button('Skip all of setup')).toBeAbsent().click(button('4 left')).resolve(LoadFeatures, NO_CATALOG).expect(button('Skip all of setup')).toExist()
     }),
   )
 
@@ -318,11 +330,11 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(left) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
       assert.strictEqual(s.model.collapsed, true)
-      s.send(OnboardingMessage.Expanded({}))
-      s.send(OnboardingMessage.Generation())
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left }))
+      s.send(OnboardingMessage.Expanded({})).expectExact(LoadFeatures)
+      s.resolve(LoadFeatures, NO_CATALOG)
+      s.send(OnboardingMessage.Generation()).expectExact(LoadOnboarding, LoadFeatures)
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: left })).resolve(LoadFeatures, NO_CATALOG)
       assert.strictEqual(s.model.collapsed, false)
     }),
   )
@@ -331,7 +343,7 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       // The card loads its own checklist at mount (a write reloads it in place, never through the page).
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
       s.send(OnboardingMessage.Skipped({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: true })).expectExact(
         SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: true }),
       )
@@ -344,7 +356,7 @@ describe('the first-run card', () => {
   it.effect('story: Offer again is the same onboarding.skip, back to skipped: false, then the list reloads', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
       s.send(OnboardingMessage.Skipped({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: false })).expectExact(
         SkipOnboardingStep.make({ plugin: 'ai-accounts', step: 'adopt-logins', skipped: false }),
       )
@@ -369,7 +381,7 @@ describe('the first-run card', () => {
       // What the server answers once the person skipped that step: the row keeps its status, the card opens the next one.
       const skipped = report([...pending.steps.slice(0, 3), { ...essentials[3], status: 'skipped' }, essentials[4], ...extras])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         .click(inStep('ai-accounts/import-dsh', button('Skip')))
@@ -396,7 +408,7 @@ describe('the first-run card', () => {
   it.effect('scene: an account step draws the Accounts view inline, and a write reloads the checklist', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         // The open step is the account one: the same Accounts view Settings draws, inside the card.
@@ -412,6 +424,7 @@ describe('the first-run card', () => {
   it.effect('story: the inline Accounts view’s write re-reads onboarding.status, where model usability decides the step', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.resolve(LoadFeatures, NO_CATALOG)
       s.send(OnboardingMessage.AccountsChanged()).expectExact(LoadOnboarding)
       s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
     }),
@@ -420,16 +433,14 @@ describe('the first-run card', () => {
   it.effect('scene: every required step done, or skipped, hides the card', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify({ complete: true, steps: [] }) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: { complete: true, steps: [] } }))
-        .expect(Locator.attr('id', 'onboarding'))
-        .toHaveAttribute('hidden')
+      s.expect(Locator.attr('id', 'onboarding')).toHaveAttribute('hidden')
     }),
   )
 
   it.effect('story: Skip all of setup is the card’s one event, which the page turns into keeping it away', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
       s.send(OnboardingMessage.Dismissed()).emitted(OnboardingEvents.Dismissed()).expectNone()
       assert.isTrue(s.model.dismissed)
     }),
@@ -461,7 +472,7 @@ describe('the first-run card', () => {
         }),
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features: entries }))
+      s.resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: entries }))
         // Both lines of the plugin's own list, where the open step belongs to that plugin.
         .expect(Locator.attr('data-features', 'ai-accounts'))
         .toHaveText(/Use the subscriptions already signed in[\s\S]*Run a subscription through its official CLI/u)
@@ -487,7 +498,7 @@ describe('the first-run card', () => {
         }),
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features }))
+      s.resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features }))
         .expect(Locator.attr('data-feature', 'feature-3'))
         .toExist()
         .expect(Locator.attr('data-feature', 'feature-4'))
@@ -502,7 +513,7 @@ describe('the first-run card', () => {
     Effect.gen(function* () {
       const features = catalog([catalogEntry('sessions', { description: 'Imports the sessions other harnesses left on this machine.' })])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given, features }))
+      s.resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features }))
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         .click(button(/More \(optional\)/u))
@@ -512,7 +523,7 @@ describe('the first-run card', () => {
       // A build that serves no catalog adds nothing: the step's own hint is still the card's one line.
       const none = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
       none
-        .resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+        .resolve(LoadFeatures, NO_CATALOG)
         .click(button('All steps'))
         .click(button(/More \(optional\)/u))
         .click(button('Import your most recent sessions'))
@@ -554,7 +565,7 @@ describe('the first-run card', () => {
         }),
       ])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         // The checklist: every step at once, past the one-question screen.
         .click(button('All steps'))
         // The form is the step: its select, its button, and no command line under them.
@@ -602,7 +613,7 @@ describe('the first-run card', () => {
       })
       const pending = report([step({ plugin: 'harness', id: 'trust', title: 'Trust this project', status: 'done' }), recommended])
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(pending) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: pending }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         .expect(inStep('harness/recommended-plugins', Locator.text('A kanban board shared by people and agents.')))
         .toExist()
         .expect(inStep('harness/recommended-plugins', HtmlLocator.role('checkbox', { name: 'Backlog' })))
@@ -627,7 +638,7 @@ describe('the first-run card', () => {
       const answered = report(
         [...essentials, ...extras].map(each => (each.plugin === 'ai-accounts' && each.id === 'adopt-logins' ? { ...each, status: 'skipped' as const } : each)),
       )
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report: given }))
+      s.resolve(LoadFeatures, NO_CATALOG)
         .expect(Locator.attr('id', 'onboarding-question'))
         .toHaveText('Use the CLI logins already on this machine')
         .expect(Locator.attr('id', 'onboarding-position'))
@@ -655,6 +666,54 @@ describe('the first-run card', () => {
   )
 })
 
+describe('what the first-run card reads', () => {
+  // Lazy audit 2026-12-19: every cold load paid `plugins.catalog` (495 kB) and a second `onboarding.status` for a card the
+  // page had handed its checklist, even when the card stayed hidden or folded to its line.
+  it.effect('story: a card handed a finished, dismissed or folded checklist reads nothing', () =>
+    Effect.gen(function* () {
+      const finished = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify({ complete: true, steps: [] }) })
+      finished.expectNone()
+      const away = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify(given), dismissed: true })
+      away.expectNone()
+      const folded = yield* Story.make(OnboardingNoDeps, { report: JSON.stringify({ ...given, resume: { screen: 'accounts', savedAt: 1 } }) })
+      folded.expectNone()
+    }),
+  )
+
+  it.effect('scene: an open card reads the catalog alone and shows its steps only once the plugins’ lines are there', () =>
+    Effect.gen(function* () {
+      const entries = catalog([
+        catalogEntry('ai-accounts', { description: 'Signs agents in.', features: [catalogFeature('adopt', 'Adopt CLI logins', 'Reuses them.', ['settings'])] }),
+      ])
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(given) })
+      s.expectExact(LoadFeatures)
+        .expect(Locator.attr('id', 'onboarding'))
+        .toHaveAttribute('hidden')
+        .resolve(LoadFeatures, OnboardingMessage.FeaturesLoaded({ features: entries }))
+        .expect(Locator.attr('id', 'onboarding'))
+        .toHaveAttribute('hidden', false)
+        .expect(Locator.attr('data-features', 'ai-accounts'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: the folded line opens only once the catalog answered, at the step it named', () =>
+    Effect.gen(function* () {
+      const left: OnboardingReport = { ...given, resume: { screen: 'accounts', savedAt: 1 } }
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(left) })
+      s.click(button('Adopt logins'))
+        .expectExact(LoadFeatures)
+        .expect(Locator.attr('data-onboarding-collapsed', ''))
+        .toExist()
+        .resolve(LoadFeatures, NO_CATALOG)
+        .expect(Locator.attr('data-onboarding-collapsed', ''))
+        .toBeAbsent()
+        .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
+        .toExist()
+    }),
+  )
+})
+
 describe('a read the first-run card can do without', () => {
   // The card reads `plugins.catalog` for its steps' feature lines: without an answer it keeps its checklist and says
   // nothing about it (dogfood 2026-12-04 #8).
@@ -662,11 +721,7 @@ describe('a read the first-run card can do without', () => {
     Effect.gen(function* () {
       const report: OnboardingReport = { complete: false, steps: [] }
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(report) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report }))
-        .expect(Locator.attr('id', 'onboarding'))
-        .toExist()
-        .expect(Locator.attr('id', 'onboarding-catalog'))
-        .toBeAbsent()
+      s.resolve(LoadFeatures, NO_CATALOG).expect(Locator.attr('id', 'onboarding')).toExist().expect(Locator.attr('id', 'onboarding-catalog')).toBeAbsent()
     }),
   )
 })
