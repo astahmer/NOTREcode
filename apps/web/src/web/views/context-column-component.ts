@@ -1401,8 +1401,9 @@ const actionView = (
   const { placing, phone } = options
   const icon = iconOf(action.icon)
   const key = `${card.id}:${action.id}`
-  // A head verb with an icon is that icon alone, at any width, so the head's verbs keep one row; its words are its name and tip.
-  const iconOnly = options.inHead === true && (action.icon !== null || !action.primary)
+  // A head verb the page draws an icon for is that icon alone, at any width, so the head's verbs keep one row; its words are
+  // its name and tip. An icon the page has no mask for keeps the words, never an empty box.
+  const iconOnly = options.inHead === true && icon !== undefined
   const button = Link.on(
     h.button
       .attr('type', 'button')

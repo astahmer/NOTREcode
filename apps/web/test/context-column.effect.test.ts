@@ -896,6 +896,48 @@ describe("a phone's context strip", () => {
     }),
   )
 
+  // Owner 2026-12-19: Review in the Changes card's title row was an empty box before its chevron: it named an icon the page
+  // had no mask for, and a head verb hid its words behind that icon.
+  it.effect('a head verb whose icon the page cannot draw keeps its words', () =>
+    Effect.gen(function* () {
+      const review = card('workspace.changes', {
+        title: 'Changes',
+        actions: [
+          {
+            id: 'review',
+            title: 'Review',
+            icon: 'no-such-icon',
+            command: 'page.panel.open',
+            input: { kind: 'review' },
+            primary: false,
+            places: true,
+            quiet: false,
+            head: true,
+          },
+          {
+            id: 'graph',
+            title: 'VCS graph',
+            icon: 'branch',
+            command: 'page.panel.open',
+            input: { kind: 'vcs-history' },
+            primary: false,
+            places: true,
+            quiet: false,
+            head: true,
+          },
+        ],
+      })
+      const scene = yield* loaded([review], { phone: false })
+      // Its words are its label, not a hidden name behind a tip on an empty box.
+      scene.expect(Locator.attr('data-context-action', 'review')).toHaveText('Review')
+      assert.deepStrictEqual(
+        Locator.all(scene.root, Locator.attr('data-context-action', 'review')).map(node => node.attrs?.['data-tip']),
+        [undefined],
+      )
+      scene.expect(Locator.attr('data-context-action', 'graph')).toHaveAttribute('data-tip', 'VCS graph')
+    }),
+  )
+
   it.effect('a panel action opens where its view goes by default, and its chevron offers every place the dock has', () =>
     Effect.gen(function* () {
       const graph = card('workspace.changes', {

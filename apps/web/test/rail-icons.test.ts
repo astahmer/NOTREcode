@@ -79,6 +79,24 @@ describe('the glyphs plugins declare', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  // Owner 2026-12-19: the Changes card's Review verb drew an empty box: its `diff` icon had no mask, and a head verb
+  // hides its words behind its icon.
+  it.effect('every icon a card action, fact or row names in a ui-metadata module is one of the page’s masks', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '../../../plugins')
+      const unknown: Array<string> = []
+      for (const plugin of (yield* fs.readDirectory(root)).toSorted()) {
+        const file = path.join(root, plugin, 'src', 'ui-metadata.ts')
+        if (!(yield* fs.exists(file))) continue
+        for (const match of (yield* fs.readFileString(file)).matchAll(/\bicon: '([^']+)'/gu))
+          if (!isMask(match[1] ?? '')) unknown.push(`${plugin}/src/ui-metadata.ts: ${match[1]}`)
+      }
+      assert.deepStrictEqual(unknown, [])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('no built-in view shares a generic fallback glyph: each names one of its own', () =>
     Effect.gen(function* () {
       const kinds = (yield* declaredEntries).filter(entry => entry.tag === 'PanelKind')
