@@ -736,8 +736,8 @@ describe('group menu', () => {
         .expect(Locator.attr('data-wb-tab', 'p0'))
         .toHaveAttribute('data-tip', 'Saved thread')
         .click(menu)
-        .mounted(LayoutMenus.place)
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .mounted(LayoutMenus.keys)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
         .expect(Locator.attr('data-wb-preset', 'Review'))
         .toHaveText('Review')
@@ -749,7 +749,7 @@ describe('group menu', () => {
         .expect(Locator.attr('data-wb-preset', 'Review'))
         .toBeAbsent()
         .click(menu)
-        .mounted(LayoutMenus.place)
+        .mounted(LayoutMenus.keys)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
         .click(Locator.attr('data-wb-preset', 'Review'))
         .resolve(ApplyPreset, LayoutMessage.AppliedDocument({ document: { version: documentVersion, layout: preset, states: {} } }))
@@ -773,8 +773,8 @@ describe('group menu icons', () => {
       const opened = s
         .resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
         .click(menu)
-        .mounted(LayoutMenus.place)
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .mounted(LayoutMenus.keys)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
       const pairs = [
         ['splitRight', 'splitRight'],
@@ -795,7 +795,7 @@ describe('group menu icons', () => {
         .click(Locator.attr('data-wb-action', 'maximize'))
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .click(menu)
-        .mounted(LayoutMenus.place)
+        .mounted(LayoutMenus.keys)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
         .expect(icon('maximize', 'restore'))
         .toExist()

@@ -136,6 +136,7 @@
     "./attachment-reads": "./src/attachment-reads.ts",
     "./testing": "./src/testing-boot.ts",
     "./testing-registry": "./src/testing-registry.ts",
+    "./testing-popover-api": "./src/testing-popover-api.ts",
     "./theme": "./src/theme.ts",
     "./theme-part": "./src/theme-part.ts",
     "./tab-menu-view": "./src/tab-menu-view.ts",

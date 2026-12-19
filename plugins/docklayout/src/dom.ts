@@ -174,62 +174,10 @@ const rootSize = () => {
   return { width: rect?.width ?? 0, height: rect?.height ?? 0 }
 }
 
-/** The gap a placed menu keeps from its button's side and from the window's edges. */
-const menuMargin = 8
-
-interface Box {
-  readonly left: number
-  readonly top: number
-  readonly right: number
-  readonly bottom: number
-}
-
-/**
- * Where a layout menu goes (Floating UI's flip, shift and size): below its button, right-aligned to it; above when it
- * does not fit below and there is more room above; shifted inside the window; as tall as the room it gets, scrolling past it.
- */
-const menuPlacement = (options: {
-  readonly anchor: Box
-  readonly menu: { readonly width: number; readonly height: number }
-  readonly viewport: { readonly width: number; readonly height: number }
-}) => {
-  const { anchor, menu, viewport } = options
-  const below = viewport.height - anchor.bottom - menuMargin
-  const above = anchor.top - menuMargin
-  const up = menu.height > below && above > below
-  return {
-    top: up ? undefined : anchor.bottom,
-    bottom: up ? viewport.height - anchor.top : undefined,
-    left: Math.max(menuMargin, Math.min(anchor.right - menu.width, viewport.width - menu.width - menuMargin)),
-    maxHeight: up ? above : below,
-  }
-}
-
-/** Places a drawn menu by its open button (`aria-expanded="true"` beside it) in the window, out of every clipping box. */
-const placeMenu = (menu: HTMLElement) => {
-  const anchor = (menu.parentElement?.querySelector('[aria-expanded="true"]') ?? menu.parentElement)?.getBoundingClientRect()
-  if (anchor === undefined) return
-  const place = menuPlacement({
-    anchor,
-    menu: { width: menu.offsetWidth, height: menu.scrollHeight },
-    viewport: { width: window.innerWidth, height: window.innerHeight },
-  })
-  const px = (value: number | undefined) => (value === undefined ? 'auto' : `${value}px`)
-  Object.assign(menu.style, {
-    position: 'fixed',
-    right: 'auto',
-    top: px(place.top),
-    bottom: px(place.bottom),
-    left: px(place.left),
-    maxHeight: px(place.maxHeight),
-  })
-  menu.setAttribute('data-wb-placed', '')
-}
-
 const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
 
 /** The copy key is held: ⌘ on Apple (Ctrl-click is the right click there), Ctrl elsewhere, Finder's and Explorer's copy-drag keys. */
 const copyHeld = (event: MouseEvent | KeyboardEvent) => (apple ? event.metaKey : event.ctrlKey)
 
 /** Reading the drawn layout during a gesture. */
-export const LayoutDom = { dropTargetAt, branchExtent, dockReach, rootSize, copyHeld, menuPlacement, placeMenu, edgeBandTarget }
+export const LayoutDom = { dropTargetAt, branchExtent, dockReach, rootSize, copyHeld, edgeBandTarget }

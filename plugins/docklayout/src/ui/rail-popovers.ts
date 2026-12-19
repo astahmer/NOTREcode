@@ -810,10 +810,13 @@ interface RailPopoverShown<M, R> {
   readonly label: string
   readonly data: readonly [string, string]
   readonly trigger: string
-  readonly side: 'left' | 'right'
+  /** The rail it hangs from (beside it), or a menu button's edge: below a group's ⋯, above the status bar's chip. */
+  readonly side: 'left' | 'right' | 'below' | 'above'
   readonly open: boolean
   readonly contents: ReadonlyArray<LayoutChild<M, R>>
 }
+
+const popoverSide = { left: 'inline-end', right: 'inline-start', below: 'bottom', above: 'top' } as const
 
 /**
  * The kit's Popover around a rail popover's contents: beside its control (right of the left rail, left of the right
@@ -828,8 +831,8 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
       id: shown.id,
       triggerId: shown.trigger,
       anchor: shown.trigger,
-      side: shown.side === 'left' ? 'inline-end' : 'inline-start',
-      align: 'start',
+      side: popoverSide[shown.side],
+      align: shown.side === 'below' ? 'end' : 'start',
       sideOffset: 4,
       collisionPadding: 8,
       // A phone opens its sheet by a tap: the kit then focuses the sheet, not its search field, so the software keyboard
@@ -838,7 +841,13 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
     },
     onEmit: {
       RequestedOpen: () => undefined,
-      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : inputs.wrap(inputs.messages.ToggledMenu({ menu: null }))),
+      // Escape in a layout's naming form backs out of the form first, as the field's own Cancel does.
+      RequestedClose: ({ reason }) =>
+        reason === 'trigger-press'
+          ? undefined
+          : inputs.wrap(
+              reason === 'escape-key' && inputs.model.presetForm !== null ? inputs.messages.CancelledPresetForm() : inputs.messages.ToggledMenu({ menu: null }),
+            ),
       Settled: () => undefined,
     },
     view: parts => {
