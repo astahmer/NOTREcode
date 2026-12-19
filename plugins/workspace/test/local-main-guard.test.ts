@@ -61,4 +61,16 @@ describe('localMainMoveOf', () => {
     assert.strictEqual(localMainMoveOf('jj describe -m main -r @'), undefined)
     assert.strictEqual(localMainMoveOf('echo "jj bookmark set main -r @"'), undefined)
   })
+
+  // Owner, 2026-12-19: `jj describe -m "fix(workspace): guard local main …"` was refused; the words were split on spaces,
+  // so `main` inside the quoted message read as a revision.
+  it('reads a quoted argument as one word', () => {
+    assert.strictEqual(localMainMoveOf('jj describe -m "fix: guard local main only where it lands"'), undefined)
+    assert.strictEqual(localMainMoveOf("jj describe --message 'keep main green' -r @"), undefined)
+    assert.strictEqual(localMainMoveOf('jj squash -m "land; then main"'), undefined)
+    assert.strictEqual(localMainMoveOf('jj commit -m "a && jj bookmark set main -r @"'), undefined)
+    assert.strictEqual(localMainMoveOf('jj describe -m "it\\"s main" -r @'), undefined)
+    assert.strictEqual(localMainMoveOf('jj bookmark set "main" -r @'), 'jj bookmark set "main" -r @')
+    assert.strictEqual(localMainMoveOf('jj describe -m "about main" && jj git push -b main'), 'jj git push -b main')
+  })
 })
