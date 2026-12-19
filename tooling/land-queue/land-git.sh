@@ -1044,7 +1044,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
 GATE_KEEP_FILES='select.json select.note selected.files floor.files extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky system.failing reds.main main-record.txt'
 keep_gate_logs() {
-  local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]} f
+  local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
   mkdir -p "$a" || return 0
   cp "$G"/*.log "$a"/ 2>/dev/null

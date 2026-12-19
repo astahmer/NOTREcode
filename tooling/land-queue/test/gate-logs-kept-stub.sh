@@ -23,7 +23,7 @@ run_land() { # run_land <gates rc> <FAILGATE>
     . "$1"
     G=$2 LANDER_GATE_LOGS=$3 KR=$2/../kr.txt GRC=$4 GFAIL=$5
     echo "main abc" >"$KR"
-    stage() { MEMBERS=(one); }
+    stage() { MEMBERS=("${MEMBER:-one}"); }
     gates() {
       echo "FAIL x.test.ts" >"$G/tests.log"; printf "a.test.ts\nx.test.ts\n" >"$G/selected.files"
       echo a.test.ts >"$G/floor.files"; echo x.test.ts >"$G/extra.files"
@@ -40,6 +40,8 @@ check "it holds the test log, the selection, its floor and its rest" '[ -s "$d/t
 check "it holds the known reds the gate read" 'grep -q "main abc" "$d/known-reds.txt"'
 run_land 1 host
 check "a host failure keeps a folder" 'ls -d "$L"/*-one-host >/dev/null 2>&1'
+MEMBER=fix/spend-limit run_land 0 ""
+check "a line named with a slash keeps one flat folder the 24 h prune can match" 'ls -d "$L"/*-fix-spend-limit-ready >/dev/null 2>&1 && [ -z "$(find "$L" -mindepth 2 -type d)" ]'
 check "a passed gate's folder older than 24 h is pruned" '[ ! -e "$L/20261217-000000-old-ready" ]'
 check "a refusal's folder younger than 7 days stays" '[ -d "$L/20261216-000000-recent-refusal" ]'
 check "a refusal's folder older than 7 days is pruned" '[ ! -e "$L/20261201-000000-old-refusal" ]'
