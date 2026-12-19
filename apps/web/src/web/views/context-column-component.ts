@@ -107,6 +107,8 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
   ToggledSheet: {},
   PressedKey: { key: Schema.String },
   Focused: {},
+  /** The column is drawn again after a strip icon's press: scroll to the card pressed. */
+  Revealed: { card: Schema.String },
   /** A fact's copy button: its whole value (a folder's path) onto the clipboard. */
   PressedCopy: { label: Schema.String, text: Schema.String },
   Copied: { label: Schema.String, copied: Schema.Boolean },
@@ -184,12 +186,24 @@ const ContextColumnModel = Schema.Struct({
    * row under the pointer and a half-made order is never saved.
    */
   arranging: Schema.NullOr(CardArrangement),
+  /** The card a strip icon's press opened the column on, until the column is drawn and scrolled to it. */
+  revealing: Schema.String,
 })
 type ContextColumnModel = typeof ContextColumnModel.Type
 
 /** The sheet takes the focus as it opens (its Close), and gives it back to the strip as it closes (Sol, round 2). */
 export const StripButton = Html.ref('ContextColumnStrip', 'button')
 export const SheetCloseButton = Html.ref('ContextColumnSheetClose', 'button')
+const cardSections = new Map<string, ReturnType<typeof Html.ref<'section'>>>()
+/** One card's section in one column, the same ref each time: a command names the element it acts on by identity. */
+export const ContextCardSection = (column: string, card: string) => {
+  const name = `ContextCard-${column}-${card}`
+  const known = cardSections.get(name)
+  if (known !== undefined) return known
+  const made = Html.ref(name, 'section')
+  cardSections.set(name, made)
+  return made
+}
 
 /** How long one read of the cards may take before the column says so instead of loading on (a card that hangs, a busy server). */
 const readBudget = Duration.seconds(15)
@@ -1337,6 +1351,7 @@ const cardView = (
       )
   return h.section
     .key(card.id)
+    .ref(ContextCardSection(options.id, card.id))
     .attr('id', `${options.id}-${card.id.replace(/[^a-z0-9-]/giu, '-')}`)
     .class(styles.card)
     .attr('data-context-card', card.id)
@@ -2154,6 +2169,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       widest: null,
       seeded: '',
       arranging: null,
+      revealing: '',
     }
     if ($.props.part === 'strip') {
       const known = cardChannels.of($.props.panel).current()
@@ -2187,6 +2203,9 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
               Stream.map(cards => ContextColumnMessage.Received({ cards })),
             ),
           )
+        : false,
+      $.props.part === 'column' && $.props.open !== false && $.model.revealing !== ''
+        ? Subscription.make('reveal', $.model.revealing, card => Stream.make(ContextColumnMessage.Revealed({ card })))
         : false,
       timed ? Subscription.make('tick', ticks) : false,
       // The places menu closes itself on Escape (the kit's menu); this one is the sheet's.
@@ -2250,7 +2269,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     PressedStripIcon: ($, { card }) => {
       const pressed = $.model.cards.find(each => each.id === card)
       const attention = pressed === undefined ? null : ContextCardFolds.attentionOf(pressed)
-      return $.evolve({ peek: hoverIntent.closed() })
+      return $.evolve({ peek: hoverIntent.closed(), revealing: card })
         .emit(ContextColumnEvents.Ran({ command: 'context.fold', input: { card, folded: false, attention } }))
         .emit(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
     },
@@ -2279,6 +2298,10 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     },
     PressedArrangeReset: $ => $.evolve({ arranging: null }).emit(ContextColumnEvents.Ran({ command: 'context.arrange', input: { order: [], hidden: [] } })),
     Focused: $ => $,
+    Revealed: ($, { card }) =>
+      $.evolve({ revealing: '' }).run(
+        HtmlCommand.scrollIntoView(ContextCardSection(`context-${$.props.panel}`, card), () => ContextColumnMessage.Focused(), { block: 'nearest' }),
+      ),
   },
   view: (h, model) => (h.props.part === 'strip' ? stripView(h, model, h.props) : columnView(h, model, h.props)),
 })

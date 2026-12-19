@@ -10,6 +10,7 @@ import { cardTabsChild } from '@notrecode/web-plugin/card-tabs'
 import { Effect } from 'effect'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import {
+  ContextCardSection,
   ContextColumnEvents,
   ContextColumnMessage,
   ContextColumnNoDeps,
@@ -458,6 +459,22 @@ describe('the context column', () => {
         .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false, attention: null } }))
         .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
       scene.expect(Locator.attr('data-part', 'context-peek')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-19 (image 2): pressing a strip icon opens the column on that card, scrolled to it, not at its top.
+  it.effect('opened from a strip icon, scrolls the column to the card pressed once it is drawn', () =>
+    Effect.gen(function* () {
+      const scene = yield* loaded([where, subagents], { open: false })
+      scene
+        .click(Locator.attr('data-card', 'delegation.subagents'))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.fold', input: { card: 'delegation.subagents', folded: false, attention: null } }))
+        .emitted(ContextColumnEvents.Ran({ command: 'context.toggle', input: { open: true } }))
+      scene.props(current => ({ ...current, open: true }))
+      scene
+        .subscription(Subscription.keyOf('reveal', 'delegation.subagents'), ContextColumnMessage.Revealed({ card: 'delegation.subagents' }))
+        .expectExact(HtmlCommand.ScrollIntoView.make({ ref: ContextCardSection('context-p1', 'delegation.subagents'), options: { block: 'nearest' } }))
+      scene.resolve(HtmlCommand.ScrollIntoView, { found: true })
     }),
   )
 
