@@ -3,26 +3,30 @@ import { assert, describe, it } from '@effect/vitest'
 import { ReloadMoment } from '../src/web/reload-moment.ts'
 
 const quiet = {
-  hidden: false,
+  away: true,
   overlayOpen: false,
   busy: false,
-  sinceActivity: ReloadMoment.activityPauseMs,
+  sinceActivity: ReloadMoment.awayPauseMs,
   unkeptText: false,
   reloadedRecently: false,
   waited: 0,
 }
 
 describe('the moment a newer build reloads the page', () => {
-  it('reloads when nothing would be lost, waits out overlays, IME, media and activity, asks when it would lose text or loop', () => {
+  it('reloads a tab nobody looks at once it sat quiet, waits out overlays, IME and media, asks when it would lose text or loop', () => {
     assert.strictEqual(ReloadMoment.decide(quiet), 'now')
     assert.strictEqual(ReloadMoment.decide({ ...quiet, overlayOpen: true }), 'wait')
     assert.strictEqual(ReloadMoment.decide({ ...quiet, busy: true }), 'wait')
-    assert.strictEqual(ReloadMoment.decide({ ...quiet, sinceActivity: 500 }), 'wait')
-    assert.strictEqual(ReloadMoment.decide({ ...quiet, sinceActivity: 500, hidden: true }), 'now', 'a background tab need not wait for a pause')
-    assert.strictEqual(ReloadMoment.decide({ ...quiet, overlayOpen: true, hidden: true }), 'wait', 'nor lose its open dialog')
-    assert.strictEqual(ReloadMoment.decide({ ...quiet, sinceActivity: 500, waited: ReloadMoment.longestWaitMs }), 'ask', 'never a silent endless wait')
+    assert.strictEqual(ReloadMoment.decide({ ...quiet, sinceActivity: 30_000 }), 'wait', 'the person may only have glanced at another window')
+    assert.strictEqual(ReloadMoment.decide({ ...quiet, overlayOpen: true, waited: ReloadMoment.longestWaitMs }), 'ask', 'never a silent endless wait')
     assert.strictEqual(ReloadMoment.decide({ ...quiet, unkeptText: true }), 'ask')
-    assert.strictEqual(ReloadMoment.decide({ ...quiet, hidden: true, reloadedRecently: true }), 'ask', 'a reload that did not fix the skew asks')
+    assert.strictEqual(ReloadMoment.decide({ ...quiet, reloadedRecently: true }), 'ask', 'a reload that did not fix the skew asks')
+  })
+
+  it('never reloads a tab in front of the person, however long they read without touching it: it asks after the longest wait', () => {
+    const reading = { ...quiet, away: false, sinceActivity: 30 * 60_000 }
+    assert.strictEqual(ReloadMoment.decide(reading), 'wait')
+    assert.strictEqual(ReloadMoment.decide({ ...reading, waited: ReloadMoment.longestWaitMs }), 'ask')
   })
 
   it('counts text typed before the wait began and never a ticked box; a sheet hidden by visibility is no overlay', () => {
@@ -52,7 +56,7 @@ describe('the moment a newer build reloads the page', () => {
     const wallClockMs = 1_797_600_000_000
     const read = () => ReloadMoment.read({ document, startedAt: globalThis.performance.now(), wallClockMs })
     ReloadMoment.followInput()
-    assert.isBelow(read().sinceActivity, ReloadMoment.activityPauseMs, 'the first look waits one pause: the person may be mid-keystroke')
+    assert.isBelow(read().sinceActivity, ReloadMoment.awayPauseMs, 'the first look waits one pause: the person may be mid-keystroke')
 
     const type = (id: string, text: string) => {
       const field = document.getElementById(id)
