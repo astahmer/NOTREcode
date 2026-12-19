@@ -167,10 +167,11 @@ const readHosts = (input: readonly [string, number]) =>
   )
 
 /**
- * One row card's usage (`usage.thread`), read lazily when that row's card opens (`[thread, factsVersion]`): the card's
- * figures move when a turn ends, so a new facts version reads them again. A refused or failed read says unknown.
+ * One row card's usage (`usage.thread`), read lazily when that row's card opens (`[thread, version]`, the facts version
+ * and the row's run state): the card's figures move when a turn on that row ends, so it reads them again. A refused or
+ * failed read says unknown.
  */
-const readRowUsage = (input: readonly [string, number]) =>
+const readRowUsage = (input: readonly [string, string]) =>
   Stream.fromEffect(
     Effect.gen(function* () {
       const thread = input[0]
@@ -465,6 +466,10 @@ const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string,
   const rest = activity.filter(entry => entry.threadId !== threadId)
   return state === null ? rest : [...rest, { threadId, state }]
 }
+
+/** What a run is doing on one row right now, `''` when no turn works on it. */
+const runStateOf = (activity: ReadonlyArray<ThreadActivity>, threadId: string): ThreadRunState | '' =>
+  activity.find(entry => entry.threadId === threadId)?.state ?? ''
 
 /**
  * Where a row goes in its group: the rows a run works on first, in their stable order (`ThreadRow.orderActive`), then the
@@ -2224,7 +2229,7 @@ const makeThreadList = (compact: boolean) =>
         closed: () => ThreadListMessage.ClosedRowCard(),
       }),
       $.model.hover.open !== '' && ThreadRow.hostOf($.model.hover.open) === ''
-        ? Subscription.make('row-usage', [$.model.hover.open, $.model.factsVersion] as const, readRowUsage)
+        ? Subscription.make('row-usage', [$.model.hover.open, `${$.model.factsVersion}:${runStateOf($.model.activity, $.model.hover.open)}`] as const, readRowUsage)
         : false,
       // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made. The first
       // snapshot is the list this page already read; a later one is the feed restarting after a reconnect (a takeover's
@@ -2653,11 +2658,13 @@ const makeThreadList = (compact: boolean) =>
           factsVersion: agedRows({ ...$.model, now }).length > agedRows($.model).length ? $.model.factsVersion + 1 : $.model.factsVersion,
         }),
       TurnProgress: ($, { step }) => {
-        const changed = (step.state ?? '') !== ($.model.activity.find(each => each.threadId === step.threadId)?.state ?? '')
-        // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft.
+        const changed = (step.state ?? '') !== runStateOf($.model.activity, step.threadId)
+        // The row's new age and place come from `threads.watch`; a turn ran on it, so it is no longer a draft. Only its
+        // own facts are read again (the other rows did not move), and the counts, whose Active and Needs you it moves.
         return $.evolve({
           activity: withRunState($.model.activity, step.threadId, step.state),
-          factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
+          factsAt: changed ? Record.remove($.model.factsAt, step.threadId) : $.model.factsAt,
+          listVersion: changed ? $.model.listVersion + 1 : $.model.listVersion,
           empty: $.model.empty.includes(step.threadId) ? $.model.empty.filter(id => id !== step.threadId) : $.model.empty,
         })
       },

@@ -600,10 +600,16 @@ describe('the row hover card', () => {
       s.expect(Locator.attr('data-row-card', 'a')).toHaveText(/^(?!.*F2 to rename)/su)
       s.expect(Locator.attr('id', 'select-a')).toHaveAttribute('data-tip', false)
       s.subscription(
-        Subscription.keyOf('row-usage', ['a', 0]),
+        Subscription.keyOf('row-usage', ['a', '0:']),
         ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 2, steps: 5, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
       )
       s.expect(Locator.attr('data-row-card-line', 'usage')).toHaveText('2 turns · 5 steps · ≈$0.42 · 12K tok · 81% cached')
+      // A turn on that row moves its figures, so the open card reads them again.
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'a', state: 'running' } }))
+      s.subscription(
+        Subscription.keyOf('row-usage', ['a', '0:running']),
+        ThreadListMessage.LoadedRowUsage({ thread: 'a', usage: { turns: 3, steps: 6, tokens: 12_345, cacheHit: 81.4, costMicros: 420_000 } }),
+      )
       s.childEmit(PreviewCard, 'row-card', PreviewCardEvents.RequestedClose({ reason: 'escape-key' }))
       s.expect(Locator.attr('data-row-card', 'a')).toBeAbsent()
     }),
@@ -984,6 +990,24 @@ describe('the thread list empty drafts', () => {
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'active'), Locator.attr('data-thread', 'cli'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('1'))).toExist()
+    }),
+  )
+
+  it.effect("scene: a turn step reads that row's facts again, never the other rows'", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['a,b,c', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false), fact('c', false)] }),
+      )
+      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:'))
+      const settled = countsKey()
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
+      assert.notStrictEqual(countsKey(), settled, 'the turn moves b to Active, so the counts are read again')
+      s.subscription(Subscription.keyOf('facts', ['b', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('b', false), state: 'working' }] }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: null } }))
+      s.subscription(Subscription.keyOf('facts', ['b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('b', false)] }))
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'b'))).toExist()
     }),
   )
 })
