@@ -46,7 +46,7 @@ import { patternKindOf } from './patterns.ts'
 import { makeRetroWake, retroWakeMigrations } from './retro-wake.ts'
 import { SignalAdvice } from './signal-advice.ts'
 import { Friction } from './signals.ts'
-import { defaultThresholds, SelfImproveOptions } from './settings.ts'
+import { defaultThresholds, SelfImproveOptions, wholeTurnOperations } from './settings.ts'
 import { makeStore, migrations, type Store } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -259,6 +259,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       const minEvents = reviewOptions?.minEvents ?? 5
       const cooldownMillis = (retroOptions?.cooldownMinutes ?? 60) * 60 * 1_000
       const ignoredErrors = new Set(options.ignoreErrors ?? ['RunSuspended'])
+      const ignoredSlow = new Set(options.ignoreSlow ?? wholeTurnOperations)
       // Optional: the review then skips its duplicate-rule check, and apply names the workspace root when it has one.
       const workspace = yield* Effect.serviceOption(Workspace)
       const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem)
@@ -342,7 +343,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
                     }),
                   )
                 }
-              } else if (collectors.slow !== false && durationMs >= slowMs) {
+              } else if (collectors.slow !== false && durationMs >= slowMs && !ignoredSlow.has(operationId)) {
                 yield* quietly(record({ kind: 'slow', key: `slow:${operationId}`, excerpt: `${operationId} took ${durationMs} ms`, operationId, durationMs }))
               }
               return yield* exit

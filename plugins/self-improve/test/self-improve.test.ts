@@ -17,6 +17,7 @@ import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { improveApply, improveDismiss, improveProposals, improveRecord, improveReview, improveSignals, improveVerdict, operations } from '../src/contracts.ts'
 import { makeSelfImprovePlugin, selfImprovePlugin } from '../src/index.ts'
+import { wholeTurnOperations } from '../src/settings.ts'
 import { Friction } from '../src/signals.ts'
 import { database, demoClaim, demoFlaky, demoLookup, demoPlugin, inThread } from './harness.ts'
 
@@ -83,6 +84,18 @@ describe('collectors', () => {
         result.signals.map(signal => [signal.key, signal.hits, signal.samples]),
         [['slow:demo.flaky', 1, ['demo.flaky took 2000 ms']]],
       )
+    }).pipe(Effect.provide(database)),
+  )
+
+  // Overnight 2026-12-19: runs.start/drive/body (one turn each, by design) took the top three slow signals with ~3 300 hits.
+  it.effect('never counts an operation that lasts a whole turn by design as slow', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([demoPlugin, makeSelfImprovePlugin({ slowMs: 1_000, ignoreSlow: ['demo.flaky'] })])
+      const slow = yield* Effect.forkChild(kernel.invoke(demoFlaky, { fail: false, waitMs: 2_000 }))
+      yield* TestClock.adjust(2_000)
+      yield* Fiber.join(slow)
+      assert.deepStrictEqual((yield* kernel.invoke(improveSignals, { kind: 'slow' })).signals, [])
+      assert.includeMembers([...wholeTurnOperations], ['agent.run', 'runs.start', 'runs.resume', 'runs.drive', 'runs.body'])
     }).pipe(Effect.provide(database)),
   )
 
