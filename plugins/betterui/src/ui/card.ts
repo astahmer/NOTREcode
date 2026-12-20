@@ -5,7 +5,7 @@ import { copyText } from '@notrecode/web-plugin/clipboard'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { openLink } from '@notrecode/web-plugin/open-link'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import {
   betteruiSavedList,
   betteruiSavedRemove,
@@ -16,9 +16,10 @@ import {
   type CardState as StoredState,
 } from '../contracts.ts'
 import { runAction, writeBinding } from '../lang/actions.ts'
+import { isAction, isBinding, isComponent } from '../lang/coerce.ts'
 import { evaluateProgram } from '../lang/evaluate.ts'
-import type { ActionEffect, ActionValue, BindingValue, Evaluation, ProgramState, Value } from '../lang/types.ts'
-import { actionsRow, answeredStrip, chromeClasses, codeFallback, diagnosticsDisclosure, errorLine, expandDialog, CardState } from './card-chrome.ts'
+import type { ActionEffect, ActionValue, Evaluation, ProgramState, Value } from '../lang/types.ts'
+import { CardChrome, chromeClasses, CardState } from './card-chrome.ts'
 import { renderValue } from './render.ts'
 
 /**
@@ -109,6 +110,7 @@ class Configure extends Command.Service<Configure>()('betterui/CardConfigure', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
+
       return () =>
         Effect.promise(async () => {
           const source = params['text'] ?? ''
@@ -126,6 +128,7 @@ class LoadState extends Command.Service<LoadState>()('betterui/CardLoad', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly threadId: string; readonly cardKey: string; readonly source: string }) =>
         Effect.all([
           client.invoke(betteruiStateGet, { threadId: input.threadId, cardKey: input.cardKey }),
@@ -151,6 +154,7 @@ class PutState extends Command.Service<PutState>()('betterui/CardPut', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ state, secrets }: { readonly state: StoredState; readonly secrets: ReadonlyArray<string> }) =>
         client
           .invoke(betteruiStatePut, {
@@ -183,6 +187,7 @@ class SendReply extends Command.Service<SendReply>()('betterui/CardReply', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly threadId: string; readonly text: string; readonly locked: boolean; readonly answered: ReadonlyArray<string> }) =>
         Effect.andThen(
           client.invokeById('messages.send', { thread: input.threadId, parts: [{ _tag: 'Text', text: input.text }] }),
@@ -204,6 +209,7 @@ class Pin extends Command.Service<Pin>()('betterui/CardPin', {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return (input: { readonly source: string; readonly threadId: string; readonly vars: { readonly [name: string]: Schema.Json } }) =>
         client.invoke(betteruiSavedSave, { source: input.source, vars: input.vars, ...(input.threadId === '' ? {} : { threadId: input.threadId }) }).pipe(
           Effect.match({
@@ -219,6 +225,7 @@ class Unpin extends Command.Service<Unpin>()('betterui/CardUnpin', { args: { id:
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+
       return ({ id }: { readonly id: string }) =>
         client.invoke(betteruiSavedRemove, { id, confirm: true }).pipe(
           Effect.match({
@@ -295,29 +302,28 @@ const press = (model: CardModel, input: { readonly action: ActionValue | null; r
   let error = ''
   const commands: Array<CardCommand> = []
   for (const effect of outcome.effects) {
-    switch (effect._tag) {
-      case 'Reply': {
+    Match.valueTags(effect, {
+      Reply: reply => {
         if (model.threadId === '') {
           error = 'This card is not in a thread, so its answer cannot be sent.'
-          break
+          return
         }
-        commands.push(SendReply.make({ threadId: model.threadId, text: effect.text, locked, answered: [...answered] }))
-        answered = [...answered, CardState.answeredLabel(input.label, effect.text)]
-        if (effect.mode === 'once') locked = true
+        commands.push(SendReply.make({ threadId: model.threadId, text: reply.text, locked, answered: [...answered] }))
+        answered = [...answered, CardState.answeredLabel(input.label, reply.text)]
+        if (reply.mode === 'once') locked = true
         replying = true
-        break
-      }
-      case 'Copy':
-        commands.push(CopyText.make({ text: effect.text, what: 'Copied' }))
-        break
-      case 'Open':
-        if (CardState.openable(effect.url)) commands.push(OpenUrl.make({ url: effect.url.trim() }))
-        break
-      case 'Unlock':
+      },
+      Copy: copy => {
+        commands.push(CopyText.make({ text: copy.text, what: 'Copied' }))
+      },
+      Open: open => {
+        if (CardState.openable(open.url)) commands.push(OpenUrl.make({ url: open.url.trim() }))
+      },
+      Unlock: () => {
         locked = false
         answered = []
-        break
-    }
+      },
+    })
   }
   const written = persist(model, withProgram(stored, outcome.state, { locked, answered }), { replying, error, status: '' })
   return { model: written.model, commands: [...written.commands, ...commands] }
@@ -338,19 +344,24 @@ const cardBody = CardDef.fragment((h, model: CardModel, input: { readonly evalua
       answered: stored.answered,
       ui: key => model.ui[key],
       setUi: (key, value) => CardMessage.SetUi({ key, value }),
-      act: act => CardMessage.Act({ action: act.action as Schema.Json | null, fallback: act.fallback ?? null, label: act.label ?? null }),
-      bind: (binding, value) => CardMessage.Bind({ binding: binding as unknown as Schema.Json, value }),
+      act: act =>
+        CardMessage.Act({
+          action: act.action === null ? null : { _tag: act.action._tag, ast: act.action.ast },
+          fallback: act.fallback ?? null,
+          label: act.label ?? null,
+        }),
+      bind: (binding, value) => CardMessage.Bind({ binding: { _tag: binding._tag, name: binding.name, scope: binding.scope, value: binding.value }, value }),
       copy: text => CardMessage.CopyRequested({ text }),
     },
     input.evaluation.root,
     input.path,
   )
-  return drawn.length === 0 ? [codeFallback(h, model.source)] : drawn
+  return drawn.length === 0 ? [CardChrome.codeFallback(h, model.source)] : drawn
 })
 
 const titleOf = (root: Value): string => {
-  if (root !== null && typeof root === 'object' && !Array.isArray(root) && (root as { readonly _tag?: unknown })._tag === 'Component') {
-    const head = (root as { readonly args: ReadonlyArray<Value> }).args[0]
+  if (isComponent(root)) {
+    const head = root.args[0]
     if (typeof head === 'string' && head.trim() !== '') return head.trim()
   }
   return 'Card'
@@ -387,12 +398,14 @@ export const BetterUiCard = CardDef.make({
     Bind: ($, { binding, value }) => {
       const model = $.model
       const stored = model.state ?? fresh(model.threadId, model.cardKey)
-      if (stored.locked) return $.set(model)
-      const next = persist(model, withProgram(stored, writeBinding(evaluationOf(model).state, binding as unknown as BindingValue, value)))
+      // A `Bind` message carries the BindingValue `bind` copied into it; anything else names no field to write.
+      if (stored.locked || !isBinding(binding)) return $.set(model)
+      const next = persist(model, withProgram(stored, writeBinding(evaluationOf(model).state, binding, value)))
       return $.set(next.model).run(...next.commands)
     },
     Act: ($, input) => {
-      const next = press($.model, { action: input.action as unknown as ActionValue | null, fallback: input.fallback, label: input.label })
+      // An `Act` message carries the ActionValue `act` copied into it, or `null` for a plain reply button.
+      const next = press($.model, { action: isAction(input.action) ? input.action : null, fallback: input.fallback, label: input.label })
       return $.set(next.model).run(...next.commands)
     },
     Persisted: ($, { state }) => {
@@ -447,18 +460,19 @@ export const BetterUiCard = CardDef.make({
       .attr('data-betterui-locked', String(stored.locked))
       .attr('aria-busy', String(model.loading || model.saving || model.replying))
       .children(
-        h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, path: 'root' }) : [codeFallback(h, model.source)])),
-        stored.locked && answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying }),
-        diagnosticsDisclosure(h, evaluation.diagnostics),
-        errorLine(h, model.error),
-        actionsRow(h, {
+        h.div.class(chromeClasses.body).children(...(draws ? cardBody(h, model, { evaluation, path: 'root' }) : [CardChrome.codeFallback(h, model.source)])),
+        stored.locked &&
+          CardChrome.answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying }),
+        CardChrome.diagnosticsDisclosure(h, evaluation.diagnostics),
+        CardChrome.errorLine(h, model.error),
+        CardChrome.actionsRow(h, {
           expand: draws ? CardMessage.Expand() : null,
           pin: draws && !model.loading ? { pinned: model.savedId !== null, busy: model.pinning, onPress: CardMessage.PinToggled() } : null,
           copy: CardMessage.CopyProgram(),
           status: model.status,
         }),
         draws &&
-          expandDialog(h, {
+          CardChrome.expandDialog(h, {
             key: `betterui-expand-${model.cardKey}`,
             open: model.expanded,
             title: titleOf(evaluation.root),
@@ -466,7 +480,7 @@ export const BetterUiCard = CardDef.make({
             body: () => [
               ...cardBody(h, model, { evaluation, path: 'root' }),
               stored.locked &&
-                answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying }),
+                CardChrome.answeredStrip(h, { answered: stored.answered, change: model.threadId === '' ? null : CardMessage.Change(), busy: model.replying }),
             ],
           }),
       )

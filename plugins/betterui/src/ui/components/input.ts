@@ -1,3 +1,4 @@
+import type { View } from '@effect/ui'
 import { Button as KitButton, Checkbox as KitCheckbox, Input as KitInput, RadioGroup as KitRadioGroup, Switch as KitSwitch } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -6,26 +7,9 @@ import { classes } from '@notrecode/web-plugin/design'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { switchTrack } from '@notrecode/web-plugin/switch'
 import { formatNumber, isAction, isBinding, isComponent, isOptions, list, number, text, truthy, unbind } from '../../lang/coerce.ts'
-import type { ActionValue, BindingValue, Json, Value } from '../../lang/types.ts'
-import type { Drawn, RenderContext, Renderer, Renderers } from '../render-types.ts'
-import {
-  attemptKey,
-  draftKey,
-  errorShown,
-  fieldBase,
-  inputArgs,
-  messages,
-  multiSelectArgs,
-  optionOf,
-  peelFieldMark,
-  peelOpts,
-  peelSubmitMark,
-  scopeFields,
-  selectArgs,
-  stepperArgs,
-  touchedKey,
-  validateValue,
-} from './forms.ts'
+import type { BindingValue, Json, Value } from '../../lang/types.ts'
+import type { RenderContext, Renderer, Renderers } from '../render-types.ts'
+import { Forms } from './forms.ts'
 
 /**
  * The input and choice components, ported from `rune-betterui` `components.js` (MIT): buttons, choices, fields, the
@@ -180,6 +164,9 @@ const styles = {
 
 // ---------------------------------------------------------------- shared helpers
 
+/** A list value, typed as one (`Array.isArray` alone narrows a `Value` to `any[]`). */
+const isList = (value: Value | undefined): value is ReadonlyArray<Value> => Array.isArray(value)
+
 const domId = (key: string): string => `betterui-${key.replace(/[^A-Za-z0-9_-]/gu, '-')}`
 
 /** Whether an action resets the card (`reset()` or a `seq` holding one): it stays pressable on a locked card. */
@@ -202,23 +189,19 @@ const lastAnswer = <M>(ctx: RenderContext<M>): string => ctx.answered[ctx.answer
 
 const uiText = <M>(ctx: RenderContext<M>, key: string): string => {
   const value = ctx.ui(key)
-  return value === undefined || value === null ? '' : text(value as Value)
+  return value === undefined || value === null ? '' : text(value)
 }
 
-const strings = (value: Json | Value | undefined): ReadonlyArray<string> => list(value as Value).map(item => text(item))
+const strings = (value: Json | Value | undefined): ReadonlyArray<string> => list(value).map(item => text(item))
 
 /** A labelled field: its label, the control and the error under it. */
-const field = <M>(
-  ctx: RenderContext<M>,
-  input: { readonly id: string; readonly label: string; readonly error: string; readonly control: Drawn<M> | ReadonlyArray<Drawn<M>> },
-) => {
+const field = <M>(ctx: RenderContext<M>, input: { readonly id: string; readonly label: string; readonly error: string; readonly control: View.Content<M> }) => {
   const { h } = ctx
-  const control = (Array.isArray(input.control) ? input.control : [input.control]) as ReadonlyArray<string>
   return h.div
     .class(Ui.fieldBox)
     .children(
       ...(input.label === '' ? [] : [h.label.class(Ui.fieldLabel).attr('for', input.id).children(input.label)]),
-      ...control,
+      input.control,
       ...(input.error === '' ? [] : [h.p.class(Ui.fieldError).attr('id', `${input.id}-error`).children(input.error)]),
     )
 }
@@ -274,9 +257,7 @@ const tickRow = <M>(
         .root(h.button.class(styles.tickRow))
         .children(
           checkbox.indicator(h.span.class(classes(choiceMark.box, styles.tickMark))),
-          h.span
-            .class(styles.tickBody)
-            .children(input.label, ...(input.desc === '' ? [] : [h.span.class(styles.muted).children(input.desc)])),
+          h.span.class(styles.tickBody).children(input.label, ...(input.desc === '' ? [] : [h.span.class(styles.muted).children(input.desc)])),
         ),
   })
 }
@@ -304,7 +285,7 @@ const Button: Renderer = (ctx, args) => {
  * reads as disabled but a press still shows every field's error (upstream `keepPress`) and sends nothing.
  */
 const Submit: Renderer = (ctx, rawArgs) => {
-  const { args, mark } = peelSubmitMark(rawArgs)
+  const { args, mark } = Forms.peelSubmitMark(rawArgs)
   const label = text(args[0]) || 'Send'
   const action = args[1]
   const chosen = ctx.locked && picked(ctx, label)
@@ -313,9 +294,9 @@ const Submit: Renderer = (ctx, rawArgs) => {
       .attr('type', 'button')
       .attr('aria-disabled', 'true')
       .class(buttonClasses.primary)
-      .on('click', () => ctx.setUi(attemptKey(mark.scope), true))
+      .on('click', () => ctx.setUi(Forms.attemptKey(mark.scope), true))
       .children(label)
-  const onPress = mark !== null && mark.any ? ctx.setUi(attemptKey(mark.scope), true) : press(ctx, action, label)
+  const onPress = mark !== null && mark.any ? ctx.setUi(Forms.attemptKey(mark.scope), true) : press(ctx, action, label)
   return KitButton(ctx.h, { props: { disabled: ctx.locked }, onPress: ctx.locked ? undefined : onPress })
     .class(buttonClasses.primary)
     .attr('data-picked', chosen ? '' : undefined)
@@ -335,7 +316,7 @@ const Actions: Renderer = (ctx, args) =>
 const optionCards = <M>(ctx: RenderContext<M>, items: ReadonlyArray<Value>, title: string) => {
   const { h } = ctx
   const cards = items.map(item => {
-    const option = optionOf(item)
+    const option = Forms.optionOf(item)
     return optionCard(ctx, { label: option.label, desc: option.desc, pressed: picked(ctx, option.label), onPress: press(ctx, option.action, option.label) })
   })
   return h.div
@@ -354,10 +335,10 @@ const multiChoice = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
   for (const arg of args) {
     const value = unbind(arg)
     if (isBinding(arg)) binding = arg
-    else if (Array.isArray(value) && items.length === 0) items.push(...(value as ReadonlyArray<Value>))
+    else if (isList(value) && items.length === 0) items.push(...value)
     else if (title === null && typeof value === 'string') title = value
   }
-  const options = items.map(optionOf).filter(option => option.label !== '')
+  const options = items.map(Forms.optionOf).filter(option => option.label !== '')
   const selection = binding !== null ? strings(binding.value) : strings(ctx.ui(`${ctx.path}:sel`) ?? [])
   const write = (next: ReadonlyArray<string>) => (binding !== null ? ctx.bind(binding, next) : ctx.setUi(`${ctx.path}:sel`, next))
   const cards = options.map(option => {
@@ -369,7 +350,10 @@ const multiChoice = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
       onPress: write(on ? selection.filter(label => label !== option.label) : [...selection, option.label]),
     })
   })
-  const message = options.map(option => option.label).filter(label => selection.includes(label)).join(', ')
+  const message = options
+    .map(option => option.label)
+    .filter(label => selection.includes(label))
+    .join(', ')
   const disabled = ctx.locked || message === ''
   const send = KitButton(h, { props: { disabled }, onPress: disabled ? undefined : ctx.act({ action: null, fallback: message, label: message }) })
     .class(buttonClasses.primary)
@@ -382,7 +366,7 @@ const multiChoice = <M>(ctx: RenderContext<M>, args: ReadonlyArray<Value>) => {
 }
 
 const Choice: Renderer = (ctx, rawArgs) => {
-  const { args, opts } = peelOpts(rawArgs)
+  const { args, opts } = Forms.peelOpts(rawArgs)
   const multi = opts?.['multi']
   if (multi === true || multi === 'true' || multi === 1) return multiChoice(ctx, args)
   const hasTitle = typeof unbind(args[0]) === 'string' && args.length > 1
@@ -394,7 +378,9 @@ const Option: Renderer = (ctx, args) => optionCards(ctx, [{ _tag: 'Component', n
 /** `Suggestions([texts])`: chips that reply their own text. */
 const Suggestions: Renderer = (ctx, args) => {
   const { h } = ctx
-  const items = list(args[0]).map(item => text(item)).filter(item => item !== '')
+  const items = list(args[0])
+    .map(item => text(item))
+    .filter(item => item !== '')
   return h.div
     .class(styles.row)
     .attr('role', 'group')
@@ -418,7 +404,7 @@ const Segmented: Renderer = (ctx, args) => {
   const bindArg = hasLabel ? args[2] : args[1]
   const binding = isBinding(bindArg) ? bindArg : null
   const answer = lastAnswer(ctx)
-  const value = binding !== null ? text(binding.value as Value) : uiText(ctx, `${ctx.path}:v`) || (options.includes(answer) ? answer : '')
+  const value = binding !== null ? text(binding.value) : uiText(ctx, `${ctx.path}:v`) || (options.includes(answer) ? answer : '')
   const label = hasLabel ? text(args[0]) : ''
   const id = domId(ctx.path)
   const track = h.div
@@ -441,23 +427,36 @@ const Segmented: Renderer = (ctx, args) => {
 
 // ---------------------------------------------------------------- text fields
 
+/** The native `type` attribute a text field's rule type maps to; any other rule type is plain text. */
+const nativeInputType = (type: string): string => {
+  switch (type) {
+    case 'password':
+    case 'search':
+    case 'email':
+    case 'url':
+      return type
+    default:
+      return 'text'
+  }
+}
+
 const textField = <M>(ctx: RenderContext<M>, rawArgs: ReadonlyArray<Value>, multiline: boolean) => {
   const { h } = ctx
-  const { args, mark } = peelFieldMark(rawArgs)
-  const spec = inputArgs(args)
-  const base = fieldBase(ctx.path, mark)
-  const draft = draftKey(base, ctx.answered.length)
-  const value = spec.binding !== null ? text(spec.binding.value as Value) : uiText(ctx, draft)
+  const { args, mark } = Forms.peelFieldMark(rawArgs)
+  const spec = Forms.inputArgs(args)
+  const base = Forms.fieldBase(ctx.path, mark)
+  const draft = Forms.draftKey(base, ctx.answered.length)
+  const value = spec.binding !== null ? text(spec.binding.value) : uiText(ctx, draft)
   const type = spec.rules?.type ?? ''
   const secret = type === 'password'
-  const error = validateValue(value, spec.rules)
-  const shown = error !== '' && errorShown(ctx.ui, base, mark) ? error : ''
+  const error = Forms.validateValue(value, spec.rules)
+  const shown = error !== '' && Forms.errorShown(ctx.ui, base, mark) ? error : ''
   const id = domId(base)
   const write = (next: string) => (spec.binding !== null ? ctx.bind(spec.binding, next) : ctx.setUi(draft, next))
   /** Unbound, Enter sends the text as the reply (a password is never sent as text) and the field starts over. */
   const submit = (): M | undefined => {
     if (ctx.locked || spec.binding !== null) return undefined
-    if (error !== '') return ctx.setUi(touchedKey(base), true)
+    if (error !== '') return ctx.setUi(Forms.touchedKey(base), true)
     const trimmed = value.trim()
     if (trimmed === '' || secret) return undefined
     return ctx.act({ action: null, fallback: value, label: value })
@@ -481,7 +480,7 @@ const textField = <M>(ctx: RenderContext<M>, rawArgs: ReadonlyArray<Value>, mult
     : KitInput(h, { props: { value, disabled: ctx.locked }, onUpdate: ({ value: next }) => write(next) })
         .class(classes(Ui.input, styles.field))
         .attrs(common)
-        .attr('type', secret ? 'password' : type === 'search' ? 'search' : type === 'email' ? 'email' : type === 'url' ? 'url' : 'text')
+        .attr('type', nativeInputType(type))
         .attr('inputmode', type === 'number' ? 'decimal' : undefined)
         .attr('autocomplete', secret ? 'off' : undefined)
         .attr('data-betterui-secret', secret && spec.binding !== null ? spec.binding.name : undefined)
@@ -498,16 +497,16 @@ const TextArea: Renderer = (ctx, args) => textField(ctx, args, true)
  */
 const Select: Renderer = (ctx, rawArgs) => {
   const { h } = ctx
-  const { args, mark } = peelFieldMark(rawArgs)
-  const spec = selectArgs(args)
-  const base = fieldBase(ctx.path, mark)
+  const { args, mark } = Forms.peelFieldMark(rawArgs)
+  const spec = Forms.selectArgs(args)
+  const base = Forms.fieldBase(ctx.path, mark)
   const answer = lastAnswer(ctx)
   const value =
     spec.binding !== null
-      ? text(spec.binding.value as Value)
+      ? text(spec.binding.value)
       : uiText(ctx, `${base}:v`) || (mark === null && spec.options.some(option => option.value === answer) ? answer : '')
-  const error = validateValue(value, spec.rules)
-  const shown = error !== '' && errorShown(ctx.ui, base, mark) ? error : ''
+  const error = Forms.validateValue(value, spec.rules)
+  const shown = error !== '' && Forms.errorShown(ctx.ui, base, mark) ? error : ''
   const id = domId(base)
   const control = h.select
     .class(classes(Ui.input, styles.field))
@@ -526,7 +525,11 @@ const Select: Renderer = (ctx, rawArgs) => {
       return ctx.act({ action: null, fallback: next, label: next })
     })
     .children(
-      h.option.attr('value', '').attr('disabled', '').attr('selected', value === '' ? '' : undefined).children('Choose…'),
+      h.option
+        .attr('value', '')
+        .attr('disabled', '')
+        .attr('selected', value === '' ? '' : undefined)
+        .children('Choose…'),
       ...spec.options.map(option =>
         h.option
           .attr('value', option.value)
@@ -545,29 +548,24 @@ const Toggle: Renderer = (ctx, args) => {
   const label = text(args[0])
   const binding = isBinding(args[1]) ? args[1] : null
   const local = ctx.ui(`${ctx.path}:on`)
-  const on = binding !== null ? truthy(binding.value as Value) : local !== undefined ? local === true : args[1] === true
+  const on = binding !== null ? truthy(binding.value) : local !== undefined ? local === true : args[1] === true
   const desc = text(args[2])
-  return h.div
-    .class(styles.settingRow)
-    .children(
-      h.span
-        .class(styles.settingBody)
-        .children(h.span.attr('id', domId(ctx.path)).children(label), ...(desc === '' ? [] : [h.span.class(styles.muted).children(desc)])),
-      KitSwitch(h, {
-        props: { checked: on, disabled: ctx.locked },
-        onToggle: ({ checked }) => (binding !== null ? ctx.bind(binding, checked) : ctx.setUi(`${ctx.path}:on`, checked)),
-        view: parts =>
-          parts
-            .root(h.button.class(styles.switchRoot).attr('aria-labelledby', domId(ctx.path)))
-            .children(parts.thumb(h.span.class(switchTrack))),
-      }),
-    )
+  return h.div.class(styles.settingRow).children(
+    h.span
+      .class(styles.settingBody)
+      .children(h.span.attr('id', domId(ctx.path)).children(label), ...(desc === '' ? [] : [h.span.class(styles.muted).children(desc)])),
+    KitSwitch(h, {
+      props: { checked: on, disabled: ctx.locked },
+      onToggle: ({ checked }) => (binding !== null ? ctx.bind(binding, checked) : ctx.setUi(`${ctx.path}:on`, checked)),
+      view: parts => parts.root(h.button.class(styles.switchRoot).attr('aria-labelledby', domId(ctx.path))).children(parts.thumb(h.span.class(switchTrack))),
+    }),
+  )
 }
 
 /** `Checkbox(label, $bind, desc?)`. */
 const Checkbox: Renderer = (ctx, args) => {
   const binding = isBinding(args[1]) ? args[1] : null
-  const on = binding !== null ? truthy(binding.value as Value) : ctx.ui(`${ctx.path}:on`) === true
+  const on = binding !== null ? truthy(binding.value) : ctx.ui(`${ctx.path}:on`) === true
   return tickRow(ctx, {
     key: ctx.path,
     label: text(args[0]),
@@ -587,33 +585,33 @@ const Radio: Renderer = (ctx, args) => {
   for (const arg of args) {
     const value = unbind(arg)
     if (isBinding(arg)) binding = arg
-    else if (Array.isArray(value)) raw = value as ReadonlyArray<Value>
+    else if (isList(value)) raw = value
     else if (label === null) label = text(value)
   }
   const options = raw.map(item => {
     const value = unbind(item)
-    const pair = Array.isArray(value) ? (value as ReadonlyArray<Value>) : [value]
+    const pair = isList(value) ? value : [value]
     return { label: text(pair[0]), desc: text(pair[1]) }
   })
-  const current = binding !== null ? text(binding.value as Value) : uiText(ctx, `${ctx.path}:v`)
+  const current = binding !== null ? text(binding.value) : uiText(ctx, `${ctx.path}:v`)
   const id = domId(ctx.path)
   const group = KitRadioGroup(h, {
     key: ctx.path,
     props: { value: current === '' ? null : current, items: options.map(option => ({ value: option.label })), disabled: ctx.locked },
     onEmit: { Picked: ({ value }) => (binding !== null ? ctx.bind(binding, value) : ctx.setUi(`${ctx.path}:v`, value)) },
     view: radioGroup =>
-      radioGroup.root(h.div.class(styles.column).attr('aria-labelledby', label === null || label === '' ? undefined : id)).children(
-        ...options.map(option =>
-          radioGroup
-            .radio({ element: h.button.class(styles.tickRow), value: option.label })
-            .children(
-              radioGroup.indicator({ element: h.span.class(classes(choiceMark.radio, styles.tickMark)), value: option.label, keepMounted: true }),
-              h.span
-                .class(styles.tickBody)
-                .children(option.label, ...(option.desc === '' ? [] : [h.span.class(styles.muted).children(option.desc)])),
-            ),
+      radioGroup
+        .root(h.div.class(styles.column).attr('aria-labelledby', label === null || label === '' ? undefined : id))
+        .children(
+          ...options.map(option =>
+            radioGroup
+              .radio({ element: h.button.class(styles.tickRow), value: option.label })
+              .children(
+                radioGroup.indicator({ element: h.span.class(classes(choiceMark.radio, styles.tickMark)), value: option.label, keepMounted: true }),
+                h.span.class(styles.tickBody).children(option.label, ...(option.desc === '' ? [] : [h.span.class(styles.muted).children(option.desc)])),
+              ),
+          ),
         ),
-      ),
   })
   return label === null || label === '' ? group : h.div.class(Ui.fieldBox).children(h.span.class(Ui.fieldLabel).attr('id', id).children(label), group)
 }
@@ -625,13 +623,13 @@ const Checklist: Renderer = (ctx, args) => {
   const items = list(hasTitle ? args[1] : args[0])
   const bindArg = hasTitle ? args[2] : args[1]
   const binding = isBinding(bindArg) ? bindArg : null
-  const state = binding !== null ? list(binding.value as Value) : list((ctx.ui(`${ctx.path}:c`) ?? []) as Value)
+  const state = binding !== null ? list(binding.value) : list(ctx.ui(`${ctx.path}:c`) ?? [])
   const done = items.filter((_, index) => truthy(state[index])).length
   const total = items.length
   const percent = total === 0 ? 0 : Math.round((done / total) * 100)
   const rows = items.map((item, index) => {
     const value = unbind(item)
-    const pair = Array.isArray(value) ? (value as ReadonlyArray<Value>) : [value]
+    const pair = isList(value) ? value : [value]
     const on = truthy(state[index])
     const next: ReadonlyArray<boolean> = items.map((_, j) => (j === index ? !on : truthy(state[j])))
     return tickRow(ctx, {
@@ -644,36 +642,34 @@ const Checklist: Renderer = (ctx, args) => {
     })
   })
   const summary = `${String(done)} of ${String(total)}`
-  return h.div
-    .class(styles.column)
-    .children(
-      h.div
-        .class(styles.checklistHead)
-        .children(h.span.class(classes(styles.heading, styles.grow)).children(hasTitle ? text(args[0]) : ''), h.span.class(styles.value).children(summary)),
-      h.div
-        .class(styles.track)
-        .attrs({
-          role: 'progressbar',
-          'aria-valuemin': '0',
-          'aria-valuemax': String(total),
-          'aria-valuenow': String(done),
-          'aria-label': hasTitle ? text(args[0]) : 'Progress',
-        })
-        .children(h.div.class(done === total && total > 0 ? styles.fillDone : styles.fill).style({ width: `${String(percent)}%` })),
-      h.div.class(styles.column).children(...rows),
-    )
+  return h.div.class(styles.column).children(
+    h.div
+      .class(styles.checklistHead)
+      .children(h.span.class(classes(styles.heading, styles.grow)).children(hasTitle ? text(args[0]) : ''), h.span.class(styles.value).children(summary)),
+    h.div
+      .class(styles.track)
+      .attrs({
+        role: 'progressbar',
+        'aria-valuemin': '0',
+        'aria-valuemax': String(total),
+        'aria-valuenow': String(done),
+        'aria-label': hasTitle ? text(args[0]) : 'Progress',
+      })
+      .children(h.div.class(done === total && total > 0 ? styles.fillDone : styles.fill).style({ width: `${String(percent)}%` })),
+    h.div.class(styles.column).children(...rows),
+  )
 }
 
 /** `MultiSelect(label, options, $list, {min, max})`: checkboxes that store the picked values, summed up as chips. */
 const MultiSelect: Renderer = (ctx, rawArgs) => {
   const { h } = ctx
-  const { args, mark } = peelFieldMark(rawArgs)
-  const spec = multiSelectArgs(args)
-  const base = fieldBase(ctx.path, mark)
+  const { args, mark } = Forms.peelFieldMark(rawArgs)
+  const spec = Forms.multiSelectArgs(args)
+  const base = Forms.fieldBase(ctx.path, mark)
   const selection = spec.binding !== null ? strings(spec.binding.value) : strings(ctx.ui(`${base}:sel`) ?? [])
   const full = spec.max !== undefined && selection.length >= spec.max
-  const error = spec.min > 0 && selection.length < spec.min ? messages.minPick(spec.min) : ''
-  const shown = error !== '' && errorShown(ctx.ui, base, mark) ? error : ''
+  const error = spec.min > 0 && selection.length < spec.min ? Forms.messages.minPick(spec.min) : ''
+  const shown = error !== '' && Forms.errorShown(ctx.ui, base, mark) ? error : ''
   const id = domId(base)
   const write = (next: ReadonlyArray<string>) => (spec.binding !== null ? ctx.bind(spec.binding, next) : ctx.setUi(`${base}:sel`, next))
   const rows = spec.options.map((option, index) => {
@@ -707,14 +703,14 @@ const MultiSelect: Renderer = (ctx, rawArgs) => {
 /** `Stepper(label, $n, min?, max?, step?, {rules})`: − and + clamp to the bounds and round to 3 decimals. */
 const Stepper: Renderer = (ctx, rawArgs) => {
   const { h } = ctx
-  const { args, mark } = peelFieldMark(rawArgs)
-  const spec = stepperArgs(args)
-  const base = fieldBase(ctx.path, mark)
+  const { args, mark } = Forms.peelFieldMark(rawArgs)
+  const spec = Forms.stepperArgs(args)
+  const base = Forms.fieldBase(ctx.path, mark)
   const local = ctx.ui(`${base}:n`)
-  const current = spec.binding !== null ? number(spec.binding.value as Value) : local !== undefined ? number(local as Value) : number(spec.initial)
+  const current = spec.binding !== null ? number(spec.binding.value) : local !== undefined ? number(local) : number(spec.initial)
   const raw = spec.binding !== null ? spec.binding.value : (local ?? unbind(spec.initial))
-  const error = validateValue(raw as Value, spec.rules)
-  const shown = error !== '' && (errorShown(ctx.ui, base, mark) || (spec.binding === null && local !== undefined)) ? error : ''
+  const error = Forms.validateValue(raw, spec.rules)
+  const shown = error !== '' && (Forms.errorShown(ctx.ui, base, mark) || (spec.binding === null && local !== undefined)) ? error : ''
   const id = domId(base)
   const set = (next: number) => {
     const n = Math.max(spec.min, Math.min(spec.max, Math.round(next * 1000) / 1000))
@@ -725,27 +721,23 @@ const Stepper: Renderer = (ctx, rawArgs) => {
       .class(buttonClasses.secondary)
       .attr('aria-label', `${label} ${spec.label}`.trim())
       .children(glyph)
-  return h.div
-    .class(Ui.fieldBox)
-    .children(
+  return h.div.class(Ui.fieldBox).children(
+    h.div.class(styles.settingRow).children(
+      h.span.class(styles.grow).attr('id', id).children(spec.label),
       h.div
-        .class(styles.settingRow)
+        .class(styles.stepper)
+        .attr('role', 'group')
+        .attr('aria-labelledby', id)
+        .attr('aria-invalid', shown === '' ? undefined : 'true')
+        .attr('aria-describedby', shown === '' ? undefined : `${id}-error`)
         .children(
-          h.span.class(styles.grow).attr('id', id).children(spec.label),
-          h.div
-            .class(styles.stepper)
-            .attr('role', 'group')
-            .attr('aria-labelledby', id)
-            .attr('aria-invalid', shown === '' ? undefined : 'true')
-            .attr('aria-describedby', shown === '' ? undefined : `${id}-error`)
-            .children(
-              step('Decrease', '−', ctx.locked || current <= spec.min, current - spec.step),
-              h.output.class(styles.stepperValue).attr('aria-live', 'polite').children(formatNumber(current)),
-              step('Increase', '+', ctx.locked || current >= spec.max, current + spec.step),
-            ),
+          step('Decrease', '−', ctx.locked || current <= spec.min, current - spec.step),
+          h.output.class(styles.stepperValue).attr('aria-live', 'polite').children(formatNumber(current)),
+          step('Increase', '+', ctx.locked || current >= spec.max, current + spec.step),
         ),
-      ...(shown === '' ? [] : [h.p.class(Ui.fieldError).attr('id', `${id}-error`).children(shown)]),
-    )
+    ),
+    ...(shown === '' ? [] : [h.p.class(Ui.fieldError).attr('id', `${id}-error`).children(shown)]),
+  )
 }
 
 const numberLike = (value: Value): boolean => typeof value === 'number' || (typeof value === 'string' && /^\s*[+-]?[\d.,]+\s*$/u.test(value))
@@ -756,7 +748,7 @@ const numberLike = (value: Value): boolean => typeof value === 'number' || (type
  */
 const Slider: Renderer = (ctx, rawArgs) => {
   const { h } = ctx
-  const { args, opts: rawOpts } = peelOpts(rawArgs)
+  const { args, opts: rawOpts } = Forms.peelOpts(rawArgs)
   const opts = rawOpts ?? {}
   let label: string | null = null
   let binding: BindingValue | null = null
@@ -779,38 +771,36 @@ const Slider: Renderer = (ctx, rawArgs) => {
   const step = rawStep > 0 ? rawStep : 1
   const showValue = opts['showValue'] !== false
   const local = ctx.ui(`${ctx.path}:v`)
-  const stored = binding !== null ? number(binding.value as Value) : local !== undefined && local !== null ? number(local as Value) : min
+  const stored = binding !== null ? number(binding.value) : local !== undefined && local !== null ? number(local) : min
   // The drag value is keyed by the stored one, so a value written elsewhere (a reset) is never hidden by an old drag.
   const dragKey = `${ctx.path}:drag:${formatNumber(stored)}`
   const drag = ctx.ui(dragKey)
-  const current = Math.max(min, Math.min(max, drag !== undefined && drag !== null ? number(drag as Value) : stored))
+  const current = Math.max(min, Math.min(max, drag !== undefined && drag !== null ? number(drag) : stored))
   const clamp = (raw: string) => Math.max(min, Math.min(max, number(raw)))
   const id = domId(ctx.path)
-  return h.div
-    .class(Ui.fieldBox)
-    .children(
-      ...(label === null && !showValue
-        ? []
-        : [
-            h.div
-              .class(styles.sliderHead)
-              .children(
-                label === null ? h.span : h.label.class(Ui.fieldLabel).attr('for', id).children(label),
-                ...(showValue ? [h.output.class(styles.value).attr('for', id).children(formatNumber(current))] : []),
-              ),
-          ]),
-      h.input
-        .class(styles.slider)
-        .attrs({ type: 'range', id, min: String(min), max: String(max), step: String(step), 'aria-label': label === null ? 'Value' : undefined })
-        .attr('disabled', ctx.locked ? '' : undefined)
-        .value(String(current))
-        .on('input', ({ value }) => (ctx.locked ? undefined : ctx.setUi(dragKey, clamp(value))))
-        .on('change', ({ value }) => {
-          if (ctx.locked) return undefined
-          const n = clamp(value)
-          return binding !== null ? ctx.bind(binding, n) : ctx.setUi(`${ctx.path}:v`, n)
-        }),
-    )
+  return h.div.class(Ui.fieldBox).children(
+    ...(label === null && !showValue
+      ? []
+      : [
+          h.div
+            .class(styles.sliderHead)
+            .children(
+              label === null ? h.span : h.label.class(Ui.fieldLabel).attr('for', id).children(label),
+              ...(showValue ? [h.output.class(styles.value).attr('for', id).children(formatNumber(current))] : []),
+            ),
+        ]),
+    h.input
+      .class(styles.slider)
+      .attrs({ type: 'range', id, min: String(min), max: String(max), step: String(step), 'aria-label': label === null ? 'Value' : undefined })
+      .attr('disabled', ctx.locked ? '' : undefined)
+      .value(String(current))
+      .on('input', ({ value }) => (ctx.locked ? undefined : ctx.setUi(dragKey, clamp(value))))
+      .on('change', ({ value }) => {
+        if (ctx.locked) return undefined
+        const n = clamp(value)
+        return binding !== null ? ctx.bind(binding, n) : ctx.setUi(`${ctx.path}:v`, n)
+      }),
+  )
 }
 
 // ---------------------------------------------------------------- forms
@@ -829,7 +819,7 @@ const Form: Renderer = (ctx, args) => {
       start = 2
     }
   }
-  const scoped = scopeFields(args.slice(start), ctx.path, { ui: ctx.ui, answered: ctx.answered.length })
+  const scoped = Forms.scopeFields(args.slice(start), ctx.path, { ui: ctx.ui, answered: ctx.answered.length })
   return h.div
     .class(styles.form)
     .attr('role', 'group')
@@ -863,11 +853,10 @@ const wizardStep = (raw: Value): WizardStep => {
     take(value.args[2])
     return { title: text(value.args[0]), desc, children }
   }
-  if (Array.isArray(value)) {
-    const items = value as ReadonlyArray<Value>
-    take(items[1])
-    take(items[2])
-    return { title: text(items[0]), desc, children }
+  if (isList(value)) {
+    take(value[1])
+    take(value[2])
+    return { title: text(value[0]), desc, children }
   }
   if (isOptions(value)) {
     const body = value['children'] ?? value['kids'] ?? value['body'] ?? null
@@ -898,22 +887,22 @@ const Wizard: Renderer = (ctx, args) => {
     if (binding === null && isBinding(arg)) binding = arg
     else finalAction = arg
   }
-  const stored = binding !== null ? number(binding.value as Value) : number((ctx.ui(`${ctx.path}:step`) ?? 0) as Value)
+  const stored = binding !== null ? number(binding.value) : number(ctx.ui(`${ctx.path}:step`) ?? 0)
   const index = Math.max(0, Math.min(steps.length - 1, Number.isFinite(stored) ? Math.floor(stored) : 0))
-  const step = steps[index] as WizardStep
+  const step = steps[index]
+  if (step === undefined) return null
   const scope = `${ctx.path}:s${String(index)}`
-  const scoped = scopeFields(step.children, scope, { ui: ctx.ui, answered: ctx.answered.length })
+  const scoped = Forms.scopeFields(step.children, scope, { ui: ctx.ui, answered: ctx.answered.length })
   const last = index === steps.length - 1
   const goTo = (n: number) => (binding !== null ? ctx.bind(binding, n) : ctx.setUi(`${ctx.path}:step`, n))
-  const next = scoped.any
-    ? ctx.setUi(attemptKey(scope), true)
-    : !last
-      ? goTo(index + 1)
-      : finalAction === undefined
-        ? undefined
-        : isAction(finalAction)
-          ? ctx.act({ action: finalAction as ActionValue })
-          : ctx.act({ action: null, fallback: text(finalAction) })
+  /** Next shows the step's errors while one fails, moves on, or on the last step runs the final action. */
+  const advance = () => {
+    if (scoped.any) return ctx.setUi(Forms.attemptKey(scope), true)
+    if (!last) return goTo(index + 1)
+    if (finalAction === undefined) return undefined
+    return isAction(finalAction) ? ctx.act({ action: finalAction }) : ctx.act({ action: null, fallback: text(finalAction) })
+  }
+  const next = advance()
   const header = h.ol.class(styles.steps).children(
     ...steps.map((item, at) => {
       const done = at < index
@@ -922,7 +911,10 @@ const Wizard: Renderer = (ctx, args) => {
         .class(done ? styles.stepDone : styles.step)
         .attr('aria-current', now ? 'step' : undefined)
         .children(
-          h.span.class(done ? styles.dotDone : now ? styles.dotNow : styles.dot).attr('aria-hidden', 'true').children(done ? '✓' : String(at + 1)),
+          h.span
+            .class(done ? styles.dotDone : now ? styles.dotNow : styles.dot)
+            .attr('aria-hidden', 'true')
+            .children(done ? '✓' : String(at + 1)),
           item.title,
           ...(at < steps.length - 1 ? [h.span.class(styles.stepLine).attr('aria-hidden', 'true')] : []),
         )

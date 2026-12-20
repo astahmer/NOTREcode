@@ -15,7 +15,7 @@ import { previewOf } from '../src/ui/preview.ts'
 
 const c = (name: string, ...args: ReadonlyArray<Value>): ComponentValue => ({ _tag: 'Component', name, args })
 const action = (name: string): ActionValue => ({ _tag: 'Action', ast: { k: 'call', name, args: [] } })
-const bound = (name: string, value: Json): BindingValue => ({ _tag: 'Binding', name, scope: 'card', value }) as BindingValue
+const bound = (name: string, value: Json): BindingValue => ({ _tag: 'Binding', name, scope: 'card', value })
 
 const preview = Locator.attr('data-betterui-preview')
 const log = (...entries: ReadonlyArray<object>) => entries.map(entry => JSON.stringify(entry)).join('\n')
@@ -91,15 +91,13 @@ describe('betterui input and choice components', () => {
 
   it.effect('select, segmented, toggle, stepper and slider log their bind', () =>
     Effect.gen(function* () {
-      const s = yield* scene(
-        [
-          c('Select', 'Size', ['S', 'M', 'L'], bound('size', '')),
-          c('Segmented', 'View', ['Grid', 'List'], bound('view', 'Grid')),
-          c('Toggle', 'Notify', bound('notify', false)),
-          c('Stepper', 'Seats', bound('seats', 2), 1, 3),
-          c('Slider', 'Volume', bound('volume', 10), 0, 100, 5),
-        ],
-      )
+      const s = yield* scene([
+        c('Select', 'Size', ['S', 'M', 'L'], bound('size', '')),
+        c('Segmented', 'View', ['Grid', 'List'], bound('view', 'Grid')),
+        c('Toggle', 'Notify', bound('notify', false)),
+        c('Stepper', 'Seats', bound('seats', 2), 1, 3),
+        c('Slider', 'Volume', bound('volume', 10), 0, 100, 5),
+      ])
       s.change(Locator.tag('select'), 'M')
         .click(button('List'))
         .click(Locator.attr('role', 'switch'))
@@ -123,14 +121,12 @@ describe('betterui input and choice components', () => {
 
   it.effect('unbound toggle, checkbox, radio and checklist keep their state in the card', () =>
     Effect.gen(function* () {
-      const s = yield* scene(
-        [
-          c('Toggle', 'Dark', true),
-          c('Checkbox', 'Agree'),
-          c('Radio', 'Plan', ['Free', 'Pro']),
-          c('Checklist', 'Steps', ['Plan', 'Build']),
-        ],
-      )
+      const s = yield* scene([
+        c('Toggle', 'Dark', true),
+        c('Checkbox', 'Agree'),
+        c('Radio', 'Plan', ['Free', 'Pro']),
+        c('Checklist', 'Steps', ['Plan', 'Build']),
+      ])
       s.expect(Locator.attr('role', 'switch'))
         .toHaveAttribute('aria-checked', 'true')
         .click(Locator.attr('role', 'switch'))
@@ -173,7 +169,9 @@ describe('betterui input and choice components', () => {
     Effect.gen(function* () {
       const bad = yield* scene(c('Form', [c('Input', 'Email', bound('email', 'nope'), { type: 'email' }), c('Submit', 'Join', action('join'))]))
       bad.click(button('Join')).expect(Locator.text('Enter a valid email.')).toExist().expect(preview).toHaveAttribute('data-betterui-log', '')
-      const good = yield* scene(c('Form', [c('Input', 'Email', bound('email', 'a@b.co'), { type: 'email', required: true }), c('Submit', 'Join', action('join'))]))
+      const good = yield* scene(
+        c('Form', [c('Input', 'Email', bound('email', 'a@b.co'), { type: 'email', required: true }), c('Submit', 'Join', action('join'))]),
+      )
       good
         .click(button('Join'))
         .expect(preview)
@@ -184,14 +182,14 @@ describe('betterui input and choice components', () => {
   it.effect('a wizard blocks Next on a bad field, goes back and forth, and the last step submits', () =>
     Effect.gen(function* () {
       const wizard = (name: string) =>
-        c('Wizard', 'Setup', [c('Step', 'Who', [c('Input', 'Name', bound('name', name), { required: true })]), c('Step', 'Done', ['All set'])], action('finish'))
+        c(
+          'Wizard',
+          'Setup',
+          [c('Step', 'Who', [c('Input', 'Name', bound('name', name), { required: true })]), c('Step', 'Done', ['All set'])],
+          action('finish'),
+        )
       const blocked = yield* scene(wizard(''))
-      blocked
-        .click(button('Next'))
-        .expect(Locator.text('This field is required.'))
-        .toExist()
-        .expect(Locator.attr('aria-current', 'step'))
-        .toHaveText(/Who/u)
+      blocked.click(button('Next')).expect(Locator.text('This field is required.')).toExist().expect(Locator.attr('aria-current', 'step')).toHaveText(/Who/u)
       const s = yield* scene(wizard('Ada'))
       s.click(button('Next'))
         .expect(Locator.attr('aria-current', 'step'))
@@ -248,9 +246,7 @@ describe('betterui input and choice components', () => {
 
   it.effect('a password is masked and never sent as a reply', () =>
     Effect.gen(function* () {
-      const s = yield* scene(
-        [c('Input', 'Password', 'secret', { type: 'password' }), c('Input', 'Token', bound('token', 'hunter2'), { type: 'password' })],
-      )
+      const s = yield* scene([c('Input', 'Password', 'secret', { type: 'password' }), c('Input', 'Token', bound('token', 'hunter2'), { type: 'password' })])
       s.expect(Locator.attr('placeholder', 'secret'))
         .toHaveAttribute('type', 'password')
         .type(Locator.attr('placeholder', 'secret'), 'hunter2')

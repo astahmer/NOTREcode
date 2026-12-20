@@ -1,3 +1,4 @@
+import { Record } from 'effect'
 import { formatNumber, isBinding, isComponent, isOptions, isRecord, list, number, text, unbind } from '../../lang/coerce.ts'
 import type { BindingValue, ComponentValue, Json, Value } from '../../lang/types.ts'
 
@@ -42,34 +43,45 @@ export interface SubmitMark {
 const FIELD_NAMES = new Set(['Input', 'TextField', 'TextArea', 'Select', 'Stepper', 'MultiSelect'])
 const SCOPE_NAMES = new Set(['Form', 'Wizard'])
 
+/** A list value, typed as one (`Array.isArray` alone narrows a `Value` to `any[]`). */
+const isList = (value: Value | undefined): value is ReadonlyArray<Value> => Array.isArray(value)
+
+/** Arguments with a form's mark split off, when there was one. */
+interface Marked<Mark> {
+  readonly args: ReadonlyArray<Value>
+  readonly mark: Mark | null
+}
+
 // ---------------------------------------------------------------- arguments
 
 /** A trailing plain map is the options bag (required/type/min/max/minLen/maxLen, multi, …). */
-export const peelOpts = (args: ReadonlyArray<Value>): { readonly args: ReadonlyArray<Value>; readonly opts: { readonly [key: string]: Value } | null } => {
+const peelOpts = (args: ReadonlyArray<Value>): { readonly args: ReadonlyArray<Value>; readonly opts: { readonly [key: string]: Value } | null } => {
   const last = args[args.length - 1]
   return args.length > 0 && isOptions(last) ? { args: args.slice(0, -1), opts: last } : { args, opts: null }
 }
 
-const isMark = (value: Value | undefined, key: string): value is { readonly [key: string]: Value } =>
-  isOptions(value) && Object.keys(value).length === 1 && isRecord(value[key])
+/** The mark under `key` when `value` is a map holding only it, else `null`. */
+const markOf = (value: Value | undefined, key: string) => {
+  if (!isOptions(value) || Object.keys(value).length !== 1) return null
+  const raw = value[key]
+  return isRecord(raw) ? raw : null
+}
 
 /** Splits off the mark a form appended, before a field reads its own options. */
-export const peelFieldMark = (args: ReadonlyArray<Value>): { readonly args: ReadonlyArray<Value>; readonly mark: FieldMark | null } => {
-  const last = args[args.length - 1]
-  if (!isMark(last, FIELD_MARK)) return { args, mark: null }
-  const raw = last[FIELD_MARK] as { readonly [key: string]: Value }
+const peelFieldMark = (args: ReadonlyArray<Value>): Marked<FieldMark> => {
+  const raw = markOf(args[args.length - 1], FIELD_MARK)
+  if (raw === null) return { args, mark: null }
   return { args: args.slice(0, -1), mark: { scope: text(raw['scope']), id: text(raw['id']) } }
 }
 
-export const peelSubmitMark = (args: ReadonlyArray<Value>): { readonly args: ReadonlyArray<Value>; readonly mark: SubmitMark | null } => {
-  const last = args[args.length - 1]
-  if (!isMark(last, SUBMIT_MARK)) return { args, mark: null }
-  const raw = last[SUBMIT_MARK] as { readonly [key: string]: Value }
+const peelSubmitMark = (args: ReadonlyArray<Value>): Marked<SubmitMark> => {
+  const raw = markOf(args[args.length - 1], SUBMIT_MARK)
+  if (raw === null) return { args, mark: null }
   return { args: args.slice(0, -1), mark: { scope: text(raw['scope']), any: raw['any'] === true, required: raw['required'] === true } }
 }
 
 /** `valOpts`: the rules in an options map, `null` without one. */
-export const rulesOf = (raw: { readonly [key: string]: Value } | null): Rules | null => {
+const rulesOf = (raw: { readonly [key: string]: Value } | null): Rules | null => {
   if (raw === null) return null
   const required = raw['required']
   const type = text(raw['type']).toLowerCase()
@@ -86,7 +98,7 @@ export const rulesOf = (raw: { readonly [key: string]: Value } | null): Rules | 
 
 const present = (value: Value | undefined): boolean => value !== undefined && value !== null
 
-export const hasRules = (rules: Rules | null): rules is Rules =>
+const hasRules = (rules: Rules | null): rules is Rules =>
   rules !== null &&
   (rules.required || rules.type !== null || present(rules.min) || present(rules.max) || rules.minLen !== undefined || rules.maxLen !== undefined)
 
@@ -96,9 +108,11 @@ export const hasRules = (rules: Rules | null): rules is Rules =>
  * A strict number for validation, with the locale rule of `number()`: the last of `.` and `,` is the decimal separator;
  * a lone comma is decimal unless it groups thousands (`1,240` → 1240). `NaN` when the text is not a number.
  */
-export const parseStrictNumber = (value: Value | undefined): number => {
+const parseStrictNumber = (value: Value | undefined): number => {
   if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN
-  let s = text(value).trim().replace(/[\s$€£%]/gu, '')
+  let s = text(value)
+    .trim()
+    .replace(/[\s$€£%]/gu, '')
   if (s === '' || !/^[+-]?[\d.,]+$/u.test(s)) return Number.NaN
   const hasDot = s.includes('.')
   const hasComma = s.includes(',')
@@ -109,12 +123,12 @@ export const parseStrictNumber = (value: Value | undefined): number => {
 }
 
 /** `HH:MM` as minutes since midnight, `NaN` otherwise. */
-export const hhmmMinutes = (value: Value | undefined): number => {
+const hhmmMinutes = (value: Value | undefined): number => {
   const match = /^([01]?\d|2[0-3]):([0-5]\d)$/u.exec(text(value).trim())
   return match === null ? Number.NaN : Number(match[1]) * 60 + Number(match[2])
 }
 
-export const messages = {
+const messages = {
   required: 'This field is required.',
   email: 'Enter a valid email.',
   url: 'Enter a valid URL.',
@@ -128,7 +142,7 @@ export const messages = {
 } as const
 
 /** `validateValue`: the first rule the value breaks, as the message under the field; `''` when it passes. */
-export const validateValue = (raw: Value | undefined, rules: Rules | null): string => {
+const validateValue = (raw: Value | undefined, rules: Rules | null): string => {
   if (rules === null) return ''
   const s = raw === undefined || raw === null ? '' : text(raw)
   const trimmed = s.trim()
@@ -164,7 +178,7 @@ export const validateValue = (raw: Value | undefined, rules: Rules | null): stri
 // ---------------------------------------------------------------- field arguments
 
 /** `inputArgs`: `Input("Label", $var, "Placeholder", {…})` | `Input("Placeholder")` | `Input($var, "Placeholder")`. */
-export const inputArgs = (args: ReadonlyArray<Value>) => {
+const inputArgs = (args: ReadonlyArray<Value>) => {
   const peeled = peelOpts(args)
   let binding: BindingValue | null = null
   const rest: Array<Value> = []
@@ -185,17 +199,17 @@ export interface Choice {
 }
 
 /** `optionOf`: a `Choice` / `Radio` / `Checklist` item as its title, description, icon and own action. */
-export const optionOf = (raw: Value | undefined) => {
+const optionOf = (raw: Value | undefined) => {
   const value = unbind(raw)
   if (isComponent(value)) {
     const args = value.args.map(arg => unbind(arg))
     return { label: text(args[0]), desc: text(args[1]), icon: args[2] ?? null, action: value.args[3] }
   }
-  if (Array.isArray(value)) return { label: text(value[0] as Value), desc: text(value[1] as Value), icon: (value[2] as Value) ?? null, action: undefined }
+  if (isList(value)) return { label: text(value[0]), desc: text(value[1]), icon: value[2] ?? null, action: undefined }
   return { label: text(value), desc: '', icon: null, action: undefined }
 }
 
-export const selectArgs = (args: ReadonlyArray<Value>) => {
+const selectArgs = (args: ReadonlyArray<Value>) => {
   const peeled = peelOpts(args)
   let label: string | null = null
   let binding: BindingValue | null = null
@@ -203,13 +217,10 @@ export const selectArgs = (args: ReadonlyArray<Value>) => {
   for (const arg of peeled.args) {
     const value = unbind(arg)
     if (isBinding(arg)) binding = arg
-    else if (Array.isArray(value))
-      options = (value as ReadonlyArray<Value>).map(item => {
+    else if (isList(value))
+      options = value.map(item => {
         const option = unbind(item)
-        if (Array.isArray(option)) {
-          const pair = option as ReadonlyArray<Value>
-          return { label: text(pair[0]), value: text(pair[1] ?? pair[0]), desc: text(pair[2]) }
-        }
+        if (isList(option)) return { label: text(option[0]), value: text(option[1] ?? option[0]), desc: text(option[2]) }
         return { label: text(option), value: text(option), desc: '' }
       })
     else if (label === null) label = text(value)
@@ -217,7 +228,7 @@ export const selectArgs = (args: ReadonlyArray<Value>) => {
   return { label: label ?? '', binding, options, rules: rulesOf(peeled.opts) }
 }
 
-export const multiSelectArgs = (args: ReadonlyArray<Value>) => {
+const multiSelectArgs = (args: ReadonlyArray<Value>) => {
   const peeled = peelOpts(args)
   const opts = peeled.opts ?? {}
   let label: string | null = null
@@ -226,16 +237,13 @@ export const multiSelectArgs = (args: ReadonlyArray<Value>) => {
   for (const arg of peeled.args) {
     const value = unbind(arg)
     if (isBinding(arg)) binding = arg
-    else if (Array.isArray(value)) raw = value as ReadonlyArray<Value>
+    else if (isList(value)) raw = value
     else if (label === null) label = text(value)
   }
   const options: ReadonlyArray<Choice> = raw
     .map(item => {
-      const value = unbind(item)
-      if (Array.isArray(value)) {
-        const pair = value as ReadonlyArray<Value>
-        return { label: text(pair[0]), value: text(pair[1] ?? pair[0]), desc: text(unbind(pair[2])) }
-      }
+      const pair = unbind(item)
+      if (isList(pair)) return { label: text(pair[0]), value: text(pair[1] ?? pair[0]), desc: text(unbind(pair[2])) }
       const option = optionOf(item)
       return { label: option.label, value: option.label, desc: option.desc }
     })
@@ -245,7 +253,7 @@ export const multiSelectArgs = (args: ReadonlyArray<Value>) => {
   return { label: label ?? '', binding, options, min, max }
 }
 
-export const stepperArgs = (args: ReadonlyArray<Value>) => {
+const stepperArgs = (args: ReadonlyArray<Value>) => {
   const peeled = peelOpts(args)
   const rest = peeled.args
   const raw = rulesOf(peeled.opts)
@@ -256,28 +264,26 @@ export const stepperArgs = (args: ReadonlyArray<Value>) => {
   const max = posMax ?? (raw !== null && present(raw.max) ? number(raw.max) : Number.POSITIVE_INFINITY)
   const step = rest[4] !== undefined ? number(rest[4]) || 1 : 1
   const rules: Rules | null =
-    raw === null
-      ? null
-      : { ...raw, type: raw.type ?? 'number', min: present(raw.min) ? raw.min : posMin, max: present(raw.max) ? raw.max : posMax }
+    raw === null ? null : { ...raw, type: raw.type ?? 'number', min: present(raw.min) ? raw.min : posMin, max: present(raw.max) ? raw.max : posMax }
   return { label: text(rest[0]), binding, initial: rest[1], min, max, step, rules }
 }
 
 // ---------------------------------------------------------------- presentation keys
 
 /** The key a field's presentation state lives under: its form id when a form tagged it, else its own path. */
-export const fieldBase = (path: string, mark: FieldMark | null): string => mark?.id ?? path
+const fieldBase = (path: string, mark: FieldMark | null): string => mark?.id ?? path
 
 /**
  * The key an unbound field's draft lives under. A text draft is keyed by how many replies the card has, so the field
  * reads empty again once its own Enter replied (upstream clears the editor in the same press).
  */
-export const draftKey = (base: string, answered: number): string => `${base}:draft${String(answered)}`
+const draftKey = (base: string, answered: number): string => `${base}:draft${String(answered)}`
 
-export const touchedKey = (base: string): string => `${base}:touched`
-export const attemptKey = (scope: string): string => `${scope}:submitTry`
+const touchedKey = (base: string): string => `${base}:touched`
+const attemptKey = (scope: string): string => `${scope}:submitTry`
 
 /** Whether a field's error shows: once it was touched, or once its form's submit was tried. */
-export const errorShown = (ui: (key: string) => Json | undefined, base: string, mark: FieldMark | null): boolean =>
+const errorShown = (ui: (key: string) => Json | undefined, base: string, mark: FieldMark | null): boolean =>
   ui(touchedKey(base)) === true || (mark !== null && ui(attemptKey(mark.scope)) === true)
 
 // ---------------------------------------------------------------- the form walk
@@ -287,8 +293,14 @@ interface Lookup {
   readonly answered: number
 }
 
+/** A field's current error (`''` when it passes) and whether it is required. */
+interface FieldCheck {
+  readonly error: string
+  readonly required: boolean
+}
+
 /** A field's current error and whether it is required, read the way the field itself reads its value. */
-export const fieldError = (component: ComponentValue, base: string, lookup: Lookup): { readonly error: string; readonly required: boolean } => {
+const fieldError = (component: ComponentValue, base: string, lookup: Lookup): FieldCheck => {
   const args = peelFieldMark(component.args).args
   switch (component.name) {
     case 'Input':
@@ -297,24 +309,24 @@ export const fieldError = (component: ComponentValue, base: string, lookup: Look
       const field = inputArgs(args)
       if (!hasRules(field.rules)) return { error: '', required: false }
       const value = field.binding !== null ? field.binding.value : (lookup.ui(draftKey(base, lookup.answered)) ?? '')
-      return { error: validateValue(value as Value, field.rules), required: field.rules.required }
+      return { error: validateValue(value, field.rules), required: field.rules.required }
     }
     case 'Select': {
       const field = selectArgs(args)
       if (!hasRules(field.rules)) return { error: '', required: false }
       const value = field.binding !== null ? field.binding.value : (lookup.ui(`${base}:v`) ?? '')
-      return { error: validateValue(value as Value, field.rules), required: field.rules.required }
+      return { error: validateValue(value, field.rules), required: field.rules.required }
     }
     case 'Stepper': {
       const field = stepperArgs(args)
       if (!hasRules(field.rules)) return { error: '', required: false }
       const value = field.binding !== null ? field.binding.value : (lookup.ui(`${base}:n`) ?? unbind(field.initial))
-      return { error: validateValue(value as Value, field.rules), required: field.rules.required }
+      return { error: validateValue(value, field.rules), required: field.rules.required }
     }
     case 'MultiSelect': {
       const field = multiSelectArgs(args)
       if (field.min <= 0) return { error: '', required: false }
-      const picked = field.binding !== null ? list(field.binding.value as Value) : list((lookup.ui(`${base}:sel`) ?? []) as Value)
+      const picked = field.binding !== null ? list(field.binding.value) : list(lookup.ui(`${base}:sel`) ?? [])
       return { error: picked.length < field.min ? messages.minPick(field.min) : '', required: true }
     }
     default:
@@ -334,12 +346,12 @@ export interface Scoped {
  * Marks the fields below `value` with `scope` and works out their validity, then marks every `Submit` with it. Nested
  * `Form` and `Wizard` values are left as they are: they mark their own subtree when they draw.
  */
-export const scopeFields = (value: Value, scope: string, lookup: Lookup): Scoped => {
+const scopeFields = (value: Value, scope: string, lookup: Lookup): Scoped => {
   let count = 0
   let any = false
   let required = false
   const fields = (node: Value): Value => {
-    if (Array.isArray(node)) return (node as ReadonlyArray<Value>).map(fields)
+    if (isList(node)) return node.map(fields)
     if (isComponent(node)) {
       if (SCOPE_NAMES.has(node.name)) return node
       if (FIELD_NAMES.has(node.name)) {
@@ -353,19 +365,44 @@ export const scopeFields = (value: Value, scope: string, lookup: Lookup): Scoped
       }
       return { ...node, args: node.args.map(fields) }
     }
-    if (isOptions(node)) return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, fields(item)]))
+    if (isOptions(node)) return Record.map(node, item => fields(item))
     return node
   }
   const marked = fields(value)
   const submits = (node: Value): Value => {
-    if (Array.isArray(node)) return (node as ReadonlyArray<Value>).map(submits)
+    if (isList(node)) return node.map(submits)
     if (isComponent(node)) {
       if (SCOPE_NAMES.has(node.name)) return node
       if (node.name === 'Submit') return { ...node, args: [...node.args, { [SUBMIT_MARK]: { scope, any, required } }] }
       return { ...node, args: node.args.map(submits) }
     }
-    if (isOptions(node)) return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, submits(item)]))
+    if (isOptions(node)) return Record.map(node, item => submits(item))
     return node
   }
   return { value: submits(marked), any, required }
+}
+
+/** The field rules, validation and form wiring the input components share. */
+export class Forms {
+  static readonly peelOpts = peelOpts
+  static readonly peelFieldMark = peelFieldMark
+  static readonly peelSubmitMark = peelSubmitMark
+  static readonly rulesOf = rulesOf
+  static readonly hasRules = hasRules
+  static readonly parseStrictNumber = parseStrictNumber
+  static readonly hhmmMinutes = hhmmMinutes
+  static readonly messages = messages
+  static readonly validateValue = validateValue
+  static readonly inputArgs = inputArgs
+  static readonly optionOf = optionOf
+  static readonly selectArgs = selectArgs
+  static readonly multiSelectArgs = multiSelectArgs
+  static readonly stepperArgs = stepperArgs
+  static readonly fieldBase = fieldBase
+  static readonly draftKey = draftKey
+  static readonly touchedKey = touchedKey
+  static readonly attemptKey = attemptKey
+  static readonly errorShown = errorShown
+  static readonly fieldError = fieldError
+  static readonly scopeFields = scopeFields
 }
