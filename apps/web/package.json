@@ -32,6 +32,7 @@
     "@notrecode/backlog": "workspace:*",
     "@notrecode/backup": "workspace:*",
     "@notrecode/best-of": "workspace:*",
+    "@notrecode/betterui": "workspace:*",
     "@notrecode/branch-map": "workspace:*",
     "@notrecode/bubblify": "workspace:*",
     "@notrecode/budgets": "workspace:*",

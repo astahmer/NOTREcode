@@ -338,6 +338,9 @@
         "diagrams": {
           "source": "notrecode:standard"
         },
+        "betterui": {
+          "source": "notrecode:standard"
+        },
         "fork-sync": {
           "source": "notrecode:standard"
         },

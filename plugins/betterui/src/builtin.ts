@@ -1,0 +1,19 @@
+import { Schema } from 'effect'
+import { BetterUiOptions } from './options.ts'
+
+/**
+ * The `betterui` built-in entry, as data. On by default: it spends nothing on its own (no model call, no process), and
+ * an agent writes a card only when an answer calls for one. Its instructions add one short paragraph to a thread's
+ * context (`instructions: false` turns that off; the fences still draw).
+ */
+export const betteruiBuiltin = {
+  id: 'betterui',
+  description: 'Interactive answers: a ```betterui fence draws as a card with charts, tables, forms and choices that reply.',
+  enabledByDefault: true,
+  config: BetterUiOptions,
+  manifest: { tags: ['ui'] as const, area: 'general' as const, name: 'BetterUI' },
+  load: async (config?: unknown) => {
+    const { betteruiPlugin } = await import('./index.ts')
+    return [betteruiPlugin(Schema.decodeUnknownSync(BetterUiOptions)(config ?? {}))]
+  },
+}

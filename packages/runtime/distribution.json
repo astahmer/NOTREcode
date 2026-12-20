@@ -21,6 +21,7 @@
     "@notrecode/backlog",
     "@notrecode/backup",
     "@notrecode/best-of",
+    "@notrecode/betterui",
     "@notrecode/branch-map",
     "@notrecode/bubblify",
     "@notrecode/budgets",
