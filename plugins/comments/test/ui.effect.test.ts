@@ -309,14 +309,17 @@ describe('the Comment island', () => {
         s.expect(face('c1')).toBeAbsent()
         s.expect(face('c3')).toBeAbsent()
 
-        // Closed and opened again: the faces read stay, and they are read once more for a picture changed meanwhile.
+        // Closed and opened again: the faces read stay while the reopen reads them once more, and its answer replaces them,
+        // so a picture removed meanwhile (Sam's) goes and a changed one (Ada's) shows.
         s.click(Locator.attr('data-comments', 'close'))
         assert.deepStrictEqual(s.subscriptions, ['comments'])
         s.click(trigger)
         s.expectMount(Popover({}))
         s.expect(photo('c2')).toHaveAttribute('src', 'data:image/png;base64,AA==')
-        s.subscription(read, CommentsMessage.Faces({ pictures: {} }))
-        s.expect(photo('c2')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+        s.subscription(read, CommentsMessage.Faces({ pictures: { 'ada@did:key:zAda': 'data:image/png;base64,AC==' } }))
+        s.expect(face('c2')).toBeAbsent()
+        s.expect(Locator.attr('data-comment', 'c2')).toHaveText('Sam1m agoa lock blocks')
+        s.expect(photo('c4')).toHaveAttribute('src', 'data:image/png;base64,AC==')
       }),
   )
 

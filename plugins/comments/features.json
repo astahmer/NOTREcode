@@ -286,6 +286,11 @@
           "test": "answers no picture when the profiles cannot be read, and asks nothing for nobody"
         },
         {
+          "kind": "unit",
+          "file": "packages/web-plugin/test/profile-pictures.test.ts",
+          "test": "watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/comments/artifacts/desktop-04-faces.webp",
           "phone": "plugins/comments/artifacts/phone-04-faces.webp"

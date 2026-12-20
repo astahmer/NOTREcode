@@ -176,7 +176,10 @@ const Model = Schema.Struct({
   /** The comment being edited in place, and its words as they are being changed. */
   editing: Schema.NullOr(Schema.String),
   editDraft: Schema.String,
-  /** Profile pictures read for this card's people, by `ProfilePictures.keyOf`: kept across a close, so a reopen draws them at once. */
+  /**
+   * Profile pictures of this card's people, by `ProfilePictures.keyOf`: the last read's answer, kept across a close so a
+   * reopen draws them at once, then replaced by the reopen's own read.
+   */
   faces: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
@@ -796,7 +799,8 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       return $.evolve({ sending: true, error: '' }).run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Edit', comment, text } }))
     },
     Edited: $ => $.evolve({ sending: false, editing: null, editDraft: '', error: '' }),
-    Faces: ($, { pictures }) => $.evolve({ faces: { ...$.model.faces, ...pictures } }),
+    // Each read is the whole answer for the card's people: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
     Quoted: ($, { comment }) => {
       const named = $.model.comments?.find(entry => entry.id === comment)
       if (named === undefined || !$.model.canSend) return $.evolve({})

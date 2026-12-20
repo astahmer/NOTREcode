@@ -518,7 +518,7 @@ const TeamModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
-  /** Members' profile pictures read so far, by `ProfilePictures.keyOf`; a member without one keeps the initial. */
+  /** The shown roster's profile pictures from its last read, by `ProfilePictures.keyOf`; a member without one keeps the initial. */
   faces: Schema.Record(Schema.String, Schema.String),
 })
 
@@ -897,7 +897,8 @@ export const TeamNoDeps = TeamDef.make({
     Confirmed: ($, { team, member }) => $.evolve({ busy: true, error: '' }).run(RemoveMember.make({ team, member })),
     Changed: $ => $.evolve({ busy: false, error: '', notice: 'Team updated.' }).run(LoadTeam.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
-    Faces: ($, { pictures }) => $.evolve({ faces: { ...$.model.faces, ...pictures } }),
+    // Each read is the whole answer for the shown roster: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   subscriptions: ({ model }) => {
     // The shown team's faces, read once for its roster: another team, or a roster that changed, reads its own.

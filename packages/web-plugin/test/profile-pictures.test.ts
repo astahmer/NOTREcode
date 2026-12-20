@@ -93,4 +93,22 @@ describe('ProfilePictures.faces', () => {
       assert.deepStrictEqual(asked, [])
     }),
   )
+
+  // The answer an island draws from: the whole set for these people, so a removed picture goes; nothing on a refusal.
+  it.effect('watch answers each read whole, and answers nothing when the profiles cannot be read, so the faces drawn stay', () =>
+    Effect.gen(function* () {
+      const people = [
+        { id: 'sam', installation: null },
+        { id: 'bea', installation: null },
+      ]
+      const run = (connection: KernelClient['Service']) =>
+        ProfilePictures.watch(people, pictures => pictures).stream.pipe(Stream.runCollect, Effect.provideService(KernelClient, connection))
+      assert.deepStrictEqual(yield* run(client({ profiles: [profile('sam', null, 'watch-sam'), profile('bea', null, null)] })), [
+        { 'sam@': 'data:image/png;base64,watch-sam' },
+      ])
+      // Sam removed his picture: the read answers nobody, which is what the island draws next.
+      assert.deepStrictEqual(yield* run(client({ profiles: [profile('sam', null, null), profile('bea', null, null)] })), [{}])
+      assert.deepStrictEqual(yield* run(client({ profiles: 'refused' })), [])
+    }),
+  )
 })

@@ -198,6 +198,12 @@ describe('Team on Effect UI', () => {
       s.expect(inMember('owner', Locator.attr('data-member-face', ''))).toHaveText('o')
       s.expect(photo('Ada')).toBeAbsent()
       s.expect(inMember('Ada', Locator.attr('data-member-face', ''))).toHaveText('A')
+
+      // A later read is the whole answer: the owner removed the picture and Ada set one, so the faces follow it.
+      s.subscription(read, TeamMessage.Faces({ pictures: { [ProfilePictures.keyOf({ id: 'Ada', installation: did('Ada') })]: 'data:image/png;base64,AB==' } }))
+      s.expect(photo('owner')).toBeAbsent()
+      s.expect(inMember('owner', Locator.attr('data-member-face', ''))).toHaveText('o')
+      s.expect(photo('Ada')).toHaveAttribute('src', 'data:image/png;base64,AB==')
     }),
   )
 

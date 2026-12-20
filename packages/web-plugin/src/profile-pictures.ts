@@ -1,7 +1,7 @@
 import { Subscription } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { Deferred, Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Option, Schema, Stream } from 'effect'
 import { KernelClient } from './client.ts'
 
 /**
@@ -74,10 +74,11 @@ const keyOf = (person: Person) => `${person.id}@${person.installation ?? ''}`
 /**
  * The pictures of `people` as `data:` URLs by `keyOf`: one resolve for their ids, then each picture once per page. A
  * profile counts only for the person it is about: the same installation (resolve answers the caller's own profile for
- * the caller's id and a peer's announced one before a local default) and not an agent. No picture, a refused read or no
- * participants plugin answers no key, so the face stays the one drawn before.
+ * the caller's id and a peer's announced one before a local default) and not an agent. No picture or a picture that
+ * cannot be read answers no key; profiles that cannot be read at all (a refused resolve, no participants plugin) fail,
+ * so `watch` can tell "nobody has a picture now" from "nothing was learned".
  */
-const faces = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Record<string, string>> => {
+const read = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Record<string, string>, unknown> => {
   const wanted = new Set(people.map(keyOf))
   const ids = [...new Set(people.map(person => person.id))].slice(0, maxIds)
   if (ids.length === 0) return Effect.succeed({})
@@ -93,10 +94,13 @@ const faces = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Rec
         { concurrency: 4 },
       ),
     ),
-    Effect.map(read => Object.fromEntries(read.filter(([, url]) => url !== ''))),
-    Effect.orElseSucceed(() => ({})),
+    Effect.map(found => Object.fromEntries(found.filter(([, url]) => url !== ''))),
   )
 }
+
+/** `read`, with profiles that cannot be read answering no picture, so every face stays the one drawn before. */
+const faces = (client: Client, people: ReadonlyArray<Person>): Effect.Effect<Record<string, string>> =>
+  read(client, people).pipe(Effect.orElseSucceed(() => ({})))
 
 const styles = {
   /** The face the picture covers: its box clips the picture to its shape. */
@@ -126,7 +130,9 @@ export class ProfilePictures {
   /**
    * `faces` as an island's Subscription: it reads while the island shows those people's faces and answers once, keyed by
    * who they are, so a new person reads again and the same people never do while it lasts. The pictures arrive as
-   * `toMessage`; a refused read answers an empty set.
+   * `toMessage`, the whole answer for these people: an island replaces what it had, so a picture its person removed
+   * goes on the next read rather than staying until the page reloads. A refused read answers nothing, so the faces an
+   * island already drew stay.
    */
   static readonly watch = <Msg>(people: ReadonlyArray<Person>, toMessage: (pictures: Record<string, string>) => Msg) =>
     Subscription.make(
@@ -142,7 +148,8 @@ export class ProfilePictures {
               const installation = deps[index + 1]
               if (typeof id === 'string') pairs.push({ id, installation: typeof installation === 'string' ? installation : null })
             }
-            return Stream.fromEffect(faces(client, pairs))
+            const answer = yield* Effect.option(read(client, pairs))
+            return Option.isSome(answer) ? Stream.make(answer.value) : Stream.empty
           }),
         ).pipe(Stream.map(toMessage)),
     )
