@@ -4,8 +4,9 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Comment } from '@notrecode/comments/contracts'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Effect } from 'effect'
-import { CommentsMessage, Configure, commentsComponent, Popover, quoteOf, WriteComment } from '../src/ui/message.ts'
+import { CommentsMessage, Configure, commentsComponent, facePeopleOf, Popover, quoteOf, WriteComment } from '../src/ui/message.ts'
 import { messageComments, pageCommands, toolComments } from '../src/ui-metadata.ts'
 
 /**
@@ -262,6 +263,61 @@ describe('the Comment island', () => {
       s.expect(popover).toBeAbsent()
       s.expectNone()
     }),
+  )
+
+  // M31: a comment's author wears the picture their profile has, as the timeline's author line and the Share sheet do.
+  it.effect(
+    "shows each person's profile picture beside their name once it is read; an agent, a person without one and a picture still loading keep the name alone",
+    () =>
+      Effect.gen(function* () {
+        const agent = { id: 'agent:builder', kind: 'agent' as const, installation: null, name: 'builder' }
+        const ada = { id: 'ada', kind: 'human' as const, installation: 'did:key:zAda', name: 'Ada' }
+        const comments = [
+          comment('c1'),
+          comment('c2', { parent: 'c1', author: author('owner', 'Sam'), text: 'a lock blocks' }),
+          comment('c3', { parent: 'c1', author: agent, text: 'noted' }),
+          comment('c4', { parent: 'c1', author: ada, text: 'agreed' }),
+          comment('c5', { parent: 'c1', author: author('owner', 'Sam'), text: 'then a queue' }),
+        ]
+        const people = [
+          { id: 'guest:inv:1', installation: null },
+          { id: 'owner', installation: null },
+          { id: 'ada', installation: 'did:key:zAda' },
+        ]
+        assert.deepStrictEqual(facePeopleOf(comments), people, 'each person once, an agent never')
+        const read = ProfilePictures.watch(people, pictures => CommentsMessage.Faces({ pictures })).key
+        const face = (id: string) => Locator.inside(Locator.attr('data-comment', id), Locator.attr('data-comment-face', ''))
+        const photo = (id: string) => Locator.inside(Locator.attr('data-comment', id), Locator.attr('data-part', 'photo'))
+
+        const s = yield* scene
+        s.subscription('comments', watched(comments, true))
+        assert.deepStrictEqual(s.subscriptions, ['comments'], 'a closed card reads no face')
+        s.click(trigger)
+        s.expectMount(Popover({}))
+        assert.deepStrictEqual(s.subscriptions, ['comments', read], 'an open card reads its people’s faces once')
+        // Still loading: every byline reads as before.
+        s.expect(Locator.attr('data-comment-face', '')).toBeAbsent()
+        s.expect(Locator.attr('data-comment', 'c2')).toHaveText('Sam1m agoa lock blocks')
+
+        s.subscription(read, CommentsMessage.Faces({ pictures: { 'owner@': 'data:image/png;base64,AA==', 'ada@did:key:zAda': 'data:image/png;base64,AB==' } }))
+        s.expect(photo('c2')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+        s.expect(photo('c5')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+        s.expect(photo('c4')).toHaveAttribute('src', 'data:image/png;base64,AB==')
+        s.expect(face('c2')).toHaveAttribute('aria-hidden', 'true')
+        // The picture adds no words: the byline still reads the name, the time and the text.
+        s.expect(Locator.attr('data-comment', 'c2')).toHaveText('Sam1m agoa lock blocks')
+        s.expect(face('c1')).toBeAbsent()
+        s.expect(face('c3')).toBeAbsent()
+
+        // Closed and opened again: the faces read stay, and they are read once more for a picture changed meanwhile.
+        s.click(Locator.attr('data-comments', 'close'))
+        assert.deepStrictEqual(s.subscriptions, ['comments'])
+        s.click(trigger)
+        s.expectMount(Popover({}))
+        s.expect(photo('c2')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+        s.subscription(read, CommentsMessage.Faces({ pictures: {} }))
+        s.expect(photo('c2')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+      }),
   )
 
   it('quotes a comment as a markdown blockquote under its author', () => {

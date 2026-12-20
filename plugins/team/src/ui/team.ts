@@ -32,6 +32,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 /**
  * The Team panel (`plans/04-federation-multiplayer.md`, chunk E): the signed roster with its roles, the threads of every teammate this
@@ -145,6 +146,8 @@ export const TeamMessage = UiSchema.TaggedEnum({
   Confirmed: { team: Schema.String, member: Schema.String },
   Changed: {},
   Failed: { message: Schema.String },
+  /** The shown team's members' profile pictures, by `ProfilePictures.keyOf`: only the ones that have one. */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 
 type TeamMessage = typeof TeamMessage.Type
@@ -515,6 +518,8 @@ const TeamModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** Members' profile pictures read so far, by `ProfilePictures.keyOf`; a member without one keeps the initial. */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 
 type TeamModel = typeof TeamModel.Type
@@ -564,7 +569,18 @@ const levelControl = (
       ),
     )
 
-/** One member: an initial, the name and address, the role, and the actions the creator may take on it. */
+/**
+ * The person whose profile picture a member wears (M31), only where the roster says who it is without a guess: on a team
+ * this installation created, its own row (the owner's) is a person of this installation; every other row is the
+ * participant of the installation it names, which this one knows only once that peer announced its profile here. A
+ * team this installation joined does not say which row is its own, so that row is read as a peer's and finds no picture.
+ */
+export const memberPerson = (team: TeamView, member: MemberRow): Person =>
+  team.own && member.installation === ownerOf(team.signed.roster.team)
+    ? { id: member.participant, installation: null }
+    : { id: member.participant, installation: member.installation }
+
+/** One member: an initial (their picture over it once read), the name and address, the role, and the creator's actions. */
 const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member: MemberRow) => {
   const owner = team.own && member.installation === ownerOf(team.signed.roster.team)
   return h.li
@@ -572,7 +588,11 @@ const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member
     .class(panelClasses.row)
     .attr('data-member', member.installation)
     .children(
-      h.span.class(styles.avatar).attr('aria-hidden', 'true').children(member.name.slice(0, 1)),
+      h.span
+        .class(classes(styles.avatar, ProfilePictures.styles.holder))
+        .attr('aria-hidden', 'true')
+        .attr('data-member-face', '')
+        .children(member.name.slice(0, 1), ...ProfilePictures.photo(h, model.faces[ProfilePictures.keyOf(memberPerson(team, member))])),
       h.div
         .class(panelClasses.rowMain)
         .children(h.span.class(styles.name).children(member.name), h.span.class(classes(panelClasses.mono, styles.address)).children(member.url)),
@@ -813,6 +833,7 @@ export const TeamNoDeps = TeamDef.make({
       notice: '',
       error: '',
       busy: false,
+      faces: {},
     }).run(
       LoadTeam.make(),
       teamUrl.load(values => TeamMessage.FilteredByUrl(values)),
@@ -876,11 +897,18 @@ export const TeamNoDeps = TeamDef.make({
     Confirmed: ($, { team, member }) => $.evolve({ busy: true, error: '' }).run(RemoveMember.make({ team, member })),
     Changed: $ => $.evolve({ busy: false, error: '', notice: 'Team updated.' }).run(LoadTeam.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Faces: ($, { pictures }) => $.evolve({ faces: { ...$.model.faces, ...pictures } }),
   },
-  subscriptions: () => [
-    // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
-    Subscription.make('teamUrl', teamUrl.changes.pipe(Stream.map(values => TeamMessage.FilteredByUrl(values)))),
-  ],
+  subscriptions: ({ model }) => {
+    // The shown team's faces, read once for its roster: another team, or a roster that changed, reads its own.
+    const shown = shownOf(model.teams, model.selected)
+    const people = shown === undefined ? [] : shown.signed.roster.members.map(member => memberPerson(shown, member))
+    return [
+      // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
+      Subscription.make('teamUrl', teamUrl.changes.pipe(Stream.map(values => TeamMessage.FilteredByUrl(values)))),
+      people.length !== 0 && ProfilePictures.watch(people, pictures => TeamMessage.Faces({ pictures })),
+    ]
+  },
   view: (h, model) => {
     const teams = model.teams
     const shown = shownOf(teams, model.selected)

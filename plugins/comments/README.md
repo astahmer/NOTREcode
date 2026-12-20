@@ -72,3 +72,9 @@ top, the discussion, one reply field at the foot, a sheet on a phone. One level 
 `comments.add`, `resolve` and `edit` with the `comment` right (Docs' and Notion's commenter role). The author edits in
 place and the comment reads "edited", with when on hover (Slack, GitHub); Quote is GitHub's Quote reply. Not copied:
 canvas pins, email digests, deleting a comment, an edit history people can browse.
+
+A discussion opens on any message, a person's as well as an agent's (M31). Each comment's author shows their profile
+picture before their name (Figma's and Linear's comment faces): the open card reads its authors' profiles once with
+`participants.resolve` through one keyed subscription and draws a picture only for a profile of that same person and
+installation, never for an agent. No picture, a refused read or a picture still loading draws the name alone, as before
+(plans/work/multiplayer.md D89).

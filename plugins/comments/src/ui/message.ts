@@ -8,6 +8,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { Comment, commentsAdd, commentsEdit, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
@@ -22,7 +23,9 @@ import { Comment, commentsAdd, commentsEdit, commentsResolve, commentsWatch, Thr
  * with no discussion they get no button at all. A discussion whose anchor changed since reads Outdated (GitHub). Every
  * message and call of a thread follows one shared `comments.watch`. A comment's author edits it in place (Slack's and
  * GitHub's Edit, then an "edited" mark); a person who may write in the thread's message box quotes a comment there as a
- * markdown blockquote (Slack's and GitHub's Quote reply), which sends nothing.
+ * markdown blockquote (Slack's and GitHub's Quote reply), which sends nothing. A person's byline wears their profile
+ * picture once the open card has read it (M31, as the timeline's author line and Linear's comments do); an agent, a
+ * person without one, or a read refused or still under way keeps the name alone.
  */
 
 /** What this island's discussions hang on: the slot it is drawn in says which. */
@@ -53,6 +56,8 @@ export const CommentsMessage = UiSchema.TaggedEnum({
   Edited: {},
   /** Quote pressed: the comment goes into the thread's message box as a blockquote, and the card closes. */
   Quoted: { comment: Schema.String },
+  /** The open card's people's profile pictures, by `ProfilePictures.keyOf`: only the ones that have one. */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
 export type CommentsMessage = typeof CommentsMessage.Type
 
@@ -171,6 +176,8 @@ const Model = Schema.Struct({
   /** The comment being edited in place, and its words as they are being changed. */
   editing: Schema.NullOr(Schema.String),
   editDraft: Schema.String,
+  /** Profile pictures read for this card's people, by `ProfilePictures.keyOf`: kept across a close, so a reopen draws them at once. */
+  faces: Schema.Record(Schema.String, Schema.String),
 })
 type Model = typeof Model.Type
 
@@ -346,6 +353,16 @@ const styles = {
     borderInlineStartColor: 'border',
   }),
   byline: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
+  // The timeline author line's face at the byline's size: round, centred on the name rather than on its baseline.
+  face: css.class({
+    flex: 'none',
+    alignSelf: 'center',
+    width: '20px',
+    height: '20px',
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
+    marginInlineEnd: '-2px',
+  }),
   // Edit and Quote at the byline's end, quiet as the discussion's Reply and Resolve.
   commentActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, marginInlineStart: 'auto' }),
   editor: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
@@ -426,6 +443,21 @@ const fieldRows = (draft: string) => Math.min(6, Math.max(1, draft.split('\n').l
 
 const nameOf = (comment: Comment) => comment.author.name ?? comment.author.id
 
+/** An agent is drawn by its name alone, as the timeline draws its replies: no profile picture is read for it. */
+const isAgent = (author: Comment['author']) => author.kind === 'agent' || author.id.startsWith('agent:') || author.id.startsWith('run:')
+
+const personOf = (author: Comment['author']): Person => ({ id: author.id, installation: author.installation })
+
+/** Whose profile pictures the open card reads: each person who wrote one of its comments, once, in the order they wrote. */
+export const facePeopleOf = (comments: ReadonlyArray<Comment>): ReadonlyArray<Person> => {
+  const people = new Map<string, Person>()
+  for (const comment of comments) {
+    const person = personOf(comment.author)
+    if (!isAgent(comment.author) && !people.has(ProfilePictures.keyOf(person))) people.set(ProfilePictures.keyOf(person), person)
+  }
+  return [...people.values()]
+}
+
 /**
  * A comment as the thread's message box takes it (Quote): a markdown blockquote under its author, a blank line after so
  * the person writes below it. Nothing about the comment but its words and author: no ids, no link.
@@ -480,6 +512,16 @@ const editorView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment) 
     ),
   )
 
+/** The author's picture before the name, drawn only once it is read: until then, and without one, the byline is the name. */
+const faceView = (h: Html.H<CommentsMessage>, url: string | undefined) =>
+  url === undefined || url === ''
+    ? null
+    : h.span
+        .class(`${styles.face} ${ProfilePictures.styles.holder}`)
+        .attr('aria-hidden', 'true')
+        .attr('data-comment-face', '')
+        .children(...ProfilePictures.photo(h, url))
+
 const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment, reply: boolean) => {
   const editable = model.editable.includes(comment.id)
   const editing = editable && model.editing === comment.id
@@ -489,6 +531,7 @@ const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment,
     .attr('data-comment', comment.id)
     .children(
       h.div.class(styles.byline).children(
+        faceView(h, isAgent(comment.author) ? undefined : model.faces[ProfilePictures.keyOf(personOf(comment.author))]),
         h.span.class(styles.author).attr('data-comment-author', '').children(nameOf(comment)),
         h.time
           .class(styles.age)
@@ -695,8 +738,13 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       error: '',
       editing: null,
       editDraft: '',
+      faces: {},
     }).run(Configure.make()),
-  subscriptions: () => [Subscription.make('comments', watched)],
+  subscriptions: ({ model }) => {
+    // Faces are read only while the card is open: a page of closed Comment buttons asks for no profile.
+    const people = model.open && model.comments !== null ? facePeopleOf(model.comments) : []
+    return [Subscription.make('comments', watched), people.length !== 0 && ProfilePictures.watch(people, pictures => CommentsMessage.Faces({ pictures }))]
+  },
   update: {
     Configured: ($, { threadId, anchorKind, anchorId, excerpt }) => $.evolve({ threadId, anchorKind, anchorId, excerpt }),
     Watched: ($, { answer, now }) => {
@@ -747,6 +795,7 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       return $.evolve({ sending: true, error: '' }).run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Edit', comment, text } }))
     },
     Edited: $ => $.evolve({ sending: false, editing: null, editDraft: '', error: '' }),
+    Faces: ($, { pictures }) => $.evolve({ faces: { ...$.model.faces, ...pictures } }),
     Quoted: ($, { comment }) => {
       const named = $.model.comments?.find(entry => entry.id === comment)
       if (named === undefined || !$.model.canSend) return $.evolve({})
