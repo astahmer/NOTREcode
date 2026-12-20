@@ -10,7 +10,7 @@ import { modelsList } from '@notrecode/models/contracts'
 import { RunStates, runsApprove, runsGet, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Duration, Effect, FileSystem, Path, Queue, Ref, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -29,7 +29,10 @@ import {
   chatBridgeChannelsSet,
   type ChatLink,
   chatBridgeLinksList,
+  chatBridgeLinksPlan,
   chatBridgeLinksVerdict,
+  chatBridgeGuests,
+  type ChatGuestRights,
   chatBridgeThread,
   chatBridgeMove,
   chatBridgePause,
@@ -48,6 +51,7 @@ import {
   chatBridgeUnbind,
   operations,
 } from './contracts.ts'
+import { ChatGuests } from './guests.ts'
 import { ChatLinks } from './links.ts'
 import { ChatPauses } from './pause.ts'
 import { makeBridgeStore, migrations, type OutboxEntry, type StoredChannel } from './store.ts'
@@ -319,6 +323,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           name: 'chat-mirror-out',
           tap: event => {
             if (event._tag !== 'Succeeded' || event.output.author.id === bridgeParticipant.id) return Effect.void
+            // A Discord guest's own post (multiplayer M45) is already in chat: echoing it back would post it twice.
+            if (event.output.parts.some(part => part._tag === 'Extension' && part.kind === chatInboundExtension)) return Effect.void
             const message = event.output
             const text = textOf(message)
             if (text === '') return Effect.void
@@ -541,6 +547,115 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           return yield* kernel.invoke(agentRun, run)
         })
 
+      /** The typed part a relayed chat post carries, so the thread knows who wrote it where and the mirror skips it. */
+      const inboundPart = (inbound: ChatInbound) =>
+        ({
+          _tag: 'Extension',
+          kind: chatInboundExtension,
+          data: {
+            platform: adapter.platform,
+            place: inbound.place,
+            messageId: inbound.id,
+            authorId: inbound.authorId,
+            authorName: inbound.authorName,
+          },
+        }) as const
+
+      /**
+       * Whether a thread admits Discord guests right now: its setting is on and the members plugin decides rights here. With
+       * sharing off nothing would confine a guest to its grant, so the bridge fails closed to today's plain line.
+       */
+      const guestsOf = (thread: string) =>
+        Effect.gen(function* () {
+          const setting = yield* store.guests(thread)
+          if (setting === undefined) return undefined
+          const kernel = yield* handle.ready
+          const confined = yield* kernel.operation(ChatGuests.shareOperation).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          )
+
+          return confined ? setting : undefined
+        })
+
+      /**
+       * Multiplayer M45 (D116): a person who may not prompt, on a thread whose owner let guests in. They act as
+       * `bridge:<platform>:<user>` — shared this thread once, with read and the owner's chosen right, on behalf of whoever
+       * turned guests on — so the members policy, not the bridge, holds them to it. A share the owner revoked is never
+       * minted again: the guest is told in one line and the post goes nowhere. Answers the invocation a queued post's turn
+       * runs as, or undefined when no turn follows.
+       */
+      const recordGuest = (input: {
+        readonly binding: ChatBinding
+        readonly inbound: ChatInbound
+        readonly text: string
+        readonly deferred: boolean
+        readonly claimed?: boolean
+        readonly advance: boolean
+        readonly guests: { readonly rights: Exclude<ChatGuestRights, 'off'>; readonly setBy: string }
+      }) =>
+        Effect.gen(function* () {
+          const kernel = yield* handle.ready
+          const thread = input.binding.thread
+          const added = input.claimed === true || (yield* store.claim(`in:${adapter.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
+          const advance = input.advance ? store.seen(input.binding, input.inbound.id) : Effect.void
+          if (!added) return yield* Effect.as(advance, undefined)
+          const owner: Invocation = {
+            participant: { ...bridgeParticipant, onBehalfOf: { id: input.guests.setBy, kind: 'human' } },
+            scope: { thread },
+            correlationId: `chat:${input.inbound.id}`,
+          }
+          const refuse = (why: string) =>
+            Effect.andThen(
+              advance,
+              adapter.post({ place: input.binding.place, text: ChatGuests.refusal(input.inbound.authorName, why) }).pipe(Effect.ignore, Effect.as(undefined)),
+            )
+          const subject = ChatGuests.subject(adapter.platform, input.inbound.authorId)
+          if (subject === undefined) return yield* refuse('this chat account has no id a share can name')
+          const before = yield* store.admitted({ thread, platform: adapter.platform, user: input.inbound.authorId })
+          if (before === undefined) {
+            const shared = yield* kernel
+              .invokeEncoded(ChatGuests.shareOperation, { thread, with: subject, rights: ChatGuests.grantOf(input.guests.rights) })
+              .pipe(withInvocation(owner), Effect.result)
+            if (shared._tag === 'Failure') return yield* refuse('the owner’s share did not go through')
+            yield* store.admit({
+              thread,
+              platform: adapter.platform,
+              user: input.inbound.authorId,
+              name: input.inbound.authorName,
+              rights: input.guests.rights,
+              at: yield* Clock.currentTimeMillis,
+            })
+          }
+          const rights = before ?? input.guests.rights
+          const as: Invocation = { participant: { id: subject, kind: 'human' }, scope: { thread }, correlationId: `chat:${input.inbound.id}` }
+          if (rights === 'comment') {
+            const latest = yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 1 }).pipe(withInvocation(as), Effect.result)
+            const message = latest._tag === 'Success' ? latest.success.messages[0] : undefined
+            if (message === undefined) return yield* refuse(latest._tag === 'Failure' ? ChatGuests.revoked : 'there is no message to comment on yet')
+            const commented = yield* kernel
+              .invokeEncoded(ChatGuests.commentOperation, { thread, message: message.id, text: input.text })
+              .pipe(withInvocation(as), Effect.result)
+            if (commented._tag === 'Failure') return yield* refuse(ChatGuests.revoked)
+
+            return yield* Effect.as(advance, undefined)
+          }
+          const sent = yield* kernel
+            .invoke(messagesSend, {
+              thread,
+              parts: [{ _tag: 'Text', text: `${input.inbound.authorName} (${where}): ${input.text}` }, inboundPart(input.inbound)],
+            })
+            .pipe(withInvocation(as), Effect.result)
+          if (sent._tag === 'Failure') return yield* refuse(ChatGuests.revoked)
+          yield* advance
+
+          return input.deferred ? undefined : owner
+        })
+
+      /**
+       * One chat post into its thread. Answers the invocation its turn runs as — the bridge for a prompter, the bridge on
+       * behalf of the owner for an admitted guest — or undefined when it starts none (a plain line, a duplicate, a pause).
+       */
       const record = (input: {
         readonly binding: ChatBinding
         readonly inbound: ChatInbound
@@ -550,8 +665,10 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       }) =>
         Effect.gen(function* () {
           const text = input.inbound.text.trim()
-          if (text === '' || input.inbound.guild !== input.binding.guild) return false
+          if (text === '' || input.inbound.guild !== input.binding.guild) return undefined
           const allowed = yield* mayPrompt(input.inbound.authorId, input.binding.channel)
+          const guests = allowed ? undefined : yield* guestsOf(input.binding.thread)
+          if (guests !== undefined) return yield* recordGuest({ ...input, text, guests })
           const kernel = yield* handle.ready
           return yield* Effect.gen(function* () {
             const added = input.claimed === true || (yield* store.claim(`in:${adapter.platform}:${input.inbound.id}`, yield* Clock.currentTimeMillis))
@@ -559,27 +676,14 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               yield* kernel
                 .invoke(messagesSend, {
                   thread: input.binding.thread,
-                  parts: [
-                    { _tag: 'Text', text: `${input.inbound.authorName} (${where}): ${text}` },
-                    {
-                      _tag: 'Extension',
-                      kind: chatInboundExtension,
-                      data: {
-                        platform: adapter.platform,
-                        place: input.inbound.place,
-                        messageId: input.inbound.id,
-                        authorId: input.inbound.authorId,
-                        authorName: input.inbound.authorName,
-                      },
-                    },
-                  ],
+                  parts: [{ _tag: 'Text', text: `${input.inbound.authorName} (${where}): ${text}` }, inboundPart(input.inbound)],
                 })
                 .pipe(withInvocation(invocationFor(input.binding, input.inbound.id)))
               if (input.deferred && allowed && offersEnabled) yield* store.addToOffer(input.binding.thread, input.inbound.id)
             }
             if (input.advance) yield* store.seen(input.binding, input.inbound.id)
 
-            return added && allowed && !input.deferred
+            return added && allowed && !input.deferred ? invocationFor(input.binding, input.inbound.id) : undefined
           }).pipe(sql.withTransaction)
         })
 
@@ -615,7 +719,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
 
       const relayIn = (inbound: ChatInbound) =>
         Effect.gen(function* () {
-          const binding = yield* Effect.gen(function* () {
+          const started = yield* Effect.gen(function* () {
             const mirrored = yield* store.byPlace(inbound.place)
             const text = inbound.text.trim()
             if (text === '') return undefined
@@ -623,7 +727,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const target = mirrored ?? opened?.binding
             if (target === undefined) return undefined
             const deferred = (yield* isPaused(target)) || historyGaps.has(target.place)
-            const shouldRun = yield* record({
+            const runAs = yield* record({
               binding: target,
               inbound,
               deferred,
@@ -638,7 +742,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               })
               return undefined
             }
-            if (tracked?._tag === 'Tracked' && shouldRun) {
+            if (tracked?._tag === 'Tracked' && runAs !== undefined) {
               const kernel = yield* handle.ready
               yield* kernel
                 .invoke(messagesSend, {
@@ -648,13 +752,14 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
                 .pipe(withInvocation(invocationFor(target, `${inbound.id}:links`)))
             }
 
-            return shouldRun ? target : undefined
+            return runAs === undefined ? undefined : { target, runAs }
           }).pipe(intake.withPermit)
-          if (binding === undefined || (yield* isPaused(binding))) return
+          if (started === undefined || (yield* isPaused(started.target))) return
+          const binding = started.target
           // Followed to its end in the background, so the listener hands over the next message at once: a turn that fails
           // or parks for an approval later says so in chat, where the person who started it is waiting.
           yield* runTurn(binding, { wait: true }).pipe(
-            withInvocation(invocationFor(binding, inbound.id)),
+            withInvocation(started.runAs),
             Effect.flatMap(ended => rested(binding, ended)),
             Effect.catch(error =>
               adapter.post({ place: binding.place, text: `No turn started: ${'hint' in error ? error.hint : error._tag}` }).pipe(Effect.ignore),
@@ -987,8 +1092,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             const binding = yield* store.byThread(input.thread)
             if (binding === undefined) return { pause: null, offer: null }
             const pause = (yield* pausesNow).find(each => ChatPauses.covers(each, binding)) ?? null
+            const guests = (yield* store.guests(input.thread))?.rights ?? 'off'
 
-            return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null }
+            return { pause, offer: pause === null && offersEnabled ? yield* store.offer(input.thread) : null, guests }
           }),
       })
 
@@ -1028,6 +1134,45 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               ? Verdict.allow
               : Verdict.deny('only a person moves the chat bot to another server; ask the user to run `notre chat-bridge takeover --confirm`'),
           ),
+      })
+
+      const guestsPersonOnly = contribute(chatBridgeGuests).admit({
+        name: 'person-only',
+        guard: () =>
+          Effect.map(Effect.service(CurrentInvocation), invocation =>
+            invocation.participant.kind === 'human'
+              ? Verdict.allow
+              : Verdict.deny('only a person lets Discord guests into a thread; ask the user to run `notre chat-bridge guests --thread <id> --rights queue`'),
+          ),
+      })
+
+      const guests = contribute(chatBridgeGuests).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const binding = yield* store.byThread(input.thread)
+            if (binding === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `thread ${input.thread} is not mirrored to ${where}`,
+                hint: `Mirror it first with \`notre chat-bridge bind --thread ${input.thread}\`.`,
+              })
+            const kernel = yield* handle.ready
+            if (input.rights !== 'off') {
+              const confined = yield* kernel.operation(ChatGuests.shareOperation).pipe(
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              )
+              if (!confined)
+                return yield* new ChatBridgeRefused({
+                  message: `${where} guests need sharing on: nothing here would hold them to this one thread`,
+                  hint: 'Turn sharing on with `notre sharing start`, then let guests in again.',
+                })
+            }
+            const by = (yield* CurrentInvocation).participant.id
+            yield* store.setGuests({ thread: input.thread, rights: input.rights, by, at: yield* Clock.currentTimeMillis })
+
+            return { thread: input.thread, rights: input.rights, setBy: input.rights === 'off' ? null : by }
+          }),
       })
 
       const takeover = contribute(chatBridgeTakeover).impl({
@@ -1080,11 +1225,49 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               status: input.status,
               reason: input.reason,
               summary: input.summary,
+              ...(link.plan === undefined ? {} : { plan: link.plan }),
             }
             yield* store.putLink(next)
             yield* writeEntry(next)
 
             return { link: next }
+          }),
+      })
+
+      const linksPlan = contribute(chatBridgeLinksPlan).impl({
+        name: 'chat-bridge',
+        run: input =>
+          Effect.gen(function* () {
+            const link = (yield* store.links({ thread: input.thread })).find(each => each.entry === input.entry)
+            if (link === undefined)
+              return yield* new ChatBridgeRefused({
+                message: `no link ${input.entry} is tracked in thread ${input.thread}`,
+                hint: 'Use an entry the bridge listed in that thread; `notre chat-bridge links list` shows them all.',
+              })
+            if (!ChatLinks.plannable.includes(link.status))
+              return yield* new ChatBridgeRefused({
+                message: `${link.entry} is ${link.status}: only a planned or adopted link gets a plan`,
+                hint: 'Record a yes first with chatBridge.links.verdict (status planned or adopted), then draft the plan.',
+              })
+            const relative = ChatLinks.planPath(link.entry)
+            const file = path.join(link.project, relative)
+            yield* Effect.gen(function* () {
+              yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+              yield* fs.writeFileString(file, ChatLinks.planMarkdown({ link, goal: input.goal, steps: input.steps }))
+            }).pipe(
+              Effect.mapError(
+                error =>
+                  new ChatBridgeStorageFailed({
+                    message: `write the plan ${relative}: ${error.message}`,
+                    hint: 'Check that the channel’s project is writable; `notre chat-bridge channels list` names it.',
+                  }),
+              ),
+            )
+            const next: ChatLink = { ...link, plan: relative }
+            yield* store.setPlan(link, relative)
+            yield* writeEntry(next)
+
+            return { link: next, file, land: ChatLinks.landCommands(next) }
           }),
       })
 
@@ -1280,7 +1463,17 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             render: { _tag: 'Text', lines: [{ each: 'links', empty: 'no link is tracked', lines: ['{status} · {url} · {entry}[[ · {reason}]]'] }] },
           },
           { _tag: 'Tool', operation: chatBridgeLinksVerdict.id, render: { _tag: 'Text', lines: ['{link.status} · {link.url}', '{link.reason}'] } },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeLinksPlan.id,
+            render: { _tag: 'Text', lines: ['drafted {link.plan} for {link.url} (nothing committed)', '{file}'] },
+          },
           { _tag: 'Tool', operation: chatBridgeThread.id },
+          {
+            _tag: 'Tool',
+            operation: chatBridgeGuests.id,
+            render: { _tag: 'Text', lines: ['{thread}: Discord guests {rights}[[ on behalf of {setBy}]]'] },
+          },
           { _tag: 'Tool', operation: chatBridgeCatchUp.id },
           {
             _tag: 'Tool',
@@ -1375,6 +1568,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         move,
         takeoverPersonOnly,
         takeover,
+        guestsPersonOnly,
+        guests,
         pause,
         resume,
         threadState,
@@ -1386,6 +1581,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         channelsSet,
         linksList,
         linksVerdict,
+        linksPlan,
         serve,
         threadCard,
         whenLoaded(exposures),

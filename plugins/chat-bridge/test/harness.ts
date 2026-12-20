@@ -181,6 +181,8 @@ export interface SessionOptions {
   readonly failPosts?: number
   /** How long the bridge waits before retrying a failed post (default its own 1 second). */
   readonly retryDelay?: Duration.Input
+  /** A home that shares (`sharing: true`), so the people plugins (members, comments) load as a release boots them. */
+  readonly sharing?: boolean
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -192,6 +194,10 @@ export const session = <A, E>(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
+    if (options.sharing === true) {
+      yield* fs.makeDirectory(home, { recursive: true })
+      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
+    }
     const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({

@@ -208,8 +208,13 @@ const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(n
 const matches = (pattern: string, operation: string) =>
   pattern === '*' || pattern === operation || (pattern.endsWith('.*') && operation.startsWith(pattern.slice(0, -1)))
 
-/** A browser joiner of one invitation: `guest:<inviteId>:<n>`. Numbered per use, minted only by `web.guestLogin`. */
-const isGuest = (subject: string) => subject.startsWith('guest:')
+/**
+ * A browser joiner of one invitation (`guest:<inviteId>:<n>`, numbered per use, minted only by `web.guestLogin`), or a
+ * person posting in a chat thread bridged to a notrecode thread (`bridge:<platform>:<user>`, multiplayer M45, D116). Both
+ * hold only their exact grant on the thread they were admitted to, even where no organization is enforced: a bridged
+ * person reached the thread through an open channel, not through an account the owner trusts.
+ */
+const isGuest = (subject: string) => subject.startsWith('guest:') || subject.startsWith('bridge:')
 
 /**
  * The invite ids no grant pattern may name. `chat` is the chat-bridge's own guest prefix: a chat guest is

@@ -9,6 +9,48 @@ export class ChatLinks {
   /** Where a links channel records its entries, relative to the channel's project. */
   static readonly directory = 'docs/inbox/links'
 
+  /**
+   * Where a plan drafted from a verdict goes, relative to the project (multiplayer M45, VISION §6 item 28): the repository's
+   * own `plans/` tree, in an inbox a person reviews, so landing it is an ordinary commit of a file already in place.
+   */
+  static readonly planDirectory = 'plans/inbox'
+
+  /** The verdicts a plan can be drafted from: a yes, now or later. */
+  static readonly plannable: ReadonlyArray<ChatLinkStatus> = ['planned', 'adopted']
+
+  static readonly planPath = (entry: string) => `${ChatLinks.planDirectory}/${entry}.md`
+
+  /** One draft plan, whole: what it is for, the steps, and where it came from. Nothing in it is decided until a person lands it. */
+  static readonly planMarkdown = (input: { readonly link: ChatLink; readonly goal: string; readonly steps: ReadonlyArray<string> }) =>
+    [
+      `# Plan: ${input.link.url}`,
+      '',
+      `Draft, from a links verdict (${glyphs[input.link.status]}). Nothing here is decided or landed until a person reviews it and commits it.`,
+      '',
+      '## Goal',
+      '',
+      input.goal,
+      '',
+      '## Steps',
+      '',
+      ...input.steps.map((step, index) => `${index + 1}. ${step.replaceAll('\n', ' ')}`),
+      '',
+      '## Source',
+      '',
+      `- Link: <${input.link.url}>`,
+      `- Verdict: ${glyphs[input.link.status]}: ${input.link.reason ?? 'no reason recorded'}`,
+      `- Entry: ${ChatLinks.directory}/${input.link.entry}.md`,
+      `- Thread: ${input.link.thread}`,
+      '',
+    ].join('\n')
+
+  /** What a person runs to land a drafted plan on a branch of its own; the bridge runs none of it. */
+  static readonly landCommands = (link: ChatLink) => [
+    `git switch -c plan/${link.entry}`,
+    `git add ${ChatLinks.planPath(link.entry)} ${ChatLinks.directory}/${link.entry}.md`,
+    `git commit -m "docs(plans): draft a plan from ${link.url.replaceAll('"', '')}"`,
+  ]
+
   /** The links in a post, in order, once each; trailing punctuation a sentence put after one is not part of it. */
   static readonly in = (text: string) => [...new Set(Array.from(text.matchAll(urlPattern), match => match[0].replace(/[.,;:!?*_~]+$/u, '')))]
 
@@ -35,6 +77,7 @@ export class ChatLinks {
       `- Link: <${link.url}>`,
       `- Posted: ${new Date(link.postedAt).toISOString().slice(0, 10)} by ${link.postedBy} on ${link.platform}`,
       `- Thread: ${link.thread}`,
+      ...(link.plan === undefined ? [] : [`- Plan: ${link.plan}`]),
       '',
       '## Summary',
       '',
@@ -49,6 +92,7 @@ export class ChatLinks {
       '1. Research what it is (open it; read the repository, article, video description or post).',
       '2. Describe the need it serves neutrally, then debate whether notrecode should have the same, adapt it, or where it could be useful; compare with how notrecode does it today and name the products that solve it best.',
       `3. Call chatBridge.links.verdict with thread "${input.thread}", the entry, a status (idea, planned, adopted or rejected), a one-line reason and a short summary.`,
+      `4. When the verdict is planned or adopted, call chatBridge.links.plan with thread "${input.thread}", the entry, a one-sentence goal and the steps, to draft a plan a person can land.`,
       'Record a verdict for every link, also when it is not for us. Do not commit, land or push anything.',
       '',
       ...input.links.map(link => `- ${link.entry}: ${link.url}`),

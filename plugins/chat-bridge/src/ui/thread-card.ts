@@ -6,7 +6,7 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schedule, Schema, Stream } from 'effect'
-import { ChatCatchUpInput, ChatThreadState, chatBridgeCatchUp, chatBridgeThread } from '../contracts.ts'
+import { ChatCatchUpInput, ChatThreadState, chatBridgeCatchUp, chatBridgeGuests, chatBridgeThread } from '../contracts.ts'
 
 const Action = ChatCatchUpInput.fields.action
 export const Message = UiSchema.TaggedEnum({
@@ -14,6 +14,8 @@ export const Message = UiSchema.TaggedEnum({
   Loaded: { state: ChatThreadState },
   Choose: { action: Action },
   Decided: { through: Schema.String },
+  CloseGuests: {},
+  GuestsClosed: {},
   Failed: { message: Schema.String },
 })
 
@@ -35,6 +37,25 @@ export class Decide extends Command.Service<Decide>()('bridge-thread/Decide', { 
     ),
   )
 }
+
+/** Turns Discord guests off for this thread: people already admitted keep their share until it is revoked in Share. */
+export class CloseGuests extends Command.Service<CloseGuests>()('bridge-thread/CloseGuests', { args: { thread: Schema.String }, success: Message }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => input =>
+        client.invoke(chatBridgeGuests, { thread: input.thread, rights: 'off' }).pipe(
+          Effect.match({
+            onFailure: error => Message.Failed({ message: describeError(error) }),
+            onSuccess: () => Message.GuestsClosed(),
+          }),
+        ),
+    ),
+  )
+}
+
+/** What an admitted Discord guest may do, in the words the card says it. */
+const guestWords = { comment: 'comment', queue: 'ask the agent' } as const
 
 const Model = Schema.Struct({ thread: Schema.String, state: Schema.NullOr(ChatThreadState), busy: Schema.Boolean, error: Schema.String })
 const styles = {
@@ -62,6 +83,7 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
+  guests: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, flexBasis: '100%', justifyContent: 'space-between' }),
   run: css.class({ backgroundColor: 'bg-inverse', color: 'fg-inverse', _hover: { backgroundColor: 'fg-muted' } }),
 }
 
@@ -90,7 +112,15 @@ export const ThreadCardNoDeps = Def.make({
       if ($.model.busy || offer === null || offer === undefined) return $.evolve({})
       return $.evolve({ busy: true, error: '' }).run(Decide.make({ thread: $.model.thread, through: offer.through, action: value.action }))
     },
-    Decided: ($, value) => $.evolve({ busy: false, state: $.model.state?.offer?.through === value.through ? { pause: null, offer: null } : $.model.state }),
+    Decided: ($, value) => {
+      const state = $.model.state
+      return $.evolve({ busy: false, state: state !== null && state.offer?.through === value.through ? { ...state, offer: null } : state })
+    },
+    CloseGuests: $ => ($.model.busy ? $.evolve({}) : $.evolve({ busy: true, error: '' }).run(CloseGuests.make({ thread: $.model.thread }))),
+    GuestsClosed: $ => {
+      const state = $.model.state
+      return $.evolve({ busy: false, state: state === null ? null : { ...state, guests: 'off' } })
+    },
     Failed: ($, value) => $.evolve({ busy: false, error: value.message }),
   },
   view: (h, model) => {
@@ -102,10 +132,26 @@ export const ThreadCardNoDeps = Def.make({
         .attr('data-chat-bridge', 'paused')
         .children(`⏸ Discord answers paused by ${pause.pausedBy}${pause.until === null ? '' : ` until ${new Date(pause.until).toLocaleString()}`}`)
     const offer = model.state?.offer
-    if (offer == null && model.error === '') return h.span.attr('hidden', '')
+    const guests = model.state?.guests
+    // Multiplayer M45 (D116): guests are off by default and the card stays hidden; once on, it says so with a way out.
+    const guestsOn = guests === 'comment' || guests === 'queue'
+    const guestLine = !guestsOn
+      ? []
+      : h.div
+          .class(styles.guests)
+          .attr('data-chat-guests', guests)
+          .children(
+            h.span.attr('role', 'status').children(`People in the Discord thread can ${guestWords[guests]} here as guests`),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: Message.CloseGuests() })
+              .attr('data-chat-action', 'guests-off')
+              .attr('data-tip', 'Stop admitting new Discord guests; revoke one in Share')
+              .class(styles.button)
+              .children('Turn off'),
+          )
+    if (offer == null && model.error === '' && !guestsOn) return h.span.attr('hidden', '')
     return h.div
       .class(styles.card)
-      .attr('data-chat-bridge', 'offer')
+      .attr('data-chat-bridge', offer == null ? 'guests' : 'offer')
       .children(
         offer == null
           ? []
@@ -122,12 +168,13 @@ export const ThreadCardNoDeps = Def.make({
                   .children('Dismiss'),
               ),
             ],
+        guestLine,
         model.error === '' ? [] : h.span.attr('role', 'alert').children(model.error),
       )
   },
 })
 
 export default {
-  component: ThreadCardNoDeps.pipe(Component.provide([Mount.layer, Decide.layer], { local: true })),
+  component: ThreadCardNoDeps.pipe(Component.provide([Mount.layer, Decide.layer, CloseGuests.layer], { local: true })),
   events: IslandEvents,
 } satisfies IslandModule
