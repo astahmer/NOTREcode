@@ -191,13 +191,14 @@ describe('the glyphs plugins declare', () => {
   )
 
   // Settings listed "You" (the participants' Profile), Profiles and AI accounts under one users glyph, so the list named
-  // none of them: each section carries a glyph of its own now, and the person's own keeps the users one.
+  // none of them: each section carries a glyph of its own now. The person's own reads @, since Members keeps the users
+  // glyph under People & sharing (settings-nav-order.test.ts).
   it.effect('You, Profiles and AI accounts are three sections with three glyphs', () =>
     Effect.gen(function* () {
       const icons = yield* declaredIcons
       const iconOf = (id: string) => icons.find(entry => entry.tag === 'SettingsSection' && entry.id === id)?.icon
       const glyphs = ['participants.profile', 'profile', 'ai-accounts.accounts'].map(iconOf)
-      assert.deepStrictEqual(glyphs, ['users', 'layers', 'key'])
+      assert.deepStrictEqual(glyphs, ['at', 'layers', 'key'])
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
