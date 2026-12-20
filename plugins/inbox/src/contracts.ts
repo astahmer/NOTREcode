@@ -17,24 +17,24 @@ const Title = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const Body = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000))
 
 /** What an attention item asks of its recipient. Drives the ordering ("needs you" first) and the icon a UI shows. */
-export const attentionKinds = ['needsApproval', 'failed', 'mentioned', 'finished', 'notification'] as const
+export const attentionKinds = ['needsApproval', 'failed', 'mentioned', 'replied', 'finished', 'notification'] as const
 export const AttentionKind = Schema.Literals(attentionKinds)
 export type AttentionKind = typeof AttentionKind.Type
 
 /**
- * A kind needs the recipient: an approval to answer, a failure to inspect or retry, or a mention to reply to. A
- * finished run and a plain notification are informational.
+ * A kind needs the recipient: an approval to answer, a failure to inspect or retry, or a mention or a reply in a
+ * discussion they are in to answer. A finished run and a plain notification are informational.
  */
-const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
+const needsYouKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned', 'replied'])
 export const needsYou = (kind: AttentionKind): boolean => needsYouKinds.has(kind)
 
 /**
- * The inbox's three tabs (multiplayer M10): what is addressed to you (mentions, notices), what waits on your decision
+ * The inbox's three tabs (multiplayer M10): what is addressed to you (mentions, replies, notices), what waits on your decision
  * (approvals, failures), and the finished turns of threads you wrote in. Every kind sits in exactly one tab, so the three
  * lists cover the inbox, and only rows the owner's rule admits enter it, so the pill counts every unread row.
  */
 export const inboxTabs = {
-  'for-you': ['mentioned', 'notification'],
+  'for-you': ['mentioned', 'replied', 'notification'],
   'needs-action': ['needsApproval', 'failed'],
   agents: ['finished'],
 } as const satisfies Record<InboxTab, ReadonlyArray<AttentionKind>>
@@ -85,8 +85,16 @@ export const NotificationRoute = Schema.Struct({
 export type NotificationRoute = typeof NotificationRoute.Type
 
 /**
+ * Where in its thread a row opens (multiplayer M27): the message or the tool call (its call id) a comment's discussion
+ * hangs on, so pressing the row brings it into view. A discussion on a file line has none: its row opens the thread.
+ */
+export const InboxAnchor = Schema.Struct({ kind: Schema.Literals(['message', 'toolCall']), id: Schema.NonEmptyString })
+export type InboxAnchor = typeof InboxAnchor.Type
+
+/**
  * One inbox row for one recipient. The same event can produce one row per participant and thread; a row is deduplicated
- * by recipient + source (`run:<participant>:<runId>`, `mention:<participant>:<messageId>`, `notification:<id>`), so a
+ * by recipient + source (`run:<participant>:<runId>`, `mention:<participant>:<messageId>`, `reply:<participant>:<commentId>`,
+ * `notification:<id>`), so a
  * run that changes state updates its row instead of piling up.
  */
 export const AttentionItem = Schema.Struct({
@@ -111,6 +119,8 @@ export const AttentionItem = Schema.Struct({
   updatedAt: Millis,
   /** The tool a `needsApproval` run waits on (`question`, `fs.write`); absent on every other row. */
   waitingOn: Schema.optionalKey(Schema.String),
+  /** Where in the thread the row opens: a comment's message or tool call; absent on every other row. */
+  anchor: Schema.optionalKey(InboxAnchor),
 })
 export type AttentionItem = typeof AttentionItem.Type
 

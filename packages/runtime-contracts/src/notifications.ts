@@ -629,6 +629,13 @@ interface WrittenMention {
   readonly onBehalfOf: ProducedNotificationKind['owner'] | null
   readonly text: string
   readonly title: string
+  /** Where in the thread the text hangs, so its rows open there: a message, or a tool call by its call id. */
+  readonly anchor?: { readonly kind: 'message' | 'toolCall'; readonly id: string } | undefined
+  /**
+   * On a reply: the people already in its discussion, each with the title of the row telling them of it. The inbox
+   * tells each who may still read the thread, unless the text mentions them or they wrote it.
+   */
+  readonly discussion?: ReadonlyArray<{ readonly participant: ProducedNotificationKind['owner']; readonly title: string }> | undefined
 }
 
 /** One writer's observer of its own write, handing each text to the inbox's `record`. */

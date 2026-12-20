@@ -370,7 +370,7 @@ describe('attention inbox', () => {
       assert.strictEqual(counts.needsYou, 1)
       assert.deepStrictEqual(
         counts.byKind.map(entry => entry.kind),
-        ['needsApproval', 'failed', 'mentioned', 'finished', 'notification'],
+        ['needsApproval', 'failed', 'mentioned', 'replied', 'finished', 'notification'],
       )
     }).pipe(Effect.provide(database)),
   )
@@ -542,7 +542,7 @@ describe('attention inbox', () => {
       const { categories } = yield* kernel.invoke(notificationsCategories, {}).pipe(withInvocation(alice))
       assert.deepStrictEqual(
         categories.map(entry => entry.id),
-        ['quiet-shell', 'approval', 'failure', 'mention', 'finished', 'terminal', 'notification'],
+        ['quiet-shell', 'approval', 'failure', 'mention', 'reply', 'finished', 'terminal', 'notification'],
       )
       assert.deepStrictEqual(
         yield* kernel.invoke(notificationsRoute, { kind: 'notification', source: { kind: 'shell', id: 'zsh' } }).pipe(withInvocation(alice)),

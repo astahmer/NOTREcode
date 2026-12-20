@@ -7,6 +7,7 @@ import { ParticipantRef } from '@notrecode/threads/contracts'
 import {
   AttentionItem,
   attentionKinds,
+  InboxAnchor,
   type InboxItem,
   InboxItemNotFound,
   inboxTabs,
@@ -125,12 +126,18 @@ export const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE UNIQUE INDEX inbox_thread_writers_key ON inbox_thread_writers (thread, participant_id, json_array(installation))`
     }),
   },
+  {
+    // Where a comment's row opens in its thread (multiplayer M27): the message or tool call its discussion hangs on, as JSON.
+    id: '007-inbox-anchor',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE inbox_items ADD COLUMN anchor TEXT`).pipe(Effect.asVoid),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
 const SourceJson = Schema.fromJsonString(NotificationSource)
 const NoticeJson = Schema.fromJsonString(Notice)
 const SnoozeJson = Schema.fromJsonString(InboxSnooze)
+const AnchorJson = Schema.fromJsonString(InboxAnchor)
 
 const ItemRow = Schema.Struct({
   id: Schema.String,
@@ -158,6 +165,7 @@ const ItemRow = Schema.Struct({
   material: Schema.NullOr(Schema.String),
   detail: Schema.NullOr(Schema.String),
   waiting_on: Schema.NullOr(Schema.String),
+  anchor: Schema.NullOr(AnchorJson),
 })
 type ItemRow = typeof ItemRow.Type
 
@@ -173,13 +181,15 @@ const decodeClosures = Schema.decodeUnknownEffect(Schema.Array(ClosureRow))
 const encodeParticipant = Schema.encodeEffect(ParticipantJson)
 const encodeSource = Schema.encodeEffect(Schema.NullOr(SourceJson))
 const encodeSnooze = Schema.encodeEffect(Schema.NullOr(SnoozeJson))
+const encodeAnchor = Schema.encodeEffect(Schema.NullOr(AnchorJson))
 
 const columns = `id, participant, thread, run_id, kind, needs_you, title, body, url, source, status, created_at, updated_at,
-  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on`
+  notice, seen_at, archived_at, snooze, expires_at, resolved_at, resolution, source_revision, occurred_at, material, detail, waiting_on, anchor`
 
 const toItem = (row: ItemRow, now?: number): InboxItem => {
-  const item = toStoredItem(row, now)
-  return row.waiting_on === null ? item : { ...item, waitingOn: row.waiting_on }
+  const stored = toStoredItem(row, now)
+  const item = row.waiting_on === null ? stored : { ...stored, waitingOn: row.waiting_on }
+  return row.anchor === null ? item : { ...item, anchor: row.anchor }
 }
 
 const toStoredItem = (row: ItemRow, now?: number): InboxItem => ({
@@ -626,10 +636,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         Effect.gen(function* () {
           const participant = yield* encodeParticipant(input.item.participant)
           const source = yield* encodeSource(input.item.source)
+          const anchor = yield* encodeAnchor(input.item.anchor ?? null)
           const rows = yield* Effect.flatMap(
-            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on)
+            sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on, anchor)
             VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.participant.installation}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
-              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}) RETURNING ${sql.literal(columns)}`,
+              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}, ${anchor}) RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
           const row = rows[0]

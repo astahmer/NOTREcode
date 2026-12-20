@@ -57,7 +57,7 @@ export type PushPayload = typeof PushPayload.Type
 export type PushOutcome = 'delivered' | 'gone' | 'failed'
 
 /** Kinds a push interrupts the user for; everything else is `normal` urgency, which a device may coalesce. */
-const interruptiveKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned'])
+const interruptiveKinds: ReadonlySet<AttentionKind> = new Set(['needsApproval', 'failed', 'mentioned', 'replied'])
 
 const utf8 = new TextEncoder()
 

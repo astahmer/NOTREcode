@@ -27,7 +27,12 @@ caller who cannot read the thread cannot comment on it either way.
 Mentions: `@notrecode/comments/mentions` is an observer of `comments.add` the runtime hands the inbox (`mentionObservers`),
 so neither plugin imports the other; the inbox gives every participant a comment mentions (`@id` or a directory name,
 resolved like a message's mentions) a `mentioned` row on that thread titled "Lee mentioned you in a comment"; the commenter
-never gets one.
+never gets one. A reply also tells the people already in its discussion (multiplayer M27): the first comment's author
+("Sam replied to your comment") and everyone who replied before ("Sam replied in a discussion you are in") each get a
+`replied` row (the inbox's own Replies category, mutable apart from Mentions), unless the reply mentions them (the
+mention stands for it), they wrote it, they are a guest (no inbox), or they can no longer read the thread (the inbox asks
+`threads.get` as each of them; a comment's mentions pass the same check). Both rows open the thread at the discussion: the message or tool call it hangs on comes into view; a line's
+discussion opens the thread.
 
 ## Anchors
 

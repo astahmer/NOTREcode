@@ -24,7 +24,7 @@ Alone, it should cost nothing: multiplayer is a profile you switch on with your 
 | Access                  | Private and shared threads with read, queue, steer and approve rights. Live views end on revoke. Expiring browser invites, the Invite sheet, sign-in-page access requests with a match code, and time-boxed steer requests.                                       | 7, 16, 20, 22, 26 |
 | Teams                   | A signed roster of installations on one repository: join by code, join link or request, see and steer teammates' threads as granted. The Team panel shows roster, feed and comments. A landed commit carries a `Notrecode-Thread` trailer.                         | 17, 18, 25      |
 | Approvals               | An approval is bound to its exact request (a changed request is refused). It reaches only eligible deciders, everyone reads who answered, and it clears for all once answered.                                                                                   | M5, M6, M10     |
-| Comments                | Discussions on a message with replies, Resolve and Reopen, and @mentions to the inbox. A commenter role comments without sending to the agent. Share lists access with Remove.                                                                                  | 30 (part)       |
+| Comments                | Discussions on a message with replies, Resolve and Reopen, @mentions and replies to the inbox. A commenter role comments without sending to the agent. Share lists access with Remove.                                                                                  | 30 (part)       |
 | Shared composer         | Named carets, one send per draft revision, Queue for the named agent, an inline steer guard.                                                                                                                                                                    | 12, 21 (part)   |
 | Inbox and notifications | For you / Needs action / Agents tabs. A neutral notification contract with typed actions re-checked at click time. Per-category channels and sounds, quiet hours on the account, desktop, terminal and web push. An hourly auto-archive pass that deletes nothing. | 4, 5, 13, 23, 29 |
 | Agents talking          | Agents message an agent, thread, run, person or another installation's shared agent, with delivery states, a loop guard and a rate limit.                                                                                                                       | 9               |
@@ -42,7 +42,6 @@ Alone, it should cost nothing: multiplayer is a profile you switch on with your 
    unique across installations.
 4. **Comment depth** (VISION 30, M13–M16):
    - anchors on diff lines and tool calls, with an Outdated mark;
-   - notifications for replies;
    - editing a comment and quoting one into your own message;
    - annotating any message, not only an agent reply;
    - removing one guest of a link without revoking it for the others.

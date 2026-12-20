@@ -17,6 +17,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { inboxAct, InboxActions, InboxItem, inboxList, RepeatedAsks } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { unreadInbox } from './inbox-feed.ts'
+import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The panel's two tabs (owner, 2026-12-16): every unread row, or only the asks waiting on the person, as the bell's sheet. */
@@ -206,6 +207,7 @@ const stateLabels = {
   needsApproval: 'Needs you',
   failed: 'Failed',
   mentioned: 'Mentioned you',
+  replied: 'Replied',
   finished: 'Finished',
   notification: 'Notification',
 } satisfies Record<InboxItem['kind'], string>
@@ -225,6 +227,7 @@ const marks = {
   needsApproval: css.class({ backgroundColor: 'accent' }),
   failed: css.class({ backgroundColor: 'danger' }),
   mentioned: css.class({ backgroundColor: 'accent' }),
+  replied: css.class({ backgroundColor: 'accent' }),
   finished: css.class({ backgroundColor: 'success' }),
   notification: css.class({ backgroundColor: 'fg-subtle' }),
 } satisfies Record<InboxItem['kind'], string>
@@ -241,6 +244,7 @@ const stateTones = {
   needsApproval: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
   failed: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
   mentioned: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
+  replied: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
   finished: css.class({ color: 'success-ink', fontWeight: 'medium' }),
   notification: css.class({ color: 'fg-muted', fontWeight: 'medium' }),
 } satisfies Record<InboxItem['kind'], string>
@@ -339,10 +343,12 @@ export const NotificationInboxNoDeps = Definition.make({
       )
     },
     OpenedThread: ($, { item, intent }) => {
-      const thread = $.model.items.find(candidate => candidate.id === item)?.thread
-      return thread === null || thread === undefined
-        ? $.evolve({})
-        : $.emit(IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: thread } }, intent ?? 'current')))
+      const row = $.model.items.find(candidate => candidate.id === item)
+      if (row === undefined || row.thread === null) return $.evolve({})
+      const where = intent ?? 'current'
+      const opened = IslandEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId: row.thread } }, where))
+      // A comment's row opens at its discussion; the reveal names the focused thread's row, so only this tab reveals.
+      return where === 'current' ? $.emit(opened, ...revealOf(row.anchor)) : $.emit(opened)
     },
     ChoseAnswer: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})

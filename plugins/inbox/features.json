@@ -4,7 +4,7 @@
     {
       "id": "attention-inbox",
       "title": "One inbox for everything that needs you",
-      "summary": "Approvals waiting on you, failed and finished runs, mentions and notifications land in one per-participant queue, derived from real run and message events so it never polls. A run keeps one row per recipient and the row follows the run's state instead of piling up; leaving those states removes it. An approval asks only the people who may decide it (the resolver's Deciders: the creator, the turn's starter and the shares that may approve) and clears for all of them once anyone answers.",
+      "summary": "Approvals waiting on you, failed and finished runs, mentions, replies in your comment discussions and notifications land in one per-participant queue, derived from real run and message events so it never polls. A run keeps one row per recipient and the row follows the run's state instead of piling up; leaving those states removes it. An approval asks only the people who may decide it (the resolver's Deciders: the creator, the turn's starter and the shares that may approve) and clears for all of them once anyone answers.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["inbox.list", "inbox.watch", "inbox.counts", "notifications.send"],
       "settings": ["inbox.directory"],
@@ -33,6 +33,11 @@
           "kind": "unit",
           "file": "plugins/inbox/test/inbox.test.ts",
           "test": "a message mentioning @id or @name creates a mentioned row for that participant only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/replies.test.ts",
+          "test": "reach each person in the discussion who still reads the thread, under the Replies category, never the replier"
         },
         {
           "kind": "unit",
@@ -244,7 +249,7 @@
     {
       "id": "inbox-popover",
       "title": "The notification center from the rail's bell",
-      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, notices), Needs action (approvals you may decide, failed runs) and Agents (finished turns of threads you wrote in); its pill counts their unread rows. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it, hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
+      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, notices), Needs action (approvals you may decide, failed runs) and Agents (finished turns of threads you wrote in); its pill counts their unread rows. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it (a reply’s at the message or tool call its discussion hangs on), hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
       "surfaces": ["web"],
       "operations": ["inbox.list", "inbox.watch", "inbox.counts", "inbox.markRead", "inbox.markAllRead", "inbox.archive"],
       "proof": [
@@ -267,6 +272,21 @@
           "kind": "unit",
           "file": "plugins/inbox/test/bell.effect.test.ts",
           "test": "a row opens its thread and reads it; Open in a tab opens the Notifications panel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/bell.effect.test.ts",
+          "test": "a reply’s row opens its thread at the discussion: the message or tool call it hangs on comes into view"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/notifications-ui.effect.test.ts",
+          "test": "a reply’s title opens its thread at the discussion here; in a new tab it opens the thread alone"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/inbox/test/reply-row.system.test.ts",
+          "test": "Sam picks the reply’s row in the bell: its thread opens on the message the discussion hangs on"
         },
         {
           "kind": "system",

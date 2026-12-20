@@ -10,6 +10,7 @@
     "@notrecode/comments": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/federation": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/runtime": "workspace:*",
