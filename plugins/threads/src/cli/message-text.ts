@@ -10,6 +10,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '@notrecode/threads/contracts'
+import { DraftCoauthorParts, draftCoauthorsKind } from '@notrecode/drafts/coauthors'
 import { type CallerShape, type CliFailure, failure, isoTime } from '@notrecode/cli-plugin'
 import { Effect, Match, Result, Schema } from 'effect'
 
@@ -40,6 +41,11 @@ const partText = (part: MessagePart): string =>
       const interrupt = extension.kind === interruptPartKind ? Interrupts.decode(extension.data) : undefined
       // A transcript is read in the CLI: the surface it names for a stop is the terminal, never "you".
       if (interrupt !== undefined) return `[${Interrupts.describe(interrupt, { channel: 'cli' })}]`
+      // A co-typed send (M41): who typed it with its author, as the timeline's "with Lee"; nothing when unreadable.
+      if (extension.kind === draftCoauthorsKind) {
+        const people = DraftCoauthorParts.of([extension]).map(person => person.id)
+        return people.length === 0 ? '' : `[with ${people.join(', ')}]`
+      }
       const stall = extension.kind === remoteStallPartKind ? RemoteStalls.decode(extension.data) : undefined
       if (stall !== undefined) return `[${RemoteStalls.describe(stall)}]`
       const change = extension.kind === modelChangePartKind ? ModelChanges.decode(extension.data) : undefined
