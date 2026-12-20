@@ -441,6 +441,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly source?: NotificationSource | null
         /** Where in the thread the row opens (a comment's message or tool call). */
         readonly anchor?: InboxAnchor | undefined
+        /** Who wrote what the row is about (a mention's or a reply's author), whose picture it shows. */
+        readonly from?: ParticipantRef | undefined
         /** The route this notice takes instead of the category it matches (a settings surface's test notice). */
         readonly route?: NotificationRoute | null
         readonly dedupeKey: string
@@ -464,7 +466,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             createdAt: at,
             updatedAt: at,
           }
-          const item = input.anchor === undefined ? row : { ...row, anchor: input.anchor }
+          const anchored = input.anchor === undefined ? row : { ...row, anchor: input.anchor }
+          const item = input.from === undefined ? anchored : { ...anchored, from: input.from }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
           yield* deliver(change.item, input.notify, route)
@@ -752,6 +755,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                     body,
                     url: null,
                     anchor: source.anchor,
+                    from: source.author,
                     dedupeKey: `mention:${candidate.id}:${source.id}`,
                     notify: true,
                   })
@@ -807,6 +811,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                     body,
                     url: null,
                     anchor: mention.anchor,
+                    from: mention.author,
                     dedupeKey: `reply:${participant.id}:${mention.id}`,
                     notify: true,
                   })

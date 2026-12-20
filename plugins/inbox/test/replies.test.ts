@@ -98,9 +98,9 @@ describe('reply rows', () => {
       })
       assert.strictEqual(bobs.route.category, 'reply', 'replies are a category of their own, muted apart from mentions')
       assert.deepStrictEqual(
-        (yield* listInbox(kernel, {}, bob)).items.map(item => [item.kind, item.anchor]),
-        [['replied', { kind: 'toolCall', id: 'call-1' }]],
-        'the row keeps where it opens',
+        (yield* listInbox(kernel, {}, bob)).items.map(item => [item.kind, item.anchor, item.from]),
+        [['replied', { kind: 'toolCall', id: 'call-1' }, aliceRef]],
+        'the row keeps where it opens, and who replied, whose picture it shows (M37)',
       )
       assert.deepStrictEqual((yield* listInbox(kernel, {}, human('carol'))).items, [])
     }).pipe(Effect.provide(database)),

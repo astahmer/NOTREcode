@@ -19,6 +19,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { unreadInbox } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { type Person, ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 /** The panel's two tabs (owner, 2026-12-16): every unread row, or only the asks waiting on the person, as the bell's sheet. */
 const PanelView = Schema.Literals(['all', 'needs-action'])
@@ -39,7 +40,23 @@ export const InboxMessage = UiSchema.TaggedEnum({
   OpenedThread: { item: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
   Decided: { notice: Schema.String },
   Refused: { message: Schema.String },
+  /** The pictures of the people the mention and reply rows name, by `ProfilePictures.keyOf`: each read's whole answer (M37). */
+  Faces: { pictures: Schema.Record(Schema.String, Schema.String) },
 })
+
+/**
+ * Whose picture a row shows (multiplayer M37): the person who wrote what a mention or a reply is about, by id and the
+ * installation they came from; an agent keeps the row's dot, and a row recorded before the writer was kept has none.
+ */
+const writerOf = (item: InboxItem): Person | undefined =>
+  (item.kind === 'mentioned' || item.kind === 'replied') && item.from !== undefined && item.from.kind !== 'agent'
+    ? { id: item.from.id, installation: item.from.installation }
+    : undefined
+
+/** The people the rows name, once each, in the rows' order. */
+const writersOf = (items: ReadonlyArray<InboxItem>): ReadonlyArray<Person> => [
+  ...new Map(items.flatMap(item => writerOf(item) ?? []).map(person => [ProfilePictures.keyOf(person), person] as const)).values(),
+]
 
 export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: PanelView }, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -308,13 +325,16 @@ const Definition = Html.component({
     /** The asks answered or skipped here: each keeps its row, its status in place of its chips, until the page closes. */
     settled: Schema.Array(Schema.Struct({ item: Schema.String, status: Schema.String })),
     view: PanelView,
+    /** The rows' writers' pictures from the last read, by `ProfilePictures.keyOf`; a row without one keeps its dot. */
+    faces: Schema.Record(Schema.String, Schema.String),
   }),
   message: InboxMessage,
   events: IslandEvents,
 })
 
 export const NotificationInboxNoDeps = Definition.make({
-  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '', settled: [], view: 'all' }).run(Load.make({ view: 'all' })),
+  init: $ =>
+    $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '', settled: [], view: 'all', faces: {} }).run(Load.make({ view: 'all' })),
   update: {
     Changed: $ => $.run(Load.make({ view: $.model.view })),
     Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], loaded: false, error: '' }).run(Load.make({ view }))),
@@ -361,14 +381,18 @@ export const NotificationInboxNoDeps = Definition.make({
     Decided: ($, { notice }) => $.evolve({ notice, busy: false }).run(Load.make({ view: $.model.view })),
     // The answer in flight did not land: its row asks again (one decision runs at a time, so it is the last settled).
     Refused: ($, { message }) => $.evolve({ refusal: message, busy: false, settled: $.model.settled.slice(0, -1) }).run(Load.make({ view: $.model.view })),
+    // Each read is the whole answer for the people shown: a picture removed since the last one goes.
+    Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
-  subscriptions: () => [
+  subscriptions: ({ model }) => [
     Subscription.make('notification-inbox', 'unread', () =>
       unreadInbox.pipe(
         Stream.map(() => InboxMessage.Changed()),
         Stream.catch(error => Stream.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
       ),
     ),
+    // The writers' faces, read again when the rows name other people or a picture may have changed (M37).
+    writersOf(model.items).length !== 0 && ProfilePictures.watch(writersOf(model.items), pictures => InboxMessage.Faces({ pictures })),
   ],
   view: (h, model) => {
     const now = WallClock.currentTimeMillis()
@@ -436,6 +460,8 @@ export const NotificationInboxNoDeps = Definition.make({
             const actions = status === undefined ? InboxActions.oneClick(item, now) : []
             const answers = status === undefined ? (item.answers ?? []) : []
             const waits = status === undefined && item.kind === 'needsApproval' && item.resolvedAt === null
+            const writer = writerOf(item)
+            const picture = writer === undefined ? undefined : model.faces[ProfilePictures.keyOf(writer)]
             return h.li
               .key(item.id)
               .attr('data-inbox-item', item.id)
@@ -448,9 +474,10 @@ export const NotificationInboxNoDeps = Definition.make({
                   .attr('data-part', 'head')
                   .class(styles.head)
                   .children(
-                    item.actor === undefined
+                    item.actor === undefined && picture === undefined
                       ? h.span.attr('data-part', 'mark').attr('aria-hidden', 'true').class(styles.mark).class(marks[item.kind])
-                      : // An ask leads with the unread dot and who asks (Linear's inbox, GitHub's notification rows).
+                      : // An ask leads with the unread dot and who asks (Linear's inbox, GitHub's notification rows); a
+                        // mention or a reply with who wrote it, once their picture is read (M37).
                         h.span
                           .attr('data-part', 'lead')
                           .class(styles.lead)
@@ -464,7 +491,9 @@ export const NotificationInboxNoDeps = Definition.make({
                                 waits ? styles.waiting : marks[item.kind],
                                 (item.status === 'unread' && status === undefined) || waits ? false : styles.read,
                               ),
-                            askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
+                            item.actor === undefined
+                              ? ProfilePictures.face(h, picture)
+                              : askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
                           ),
                     h.span.class(styles.titleLine).children(
                       item.thread === null
