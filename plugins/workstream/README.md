@@ -81,8 +81,9 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 Each is an agent tool, an MCP tool, a `notre workstream …` command and a palette row. The recap reads jj directly
 (`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many
 revisions or file contents at a revision. `from` is a revision, a tag, a bookmark or an ISO date
-(`--from 2026-12-19`, `--from 2026-12-20T00:50:00Z`): a date names the first commit at or after it on the line of `to`,
-because a date is not a revision to jj. The text of either tip is quoted before it reaches a revset, so a `:` or a `..`
+(`--from 2026-12-19`, `--from 2026-12-20T00:50:00Z`): a date names the last commit of the line of `to` landed before
+it, so the window holds every commit landed after it; a date as `to` names the last `trunk()` commit before it. A date is
+not a revision to jj. The text of either tip is quoted before it reaches a revset, so a `:` or a `..`
 in it is a name and never an operator.
 
 ## The Workstreams panel

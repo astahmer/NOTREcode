@@ -15,7 +15,7 @@ import { fill, openSession, platform, pressKey, seeAttached, seeText, type Viewp
  * Before any thread exists the fresh installation already offers it: `workstream` ships on, and the plugin declares the
  * palette's "Open Workstreams" row next to the panel it opens (daily-driver report 2026-12-08, H2). After, the list
  * groups the rows by stage with each row's status in its own column and its title clean, a row opens its peek over the
- * list without narrowing it, j/k walk the rows and Escape closes the peek, Needs you narrows to the two asks the person
+ * list without narrowing it, j/k walk the rows and Escape closes the peek, Needs you narrows to the ask the person
  * owes, the board draws a column per stage on a desktop, the changelog lists the landed lines, and the thread's card
  * shows its plan's items with their stage.
  *
@@ -73,7 +73,7 @@ const asksFile = (landedRev: string) =>
     '',
     `- [ ] Reveal a file in Finder from its row ^ak000001 state:landed seen:#3 rev:${landedRev}`,
     '- [ ] Diffs: a folder tree or a flat list ^ak000002 state:decided seen:#7 answer:#9 owner:person',
-    '- [ ] Thread titles are too long on a phone ^ak000003 state:answered seen:#4 answer:#5',
+    '- [ ] Thread titles are too long on a phone ^ak000003 state:answered seen:#4 answer:#5 owner:person',
     '- [ ] Dark mode for diagrams ^ak000004 state:open seen:#11',
     '',
   ].join('\n')
@@ -412,11 +412,11 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* openWork(page)
             yield* seeText(page, '[data-work-group="landed"]', 'Landed')
             // The marked `You` sits in the rail's owner slot on every viewport (council round 20).
-            yield* seeText(page, '[data-work-meta-owner] [data-work-needs="close"]', 'You')
+            yield* seeText(page, '[data-work-meta-owner] [data-work-needs="decide"]', 'You')
             // The plan most rows share is named once in the page header; a group that mixes sources names every row's source
             // in a fixed slot, an ask included, and the ask then draws no bare Ask chip (council round 18).
             if (viewport.width >= 768) {
-              yield* seeText(page, '[data-panel-header]', 'Open work ledger, 2026-12-07')
+              yield* seeText(page, '[data-panel-header]', 'Worklist, 2026-12-07')
               yield* seeText(page, '[data-work-row="tm000003"] [data-work-source]', 'Highlighting')
               yield* seeText(page, '[data-work-row="ak000004"] [data-work-source]', 'Asks')
               assert.strictEqual(
@@ -659,7 +659,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             assert.deepStrictEqual(cutProps, [], 'no property value is truncated')
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-work-detail="n3khr430"] [data-work-fact="source"] [data-work-fact-text]').innerText()),
-              'Open work ledger, 2026-12-07',
+              'Worklist, 2026-12-07',
               'the source is its whole title',
             )
             assert.strictEqual(
@@ -761,12 +761,15 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
               yield* seeAttached(page, '[data-work-filters-sheet="true"] [data-work-needs-filter]')
             }
             yield* pick(page, '[data-work-needs-filter]')
-            // A decided ask waits on its build, not on the person: Needs you keeps the landed ask owing its close.
+            // A decided ask waits on its build and a landed ask is done: Needs you keeps the answered ask the person owns.
             yield* waitStep({ page, step: 'the decided ask left Needs you', locator: page.locator('[data-work-row="ak000002"]'), state: 'detached' })
-            yield* seeAttached(page, '[data-work-row="ak000001"]')
+            yield* waitStep({ page, step: 'the landed ask left Needs you', locator: page.locator('[data-work-row="ak000001"]'), state: 'detached' })
+            yield* seeAttached(page, '[data-work-row="ak000003"]')
             // An active filter: the Needs you toggle pressed on a desktop, the Filters button's count on a phone.
             if (viewport.width < 768) yield* seeText(page, '[data-work-filters-count]', '1')
             yield* workShot(page, `work-${viewport.name}-09-filtered.png`)
+            yield* pick(page, '[data-work-needs-filter]')
+            // A landed ask keeps its Close in its peek, outside Needs you.
             yield* click(page, '[data-work-row="ak000001"]')
             yield* seeAttached(page, '[data-work-detail="ak000001"] [data-work-footer-action="close-ask"]')
             yield* seeText(page, '[data-work-detail="ak000001"] [data-work-on-trunk="true"]', 'on trunk')
@@ -795,7 +798,6 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* workShot(page, `work-${viewport.name}-03-needs-you.png`)
             // A phone's peek leaves by its labelled Back; a desktop's by its ×.
             yield* click(page, viewport.width >= 768 ? '[data-work-action="close-detail"] button' : '[data-work-action="back"]')
-            yield* pick(page, '[data-work-needs-filter]')
 
             if (viewport.width >= 768) {
               yield* click(page, '[data-work-view="board"]')

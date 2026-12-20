@@ -1141,6 +1141,87 @@ describe('a warm Claude Code turn across a server crash', () => {
     }),
   )
 
+  // 2026-12-18 serve.log: during a restart's probation the old server, whose drain gate refuses every `runs.start`, re-armed
+  // the same pending wakes on each recovery pass, attached to their sessions again and had each wake run refused, logging
+  // "a background task of a warm Claude Code session was not followed to its end {Fail(OperationDenied)}" every time.
+  live('a server that refuses run starts leaves a pending wake to the next one instead of re-following it into a refusal', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const draining = { on: false, wakes: 0, backgrounds: 0 }
+      const handedOff = definePlugin({
+        id: 'test-handed-off',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsStart).admit({
+            name: 'handed-off',
+            guard: input =>
+              Effect.sync(() => {
+                if (!draining.on) return Verdict.allow
+                if (input.kind === 'agent.external.claude-code') draining.wakes++
+                if (input.kind === 'agent.external.claude-code.background') draining.backgrounds++
+                return Verdict.deny('this server handed its port to a successor and starts no new run')
+              }),
+          }),
+        ]),
+      })
+      const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+      const wakesOf = fs.readDirectory(keepers).pipe(
+        Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      )
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true }, plugins: [handedOff] }
+      const outcome = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'wake left to the next server' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* kernel
+            .invoke(runsList, { threadId: thread.id, kind: 'agent.external.claude-code.background' })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 0 }), Effect.timeout('10 seconds'))
+          draining.on = true
+          yield* fs.writeFileString(files.tasks, '')
+          // The watcher that was already attached sees the task end and is refused once.
+          yield* Effect.sync(() => draining.wakes).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: refused => refused > 0 }),
+            Effect.timeout('10 seconds'),
+          )
+          // Recovery passes while draining re-arm the wake: each re-armed watcher reaches its own start and is refused.
+          yield* kernel
+            .invoke(runsRecover, {})
+            .pipe(
+              Effect.andThen(Effect.sync(() => draining.backgrounds)),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: refused => refused >= 2 }),
+              Effect.timeout('10 seconds'),
+            )
+          // A re-armed watcher that followed the reported task asks for its wake run within this bound.
+          const refollowed = yield* Effect.sync(() => draining.wakes).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: refused => refused > 1 }),
+            Effect.timeoutOption('3 seconds'),
+          )
+          const pending = yield* wakesOf
+          draining.on = false
+          yield* kernel.invoke(runsRecover, {})
+          const posted = yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => JSON.stringify(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: each => each.includes('background done') }),
+            Effect.timeoutOption('10 seconds'),
+          )
+
+          return { refollowed, pending, posted }
+        }),
+      )
+      assert.isTrue(Option.isNone(outcome.refollowed), 'a server that refuses run starts does not follow the wake into another refusal')
+      assert.lengthOf(outcome.pending, 1, 'the refused wake stays pending for the server that starts runs')
+      assert.isTrue(Option.isSome(outcome.posted), 'once starts are accepted again, the pending wake posts the late output')
+    }),
+  )
+
   // Thread 77c9093f (2026-12-15): a `notre mcp serve` booted beside the live server, re-armed the server's pending wake
   // and drove it with none of the server's live turns in view: it posted the live turn's lines a second time, and its run
   // failed when that process exited.

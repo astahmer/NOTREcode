@@ -207,7 +207,7 @@ describe('server profile over loopback', () => {
              * carve-out: an @admin operation is still a `notre` command on this machine (rule 3), while a transport caller
              * needs `@admin` for it. Written down, because it is a permission set — an operation that joins or leaves it
              * is a review event, not something the sweep may absorb by reading the admin audience back at run time. An
-             * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue) is refused the same way to every
+             * owner-only operation (`ownerOnly`: leftovers' land, abandon and rescue, guards' approve) is refused the same way to every
              * token but the owner's, so it sits in the carve-out too.
              */
             const carveOut = [
@@ -216,6 +216,7 @@ describe('server profile over loopback', () => {
               'clients.rename',
               'clients.revoke',
               'events.recent',
+              'guards.approve',
               'improve.apply',
               'improve.dismiss',
               'improve.review',
@@ -239,6 +240,8 @@ describe('server profile over loopback', () => {
               'mcp.servers.remove',
               'members.decide',
               'models.catalog.refresh',
+              'models.fallbacks.set',
+              'models.route.set',
               'orgs.create',
               'orgs.hiring.set',
               'orgs.joinPolicy.set',
@@ -254,6 +257,7 @@ describe('server profile over loopback', () => {
               'serve.restart',
               'server.clients',
               'server.history',
+              'server.ownerToken',
               'servers.add',
               'servers.check',
               'servers.suggest',
@@ -270,9 +274,11 @@ describe('server profile over loopback', () => {
               'trust.grant',
               'tui.call',
               'tui.tools',
+              'usage.import',
               'web.accessRequests',
               'web.approveAccess',
               'web.denyAccess',
+              'web.listenOnLan',
               'web.login',
               'web.open',
               'web.revoke',

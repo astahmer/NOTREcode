@@ -2,33 +2,33 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { tabStrip } from '@notrecode/web-plugin/tab-strip'
 import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { Link } from '@notrecode/web-plugin/link'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
 import { Identity } from '@notrecode/web-plugin/identity'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { inboxAct, InboxActions, InboxItem, inboxList, RepeatedAsks } from '../contracts.ts'
+import { threadsGet } from '@notrecode/threads/contracts'
+import { inboxAct, InboxActions, inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { unreadInbox } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
 
-/** The panel's two tabs (owner, 2026-12-16): every unread row, or only the asks waiting on the person, as the bell's sheet. */
-const PanelView = Schema.Literals(['all', 'needs-action'])
-type PanelView = typeof PanelView.Type
+const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
 
 export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
   /** A tab pressed: the rows of that view, read again. */
-  Viewed: { view: PanelView },
-  Loaded: { items: Schema.Array(InboxItem) },
+  Viewed: { view: InboxFilter },
+  /** `titles`: each row's thread title, by thread; `counts`: the tabs' counts, read with the rows. */
+  Loaded: { items: Schema.Array(InboxItem), titles: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)), counts: Schema.optionalKey(TabCounts) },
   LoadFailed: { message: Schema.String },
   Chose: { item: Schema.String, action: Schema.String },
   /** One of the answers a row waiting on a tool declares (`answers`), by its place in the row. */
@@ -37,21 +37,50 @@ export const InboxMessage = UiSchema.TaggedEnum({
   ChoseAnswer: { item: Schema.String, index: Schema.Int },
   /** The row's title: opens the thread it waits in (`page.thread.open`, the command Open runs). */
   OpenedThread: { item: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
+  OpenedRun: { runId: Schema.String },
+  /** A long body drawn whole, or clamped again. */
+  Expanded: { item: Schema.String },
+  /** A folded row's runs listed under it, or folded again. */
+  Unfolded: { item: Schema.String },
+  PressedRead: { ids: Schema.Array(Schema.String) },
+  PressedArchive: { ids: Schema.Array(Schema.String) },
+  PressedReadAll: {},
+  Written: {},
   Decided: { notice: Schema.String },
   Refused: { message: Schema.String },
 })
 
-export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: PanelView }, success: InboxMessage, mode: 'switch' }) {
+export class Load extends Command.Service<Load>()('notification-inbox/Load', { args: { view: InboxFilter }, success: InboxMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.map(
       KernelClient,
       client =>
         ({ view }) =>
-          client.invoke(inboxList, view === 'all' ? { limit: 50 } : { limit: 50, view: 'needs-action' }).pipe(
-            Effect.match({
-              onSuccess: result => InboxMessage.Loaded({ items: result.items }),
-              onFailure: error => InboxMessage.LoadFailed({ message: describeError(error) }),
-            }),
+          // The tab counts are a nicety beside the rows: a kernel that cannot count still lists.
+          Effect.all([client.invoke(inboxList, { status: 'all', view, limit: 100 }), Effect.option(client.invoke(inboxCounts, {}))]).pipe(
+            Effect.flatMap(([page, counts]) =>
+              Effect.forEach(
+                [...new Set(page.items.flatMap(item => (item.thread === null || item.threadTitle !== undefined ? [] : [item.thread])))],
+                thread =>
+                  client.invoke(threadsGet, { thread }).pipe(
+                    Effect.map(found => (found.title === null ? [] : [[thread, found.title] as const])),
+                    Effect.orElseSucceed(() => []),
+                  ),
+                { concurrency: 4 },
+              ).pipe(
+                Effect.map(titles =>
+                  InboxMessage.Loaded({
+                    items: page.items,
+                    titles: Object.fromEntries(titles.flat()),
+                    ...Option.match(counts, {
+                      onNone: () => ({}),
+                      onSome: found => ({ counts: { unread: found.unread, forYou: found.forYou, needsAction: found.needsAction, agents: found.agents } }),
+                    }),
+                  }),
+                ),
+              ),
+            ),
+            Effect.catch(error => Effect.succeed(InboxMessage.LoadFailed({ message: describeError(error) }))),
           ),
     ),
   )
@@ -97,88 +126,104 @@ export class RunAnswer extends Command.Service<RunAnswer>()('notification-inbox/
   )
 }
 
-/** The panel's tabs, in the bell's words. */
-const viewTabs: ReadonlyArray<readonly [PanelView, string]> = [
-  ['all', 'All'],
-  ['needs-action', 'Needs action'],
-]
+/** Mark read, Archive and Mark all read: the bell's writes, answered once; the watch redraws the rest. */
+export class Write extends Command.Service<Write>()('notification-inbox/Write', {
+  args: { write: InboxWrite, ids: Schema.Array(Schema.String) },
+  success: InboxMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client => input =>
+        InboxRows.write(input).pipe(
+          Effect.provideService(KernelClient, client),
+          Effect.as(InboxMessage.Written()),
+          Effect.catch(error => Effect.succeed(InboxMessage.Refused({ message: `${describeError(error)} Try again.` }))),
+        ),
+    ),
+  )
+}
+
+/** A body past two lines is clamped until Show more: a failure's error is evidence, not the row. */
+const isLong = (body: string) => body.length > 160 || body.includes('\n')
 
 const styles = {
+  /** The bell's row at full width: hover tint, quiet corners, the hover actions at its end (Linear's inbox list). */
   row: css.class({
     display: 'grid',
-    gap: 1,
-    paddingBlock: 1.5,
-    paddingInline: 2,
+    gap: 0.75,
+    paddingBlock: 1,
+    paddingInline: 1,
+    borderRadius: 'sm',
     overflowWrap: 'anywhere',
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-within': { backgroundColor: 'bg-hover' },
   }),
-  /**
-   * Two lines: the mark and the title, then what the row asks of a person and how old it is. The mark has a column of its
-   * own, so the line below starts where the title does (Linear's inbox rows).
-   */
-  head: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'center', columnGap: 1, rowGap: 0.25 }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
+  /** The lead, the title line and the hover actions; the meta line below starts where the title does. */
+  head: css.class({ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'center', columnGap: 1, rowGap: 0.25 }),
+  title: css.class({ fontSize: 'sm', color: 'fg-muted', overflowWrap: 'anywhere', '&[data-unread="true"]': { color: 'fg', fontWeight: 'medium' } }),
   /** A title that opens its thread: the row's own words, no link colour, underlined on hover (Linear's inbox rows). */
   titleLink: css.class({
     padding: 0,
     border: 'none',
     background: 'transparent',
-    color: 'fg',
     textAlign: 'start',
     font: 'inherit',
-    fontWeight: 'medium',
     cursor: 'pointer',
     _hover: { textDecoration: 'underline' },
     phone: { minHeight: '44px' },
   }),
-  /** An ask's lead: the unread dot, then who asks, as one column the title and the line below start after. */
-  lead: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1 }),
-  /** Who asks, at the identity tiles' 20 px. */
-  avatar: css.class({ flex: 'none', width: '20px', height: '20px' }),
-  /** One dot leads an ask: unread, or still waiting on the person, in the waiting colour (Linear's inbox status dot). */
+  /** The unread dot, then the kind's mark or who asks, as one column the title and the line below start after. */
+  lead: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75 }),
+  /** Who asks, at the kind mark's 22 px. */
+  avatar: css.class({ flex: 'none', width: '22px', height: '22px' }),
+  dot: css.class({ flex: 'none', inlineSize: '6px', blockSize: '6px', borderRadius: 'round', backgroundColor: 'accent' }),
+  /** Still waiting on the person: the waiting colour, read or not (Linear's inbox status dot). */
   waiting: css.class({ backgroundColor: 'warning' }),
-  /** The title and its count of asks, on one line that wraps under a long title. */
+  /** The read row keeps the dot's place, so the mark never moves when a row is read. */
+  read: css.class({ visibility: 'hidden' }),
   titleLine: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.25, minWidth: 0 }),
-  /** A question asked again in the same thread: one row, a small count beside the question (GitHub's and Linear's counters). */
+  /** How many rows this one stands for (GitHub's and Linear's counters); a failure's count lists its runs. */
   repeats: css.class({
     flex: 'none',
     paddingInline: 0.75,
+    border: 0,
     borderRadius: 'sm',
     backgroundColor: 'bg-muted',
     color: 'fg-muted',
+    font: 'inherit',
     fontSize: '2xs',
     fontWeight: 'medium',
     lineHeight: 'normal',
     fontVariantNumeric: 'tabular-nums',
+    '&:is(button)': { cursor: 'pointer', _hover: { color: 'fg' } },
   }),
-  /** The row's own record once answered here: where its chips were, muted, as the transcript records it. */
-  settled: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  settled: css.class({ gridColumn: '2', margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   settledCheck: css.class({ color: 'success-ink' }),
-  /** The read row keeps the dot's place, so the avatar never moves when a row is read. */
-  read: css.class({ visibility: 'hidden' }),
   meta: css.class({ gridColumn: '2', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, color: 'fg-muted', fontSize: '2xs' }),
-  mark: css.class({ flex: '0 0 auto', inlineSize: '6px', blockSize: '6px', borderRadius: 'round' }),
   separator: css.class({ color: 'fg-subtle' }),
-  // A question's choices, answered in place: small labelled buttons under the title, where the body would be.
+  /** The row's run: its id, mono, opening the Runs panel on it. */
+  run: css.class({
+    padding: 0,
+    border: 0,
+    background: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: '2xs',
+    cursor: 'pointer',
+    _hover: { color: 'fg', textDecoration: 'underline' },
+  }),
+  /** The row's body, indented under the title. */
+  body: css.class({ display: 'grid', gap: 0.5, minWidth: 0, paddingLeft: 5, phone: { paddingLeft: 0 } }),
   choices: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1 }),
-  /**
-   * Skip follows the last chip (Slack's actions block): the run card's quiet outlined button beside the choices, not at the
-   * row's far edge. Over the ghost recipe's transparent border, whichever atom the stylesheet writes last: `:is()` adds the
-   * weight.
-   */
   skip: css.class({ alignSelf: 'center', flexShrink: 0, color: 'fg-muted', '&:is(:enabled, :disabled)': { borderColor: 'border' } }),
   age: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
-  /** Who asks ("codex asked you"): a fact in the meta line, muted like the rest of it, never a link's colour. */
   reason: css.class({ color: 'fg-muted' }),
   /**
-   * The evidence a row carries: it wraps inside the row, and past a few lines it scrolls in its own block, never with
-   * the page (`apps/web/DESIGN.md`, "Phone" 4). `overscroll-behavior: contain` is what keeps `End` and `Home` inside it.
-   *
-   * A block that overflows is a scroll region the browser hands a tab stop to — and one that fits is skipped, which is
-   * exactly the rule this row wants: a short row adds nothing to tab order but its decisions. A stop is only usable when
-   * it is named, so the well is a `group` labelled by its row's title (`partId` and the view below): a reader hears which
-   * notification they are in before they scroll it. The reading keys move the evidence alone; no key decides anything,
-   * because the two buttons the row carries stay the only way to answer it.
+   * The evidence a row carries: two lines until Show more, then the whole of it, wrapping inside the row and past a few
+   * lines scrolling in its own block, never with the page (`apps/web/DESIGN.md`, "Phone" 4). `overscroll-behavior:
+   * contain` keeps `End` and `Home` inside it. A block that overflows is a scroll region the browser hands a tab stop to,
+   * so the well is a `group` labelled by its row's title: a reader hears which notification they are in.
    */
   evidence: css.class({
     margin: 0,
@@ -188,9 +233,24 @@ const styles = {
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     overflowWrap: 'anywhere',
+    whiteSpace: 'pre-line',
+  }),
+  clamped: css.class({ display: '-webkit-box', overflow: 'hidden', $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' } }),
+  expand: css.class({ justifySelf: 'start' }),
+  occurrences: css.class({ display: 'grid', gap: 0.25, margin: 0, padding: 0, listStyle: 'none', fontSize: 'xs', color: 'fg-muted' }),
+  occurrence: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
+  occurrenceThread: css.class({
+    padding: 0,
+    border: 0,
+    background: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   touch: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
+  days: css.class({ display: 'grid', gap: 0.25 }),
 }
 
 /**
@@ -221,16 +281,6 @@ const askerMark = <M>(h: Html.H<M>, actor: string) => {
   const identity = Identity.of(actor)
   return h.span.class(identity.className).attr('aria-hidden', 'true').children(actor.slice(0, 1))
 }
-
-/** The mark's colour, one per state: the accent for what waits on a person, the status inks for an outcome. */
-const marks = {
-  needsApproval: css.class({ backgroundColor: 'accent' }),
-  failed: css.class({ backgroundColor: 'danger' }),
-  mentioned: css.class({ backgroundColor: 'accent' }),
-  replied: css.class({ backgroundColor: 'accent' }),
-  finished: css.class({ backgroundColor: 'success' }),
-  notification: css.class({ backgroundColor: 'fg-subtle' }),
-} satisfies Record<InboxItem['kind'], string>
 
 /** The button each declared style draws with: the producer's intent, never the surface's guess. */
 const decisionButtons = {
@@ -295,11 +345,13 @@ const separator = <M>(h: Html.H<M>) => h.span.attr('aria-hidden', 'true').class(
 const Definition = Html.component({
   name: 'NotificationInbox',
   /**
-   * `error` is a read that failed and `refusal` a decision the kernel refused: only the first replaces the inbox,
+   * `error` is a read that failed and `refusal` a decision or write the kernel refused: only the first replaces the inbox,
    * because a refused decision still leaves rows to decide.
    */
   model: Schema.Struct({
     items: Schema.Array(InboxItem),
+    titles: Schema.Record(Schema.String, Schema.String),
+    counts: TabCounts,
     busy: Schema.Boolean,
     loaded: Schema.Boolean,
     notice: Schema.String,
@@ -307,18 +359,53 @@ const Definition = Html.component({
     error: Schema.String,
     /** The asks answered or skipped here: each keeps its row, its status in place of its chips, until the page closes. */
     settled: Schema.Array(Schema.Struct({ item: Schema.String, status: Schema.String })),
-    view: PanelView,
+    /** Rows whose long body is drawn whole. */
+    expanded: Schema.Array(Schema.String),
+    /** Folded rows whose runs are listed. */
+    unfolded: Schema.Array(Schema.String),
+    view: InboxFilter,
   }),
   message: InboxMessage,
   events: IslandEvents,
 })
 
+const toggled = (list: ReadonlyArray<string>, id: string) => (list.includes(id) ? list.filter(each => each !== id) : [...list, id])
+
+/** Reads shown before the server answers, as the bell's: the rows and the tab counts flip at the press. */
+const readNow = (model: { items: ReadonlyArray<InboxItem>; counts: TabCounts }, ids: ReadonlyArray<string> | 'all') => {
+  const reads = (item: InboxItem) => item.status === 'unread' && (ids === 'all' || ids.includes(item.id))
+  const items = model.items.map(item => (reads(item) ? { ...item, status: 'read' as const } : item))
+  if (ids === 'all') return { items, counts: noCounts }
+  return { items, counts: InboxRows.countsAfterReading({ counts: model.counts, read: model.items.filter(reads).map(item => item.kind) }) }
+}
+
 export const NotificationInboxNoDeps = Definition.make({
-  init: $ => $.set({ items: [], busy: false, loaded: false, notice: '', refusal: '', error: '', settled: [], view: 'all' }).run(Load.make({ view: 'all' })),
+  init: $ =>
+    $.set({
+      items: [],
+      titles: {},
+      counts: noCounts,
+      busy: false,
+      loaded: false,
+      notice: '',
+      refusal: '',
+      error: '',
+      settled: [],
+      expanded: [],
+      unfolded: [],
+      view: 'for-you',
+    }).run(Load.make({ view: 'for-you' })),
   update: {
     Changed: $ => $.run(Load.make({ view: $.model.view })),
     Viewed: ($, { view }) => ($.model.view === view ? $ : $.evolve({ view, items: [], loaded: false, error: '' }).run(Load.make({ view }))),
-    Loaded: ($, { items }) => $.evolve({ items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }), loaded: true, error: '' }),
+    Loaded: ($, { items, titles, counts }) =>
+      $.evolve({
+        items: keepSettled({ previous: $.model.items, next: items, settled: $.model.settled }),
+        titles: titles ?? $.model.titles,
+        counts: counts ?? $.model.counts,
+        loaded: true,
+        error: '',
+      }),
     LoadFailed: ($, { message }) => $.evolve({ loaded: true, error: message }),
     Chose: ($, { item, action }) => {
       if ($.model.busy) return $.evolve({})
@@ -350,6 +437,19 @@ export const NotificationInboxNoDeps = Definition.make({
       // A comment's row opens at its discussion; the reveal names the focused thread's row, so only this tab reveals.
       return where === 'current' ? $.emit(opened, ...revealOf(row.anchor)) : $.emit(opened)
     },
+    OpenedRun: ($, { runId }) => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: { runId } })),
+    Expanded: ($, { item }) => $.evolve({ expanded: toggled($.model.expanded, item) }),
+    Unfolded: ($, { item }) => $.evolve({ unfolded: toggled($.model.unfolded, item) }),
+    PressedRead: ($, { ids }) => $.evolve(readNow($.model, ids)).run(Write.make({ write: 'read', ids })),
+    PressedArchive: ($, { ids }) => {
+      const archived = $.model.items.filter(item => ids.includes(item.id))
+      return $.evolve({
+        items: $.model.items.filter(item => !ids.includes(item.id)),
+        counts: InboxRows.countsAfterReading({ counts: $.model.counts, read: archived.filter(item => item.status === 'unread').map(item => item.kind) }),
+      }).run(Write.make({ write: 'archive', ids }))
+    },
+    PressedReadAll: $ => $.evolve(readNow($.model, 'all')).run(Write.make({ write: 'readAll', ids: [] })),
+    Written: $ => $,
     ChoseAnswer: ($, { item, index }) => {
       if ($.model.busy) return $.evolve({})
       const choice = $.model.items.find(candidate => candidate.id === item)?.choices?.[index]
@@ -372,8 +472,10 @@ export const NotificationInboxNoDeps = Definition.make({
   ],
   view: (h, model) => {
     const now = WallClock.currentTimeMillis()
-    const drawn = RepeatedAsks.fold(model.items)
+    const drawn = RepeatedRows.fold(model.items)
     const statusOf = (item: InboxItem) => model.settled.find(each => each.item === item.id)?.status
+    const threadTitleOf = (item: InboxItem) => item.threadTitle ?? (item.thread === null ? undefined : model.titles[item.thread])
+    const unreadOf = (members: ReadonlyArray<InboxItem>) => members.filter(member => member.status === 'unread').map(member => member.id)
     /** The read that broke and the one way back: the inbox is unread, never empty. */
     const failedRead = () =>
       model.error === ''
@@ -396,16 +498,7 @@ export const NotificationInboxNoDeps = Definition.make({
     const noRows = () =>
       model.error !== '' || !model.loaded || model.items.length > 0
         ? undefined
-        : h.div
-            .attr('id', 'inbox-empty')
-            .children(
-              PanelParts.empty(
-                h,
-                model.view === 'needs-action'
-                  ? { icon: panelIcons.inbox, title: 'Nothing needs you.', text: 'Approvals and questions that wait on you land here.' }
-                  : { icon: panelIcons.inbox, title: 'No unread notifications.', text: 'Approvals, failures and mentions that wait for you land here.' },
-              ),
-            )
+        : h.div.attr('id', 'inbox-empty').children(PanelParts.empty(h, { icon: panelIcons.inbox, title: emptyNotes[model.view] }))
 
     /**
      * A declared answer (Open, Skip): the main one a bordered button, a quiet one (Skip) a ghost one right after the last
@@ -425,165 +518,253 @@ export const NotificationInboxNoDeps = Definition.make({
         )
         .children(answer.label)
 
-    /** One row: what it asks of a person, the evidence it carries, and the decisions its producer declared. */
-    const rows = () =>
+    const runLink = (runId: string | null) =>
+      runId === null
+        ? []
+        : [
+            h.button
+              .attr('type', 'button')
+              .attr('data-part', 'run')
+              .attr('aria-label', `Open run ${runId}`)
+              .attr('data-tip', 'Open the run')
+              .class(styles.run)
+              .on('click', InboxMessage.OpenedRun({ runId }))
+              .children(runId.slice(0, 12)),
+            separator(h),
+          ]
+
+    /** A folded row's count: an ask's says how often it was asked; a failure's lists its runs under the row. */
+    const repeatsOf = (item: InboxItem, members: ReadonlyArray<InboxItem>, firstAt: number) => {
+      if (members.length === 1) return []
+      const first = TextKit.age({ now, at: firstAt, style: 'row' })
+      if (item.kind !== 'failed')
+        return h.span
+          .attr('data-part', 'repeats')
+          .attr('data-tip', `Asked ${members.length} times, first ${first} ago`)
+          .attr('aria-label', `Asked ${members.length} times`)
+          .class(styles.repeats)
+          .children(`${members.length} asks`)
+      return h.button
+        .attr('type', 'button')
+        .attr('data-part', 'repeats')
+        .attr('aria-expanded', String(model.unfolded.includes(item.id)))
+        .attr('data-tip', `Failed ${members.length} times, first ${first} ago`)
+        .class(styles.repeats)
+        .on('click', InboxMessage.Unfolded({ item: item.id }))
+        .children(`${members.length} runs`)
+    }
+
+    /** Each run a folded failure stands for: its thread, its run and its age, each one press away. */
+    const occurrences = (members: ReadonlyArray<InboxItem>) =>
       h.ul
-        .class(panelClasses.list)
-        .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+        .attr('data-part', 'occurrences')
+        .class(styles.occurrences)
         .children(
-          drawn.map(({ item, repeats, firstAt }) => {
-            const status = statusOf(item)
-            const actions = status === undefined ? InboxActions.oneClick(item, now) : []
-            const answers = status === undefined ? (item.answers ?? []) : []
-            const waits = status === undefined && item.kind === 'needsApproval' && item.resolvedAt === null
-            return h.li
-              .key(item.id)
-              .attr('data-inbox-item', item.id)
-              .attr('tabindex', item.thread === null ? '0' : undefined)
-              .attr('data-inbox-row-focus', item.thread === null ? '' : undefined)
-              .attr('data-inbox-state', item.kind)
-              .class(styles.row)
+          members.map(member =>
+            h.li
+              .key(member.id)
+              .attr('data-occurrence', member.id)
+              .class(styles.occurrence)
               .children(
-                h.div
-                  .attr('data-part', 'head')
-                  .class(styles.head)
-                  .children(
-                    item.actor === undefined
-                      ? h.span.attr('data-part', 'mark').attr('aria-hidden', 'true').class(styles.mark).class(marks[item.kind])
-                      : // An ask leads with the unread dot and who asks (Linear's inbox, GitHub's notification rows).
-                        h.span
-                          .attr('data-part', 'lead')
-                          .class(styles.lead)
-                          .children(
-                            h.span
-                              .attr('data-part', 'unread')
-                              .attr('data-dot', waits ? 'waiting' : item.status === 'unread' && status === undefined ? 'unread' : 'read')
-                              .attr('aria-hidden', 'true')
-                              .class(
-                                styles.mark,
-                                waits ? styles.waiting : marks[item.kind],
-                                (item.status === 'unread' && status === undefined) || waits ? false : styles.read,
+                member.thread === null
+                  ? []
+                  : [
+                      Link.on(h.button.attr('type', 'button'), { as: 'button', activate: intent => InboxMessage.OpenedThread({ item: member.id, intent }) })
+                        .attr('data-part', 'thread')
+                        .class(styles.occurrenceThread)
+                        .children(threadTitleOf(member) ?? member.thread.slice(0, 8)),
+                      separator(h),
+                    ],
+                ...runLink(member.runId),
+                h.span
+                  .class(styles.age)
+                  .attr('data-tip', TextKit.timestamp({ at: member.createdAt }))
+                  .children(TextKit.age({ now, at: member.createdAt, style: 'row' })),
+              ),
+          ),
+        )
+
+    /** One row: what it asks of a person, the evidence it carries, and the decisions its producer declared. */
+    const row = ({ item, members, firstAt }: (typeof drawn)[number]) => {
+      const status = statusOf(item)
+      const actions = status === undefined ? InboxActions.oneClick(item, now) : []
+      const answers = status === undefined ? (item.answers ?? []) : []
+      const waits = status === undefined && item.kind === 'needsApproval' && item.resolvedAt === null
+      const unread = item.status === 'unread' && status === undefined
+      const unreadIds = unreadOf(members)
+      const threadTitle = threadTitleOf(item)
+      const body = bodyFor(item, [...actions, ...answers])
+      const long = isLong(body)
+      const open = model.expanded.includes(item.id)
+      const choices = item.reason === undefined ? [] : (item.choices ?? [])
+      return h.li
+        .key(item.id)
+        .attr('data-inbox-item', item.id)
+        .attr('tabindex', item.thread === null ? '0' : undefined)
+        .attr('data-inbox-row-focus', item.thread === null ? '' : undefined)
+        .attr('data-inbox-state', item.kind)
+        .class('group', styles.row)
+        .children(
+          h.div
+            .attr('data-part', 'head')
+            .class(styles.head)
+            .children(
+              h.span
+                .attr('data-part', 'lead')
+                .class(styles.lead)
+                .children(
+                  h.span
+                    .attr('data-part', 'unread')
+                    .attr('data-dot', waits ? 'waiting' : unread ? 'unread' : 'read')
+                    .attr('aria-label', unread ? 'Unread' : undefined)
+                    .class(styles.dot, waits && styles.waiting, !(unread || waits) && styles.read),
+                  item.actor === undefined
+                    ? InboxRows.kindMark(h, item.kind)
+                    : askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
+                ),
+              h.span.class(styles.titleLine).children(
+                item.thread === null
+                  ? h.span
+                      .attr('id', partId(item, 'title'))
+                      .attr('data-part', 'title')
+                      .attr('data-unread', String(unread || waits))
+                      .class(styles.title)
+                      .children(...InlineMarkdown(h, item.title))
+                  : Link.on(h.button.attr('type', 'button'), {
+                      as: 'button',
+                      activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
+                    })
+                      .attr('id', partId(item, 'title'))
+                      .attr('data-part', 'title')
+                      .attr('data-inbox-row-focus', '')
+                      .attr('data-unread', String(unread || waits))
+                      .attr('data-tip', threadTitle === undefined ? 'Open the thread' : `Open ${threadTitle}`)
+                      .class(styles.title, styles.titleLink)
+                      .children(...InlineMarkdown(h, item.title)),
+                repeatsOf(item, members, firstAt),
+              ),
+              InboxRows.rowActions(h, {
+                id: item.id,
+                title: item.title,
+                unread: unreadIds.length > 0 && status === undefined,
+                read: InboxMessage.PressedRead({ ids: unreadIds }),
+                archive: InboxMessage.PressedArchive({ ids: members.map(member => member.id) }),
+              }),
+              h.div
+                .attr('data-part', 'meta')
+                .class(styles.meta)
+                .children(
+                  // Where it happened, then what it asks or who asks, then its run and age: "Docs style · codex asked you · 2m".
+                  threadTitle === undefined ? [] : [h.span.attr('data-part', 'thread').children(threadTitle), separator(h)],
+                  item.reason === undefined
+                    ? h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind])
+                    : h.span.attr('data-part', 'reason').class(styles.reason).children(item.reason),
+                  separator(h),
+                  ...runLink(item.runId),
+                  h.span
+                    .attr('data-part', 'age')
+                    .class(styles.age)
+                    .attr('data-tip', TextKit.timestamp({ at: item.createdAt }))
+                    .children(TextKit.age({ now, at: item.createdAt, style: 'row' })),
+                ),
+            ),
+          h.div
+            .attr('data-part', 'body')
+            .class(styles.body)
+            .children(
+              // An ask's row is its question: the chips one press answers, or what was decided here.
+              item.reason !== undefined
+                ? status !== undefined
+                  ? h.p
+                      .attr('data-part', 'settled')
+                      .attr('role', 'status')
+                      .class(styles.settled)
+                      .children(h.span.attr('aria-hidden', 'true').class(styles.settledCheck).children('✓ '), status)
+                  : choices.length === 0
+                    ? []
+                    : h.div
+                        .attr('data-part', 'choices')
+                        .attr('role', 'group')
+                        .attr('aria-label', 'Answer')
+                        .class(styles.choices)
+                        .children(
+                          choices.map((choice, index) =>
+                            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.ChoseAnswer({ item: item.id, index }) })
+                              .key(`choice-${index}`)
+                              .attr('data-choice', choice.label)
+                              .attr(
+                                'aria-label',
+                                choice.hint === undefined || choice.hint === '' ? `Answer: ${choice.label}` : `Answer: ${choice.label}, ${choice.hint}`,
+                              )
+                              .class(buttonClasses.choice)
+                              .children(
+                                h.span.attr('data-part', 'choice-label').children(choice.label),
+                                choice.hint === undefined || choice.hint === ''
+                                  ? []
+                                  : h.span.attr('data-part', 'choice-hint').class(buttonClasses.choiceHint).children(choice.hint),
                               ),
-                            askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor),
                           ),
-                    h.span.class(styles.titleLine).children(
-                      item.thread === null
-                        ? h.span
-                            .attr('id', partId(item, 'title'))
-                            .attr('data-part', 'title')
-                            .class(styles.title)
-                            .children(...InlineMarkdown(h, item.title))
-                        : Link.on(h.button.attr('type', 'button'), {
-                            as: 'button',
-                            activate: intent => InboxMessage.OpenedThread({ item: item.id, intent }),
-                          })
-                            .attr('id', partId(item, 'title'))
-                            .attr('data-part', 'title')
-                            .attr('data-inbox-row-focus', '')
-                            .attr('data-tip', item.threadTitle === undefined ? 'Open the thread' : `Open ${item.threadTitle}`)
-                            .class(styles.title, styles.titleLink)
-                            .children(...InlineMarkdown(h, item.title)),
-                      repeats === 1
-                        ? []
-                        : h.span
-                            .attr('data-part', 'repeats')
-                            .attr('data-tip', `Asked ${repeats} times, first ${TextKit.age({ now, at: firstAt, style: 'row' })} ago`)
-                            .attr('aria-label', `Asked ${repeats} times`)
-                            .class(styles.repeats)
-                            .children(`${repeats} asks`),
-                    ),
-                    h.div
-                      .attr('data-part', 'meta')
-                      .class(styles.meta)
-                      .children(
-                        // An ask names where it waits, then who asks: "Docs style · codex asked you · 2m".
-                        item.threadTitle === undefined ? [] : [h.span.attr('data-part', 'thread').children(item.threadTitle), separator(h)],
-                        item.reason === undefined
-                          ? h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind])
-                          : h.span.attr('data-part', 'reason').class(styles.reason).children(item.reason),
-                        item.reason === undefined ? [] : [separator(h)],
-                        h.span
-                          .attr('data-part', 'age')
-                          .class(styles.age)
-                          .attr('data-tip', TextKit.timestamp({ at: item.createdAt }))
-                          .children(TextKit.age({ now, at: item.createdAt, style: 'row' })),
-                      ),
-                  ),
-                // An ask's row is its question: the body under it would say the question again and list its choices as text,
-                // so the row draws the choices one press answers, or nothing.
-                item.reason !== undefined
-                  ? status !== undefined
-                    ? h.p
-                        .attr('data-part', 'settled')
-                        .attr('role', 'status')
-                        .class(styles.settled)
-                        .children(h.span.attr('aria-hidden', 'true').class(styles.settledCheck).children('✓ '), status)
-                    : (item.choices ?? []).length === 0
-                      ? []
-                      : h.div
-                          .attr('data-part', 'choices')
-                          .attr('role', 'group')
-                          .attr('aria-label', 'Answer')
-                          .class(styles.choices)
-                          .children(
-                            (item.choices ?? []).map((choice, index) =>
-                              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.ChoseAnswer({ item: item.id, index }) })
-                                .key(`choice-${index}`)
-                                .attr('data-choice', choice.label)
-                                // The chip names its answer: no tooltip to repeat it (it hid the next row); a reader hears the verb.
-                                .attr(
-                                  'aria-label',
-                                  choice.hint === undefined || choice.hint === '' ? `Answer: ${choice.label}` : `Answer: ${choice.label}, ${choice.hint}`,
-                                )
-                                .class(buttonClasses.choice)
-                                .children(
-                                  h.span.attr('data-part', 'choice-label').children(choice.label),
-                                  choice.hint === undefined || choice.hint === ''
-                                    ? []
-                                    : h.span.attr('data-part', 'choice-hint').class(buttonClasses.choiceHint).children(choice.hint),
-                                ),
-                            ),
-                            // The quiet answers (Skip) end the chip row, never on a line of their own.
-                            answers.map((answer, index) => answerButton(item, answer, index)),
-                          )
-                  : // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a
-                    // phone's inbox hears which notification they are reading before they scroll it.
+                          answers.map((answer, index) => answerButton(item, answer, index)),
+                        )
+                : [
                     h.p
                       .attr('data-part', 'evidence')
+                      .attr('data-clamped', String(long && !open))
                       .attr('role', 'group')
                       .attr('aria-labelledby', partId(item, 'title'))
-                      .class(styles.evidence)
-                      .children(bodyFor(item, [...actions, ...answers])),
-                // Only the decisions the row carries as data: a surface never invents an answer for it.
-                actions.length === 0
-                  ? []
-                  : h.div
-                      .attr('data-part', 'actions')
-                      .class(styles.actions)
-                      .children(
-                        actions.map(action =>
-                          Button(h, {
-                            props: { type: 'button', disabled: model.busy },
-                            onPress: InboxMessage.Chose({ item: item.id, action: action.id }),
-                          })
-                            .key(action.id)
-                            .attr('data-decision', action.id)
-                            .attr('data-decision-style', action.style)
-                            .class(decisionButtons[action.style], styles.touch)
-                            .children(action.label),
-                        ),
+                      .class(styles.evidence, long && !open && styles.clamped)
+                      .children(body),
+                    long &&
+                      h.button
+                        .attr('type', 'button')
+                        .attr('data-part', 'expand')
+                        .attr('aria-expanded', String(open))
+                        .class(buttonClasses.ghostXs, styles.expand)
+                        .on('click', InboxMessage.Expanded({ item: item.id }))
+                        .children(open ? 'Show less' : 'Show more'),
+                  ],
+              model.unfolded.includes(item.id) && members.length > 1 ? occurrences(members) : [],
+              // Only the decisions the row carries as data: a surface never invents an answer for it.
+              actions.length === 0
+                ? []
+                : h.div
+                    .attr('data-part', 'actions')
+                    .class(styles.actions)
+                    .children(
+                      actions.map(action =>
+                        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: InboxMessage.Chose({ item: item.id, action: action.id }) })
+                          .key(action.id)
+                          .attr('data-decision', action.id)
+                          .attr('data-decision-style', action.style)
+                          .class(decisionButtons[action.style], styles.touch)
+                          .children(action.label),
                       ),
-                // The answers the tool the run waits on declares (Open, Skip), in place of a decision: each a bordered button, so a
-                // quiet one never reads as plain text.
-                answers.length === 0 || (item.reason !== undefined && (item.choices ?? []).length > 0)
-                  ? []
-                  : h.div
-                      .attr('data-part', 'answers')
-                      .class(styles.actions)
-                      .children(answers.map((answer, index) => answerButton(item, answer, index))),
-              )
+                    ),
+              answers.length === 0 || choices.length > 0
+                ? []
+                : h.div
+                    .attr('data-part', 'answers')
+                    .class(styles.actions)
+                    .children(answers.map((answer, index) => answerButton(item, answer, index))),
+            ),
+        )
+    }
+
+    /** The rows under their day, as the bell lists them; a day's Mark read reads its unread rows. */
+    const rows = () =>
+      h.div
+        .class(styles.days)
+        .onMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+        .children(
+          InboxRows.byDay(drawn, { at: each => each.item.updatedAt, now }).flatMap(([label, group]) => {
+            const unread = group.flatMap(each => (statusOf(each.item) === undefined ? unreadOf(each.members) : []))
+            return [
+              InboxRows.dayHeading(h, { label, unread: unread.length > 0, read: InboxMessage.PressedRead({ ids: unread }) }),
+              h.ul.key(`rows:${label}`).class(panelClasses.list).children(group.map(row)),
+            ]
           }),
         )
+    const anyUnread = model.counts.unread > 0 || model.items.some(item => item.status === 'unread')
     return h.section
       .attr('id', 'notification-inbox')
       .attr('data-panel-page', '')
@@ -591,26 +772,22 @@ export const NotificationInboxNoDeps = Definition.make({
       .children(
         PanelParts.header(h, {
           title: 'Notifications',
-          count: model.loaded && model.error === '' ? drawn.filter(row => statusOf(row.item) === undefined).length : undefined,
+          count:
+            model.loaded && model.error === ''
+              ? drawn.filter(each => statusOf(each.item) === undefined && each.members.some(member => member.status === 'unread')).length
+              : undefined,
+          actions: anyUnread
+            ? [
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-inbox-read-all', '')
+                  .class(buttonClasses.ghostXs)
+                  .on('click', InboxMessage.PressedReadAll())
+                  .children('Mark all read'),
+              ]
+            : [],
         }),
-        // The bell's two views a phone needs (its bar's Inbox opens this panel): every unread row, or the asks alone.
-        h.div
-          .class(tabStrip.list)
-          .attr('role', 'tablist')
-          .attr('aria-label', 'Show')
-          .children(
-            ...viewTabs.map(([view, label]) =>
-              h.button
-                .key(view)
-                .attr('type', 'button')
-                .attr('role', 'tab')
-                .attr('aria-selected', String(model.view === view))
-                .attr('data-inbox-view', view)
-                .class(tabStrip.tab)
-                .on('click', InboxMessage.Viewed({ view }))
-                .children(label),
-            ),
-          ),
+        InboxRows.tabList(h, { active: model.view, counts: model.counts, marker: 'data-inbox-view', onPick: view => InboxMessage.Viewed({ view }) }),
         model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
         // A decision the kernel refused leaves the rows in place: it is not a read that failed.
         model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),
@@ -619,8 +796,8 @@ export const NotificationInboxNoDeps = Definition.make({
   },
 })
 
-/** Notifications on Effect UI: its Commands read the inbox, decide one row and run a row's declared answer through the page's connection. */
-export const NotificationInbox = NotificationInboxNoDeps.pipe(Component.provide([Load.layer, Decide.layer, RunAnswer.layer]))
+/** Notifications on Effect UI: its Commands read the inbox, decide or write rows and run a row's declared answer through the page's connection. */
+export const NotificationInbox = NotificationInboxNoDeps.pipe(Component.provide([Load.layer, Decide.layer, RunAnswer.layer, Write.layer]))
 
 export const NotificationInboxEvents = IslandEvents
 

@@ -228,6 +228,16 @@ over ~38 reloads with a second hot server on the same saves (plan says 0.2 MB); 
 line or health entry and its restore reloaded twice with the same stamp; `run/web/assets` only grows (733 → 2791 files, 163 MB) and the gzip
 cache grows with it; build-swap drops every modulepreload hint, even on a CSS-only swap.
 
+Round 5 web fixes (l-hmr-guardrails, M4, Vite 8.4.1 / Rolldown 1.3.4):
+
+| # | Cause | Fix | Guard |
+| --- | --- | --- | --- |
+| W-B2 | not a JS leak: post-GC heap stays at 356 MB every save; V8's default old space (4288 MB on the M4) lets garbage reach 3.1 GB RSS | the watch child runs with `--max-old-space-size=768`: 20 CSS saves plateau at 2.0–2.1 GB (was 3.1 GB, still climbing), CSS rebuild median 2.3 → 1.3 s | `apps/cli/test/hot-web-heap.test.ts` |
+| W-A | `hot-web.ts` ended with the child's stdout | a dead child is a `hot:` line and a `hot:web build` entry, then a restart with backoff (2^n s up to 60 s, reset after a minute alive) | views system test, "a web watch that dies" tail |
+| F1 | Rolldown watches files only once its first bundle ends, and its watcher has no `invalidate` | `watchWeb` records the first run's inputs (`moduleParsed`); any modified since the run started closes the watcher and builds again (second build 3.4 s, the transform memo kept) | views system test, the save during the first build |
+| W-B1 | Linux only (macOS builds the save): Rolldown watches a directory by path once, and a directory deleted and recreated is a new one it never watches; ext4 even gives it the old inode number. A delete event is no signal: the view's save starts the rebuild before `rm -rf` lands | a build that parsed a file in a directory whose inode and birth time are not the ones that watcher first saw closes it and starts afresh (2.3 s on the M4; F1 then catches a save made during that build) | views system test "deleted and recreated": red on cachyos (`.tmp/hmr-mem/2026-12-20/b1-linux-test-red.txt`), green on cachyos and the M4 |
+| W-S2b | not reproduced: a missing `@import` (relative, bare, `url()`) in `base.css` fails the build in watch and one-shot mode, reported as today | — | evidence `.tmp/hmr-mem/2026-12-20/s2b-*.txt`; the breaker's own repro was not found |
+
 ## Type errors under `--hot` (owner, 2026-12-20)
 
 Owner rule: block a swap on type errors only if the check is scoped, incremental, cheap, and under 2 s on the M4 under load.
@@ -236,6 +246,13 @@ persisted incremental) 2.1–3.9 s; a warm `tsc -w` (TS 7.0.2) on the same scope
 one package. Neither meets the rule, so a type error is **reported, not blocking**: after a hot save a scoped tsrs check
 of the saved package runs in the background, its errors become a `hot:` line and a health entry, a clean save clears it.
 Revisit with a tsrs watch/server mode or a module-HMR graph that checks its own modules.
+
+Built (`packages/runtime/src/hot-typecheck.ts`): each batch of hot saves queues its plugin packages; one fiber checks the
+queued packages together (`tooling/typecheck/main.ts`, deduped, one check at a time) and keeps one `hot:types <package>`
+health entry per package (first error with file, line, column and code, then "and N more"; the hint names the scoped
+`node --run typecheck`). A clean check marks it recovered and says "type-checks again". The save is served either way.
+Core and web-only saves are not checked yet. Proof: views system test "a view saved with a type error", red without the
+wiring (`.tmp/hmr-mem/2026-12-20/tc-test-red.txt`), green in 29 s on the M4.
 
 ## S6 numbers (2026-12-08, cachyos-x8664-alex, interleaved)
 

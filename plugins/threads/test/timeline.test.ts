@@ -835,8 +835,26 @@ describe('timeline model changes', () => {
     it('stands for its message, whose text is left out', () => {
       const items = rows(input({ messages: [report], partViews: kind => kind === 'delegation.results' }))
       assert.deepStrictEqual(items, [
-        { _tag: 'Part', key: 'part:m5:1', kind: 'delegation.results', messageId: 'm5', data: { children: [], resumed: [] }, at: 5 },
+        {
+          _tag: 'Part',
+          key: 'part:m5:1',
+          kind: 'delegation.results',
+          messageId: 'm5',
+          data: { children: [], resumed: [] },
+          at: 5,
+          text: 'Subagent result (1 reported):\n\n### Parser — completed',
+        },
       ])
+    })
+
+    // Owner 2026-12-20: a trigger's wake-up read as plain text; its card draws the prompt the part does not carry.
+    it("hands the plugin its message's text", () => {
+      const fired = message(7, { id: 'trigger:trg_773b8c78', kind: 'automation', installation: null }, [
+        { _tag: 'Text', text: 'Overnight sweep\n\nScheduled run date: 2026-12-20T11:59:41.990Z' },
+        { _tag: 'Extension', kind: 'trigger.fire', data: { triggerId: 'trg_773b8c78' } },
+      ])
+      const [part] = rows(input({ messages: [fired], partViews: kind => kind === 'trigger.fire' }))
+      assert.strictEqual(part?._tag === 'Part' ? part.text : undefined, 'Overnight sweep\n\nScheduled run date: 2026-12-20T11:59:41.990Z')
     })
 
     it('leaves the message as it was when no plugin draws the part', () => {
@@ -862,6 +880,7 @@ describe('timeline model changes', () => {
           messageId: 'm5',
           data: { children: [], resumed: [] },
           at: 6,
+          text: 'Subagent result (1 reported):\n\n### Parser — completed',
           parts: [
             { messageId: 'm5', at: 5, data: { children: [], resumed: [] } },
             { messageId: 'm6', at: 6, data: { children: [], resumed: [], next: true } },

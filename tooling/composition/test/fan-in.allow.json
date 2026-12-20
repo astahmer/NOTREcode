@@ -62,7 +62,6 @@
     "plugins/runs/src/contracts.ts": 1230,
     "plugins/runs/src/run-control.ts": 948,
     "plugins/runs/src/run-schemas.ts": 1230,
-    "plugins/runs/src/ui-metadata.ts": 945,
     "plugins/storage-sqlite/src/index.ts": 1011,
     "plugins/threads/src/contracts.ts": 1284,
     "plugins/threads/src/interrupts.ts": 1284,

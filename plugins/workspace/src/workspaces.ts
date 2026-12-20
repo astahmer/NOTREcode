@@ -60,6 +60,7 @@ import {
   workspaceRepos,
 } from './contracts.ts'
 import { JjBase } from './base.ts'
+import { workspaceLeftovers } from './leftovers.ts'
 import { checkout } from './checkout.ts'
 import { type OriginalBytes, repairStackConflict, stackRepairRootEnv } from './conflict-repair.ts'
 import type { Git } from './git.ts'
@@ -489,6 +490,21 @@ export const workspaceContributions = ({
     readonly refusal: RecipeRefusal | undefined
   }
 
+  /** Slots that creates in flight hold before their recipe rows record them: two creates at once never pick the same one. */
+  const reservedSlots = new Map<string, Set<number>>()
+  const reserveSlot = (project: string, used: ReadonlyArray<number>) => {
+    const held = reservedSlots.get(project) ?? new Set<number>()
+    const slot = WorkspaceRecipes.nextSlot([...used, ...held])
+    reservedSlots.set(project, held.add(slot))
+    return slot
+  }
+  const releaseSlot = (project: string, slot: number) => {
+    const held = reservedSlots.get(project)
+    if (held === undefined) return
+    held.delete(slot)
+    if (held.size === 0) reservedSlots.delete(project)
+  }
+
   /**
    * What creating a workspace will provision: the project's recipe, the lowest free slot, and the untracked files its
    * copy globs match in each member repository. Shared by `workspaces.create` and `workspaces.recipe`, so a preview and
@@ -496,10 +512,10 @@ export const workspaceContributions = ({
    */
   const planRecipe = (
     project: ResolvedProject,
+    slotFor: (used: ReadonlyArray<number>) => number = WorkspaceRecipes.nextSlot,
   ): Effect.Effect<RecipePlan, WorkspaceRecipeInvalid | WorkspaceIoFailure | WorkspaceStorageFailure | JjCommandFailed | GitCommandFailed, Kernel> =>
     Effect.gen(function* () {
       const loaded = yield* WorkspaceRecipes.load({ fs, path, project: project.root })
-      const slot = WorkspaceRecipes.nextSlot(yield* recipes.usedSlots(project.root))
       const multi = project.kind === 'multi'
       // With nothing to copy there is no reason to spawn VCS commands: a plain create stays as fast as before.
       const copies: ReadonlyArray<RepoCopyPlan> =
@@ -528,6 +544,9 @@ export const workspaceContributions = ({
       const display = (file: string, copy: RepoCopyPlan) => (multi ? `${copy.repo.name}/${file}` : file)
       const files = copies.flatMap(copy => copy.files.map(file => display(file, copy)))
       const withheld = copies.flatMap(copy => copy.withheld.map(file => display(file, copy)))
+      // Picked last, once nothing else can fail: a create's `slotFor` reserves the slot it answers.
+      const slot = slotFor(yield* recipes.usedSlots(project.root))
+
       return { definition: loaded.definition, source: loaded.source, slot, copies, files, withheld, refusal: loaded.refusal }
     })
 
@@ -850,8 +869,13 @@ export const workspaceContributions = ({
       return true
     })
 
+  const unlandedCount = (workspace: Workspace) =>
+    pendingRevisions(workspace).pipe(Effect.map(repos => repos.reduce((total, entry) => total + entry.revisions.length, 0)))
+
   return [
     unlandedHold,
+    // Its leftover kinds count unlanded work as auto-archive does: contributed only when the leftovers plugin is loaded too.
+    ...workspaceLeftovers({ jj, fs, path, unlanded: unlandedCount }),
     // Opt-in: a thread that has no workspace gets one before its first turn runs, so `threads.create` stays instant and a
     // failure surfaces in the thread instead of archiving it.
     ...(autoWorkspace === undefined
@@ -923,11 +947,12 @@ export const workspaceContributions = ({
           const project = yield* targetOf(target, 'notre workspaces create')
           const root = directoryOf(project.root, name, input.directory)
           const requestedBase = input.base ?? base
-          const plan = yield* planRecipe(project)
-          const planned = yield* planRepos(project, root, requestedBase)
+          const plan = yield* planRecipe(project, used => reserveSlot(project.root, used))
           const multi = project.kind === 'multi'
+          // The slot stays reserved until its recipe row exists or the create failed, so a create beside this one picks the next.
           const workspace = yield* Effect.uninterruptibleMask(restore =>
             Effect.gen(function* () {
+              const planned = yield* restore(planRepos(project, root, requestedBase))
               yield* clearStrayWorkspaces(input.thread, planned, multi)
               const made = yield* createRepos(input.thread, root, planned, multi)
               const workspace = yield* store
@@ -946,7 +971,7 @@ export const workspaceContributions = ({
 
               return workspace
             }),
-          )
+          ).pipe(Effect.ensuring(Effect.sync(() => releaseSlot(project.root, plan.slot))))
 
           // The workspace exists and works; what the recipe withheld rides its output, so the caller sees the skipped
           // setup and the one command that loads it instead of a log line nobody reads.

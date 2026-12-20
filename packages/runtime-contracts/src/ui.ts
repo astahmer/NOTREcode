@@ -144,7 +144,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     params: ['threadId', 'callId', 'tool', 'at', 'status', 'place'],
     what: "That tool's rows' meta, beside its title, in place of `timeline.tool.meta`; `place` is `line` inside a group's line.",
   },
-  { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
+  {
+    name: 'timeline.part:<kind>',
+    params: ['threadId', 'messageId', 'at', 'data', 'text'],
+    what: "A message's Extension part of that kind, in place of its text; `text` is that text.",
+  },
   {
     name: 'context.card:<card>',
     params: ['threadId', 'card'],
@@ -253,7 +257,8 @@ const JsonObject = Schema.Record(Schema.String, Schema.Json)
  * The count a panel kind shows on its rail item and its tab (DSH's Inbox pill): how many things wait in that view. The
  * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
  * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
- * the `watch` subscription (called with `{}`), or every 5 min while the page is visible when the kind names none. Zero
+ * the `watch` subscription (called with `watchInput`, default `{}`, so a badge counting one kind of row follows only that
+ * kind's changes), or every 5 min while the page is visible when the kind names none. Zero
  * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures, `success` for something ready.
  * `otherwise`: while that count is 0, the count at another field of the same answer, in its own tone (Update NOTREcode:
  * the revisions to fetch, otherwise the revisions a restart runs).
@@ -268,6 +273,7 @@ export const PanelBadge = Schema.Struct({
   input: Schema.optionalKey(JsonObject),
   field: Schema.optionalKey(FieldPath),
   watch: Schema.optionalKey(Schema.NonEmptyString),
+  watchInput: Schema.optionalKey(JsonObject),
   tone: Schema.optionalKey(PanelBadgeTone),
   otherwise: Schema.optionalKey(Schema.Struct({ field: FieldPath, tone: PanelBadgeTone })),
   dangerField: Schema.optionalKey(FieldPath),
@@ -364,7 +370,8 @@ const MentionTemplates = Schema.Array(Schema.String)
 const MentionChip = Schema.Struct({
   /**
    * The query that reads one target (`{target}` in `input`): the row is the answer, or with `match` the row of the list
-   * at `list` whose `match` field is the target. Without it the token names itself; a read that fails or finds no row
+   * at `list` whose `match` field is the target, where `{targets}` in `input` lists every target of one draw so they
+   * read in one call. Without it the token names itself; a read that fails or finds no row
    * draws the reference as gone.
    */
   read: Schema.optionalKey(

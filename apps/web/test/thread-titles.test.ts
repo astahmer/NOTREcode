@@ -5,7 +5,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { type Thread, threadsList, threadsWatch } from '@notrecode/threads/contracts'
+import { type Thread, type ThreadsEvent, threadsList, threadsWatch } from '@notrecode/threads/contracts'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { connect } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -31,46 +31,48 @@ const thread = (id: string, title: string, updatedAt: number): Thread => ({
 
 const owner: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: {} }
 
-const start = Effect.gen(function* () {
-  const listed = yield* Ref.make(0)
-  const watchedLimits = yield* Ref.make<ReadonlyArray<number | undefined>>([])
-  const plugin = definePlugin({
-    id: 'thread-titles-fixture',
-    version: '1.0.0',
-    operations: [threadsList, threadsWatch],
-    setup: Effect.succeed([
-      contribute(threadsList).impl({
-        name: 'impl',
-        run: () => Ref.update(listed, count => count + 1).pipe(Effect.as({ threads: [], next: null, empty: [] })),
-      }),
-      contribute(threadsWatch).impl({
-        name: 'impl',
-        run: input =>
-          Stream.make(
-            { _tag: 'Snapshot' as const, threads: [thread('a', 'Alpha', 20), thread('b', 'Beta', 10)] },
-            // A turn's activity: the same title and order, nothing to tell the shell.
-            { _tag: 'Upserted' as const, thread: thread('a', 'Alpha', 21) },
-            { _tag: 'Upserted' as const, thread: thread('b', 'Beta renamed', 30) },
-            { _tag: 'Removed' as const, thread: 'a' },
-          ).pipe(Stream.onStart(Ref.update(watchedLimits, limits => [...limits, input.limit]))),
-      }),
-    ]),
-  })
-  const kernel = yield* makeKernel([plugin])
-  const server = yield* serve({ expose: [threadsList.id, threadsWatch.id], port: 0 }).pipe(
-    Effect.provideService(Kernel, kernel),
-    Effect.provide(layerStaticTokens(new Map([['alice-token', owner]]))),
-  )
-  const client = yield* connect(server.wsUrl, { token: 'alice-token' })
+const turnEvents: ReadonlyArray<ThreadsEvent> = [
+  { _tag: 'Snapshot', threads: [thread('a', 'Alpha', 20), thread('b', 'Beta', 10)] },
+  // A turn's activity: the same title and order, nothing to tell the shell.
+  { _tag: 'Upserted', thread: thread('a', 'Alpha', 21) },
+  { _tag: 'Upserted', thread: thread('b', 'Beta renamed', 30) },
+  { _tag: 'Removed', thread: 'a' },
+]
 
-  return { client, listed, watchedLimits }
-})
+const start = (events: ReadonlyArray<ThreadsEvent> = turnEvents) =>
+  Effect.gen(function* () {
+    const listed = yield* Ref.make(0)
+    const watchedLimits = yield* Ref.make<ReadonlyArray<number | undefined>>([])
+    const plugin = definePlugin({
+      id: 'thread-titles-fixture',
+      version: '1.0.0',
+      operations: [threadsList, threadsWatch],
+      setup: Effect.succeed([
+        contribute(threadsList).impl({
+          name: 'impl',
+          run: () => Ref.update(listed, count => count + 1).pipe(Effect.as({ threads: [], next: null, empty: [] })),
+        }),
+        contribute(threadsWatch).impl({
+          name: 'impl',
+          run: input => Stream.fromIterable(events).pipe(Stream.onStart(Ref.update(watchedLimits, limits => [...limits, input.limit]))),
+        }),
+      ]),
+    })
+    const kernel = yield* makeKernel([plugin])
+    const server = yield* serve({ expose: [threadsList.id, threadsWatch.id], port: 0 }).pipe(
+      Effect.provideService(Kernel, kernel),
+      Effect.provide(layerStaticTokens(new Map([['alice-token', owner]]))),
+    )
+    const client = yield* connect(server.wsUrl, { token: 'alice-token' })
+
+    return { client, listed, watchedLimits }
+  })
 
 describe('the shell thread titles', () => {
   it.layer(NodeSocket.layerWebSocketConstructor, { excludeTestServices: true })(it => {
     it.effect('apply the watch events in place and never read threads.list', () =>
       Effect.gen(function* () {
-        const { client, listed } = yield* start
+        const { client, listed } = yield* start()
         const messages = yield* threadListChanges.pipe(Stream.take(4), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
         assert.deepStrictEqual(
           messages.map(message =>
@@ -86,11 +88,37 @@ describe('the shell thread titles', () => {
       }),
     )
 
+    // A resumed watch replays changes the shell already applied, out of order: an older upsert must neither bring back a
+    // removed thread nor put back an older title.
+    it.effect('drop a replayed change older than the one applied, so a removed thread stays gone', () =>
+      Effect.gen(function* () {
+        const { client } = yield* start([
+          { _tag: 'Snapshot', threads: [thread('a', 'Alpha', 20), thread('b', 'Beta', 10)], cursor: 'g:2' },
+          { _tag: 'Removed', thread: 'a', cursor: 'g:3' },
+          { _tag: 'Upserted', thread: thread('b', 'Beta new', 40), cursor: 'g:5' },
+          { _tag: 'Upserted', thread: thread('a', 'Alpha again', 30), cursor: 'g:3' },
+          { _tag: 'Upserted', thread: thread('b', 'Beta old', 35), cursor: 'g:4' },
+          { _tag: 'Upserted', thread: thread('c', 'Gamma', 50), cursor: 'g:6' },
+        ])
+        const messages = yield* threadListChanges.pipe(Stream.take(5), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
+        assert.deepStrictEqual(
+          messages.map(message =>
+            message._tag === 'ReceivedThreadTitles'
+              ? message.threads.map(each => each.title)
+              : message._tag === 'ThreadLeftList'
+                ? `left ${message.threadId}`
+                : message._tag,
+          ),
+          [['Alpha', 'Beta'], ['Beta'], 'left a', ['Beta new'], ['Gamma', 'Beta new']],
+        )
+      }),
+    )
+
     // Owner 2026-12-19: every page load sent `threads.watch {limit: 200}` and got a 65 kB snapshot back. The shell only
     // names open tabs and the phone landing; an older thread's title still arrives with its next upsert.
     it.effect('asks the watch for the newest page of threads, not two hundred', () =>
       Effect.gen(function* () {
-        const { client, watchedLimits } = yield* start
+        const { client, watchedLimits } = yield* start()
         yield* threadListChanges.pipe(Stream.take(1), Stream.runDrain, Effect.provideService(KernelClient, KernelClient.of(client)))
         const limits = yield* Ref.get(watchedLimits)
         assert.isTrue(limits.length === 1 && limits[0] !== undefined && limits[0] <= 30, `watched with ${JSON.stringify(limits)}`)

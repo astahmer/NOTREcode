@@ -5,6 +5,7 @@ import { Cause, Clock, Config, Deferred, Effect, Exit, FileSystem, Option, Path,
 import * as Digest from 'effect/crypto/Digest'
 import { reloadBuiltinLoad } from './builtin.ts'
 import type { HotGate } from './hot-gate.ts'
+import { startHotTypecheck } from './hot-typecheck.ts'
 import { distributedBuiltinIds, distributionEntryFiles } from './distribution-entries.ts'
 import { type PluginPackageName, pluginLoaders, reloadPlugin } from './plugin-loaders.gen.ts'
 
@@ -474,6 +475,7 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
         ),
       )
     const cores = yield* coreSources(packages)
+    const typecheck = yield* startHotTypecheck({ root: cores.root, report: options.report, reportHealth: options.reportHealth })
     // Every watcher is installed before this returns, so a save made once the server answers is never missed.
     const ready = yield* Deferred.make<void>()
     let installed = 0
@@ -590,7 +592,9 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
       // One editor save fires several events, and a formatter rewrites several files: one reload for all of them.
       Stream.groupedWithin(1_000, '100 millis'),
       Stream.runForEach(batch =>
-        Effect.flatMap(gateHeld, held => (held ? Ref.update(heldSaves, saves => [...saves, ...batch]) : serveSaves(batch))).pipe(
+        Effect.flatMap(gateHeld, held =>
+          held ? Ref.update(heldSaves, saves => [...saves, ...batch]) : Effect.andThen(typecheck(batch.map(event => event.hot)), serveSaves(batch)),
+        ).pipe(
           // One save that breaks in an unforeseen way must not end the watch of every built-in (B8): say it, keep watching.
           Effect.catchCause(cause => options.report(`hot: a save could not be served, and later saves still are: ${Cause.pretty(cause)}`)),
         ),

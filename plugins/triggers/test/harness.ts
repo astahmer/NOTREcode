@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { mcpPlugin } from '@notrecode/mcp/plugin'
 import { awaitEvent, runKind, runsPlugin, WaitOutcome } from '@notrecode/runs'
 import { layerEnvSecrets } from '@notrecode/runtime'
@@ -85,7 +85,12 @@ export const scratch = Effect.gen(function* () {
 })
 
 /** One process lifetime on `db`: threads, runs, the MCP event hub, triggers and the fixtures. */
-export const boot = (options: { readonly db: string; readonly calls: Ref.Ref<ReadonlyArray<Recorded>>; readonly triggers?: TriggersOptions }) =>
+export const boot = (options: {
+  readonly db: string
+  readonly calls: Ref.Ref<ReadonlyArray<Recorded>>
+  readonly triggers?: TriggersOptions
+  readonly plugins?: ReadonlyArray<Plugin>
+}) =>
   Effect.flatMap(
     Layer.build(
       Layer.mergeAll(
@@ -101,6 +106,7 @@ export const boot = (options: { readonly db: string; readonly calls: Ref.Ref<Rea
         mcpPlugin({}),
         triggersPlugin({ resolveSecret, reconcileInterval: '50 millis', restartDelay: '50 millis', ...options.triggers }),
         fixturePlugin(options.calls),
+        ...(options.plugins ?? []),
       ]).pipe(Effect.provideContext(services)),
   )
 

@@ -7,7 +7,7 @@ import { Scratch } from '../src/scratch/instance.ts'
 
 /**
  * `shot --select`/`--role` on a real scratch instance: Settings is reached on both viewports through the ordered steps
- * (a phone opens its Menu drawer first, a selector opens Settings, a role+name clicks the tab inside the open dialog),
+ * (a phone opens its More drawer first, a selector opens Settings, a role+name clicks the tab inside the open dialog),
  * an ambiguous selector is refused naming itself, and `down` proves nothing is left running. The text-only path this
  * replaces could not reach it: "Usage" also names a rail tab, and a phone has no "Settings" text to click.
  *
@@ -108,7 +108,7 @@ describe('shot by selector and role', () => {
             '--name',
             'settings-usage',
             '--phone-tap',
-            'Menu',
+            'More',
             '--select',
             '#open-settings',
             '--role',
@@ -139,7 +139,7 @@ describe('shot by selector and role', () => {
             '--role',
             'tab:Usage',
             '--expect',
-            'No model call recorded per provider in this window yet.',
+            'No model call in this window',
           ],
         })
         expect(content.code, content.stderr).toBe(0)

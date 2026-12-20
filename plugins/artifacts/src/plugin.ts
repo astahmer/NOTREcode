@@ -49,7 +49,7 @@ import {
 import { makeHandles } from './handles.ts'
 import { imageSizeOf } from './image-size.ts'
 import { makeThumbnails } from './thumbnails.ts'
-import { type MediaDraft, MediaIndex } from './media.ts'
+import { type MediaDraft, MediaIndex, type MediaMessage } from './media.ts'
 import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
@@ -606,18 +606,60 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           return size
         })
 
-      /** One thread's messages, oldest first, through `messages.list`: the caller's guards and redaction apply. */
-      const messagesOf = (thread: string) =>
+      /** A thread's messages after `cursor`, oldest first, through `messages.list`: the caller's guards and redaction apply. */
+      const messagesAfter = (thread: string, cursor: number | undefined) =>
         Effect.gen(function* () {
           const messages: Array<Message> = []
-          let cursor: number | null | undefined
-          for (let page = 0; page < mediaPagesPerThread && cursor !== null; page++) {
-            const read = yield* invoke(messagesList, cursor === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor })
+          let next: number | null | undefined = cursor
+          for (let page = 0; page < mediaPagesPerThread && next !== null; page++) {
+            const read: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* invoke(
+              messagesList,
+              next === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor: next },
+            )
             messages.push(...read.messages)
-            cursor = read.next
+            next = read.next
           }
 
           return messages
+        })
+
+      /**
+       * Per thread and reader (whose redaction the pages carry): the media messages read so far, the newest message read
+       * and the turn count. Messages are append-only (a purge or a mirror replaces the whole thread), so a read fetches
+       * the rows after the newest one known, plus that one to tell a replaced thread, which reads from the start again.
+       * Seen live: the Media panel's refresh walked the oldest 10k messages of a 31k-message thread every 15 s.
+       */
+      const indexes = new Map<string, ThreadMediaIndex>()
+      const emptyIndex: ThreadMediaIndex = { newest: undefined, turn: 0, messages: [] }
+
+      const mediaMessagesOf = (thread: string) =>
+        Effect.gen(function* () {
+          const key = `${thread}\u0000${JSON.stringify((yield* CurrentInvocation).participant)}`
+          const held = indexes.get(key) ?? emptyIndex
+          const newest = held.newest
+          const read = yield* messagesAfter(thread, newest === undefined ? undefined : newest.seq - 1).pipe(
+            Effect.tapError(() => Effect.sync(() => indexes.delete(key))),
+          )
+          const continues = newest !== undefined && read[0]?.id === newest.id
+          const base = continues ? held : emptyIndex
+          const fresh = continues ? read.slice(1) : newest === undefined ? read : yield* messagesAfter(thread, undefined)
+          const added = MediaIndex.mediaMessages({ messages: fresh, turn: base.turn })
+          const last = fresh.at(-1)
+          const index: ThreadMediaIndex = {
+            newest: last === undefined ? base.newest : { id: last.id, seq: last.seq },
+            turn: added.turn,
+            messages: [...base.messages, ...added.kept],
+          }
+          // A read that ran beside this one already moved the index on: keep its, so no message is added twice.
+          if ((indexes.get(key) ?? emptyIndex) !== held) return index.messages
+          indexes.delete(key)
+          indexes.set(key, index)
+          for (const oldest of indexes.keys()) {
+            if (indexes.size <= indexedThreads) break
+            indexes.delete(oldest)
+          }
+
+          return index.messages
         })
 
       /**
@@ -651,9 +693,13 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       /** A thread's items, with the patterns its messages name expanded against that thread's workspace. */
       const draftsOf = (thread: Thread) =>
         Effect.gen(function* () {
-          const messages = yield* messagesOf(thread.id)
+          const messages = yield* mediaMessagesOf(thread.id)
+          const expand = yield* expansionsOf(
+            thread.id,
+            messages.map(entry => entry.message),
+          )
 
-          return MediaIndex.threadMedia({ thread, messages, expand: yield* expansionsOf(thread.id, messages) })
+          return MediaIndex.threadMedia({ thread, messages, expand })
         })
 
       /** A draft with its pixel size and a handle a page may fetch: stored files only; an http(s) image is its own URL. */
@@ -922,9 +968,22 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
     }),
   })
 
-/** How many threads the all-threads view reads (the most recently updated), and how many 500-message pages per thread. */
+/**
+ * How many threads the all-threads view reads (the most recently updated), and how many 500-message pages one read adds
+ * per thread: a long thread's index catches up over a few reads instead of holding one read for minutes.
+ */
 const mediaThreads = 200
 const mediaPagesPerThread = 20
+
+/** How many thread indexes stay held: the all-threads view's threads, for two readers. */
+const indexedThreads = 2 * mediaThreads
+
+/** What `artifacts.media` keeps of one thread for one reader between reads. */
+interface ThreadMediaIndex {
+  readonly newest: { readonly id: string; readonly seq: number } | undefined
+  readonly turn: number
+  readonly messages: ReadonlyArray<MediaMessage>
+}
 
 /** How many files one image pattern in a message may add: a `*.png` in a big workspace stays a sample, not the whole tree. */
 const mediaPatternLimit = 24

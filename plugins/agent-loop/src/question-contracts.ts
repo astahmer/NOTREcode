@@ -137,12 +137,13 @@ export const Question = Schema.Struct({
   /** The asking thread's title when a subagent asked: where the question came from, as the person's form names it. */
   threadTitle: Schema.optionalKey(Schema.String),
   /**
-   * The agent that delegated the asking thread holds the question first (`threadId` is its thread) until `until`: it answers
-   * from its own context or passes it up, and the person sees it only then. Absent once it reached the person; kept on
-   * a question settled while it was held, which therefore never reached the person.
+   * The agent that holds the question now (`threadId` is its thread) until `until`: first the one that delegated the asking
+   * thread, then each agent above it in turn as the one below passes it up. It answers from its own context or passes it
+   * one level up; the person sees it only once the top agent passes it on. Absent once it reached the person; kept on a
+   * question settled while it was held, which therefore never reached the person.
    */
   heldBy: Schema.optionalKey(Schema.Struct({ threadId: Schema.String, until: Schema.Int })),
-  /** The parent agent passed the question up to the person: who, when, and why it could not answer. */
+  /** The last pass up the chain (to the agent above, or to the person): who, when, and why it could not answer. */
   escalation: Schema.optionalKey(Schema.Struct({ by: Schema.String, at: Schema.Int, reason: Schema.NullOr(Schema.String) })),
   question: Schema.String,
   /** A short label above the question, when the asker gave one. */
@@ -164,7 +165,10 @@ export const Question = Schema.Struct({
     }),
   ),
   status: QuestionStatus,
-  /** Why a withdrawn question was withdrawn when the agent did not: `asked again`, once a newer identical ask was answered. */
+  /**
+   * Why a withdrawn question was withdrawn when the agent did not: `asked again`, once a newer identical ask was answered;
+   * the asking thread archived or gone; or what the judge read as making it moot.
+   */
   withdrawnReason: Schema.optionalKey(Schema.String),
   answer: Schema.NullOr(Answer),
   /** The agent's proposed reading of a chat reply; the question stays `open` until the person confirms it. */
@@ -176,6 +180,11 @@ export const Question = Schema.Struct({
   links: Schema.Array(WorkLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<WorkLink>>([]))),
   /** Asked with `wait: false`: no call waits on it, so its answer is posted to the asking thread and wakes its agent. */
   detached: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Only a person settles it, so no timeout applies: a `wait: false` question its person already held past its timeout
+   * before questions timed out on the server.
+   */
+  waitsForPerson: Schema.optionalKey(Schema.Boolean),
   /** Asked by a CLI turn that parks its run on it: the run's approval card answers it, so the timeline card only says it waits. */
   onRunCard: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.Int,
@@ -239,17 +248,18 @@ export const questionsAsk = defineOperation({
   id: 'questions.ask',
   kind: 'mutation',
   description:
-    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it up to the user. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
+    'Ask the user one or several questions in one form and wait for the answers. Each question is brief and self-contained, with `options` to pick from (`recommended: true` marks the one you recommend: the form shows it, and it is applied as the answer when the question times out), `multiSelect` for several, and `allowCustom` (default true) for a typed answer; `header` is an optional short label (e.g. `Database`). The question text and each option `description` are Markdown; a ```html preview fence in them, like `preview`, is self-contained HTML (a mockup, a chart, a table) shown in a sandboxed frame with no network, and an option can carry its own `preview` shown under its choice. Ask several in one call when they belong together: they render as one form the user submits once, and the call returns every answer; questions still waiting in the same thread join that form in the order they were asked. Asked from a subagent thread, the question goes to the agent that delegated it first, which answers from its own context or passes it one level up; only the top agent passes it to the user, in the top thread’s form. Use it only for information or a decision inspection cannot settle; keep working on what the answer does not block. An empty answer means the user skipped that question: continue without it and do not ask it again. Runs only when the work needs the user’s decision.',
   input: Schema.Struct({
     questions: Schema.Array(AskQuestion).check(Schema.isMinLength(1), Schema.isMaxLength(maxQuestions)),
     threadId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
     timeoutSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 7 * 24 * 3_600 }))).annotate({
-      description: 'How long to wait; default from config (30 minutes). An unanswered question takes its recommended option, or expires without one.',
+      description:
+        'How long until the question times out; default from config (30 minutes). It then takes its recommended option; without one, a waiting call returns `expired` and a `wait: false` question stays with the user.',
     }),
     wait: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'false: store the questions for the person and return at once with status `open`; the answer is posted to this thread as a message later and wakes its agent, and nothing expires it. Default true.',
+          'false: store the questions for the person and return at once with status `open`; the answer is posted to this thread as a message later and wakes its agent, as is the recommended option applied on timeout. Default true.',
       }),
     ),
   }),
@@ -386,7 +396,7 @@ export const questionsAnswerSubagent = defineOperation({
   id: 'questions.answerSubagent',
   kind: 'mutation',
   description:
-    'Answer a question one of your subagents asked you, from what you already know: `selected` option labels and/or a `custom` text. The subagent continues with your answer and the user is not asked. Refused unless the question waits on you (it was asked in a thread you delegated). When you cannot answer it, or the decision is the user’s, call questions.escalate instead. Runs only when a subagent’s question reached you.',
+    'Answer a question one of your subagents asked you, from what you already know: `selected` option labels and/or a `custom` text. The subagent continues with your answer and the user is not asked. Refused unless the question waits on you (it was asked in a thread you delegated, directly or through a subagent). When you cannot answer it, or the decision is the user’s, call questions.escalate instead. Runs only when a subagent’s question reached you.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({ description: 'The question id the subagent’s message names.' }),
     selected: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(maxOptions))),
@@ -400,7 +410,7 @@ export const questionsEscalate = defineOperation({
   id: 'questions.escalate',
   kind: 'mutation',
   description:
-    'Pass a question one of your subagents asked you up to the user, with every other question of the same ask: it joins the user’s question form in the top thread, marked with the subagent thread it came from, and the subagent keeps waiting for that answer. `reason` says why you could not answer it. Runs only when a subagent’s question needs the user’s decision.',
+    'Pass a question one of your subagents asked you one level up, with every other question of the same ask: to the agent that delegated your thread, or, when none did, to the user’s question form in the top thread, marked with the subagent thread it came from. The subagent keeps waiting for that answer. `reason` says why you could not answer it. Runs only when a subagent’s question needs a decision you cannot make.',
   input: Schema.Struct({
     id: Schema.NonEmptyString.annotate({ description: 'The question id the subagent’s message names.' }),
     reason: Schema.optionalKey(Schema.Trimmed.check(Schema.isMaxLength(500))),
@@ -633,11 +643,21 @@ export const QuestionsOptions = Schema.Struct({
   /** Relay a subagent's question to the top thread of its delegation chain. Default on. */
   relayToParent: Schema.optionalKey(Schema.Boolean),
   /**
-   * How long the agent that delegated a subagent's thread holds its question before it goes up to the person, when that
-   * agent neither answers nor passes it up. Default 300 s.
+   * How long each agent up a delegation chain holds a subagent's question before it goes one level up, when that agent
+   * neither answers nor passes it up. The whole climb ends by half the question's timeout. Default 300 s.
    */
   parentWindowSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 * 3_600 }))),
   /** Let the person still answer a question that expired: the asking thread gets the answer as a message and its agent a turn. Default on. */
   lateAnswers: Schema.optionalKey(Schema.Boolean),
+  /**
+   * How often the server looks at open questions no call waits on: it withdraws one whose asking thread was archived
+   * or is gone, times one out, and passes a hold whose window passed one level up. Default 15000 ms.
+   */
+  sweepMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
+  /**
+   * `decide`: ask the judge (`decide.ask`) whether an open question that its thread has moved past is still needed, and
+   * withdraw it when the judge reads it as answered or moot. One call per question and thread state. Default `off`.
+   */
+  staleAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide'])),
 })
 export type QuestionsOptions = typeof QuestionsOptions.Type

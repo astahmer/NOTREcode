@@ -122,18 +122,38 @@ const itemsOf = (input: {
   return pairsOf(drafts)
 }
 
-/** Every item of one thread's messages (oldest first, as read), each with its turn: the person messages up to it. */
+/** A message that names or carries media, with only those parts, and its turn: the person messages up to it. */
+export interface MediaMessage {
+  readonly message: Message
+  readonly turn: number
+}
+
+const namesMedia = (part: Message['parts'][number]) =>
+  part._tag === 'AttachmentRef' ||
+  (part._tag === 'ToolResult' && !part.isError && Option.isSome(storedResult(part.output))) ||
+  (part._tag === 'Text' && (InlineRefs.imagesOf(part.text).length > 0 || InlineRefs.imagePatternsOf(part.text).length > 0))
+
+/**
+ * The media messages among `messages` (oldest first, as read), counting turns on from `turn`: what an index keeps of a
+ * thread between reads, so the next read adds only what landed since.
+ */
+const mediaMessages = (input: { readonly messages: ReadonlyArray<Message>; readonly turn: number }) => {
+  let turn = input.turn
+  const kept = input.messages.flatMap((message): ReadonlyArray<MediaMessage> => {
+    if (message.author.kind === 'human') turn += 1
+    const parts = message.parts.filter(namesMedia)
+    return parts.length === 0 ? [] : [{ message: { ...message, parts }, turn }]
+  })
+  return { kept, turn }
+}
+
+/** Every item of one thread's media messages. */
 const threadMedia = (input: {
   readonly thread: Thread
-  readonly messages: ReadonlyArray<Message>
+  readonly messages: ReadonlyArray<MediaMessage>
   readonly expand?: ReadonlyMap<string, ReadonlyArray<string>> | undefined
-}): ReadonlyArray<MediaDraft> => {
-  let turn = 0
-  return input.messages.flatMap(message => {
-    if (message.author.kind === 'human') turn += 1
-    return itemsOf({ thread: input.thread, message, turn, expand: input.expand })
-  })
-}
+}): ReadonlyArray<MediaDraft> =>
+  input.messages.flatMap(entry => itemsOf({ thread: input.thread, message: entry.message, turn: entry.turn, expand: input.expand }))
 
 /** Newest message first; inside one message, the order it carries them. */
 const newestFirst = (items: ReadonlyArray<MediaDraft>): ReadonlyArray<MediaDraft> =>
@@ -156,6 +176,7 @@ const pageOf = (input: { readonly items: ReadonlyArray<MediaDraft>; readonly cur
 
 /** The media index as `artifacts.media` runs it: read a thread's items, sort, filter, page. */
 export class MediaIndex {
+  static readonly mediaMessages = mediaMessages
   static readonly threadMedia = threadMedia
   static readonly newestFirst = newestFirst
   static readonly keep = keep

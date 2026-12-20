@@ -31,6 +31,8 @@ import {
   supportedProtocol,
 } from './protocol.ts'
 import { SecureRandom } from 'effect/crypto'
+import { sha256Hex } from './sha256.ts'
+import { conditionalFields, withField } from './conditional-reads.ts'
 
 export interface TransportOptions {
   /** Required: the operations this server serves. Everything else is denied. */
@@ -75,6 +77,9 @@ const limitsOf = (options: { readonly maxFrameBytes?: number | undefined; readon
 })
 
 const utf8 = new TextEncoder()
+
+/** A conditional read's etag: the first 128 bits of the SHA-256 of the output's JSON text. */
+const etagOf = (text: string) => Effect.map(sha256Hex(text, globalThis.crypto?.subtle), hex => hex.slice(0, 32))
 
 /** UTF-8 size of a frame; a string is never more than three bytes per UTF-16 unit, so most frames skip encoding. */
 const frameBytes = (raw: string, limit: number) => (raw.length * 3 <= limit ? raw.length : utf8.encode(raw).byteLength)
@@ -575,6 +580,7 @@ const serveConnection = (options: {
               rest,
               client: hello.protocol,
               info: hello.client,
+              contractsEtag: Option.getOrUndefined(conditionalFields(first))?.contractsEtag,
               version: negotiate(options.protocol, hello.protocol),
             })),
           ),
@@ -612,14 +618,18 @@ const serveConnection = (options: {
 
     const contracts = flow ? exposedContracts(dispatch) : Effect.succeed(undefined)
     const welcome = yield* options.kernel.generation
-    yield* send({
+    const welcomeContracts = yield* contracts
+    // Only a client that named its contracts' etag hears theirs: every other peer reads the Welcome it always did.
+    const contractsEtag = opening.contractsEtag !== undefined && welcomeContracts !== undefined ? yield* etagOf(JSON.stringify(welcomeContracts)) : undefined
+    const welcomeFrame = encodeServerFrame({
       _tag: 'Welcome',
       participant: authenticated.participant,
       generation: welcome,
       protocol: version,
-      contracts: yield* contracts,
+      contracts: contractsEtag !== undefined && contractsEtag === opening.contractsEtag ? undefined : welcomeContracts,
       limits: flow ? options.limits : undefined,
     })
+    yield* sendText(contractsEtag === undefined ? welcomeFrame : withField({ frame: welcomeFrame, name: 'contractsEtag', value: contractsEtag }))
     const runFork = Effect.runForkWith(yield* Effect.context<never>())
     // Ended by the owner: the close frame tells the peer why, and the read loop stops here, whatever the socket does next.
     const disconnected = yield* Deferred.make<void>()
@@ -653,6 +663,13 @@ const serveConnection = (options: {
       pin: frame.pin,
     })
     const fail = (id: string) => (error: WireError) => send({ _tag: 'Failure', id, error })
+    // The server computes every read as before; a client holding the same answer is spared only the bytes.
+    const answerConditionally = (options: { readonly id: string; readonly held: string; readonly output: string }) =>
+      Effect.flatMap(etagOf(options.output), etag =>
+        etag === options.held
+          ? sendText(`{"_tag":"NotModified","id":${JSON.stringify(options.id)},"etag":${JSON.stringify(etag)}}`)
+          : sendText(`{"_tag":"Result","id":${JSON.stringify(options.id)},"output":${options.output},"etag":${JSON.stringify(etag)}}`),
+      )
     // One payload per element, whatever the connection: the id and cursor are this subscriber's own.
     const element =
       (id: string) =>
@@ -693,25 +710,31 @@ const serveConnection = (options: {
         )
       })
     }
-    const admit = (frame: Extract<ClientFrame, { readonly operation: string }>) =>
+    const admit = (frame: Extract<ClientFrame, { readonly operation: string }>, ifNoneMatch?: string) =>
       Effect.flatMap(FiberMap.size(running), size =>
-        size >= options.limits.maxInFlight ? fail(frame.id)(tooManyInFlight(frame.operation, options.limits.maxInFlight)) : start(frame),
+        size >= options.limits.maxInFlight ? fail(frame.id)(tooManyInFlight(frame.operation, options.limits.maxInFlight)) : start(frame, ifNoneMatch),
       )
-    const handle = (frame: ClientFrame) =>
+    const handle = (frame: ClientFrame, raw: string) =>
       Match.valueTags(frame, {
         Hello: () => send({ _tag: 'ProtocolError', message: 'already authenticated; Hello is only valid as the first frame' }),
         Credit: credit => Effect.sync(() => gates.get(credit.id)?.grant(credit.n)),
         Cancel: cancel => FiberMap.remove(running, cancel.id),
         Ping: ping => send({ _tag: 'Pong', id: ping.id }),
-        Invoke: admit,
-        Stream: admit,
+        Invoke: invoke => admit(invoke, raw.includes('"ifNoneMatch"') ? Option.getOrUndefined(conditionalFields(raw))?.ifNoneMatch : undefined),
+        Stream: stream => admit(stream),
       })
-    const start = (frame: Extract<ClientFrame, { readonly operation: string }>) => {
+    const start = (frame: Extract<ClientFrame, { readonly operation: string }>, ifNoneMatch: string | undefined) => {
       const effect =
         frame._tag === 'Invoke'
           ? invoke(dispatch, requestOf(frame)).pipe(
               Effect.catchCause(cause => (Cause.hasDies(cause) ? socketDefect(frame.operation, cause) : Effect.failCause(cause))),
-              Effect.matchEffect({ onSuccess: output => send({ _tag: 'Result', id: frame.id, output }), onFailure: fail(frame.id) }),
+              Effect.matchEffect({
+                onSuccess: output =>
+                  ifNoneMatch === undefined
+                    ? send({ _tag: 'Result', id: frame.id, output })
+                    : answerConditionally({ id: frame.id, held: ifNoneMatch, output: JSON.stringify(output) ?? 'null' }),
+                onFailure: fail(frame.id),
+              }),
             )
           : streamed(frame).pipe(Effect.matchEffect({ onSuccess: send, onFailure: fail(frame.id) }))
       return FiberMap.run(
@@ -736,7 +759,7 @@ const serveConnection = (options: {
     const receive = (raw: string) => {
       const bytes = frameBytes(raw, options.limits.maxFrameBytes)
       if (bytes > options.limits.maxFrameBytes) return oversized(raw, bytes)
-      return decodeClientFrame(raw).pipe(Effect.matchEffect({ onSuccess: handle, onFailure: error => send(protocolError(error)) }))
+      return decodeClientFrame(raw).pipe(Effect.matchEffect({ onSuccess: frame => handle(frame, raw), onFailure: error => send(protocolError(error)) }))
     }
     yield* Effect.forEach(opening.rest, receive, { discard: true })
     yield* pull.pipe(

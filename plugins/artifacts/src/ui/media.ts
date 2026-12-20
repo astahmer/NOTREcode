@@ -17,6 +17,7 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { artifactIdOf, artifactsGet, artifactsMedia, type MediaItem, MediaItem as MediaItemSchema } from '../contracts.ts'
 import { mediaThreadParam } from '../ui-metadata.ts'
+import { threadChanges } from './thread-changes.ts'
 
 /**
  * The Media panel: every picture, page card and file a thread's messages carry or name — or every thread's — as one
@@ -42,8 +43,6 @@ const busyDay = 24
 
 /** Path images read per batch while their tiles are in the window. */
 const thumbBatch = 12
-
-const refreshEvery = '15 seconds'
 
 /** Senders, kinds and order as the URL spells them; `''` is "all". */
 const SenderFilter = Schema.Literals(['', 'person', 'agent'])
@@ -847,8 +846,7 @@ export const MediaNoDeps = Def.make({
   subscriptions: ({ model }) => [
     model.loaded
       ? Subscription.make('media', model.scope, scope =>
-          Stream.tick(refreshEvery).pipe(
-            Stream.drop(1),
+          threadChanges(scope).pipe(
             Stream.mapEffect(() => readMedia(scope).pipe(Effect.option)),
             Stream.flatMap(page => (Option.isSome(page) ? Stream.make(MediaMessage.Reloaded({ items: [...page.value.items] })) : Stream.empty)),
           ),

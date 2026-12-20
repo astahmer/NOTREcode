@@ -111,3 +111,15 @@ describe('notre accounts merge-homes', () => {
     30_000,
   )
 })
+
+describe('notre accounts list', () => {
+  live('prints a table, not JSON (dogfooding F19)', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const listed = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['accounts', 'list'] })
+      assert.isTrue(listed.success, listed.output)
+      assert.include(listed.stdout, 'no accounts; `notre setup` adopts the CLI logins it finds')
+      assert.notInclude(listed.stdout, '[]')
+    }),
+  )
+})

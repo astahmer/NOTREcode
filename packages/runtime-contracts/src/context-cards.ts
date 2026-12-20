@@ -151,6 +151,8 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
       actions: Schema.optionalKey(Schema.Array(CardAction).check(Schema.isMaxLength(4))),
     }),
   ),
+  /** `stats`: the rows as one line of chips (mark, count, label) instead of a list, for a card of a few counts. */
+  rowsAs: Schema.optionalKey(Schema.Literal('stats')),
   /**
    * Views of the rows a person flips between (Unanswered, Answered, All): each its own `list` drawn with the card's `rows`
    * template under a tab strip, the first with rows chosen first. `rows.list` stays the list the strip and the CLI read.
@@ -233,6 +235,8 @@ export const ContextCardView = Schema.Struct({
     }),
   ),
   rows: Schema.Array(RowView),
+  /** The rows drawn as one line of chips; absent: a list. */
+  rowsAs: Schema.optionalKey(Schema.Literal('stats')),
   /** The card's declared tabs, each with its rows filled; absent when it declares none. */
   tabs: Schema.optionalKey(Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, rows: Schema.Array(RowView) }))),
   actions: Schema.Array(ActionView),
@@ -395,6 +399,7 @@ const view = (options: {
       return [{ label: fact.label, value, icon: fact.icon ?? null, tip: filled(fact.tip, answer, count), copy: filled(fact.copy, answer, count), open }]
     }),
     rows,
+    ...(card.rowsAs === undefined ? {} : { rowsAs: card.rowsAs }),
     ...tabsOf({ card, answer, threadId: options.threadId, since: options.since ?? null }),
     actions: (card.actions ?? []).flatMap(action =>
       passes(action.when, answer) ? [actionViewOf(action, Object.assign({}, isJsonObject(answer) ? answer : {}, { threadId: options.threadId }))] : [],

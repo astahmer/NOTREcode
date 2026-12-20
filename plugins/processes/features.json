@@ -25,12 +25,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/processes.effect.test.ts",
+          "file": "plugins/processes/test/processes-panel.effect.test.ts",
           "test": "scene: a row names its status, command and pid, and Stop stops that process"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/processes.effect.test.ts",
+          "file": "plugins/processes/test/processes-panel.effect.test.ts",
           "test": "scene: Start needs a name and a command, then starts exactly that"
         },
         {
@@ -40,8 +40,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/processes-01-panel-desktop.png",
-          "phone": "apps/web/artifacts/processes-01-panel-phone.png"
+          "desktop": "plugins/processes/artifacts/processes-01-panel-desktop.png",
+          "phone": "plugins/processes/artifacts/processes-01-panel-phone.png"
         }
       ]
     },
@@ -74,13 +74,13 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/processes.effect.test.ts",
+          "file": "plugins/processes/test/processes-panel.effect.test.ts",
           "test": "scene: Logs reads the tail, and the pane polls while it is open"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/processes-02-logs-desktop.png",
-          "phone": "apps/web/artifacts/processes-02-logs-phone.png"
+          "desktop": "plugins/processes/artifacts/processes-02-logs-desktop.png",
+          "phone": "plugins/processes/artifacts/processes-02-logs-phone.png"
         }
       ]
     },
@@ -177,13 +177,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/preview-panel.system.test.ts",
+          "file": "plugins/processes/test/preview-panel.system.test.ts",
           "test": "opens, reloads and restores a dev server in the thread preview, and offers a tab for a site that refuses framing"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/preview-desktop.png",
-          "phone": "apps/web/artifacts/preview-phone.png"
+          "desktop": "plugins/processes/artifacts/preview-desktop.png",
+          "phone": "plugins/processes/artifacts/preview-phone.png"
         }
       ]
     },

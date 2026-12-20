@@ -7,7 +7,8 @@ import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
 
 const homeFiles = ['config.json', 'plugins.lock.json', 'trust.json', 'onboarding.json']
 const homeDirectories = ['plugins', 'packs', 'skills', 'profiles']
-const dataDirectories = ['config', 'plugin-history']
+// `archive` holds the cold segments of pruned usage, runs and steps: without it a backup restores their totals but loses their rows.
+const dataDirectories = ['config', 'plugin-history', 'archive']
 const excluded = [
   'secret values: config keeps `secret:ALIAS` references and env var names only; export the variables on the restored machine',
   'ai-accounts: official CLI logins hold credentials; log in again with `notre accounts`',

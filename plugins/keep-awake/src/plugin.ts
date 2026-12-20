@@ -4,7 +4,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Clock, Context, Effect, Layer, Option, Ref, Schema } from 'effect'
-import { keepAwakeRelease, keepAwakeStatus } from './contracts.ts'
+import { keepAwakeRelease, keepAwakeStatus, keepAwakeWatch } from './contracts.ts'
 import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'
 import { keepAwakeExposureEntries } from './exposures.ts'
 import { type InhibitorCommands, SleepInhibitor, systemInhibitorLayer } from './inhibitor.ts'
@@ -89,7 +89,7 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
   definePlugin({
     id: 'keep-awake',
     version: '0.1.0',
-    operations: [keepAwakeStatus, keepAwakeRelease],
+    operations: [keepAwakeStatus, keepAwakeRelease, keepAwakeWatch],
     setup: Effect.gen(function* () {
       const inhibitor = yield* SleepInhibitor
       const mode = options.mode ?? 'auto'
@@ -124,6 +124,7 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
       return [
         contribute(keepAwakeStatus).impl({ name: 'status', run: () => keepAwake.status }),
         contribute(keepAwakeRelease).impl({ name: 'release', run: () => keepAwake.letSleep }),
+        contribute(keepAwakeWatch).impl({ name: 'status', run: () => keepAwake.changes }),
         // The status-bar chip (`statusbar.items`): a kernel without the layout plugin skips the declaration and still loads.
         contributeUi({ plugin: 'keep-awake', entries: [keepAwakeChip, keepAwakeStatusItem] }),
         whenLoaded(exposeTools({ name: 'keep-awake', entries: keepAwakeExposureEntries })),

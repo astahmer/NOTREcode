@@ -2,52 +2,57 @@ import { Config, Effect, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { Jj } from './jj.ts'
 
-// One process for the tree. A clone is published only after checking its immutable bytes against JJ's Git blob.
-// The source checkout can change while we work. JJ fills every gap, including links, conflicts and changed files.
-const cloneFiles = String.raw`import ctypes, hashlib, os, stat, sys, tempfile
+// JJ checks out the tree first, then each file it wrote is swapped for an APFS clone of the project's copy when the clone's
+// immutable bytes match JJ's Git blob. The swap keeps JJ's recorded size and mtime, so JJ never walks the tree again.
+// Serial clones wait on filesystem metadata, not CPU: threads overlap them. Any file that fails a check keeps JJ's copy.
+const cloneFiles = String.raw`import ctypes, hashlib, os, stat, sys, tempfile, threading
+from concurrent.futures import ThreadPoolExecutor
 source, target = map(os.path.realpath, sys.argv[1:])
 libc = ctypes.CDLL(None)
-attrs = ctypes.create_string_buffer(256)
-mask = os.umask(0o077)
-os.umask(mask)
 records = iter(sys.stdin.buffer.read().split(b'\0'))
+def swap(path, oid, staging):
+    if any(part.lower() in (b'', b'.', b'..', b'.jj', b'.git') for part in path.split(b'/')):
+        return
+    destination = os.path.join(target, os.fsdecode(path))
+    candidate = os.path.join(staging, str(threading.get_ident()))
+    try:
+        written = os.lstat(destination)
+        if not stat.S_ISREG(written.st_mode) or written.st_nlink != 1:
+            return
+        fd = os.open(os.path.join(source, os.fsdecode(path)), os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW_ANY', 0x20000000))
+        with os.fdopen(fd, 'rb') as original:
+            if not stat.S_ISREG(os.fstat(original.fileno()).st_mode):
+                return
+            # AT_FDCWD with CLONE_NOOWNERCOPY. The open descriptor pins a regular file even during a rename.
+            if libc.fclonefileat(original.fileno(), -2, os.fsencode(candidate), 2) != 0:
+                return
+        attrs = ctypes.create_string_buffer(256)
+        length = libc.listxattr(os.fsencode(candidate), attrs, len(attrs), 0)
+        if length < 0 or attrs.raw[:length] not in (b'', b'com.apple.provenance\0'):
+            return
+        with open(candidate, 'rb') as copied:
+            size = os.fstat(copied.fileno()).st_size
+            if size != written.st_size:
+                return
+            digest = hashlib.new('sha256' if len(oid) == 64 else 'sha1', b'blob %d\0' % size)
+            while chunk := copied.read(1048576):
+                digest.update(chunk)
+        if digest.hexdigest().encode() != oid:
+            return
+        os.chmod(candidate, stat.S_IMODE(written.st_mode))
+        os.utime(candidate, ns=(written.st_atime_ns, written.st_mtime_ns))
+        os.rename(candidate, destination)
+    except OSError:
+        pass
+    finally:
+        if os.path.lexists(candidate):
+            os.unlink(candidate)
 with tempfile.TemporaryDirectory(dir=os.path.join(target, '.jj')) as staging:
-    directory = os.open(staging, os.O_RDONLY)
-    candidate = os.path.join(staging, 'file')
-    for path, oid, executable in zip(records, records, records):
-        if any(part.lower() in (b'', b'.', b'..', b'.jj', b'.git') for part in path.split(b'/')):
-            continue
-        try:
-            original = os.path.join(source, os.fsdecode(path))
-            fd = os.open(original, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_NOFOLLOW_ANY', 0x20000000))
-            with os.fdopen(fd, 'rb') as current:
-                if not stat.S_ISREG(os.fstat(current.fileno()).st_mode):
-                    continue
-                # CLONE_NOOWNERCOPY. The open descriptor pins a regular file even during a rename.
-                if libc.fclonefileat(current.fileno(), directory, b'file', 2) != 0:
-                    continue
-            length = libc.listxattr(os.fsencode(candidate), attrs, len(attrs), 0)
-            if length < 0 or attrs.raw[:length] not in (b'', b'com.apple.provenance\0'):
-                continue
-            with open(candidate, 'rb') as copied:
-                size = os.fstat(copied.fileno()).st_size
-                digest = hashlib.new('sha256' if len(oid) == 64 else 'sha1', b'blob %d\0' % size)
-                while chunk := copied.read(262144):
-                    digest.update(chunk)
-            if digest.hexdigest().encode() != oid:
-                continue
-            destination = os.path.join(target, os.fsdecode(path))
-            os.makedirs(os.path.dirname(destination), exist_ok=True)
-            os.chmod(candidate, (0o755 if executable == b'1' else 0o644) & ~mask)
-            os.link(candidate, destination)
-        except OSError:
-            continue
-        finally:
-            if os.path.exists(candidate):
-                os.unlink(candidate)
-    os.close(directory)`
+    with ThreadPoolExecutor(8) as pool:
+        for path, oid in zip(records, records):
+            pool.submit(swap, path, oid, staging)`
 
-const manifest = String.raw`if(file_type == "file", path ++ "\0" ++ normal_value.object_id() ++ "\0" ++ if(executable, "1", "0") ++ "\0")`
+const manifest = String.raw`if(file_type == "file", path ++ "\0" ++ normal_value.object_id() ++ "\0")`
 const cloneEnabled = Config.Boolean('NOTRECODE_WORKSPACE_CLONES').pipe(
   Config.withDefault(true),
   Effect.orElseSucceed(() => false),
@@ -75,8 +80,7 @@ export const checkout = Effect.fn('workspace checkout')(function* (input: {
     .pipe(Effect.orElseSucceed(() => ''))
   if (files === '' || files.startsWith('… (') || !files.endsWith('\0')) return yield* jj.text(add, { cwd: project })
 
-  // JJ refuses an already populated directory. Register first so cancellation can always forget the right workspace.
-  yield* jj.text([...add, '--sparse-patterns', 'empty'], { cwd: project })
+  const added = yield* jj.text(add, { cwd: project })
   yield* spawner
     .exitCode(
       ChildProcess.make('python3', ['-I', '-c', cloneFiles, project, directory], {
@@ -86,5 +90,6 @@ export const checkout = Effect.fn('workspace checkout')(function* (input: {
       }),
     )
     .pipe(Effect.ignore)
-  return yield* jj.text(['sparse', 'reset'], { cwd: directory })
+
+  return added
 })

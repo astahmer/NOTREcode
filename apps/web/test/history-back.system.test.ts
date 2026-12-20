@@ -29,14 +29,15 @@ const param = (page: Page, name: string) => Effect.sync(() => new URL(page.url()
 const showing = (page: Page, options: { readonly thread: Thread; readonly other: Thread; readonly step: string }) =>
   Effect.gen(function* () {
     // A history step is a same-document entry: read the address bar itself, not a navigation event.
-    yield* Effect.promise(() =>
-      page
-        .waitForFunction(threadId => new URL(location.href).searchParams.get('thread') === threadId, options.thread.threadId, { timeout: 10_000 })
-        .catch(() => undefined),
-    )
+    yield* Effect.promise(() => page.waitForFunction(threadId => new URL(location.href).searchParams.get('thread') === threadId, options.thread.threadId))
     assert.strictEqual(yield* param(page, 'thread'), options.thread.threadId, `${options.step}: the URL names the thread`)
     const body = `[data-wb-body="${yield* param(page, 'panel')}"]`
-    yield* waitStep({ page, step: `${options.step}: draws "${options.thread.message}"`, locator: page.locator(body, { hasText: options.thread.message }) })
+    yield* waitStep({
+      page,
+      step: `${options.step}: draws "${options.thread.message}"`,
+      locator: page.locator(body, { hasText: options.thread.message }),
+      timeout: 0,
+    })
     assert.strictEqual(
       yield* Effect.promise(() => page.locator(body, { hasText: options.other.message }).count()),
       0,
@@ -77,6 +78,9 @@ describe('Back and Forward redraw the place they land on', () => {
           for (const viewport of variants) {
             const phone = viewport.touch === true
             const page = yield* open(viewport)
+            // Every step waits on what it reads (a row, the address bar, a drawn message), never on a clock: a loaded host
+            // draws later, not differently, and the case's budget bounds the whole walk.
+            page.setDefaultTimeout(0)
             yield* openRow(page, viewport, a)
             yield* showing(page, { thread: a, other: b, step: 'open A' })
             yield* openRow(page, viewport, b)

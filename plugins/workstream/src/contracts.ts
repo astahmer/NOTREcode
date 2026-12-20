@@ -116,16 +116,18 @@ export type ThreadWork = typeof ThreadWork.Type
 
 export class WorkstreamFailure extends Schema.TaggedError<WorkstreamFailure>()('WorkstreamFailure', { message: Schema.String, hint: Schema.String }) {}
 
-/** The window's older tip: a name, or the ISO date the window starts at (the first commit at or after it). */
+/** The window's older tip: a name, or the ISO date the window starts at (the last commit before it). */
 const OlderTip = Revision.annotate({
   description:
-    'The older tip: a tag, a revision or a revset naming one commit on the line of `to`, or an ISO date (`2026-12-19`, `2026-12-20T00:50:00Z`) for the first commit at or after it.',
+    'The older tip: a tag, a revision or a revset naming one commit on the line of `to`, or an ISO date (`2026-12-19`, `2026-12-20T00:50:00Z`) for the last commit of that line landed before it.',
 })
 
 const RecapInput = Schema.Struct({
   root: Root,
   from: OlderTip,
-  to: Schema.optionalKey(Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line.' })),
+  to: Schema.optionalKey(
+    Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line. An ISO date names the last `trunk()` commit before it.' }),
+  ),
 })
 
 export const workstreamRecap = defineOperation({
@@ -295,7 +297,9 @@ export const workstreamSync = defineOperation({
   input: Schema.Struct({
     root: Root,
     from: OlderTip,
-    to: Schema.optionalKey(Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line.' })),
+    to: Schema.optionalKey(
+      Revision.annotate({ description: 'The newer tip; default `trunk()`, the main line. An ISO date names the last `trunk()` commit before it.' }),
+    ),
     backend: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Only this backend id; default every registered backend.' })),
     dryRun: Schema.optionalKey(
       Schema.Boolean.annotate({

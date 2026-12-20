@@ -31,6 +31,8 @@ interface Entry {
   readonly description: string
   readonly configured: boolean
   readonly members: ReadonlyArray<string>
+  /** This build does not ship its plugin package. */
+  readonly notInstalled: boolean
   readonly version: string | null
   readonly core: boolean
   readonly hosts: ReadonlyArray<PluginSurface>
@@ -51,6 +53,7 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
     description: entry.description,
     configured: isBuiltinEnabled(entry, config),
     members: active.members[entry.id] ?? [],
+    notInstalled: active.notInstalled.includes(entry.id),
     version: entry.manifest?.version ?? null,
     core: entry.manifest?.core === true,
     hosts: entry.manifest?.hosts ?? [],
@@ -64,6 +67,7 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
     description: '',
     configured: settings.enabled !== false,
     members: [id],
+    notInstalled: false,
     version: null,
     core: false,
     hosts: [],
@@ -75,6 +79,7 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
 
 const statusOf = (entry: Entry, loaded: ReadonlySet<string>): PluginStatus => {
   if (!entry.configured) return 'disabled'
+  if (entry.notInstalled) return 'not-installed'
   if (entry.section === 'builtin' && entry.members.length === 0) return 'settings-only'
   return entry.members.every(member => loaded.has(member)) ? 'enabled' : 'failed'
 }

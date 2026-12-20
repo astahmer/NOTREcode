@@ -346,8 +346,10 @@ export const startOwnedServe = Effect.fn('owned serve start')(function* (options
   readonly home: string
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
-  /** Flags after `serve --port 0` (`--hot`). */
+  /** Flags after `serve --port <port>` (`--hot`). */
   readonly args?: ReadonlyArray<string>
+  /** A server started again on the port its predecessor bound keeps the page's origin, and so its browser storage. Default `0`. */
+  readonly port?: number
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -380,7 +382,7 @@ export const startOwnedServe = Effect.fn('owned serve start')(function* (options
     }),
   )
   const command = Result.getOrThrow(
-    CommandLine.join([globalThis.process.execPath, options.bundle, 'serve', '--port', '0', ...(options.args ?? [])], { format: 'posix' }),
+    CommandLine.join([globalThis.process.execPath, options.bundle, 'serve', '--port', String(options.port ?? 0), ...(options.args ?? [])], { format: 'posix' }),
   )
   const child = yield* ChildProcess.make(`cat | ${command}`, {
     shell: '/bin/sh',

@@ -29,6 +29,10 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   idle; open the link again or run notre web login` on its next call — and `web.sessions` keeps listing it with the moment
   it went idle (`idleAt`, also in `--json`) until a sweep ends it. The owner/CLI token is not a browser session and is never idled out. Extending a
   session does not wake it: `web.extend` moves the expiry and still asks a person past `sessionMaxDays`.
+- **Paired device** (Pair a phone; `web.login { device: true }`): the browser that opens the link is signed in until it is
+  revoked or goes `deviceDays` (90 by default) without a call. Each authenticated call pushes its end out from now, it has
+  no idle window and no `sessionMaxDays` cap, and `web.sessions` marks its row `paired`. Settings › Signed-in browsers
+  names every other row (`Chrome on Android`) with its own Sign out, so a lost phone ends from any signed-in browser.
 - **Ask the owner** (the sign-in page's Request access button, with an optional name): `web.requestAccess` creates a
   pending request that expires in five minutes and shows a two-word match code while the page polls
   `web.requestStatus`. The owner gets a `web.access-request` notification (neutral contract, kind owned by this plugin, audience the configured owner) with Approve and Deny actions that run `web.approveAccess` / `web.denyAccess` with the request id as the clicker, re-checked when they run; deciding the request anywhere closes it. The owner also sees the request in `notre web requests` (or the Access
@@ -93,6 +97,7 @@ and Docker Desktop's dashboards behave on localhost:
 | `sessionDays`            | `7`     | How long a browser session lives (1–365), capped by `sessionMaxDays`.                                    |
 | `sessionMaxDays`         | `7`     | The longest a session may live, and what `web.extend` may reach without a person's approval (1–365).     |
 | `sessionIdleHours`       | `8`     | Hours a session may go unused before it is signed out (1–720).                                           |
+| `deviceDays`             | `90`    | Days a paired device may go unused before it is signed out (1–730); each use pushes its end out.         |
 | `requestTtlSeconds`      | `300`   | How long an owner-approved sign-in request waits (1–3600).                                               |
 | `requestLimitPerAddress` | `5`     | Pending sign-in requests one address may hold; more are refused with HTTP 429.                           |
 | `requestLimit`           | `20`    | Pending sign-in requests the installation may hold; more are refused with HTTP 429.                      |

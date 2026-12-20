@@ -20,6 +20,13 @@ const decodeList = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsList.out
 const decodeFacts = Schema.decodeUnknownEffect(Schema.toCodecJson(threadsFacts.output))
 const decodeEvent = Schema.decodeUnknownOption(Schema.toCodecJson(ThreadsEvent))
 
+/** Where a merged watch stands in each history: this server's cursor and each paired server's, by name. */
+const MergedCursor = Schema.fromJsonString(Schema.Struct({ local: Schema.optionalKey(Schema.String), servers: Schema.Record(Schema.String, Schema.String) }))
+const decodeMerged = Schema.decodeUnknownOption(MergedCursor)
+const encodeMerged = Schema.encodeSync(MergedCursor)
+
+type Stamped = Exclude<ThreadsEvent, { readonly _tag: 'Gone' }>
+
 /** Only the server's own threads: a row it holds for yet another installation is that installation's to list. */
 const ownRow = (thread: Thread) => !thread.id.startsWith(prefix) && !thread.id.startsWith('notre://')
 
@@ -96,29 +103,79 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       Effect.withSpan('server threads facts', { attributes: { server: server.name, threads: ids.length } }),
     )
 
-  /** One event a paired server's watch sent, as this server lists it; its snapshot is its own list, so it adds nothing. */
-  const changeOf = (server: WebServer, answer: Schema.Json): ReadonlyArray<ThreadsEvent> => {
-    const event = decodeEvent(answer)
-    // Its cursors name its own history, never this one's, so none is passed on.
-    if (Option.isNone(event) || event.value._tag === 'Snapshot' || event.value._tag === 'Gone' || event.value._tag === 'Bookmark') return []
-    if (event.value._tag === 'Removed') return [{ _tag: 'Removed', thread: ServerThreadIds.of(server.name, event.value.thread) }]
-    const thread = event.value.thread
-    return ownRow(thread) ? [{ _tag: 'Upserted', thread: { ...thread, id: ServerThreadIds.of(server.name, thread.id), project: null } }] : []
+  /** A paired server's change as this server lists it: its rows under their routable id, its cursor kept apart. */
+  const changeOf = (server: WebServer, event: ThreadsEvent): Stamped | undefined => {
+    if (event._tag === 'Removed') return { _tag: 'Removed', thread: ServerThreadIds.of(server.name, event.thread) }
+    if (event._tag !== 'Upserted' || !ownRow(event.thread)) return undefined
+    return { _tag: 'Upserted', thread: { ...event.thread, id: ServerThreadIds.of(server.name, event.thread.id), project: null } }
   }
 
-  const withoutSince = ({ since: _since, ...input }: typeof threadsWatch.input.Type) => input
-
-  /** A paired server's changes in this server's terms; its snapshots are its own list and never replace this one. */
-  const changesOf = (server: WebServer, input: typeof threadsWatch.input.Type): Stream.Stream<ThreadsEvent> =>
+  /** A paired server's watch, from `since` when the merged cursor holds its place. */
+  const watchOf = (server: WebServer, input: typeof threadsWatch.input.Type, since: string | undefined): Stream.Stream<ThreadsEvent> =>
     Stream.unwrap(
       Effect.map(Effect.exit(options.links.client(server)), linked => {
         if (Exit.isFailure(linked)) return Stream.empty
-        const forwarded = input.includeArchived === undefined ? { localOnly: true } : { localOnly: true, includeArchived: input.includeArchived }
+        const archived = input.includeArchived === undefined ? {} : { includeArchived: input.includeArchived }
+        const forwarded = { localOnly: true, ...archived, ...(since === undefined ? {} : { since }) }
         return linked.value.stream(encodedOperation(threadsWatch.id, 'subscription'), forwarded).pipe(
-          Stream.flatMap(answer => Stream.fromIterable(changeOf(server, answer))),
+          Stream.flatMap(answer => Stream.fromIterable(Option.toArray(decodeEvent(answer)))),
           // A link that ends (a refused token) ends only its own changes, never this server's list.
           Stream.catch(() => Stream.empty),
         )
+      }),
+    )
+
+  /**
+   * This server's watch merged with each paired server's. Every event carries a `resumeCursor` holding each history's
+   * place, so a reconnect resumes them all; a paired server that cannot resume answers its list again, and this one
+   * relists (`Gone`, then a fresh snapshot) for the page to read every row once more.
+   */
+  const mergedWatch = <E, R>(next: (input: typeof threadsWatch.input.Type) => Stream.Stream<ThreadsEvent, E, R>, input: typeof threadsWatch.input.Type) =>
+    Stream.unwrap(
+      Effect.sync(() => {
+        const { since, ...fresh } = input
+        // A cursor of this server alone (an older page) names no paired server: each of them opens on its list.
+        const from: typeof MergedCursor.Type | undefined =
+          since === undefined ? undefined : Option.getOrElse(decodeMerged(since), () => ({ local: since, servers: {} }))
+        let local = from?.local
+        const places = new Map(Object.entries(from?.servers ?? {}))
+        const resumeCursor = () => encodeMerged({ ...(local === undefined ? {} : { local }), servers: Object.fromEntries(places) })
+        const stamped = (event: Stamped): ThreadsEvent => ({ ...event, resumeCursor: resumeCursor() })
+        const bookmark = (): Stream.Stream<ThreadsEvent> =>
+          local === undefined ? Stream.empty : Stream.succeed<ThreadsEvent>({ _tag: 'Bookmark', cursor: local, resumeCursor: resumeCursor() })
+        const relist = Stream.concat(
+          Stream.succeed<ThreadsEvent>({ _tag: 'Gone' }),
+          next(fresh).pipe(
+            Stream.take(1),
+            Stream.map(event => (event._tag === 'Gone' ? event : stamped(event))),
+          ),
+        )
+        const own = next(local === undefined ? fresh : { ...fresh, since: local }).pipe(
+          Stream.map(event => {
+            if (event._tag === 'Gone') return event
+            local = event.resumeCursor ?? event.cursor ?? local
+            return stamped(event)
+          }),
+        )
+        const paired = (server: WebServer) => {
+          let opening = !places.has(server.name)
+          return watchOf(server, fresh, places.get(server.name)).pipe(
+            Stream.flatMap((event): Stream.Stream<ThreadsEvent, E, R> => {
+              if (event._tag === 'Gone') return Stream.empty
+              if (event.cursor !== undefined) places.set(server.name, event.cursor)
+              if (event._tag === 'Bookmark') return bookmark()
+              if (event._tag === 'Snapshot' && !opening) return relist
+              if (event._tag === 'Snapshot') {
+                opening = false
+                return bookmark()
+              }
+              const change = changeOf(server, event)
+              return change === undefined ? Stream.empty : Stream.succeed(stamped(change))
+            }),
+          )
+        }
+
+        return Stream.merge(own, Stream.mergeAll(options.servers.map(paired), { concurrency: 'unbounded' }))
       }),
     )
 
@@ -129,16 +186,7 @@ export const serverThreadContributions = (options: ServerThreadOptions): Readonl
       wrap: next => input =>
         Stream.unwrap(
           Effect.map(callerRootedAtOwner, owner =>
-            !owner || options.servers.length === 0 || input.project !== undefined || input.localOnly === true
-              ? next(input)
-              : Stream.merge(
-                  // A paired server's changes cannot resume from this one's cursor: a reconnect starts from a snapshot.
-                  next(withoutSince(input)),
-                  Stream.mergeAll(
-                    options.servers.map(server => changesOf(server, input)),
-                    { concurrency: 'unbounded' },
-                  ),
-                ),
+            !owner || options.servers.length === 0 || input.project !== undefined || input.localOnly === true ? next(input) : mergedWatch(next, input),
           ),
         ),
     }),

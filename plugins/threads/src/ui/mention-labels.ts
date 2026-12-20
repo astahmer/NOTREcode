@@ -10,7 +10,7 @@
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
 import { type MentionChip, type MentionSource, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
-import { Clock, Effect, Record, Schema } from 'effect'
+import { Array, Clock, Effect, Record, Schema } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
@@ -48,6 +48,10 @@ const filledWith = (value: Schema.Json, target: string): Schema.Json => {
 /** `{target}` in a template's string values, filled. */
 const withTarget = (template: Record.ReadonlyRecord<string, Schema.Json>, target: string): Record.ReadonlyRecord<string, Schema.Json> =>
   Record.map(template, value => filledWith(value, target))
+
+/** `{targets}` as a whole value, filled with every target one read asks about (`threads.titles`' `threads`). */
+const withTargets = (template: Record.ReadonlyRecord<string, Schema.Json>, targets: ReadonlyArray<string>): Record.ReadonlyRecord<string, Schema.Json> =>
+  Record.map(withTarget(template, ''), (value, key) => (template[key] === '{targets}' ? [...targets] : value))
 
 /**
  * A click's input over the row its read answered: `{target}` and any row field (`{thread}`, a mail's thread), so a short or
@@ -91,6 +95,9 @@ const labelOf = (input: {
   } satisfies MentionLabel
 }
 
+/** The most targets one `{targets}` read names: the bound a batched read such as `threads.titles` accepts. */
+const maxTargetsPerRead = 100
+
 /** The rows one source's chip reads for its targets: one list read for a `match`, one read per target otherwise. */
 const readRows = (source: MentionSource, chip: MentionChip, targets: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -100,9 +107,15 @@ const readRows = (source: MentionSource, chip: MentionChip, targets: ReadonlyArr
     const rowsAt = (answer: Schema.Json) => (read.list === undefined ? answer : (MentionTemplating.fieldOf(answer, read.list) ?? null))
     const match = read.match
     if (match !== undefined) {
-      const answer = yield* client.invokeById(read.operation, withTarget(read.input, '')).pipe(Effect.orElseSucceed((): Schema.Json => null))
-      const list = rowsAt(answer)
-      const rows = Array.isArray(list) ? list : []
+      const answers = yield* Effect.forEach(
+        Array.chunksOf(targets, maxTargetsPerRead),
+        chunk => client.invokeById(read.operation, withTargets(read.input, chunk)).pipe(Effect.orElseSucceed((): Schema.Json => null)),
+        { concurrency: 4 },
+      )
+      const rows = answers.flatMap(answer => {
+        const list = rowsAt(answer)
+        return globalThis.Array.isArray(list) ? list : []
+      })
       return targets.map(target => rows.find(row => MentionTemplating.textOf(MentionTemplating.fieldOf(row, match)) === target) ?? null)
     }
     return yield* Effect.forEach(

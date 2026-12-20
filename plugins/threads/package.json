@@ -22,6 +22,7 @@
     "./page-merge": "./src/page-merge.ts",
     "./projects": "./src/projects-contracts.ts",
     "./ui/breadcrumb": "./src/ui/breadcrumb.ts",
+    "./thread-feed": "./src/ui/thread-feed.ts",
     "./ui/holds": "./src/ui/holds.ts",
     "./header-measures": "./src/ui/header-measures.ts",
     "./ui/thread-list": "./src/ui/thread-list.ts",

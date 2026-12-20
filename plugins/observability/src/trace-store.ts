@@ -60,6 +60,28 @@ const migrations: ReadonlyArray<Migration> = [
       ) WITHOUT ROWID`
     }),
   },
+  {
+    id: '004_trace_hourly_error_tag',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Failures split by the error they ended with, so why calls failed outlives the span window; '' for a success.
+      yield* sql`CREATE TABLE trace_hourly_tagged (
+        hour INTEGER NOT NULL,
+        operation_id TEXT NOT NULL,
+        caller TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        error_tag TEXT NOT NULL,
+        calls INTEGER NOT NULL,
+        failures INTEGER NOT NULL,
+        last_us INTEGER NOT NULL,
+        PRIMARY KEY (hour, operation_id, caller, subject, error_tag)
+      ) WITHOUT ROWID`
+      yield* sql`INSERT INTO trace_hourly_tagged (hour, operation_id, caller, subject, error_tag, calls, failures, last_us)
+        SELECT hour, operation_id, caller, subject, '', calls, failures, last_us FROM trace_hourly`
+      yield* sql`DROP TABLE trace_hourly`
+      yield* sql`ALTER TABLE trace_hourly_tagged RENAME TO trace_hourly`
+    }),
+  },
 ]
 
 export interface TraceStoreOptions {
@@ -128,6 +150,7 @@ interface HourlyTotal {
   readonly operationId: string
   readonly caller: string
   readonly subject: string
+  readonly errorTag: string
   readonly calls: number
   readonly failures: number
   readonly lastUs: number
@@ -148,14 +171,16 @@ const hourlyTotals = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyT
     const hour = Math.floor(startUs / 1_000 / hourMillis)
     const caller = attributeOf(span.attributes, 'usage.caller') ?? attributeOf(span.attributes, 'participant.kind') ?? 'unknown'
     const subject = attributeOf(span.attributes, 'usage.subject') ?? ''
-    const key = JSON.stringify([hour, operationId, caller, subject])
-    const before = totals.get(key)
     const failed = span.status === 'error' ? 1 : 0
+    const errorTag = failed === 1 ? (attributeOf(span.attributes, 'exit.error') ?? 'unknown') : ''
+    const key = JSON.stringify([hour, operationId, caller, subject, errorTag])
+    const before = totals.get(key)
     totals.set(key, {
       hour,
       operationId,
       caller,
       subject,
+      errorTag,
       calls: (before?.calls ?? 0) + 1,
       failures: (before?.failures ?? 0) + failed,
       lastUs: before === undefined ? startUs : Math.max(before.lastUs, startUs),
@@ -309,9 +334,9 @@ export const makeTraceStore = Effect.fn('trace store make')(function* (options: 
           ${attributeOf(span.attributes, 'scope.thread')}, ${attributeOf(span.attributes, 'run.id')}, ${attributeOf(span.attributes, 'plan.identity')})`
 
   const total = (row: HourlyTotal) =>
-    sql`INSERT INTO trace_hourly (hour, operation_id, caller, subject, calls, failures, last_us)
-        VALUES (${row.hour}, ${row.operationId}, ${row.caller}, ${row.subject}, ${row.calls}, ${row.failures}, ${row.lastUs})
-        ON CONFLICT (hour, operation_id, caller, subject) DO UPDATE SET calls = calls + excluded.calls,
+    sql`INSERT INTO trace_hourly (hour, operation_id, caller, subject, error_tag, calls, failures, last_us)
+        VALUES (${row.hour}, ${row.operationId}, ${row.caller}, ${row.subject}, ${row.errorTag}, ${row.calls}, ${row.failures}, ${row.lastUs})
+        ON CONFLICT (hour, operation_id, caller, subject, error_tag) DO UPDATE SET calls = calls + excluded.calls,
           failures = failures + excluded.failures, last_us = MAX(last_us, excluded.last_us)`
 
   const summarize = (row: HourlyDurations) =>

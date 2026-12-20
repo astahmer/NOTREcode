@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
  * WH25/WH16 (plans/work/work-hierarchy.md): a landed revision that names no work gets `Work-Item: <id>` trailers from
@@ -18,19 +18,68 @@ const named = /^Work-(?:Item|Done):[ \t]*\S+[ \t]*$/mu
 
 const envName = 'LAND_WORK_ITEMS'
 
+/** What `workstream.thread` answers, enough of it to name the ids: the queue needs no workstream plugin. */
+const ThreadLinks = Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String })) })
+const idsOf = (links: Option.Option<typeof ThreadLinks.Type>): ReadonlyArray<string> =>
+  Option.match(links, { onNone: () => [], onSome: found => found.nodes.map(node => node.id).filter(isWorkId) })
+
 /** A bookmark as one file name and one shell word: `/`, quotes and every other unsafe character escaped. */
 const fileName = (branch: string) => encodeURIComponent(branch).replace(/[!'()*]/gu, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+
+const sidecarOf = (input: { readonly join: (...parts: ReadonlyArray<string>) => string; readonly directory: string; readonly branch: string }) =>
+  input.join(input.directory, 'work-items', fileName(input.branch))
+
+const write = (items: ReadonlyArray<string>) => [...new Set(items.filter(isWorkId))].map(id => `${id}\n`).join('')
+
+/**
+ * What the lander stamps on one queued line, for both entry points (`landing.enqueue`, `landq.sh enqueue`): revisions
+ * that name no work get the thread's linked ids, carried by the file beside the ledger; a line every revision of which
+ * names its own work, or a thread with no link, leaves no file. A line attributed to nothing still queues, with a
+ * warning that says how to link it.
+ */
+const intake = Effect.fn('fleet queue work stamp')(function* <R>(input: {
+  readonly directory: string
+  readonly branch: string
+  /** The descriptions of the line's revisions, `origin/main..tip`. */
+  readonly descriptions: ReadonlyArray<string>
+  readonly thread: string | undefined
+  /** The ids the thread is linked to; read only when a revision names no work. */
+  readonly linked: (thread: string) => Effect.Effect<ReadonlyArray<string>, never, R>
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = sidecarOf({ join: path.join, directory: input.directory, branch: input.branch })
+  const unnamed = input.descriptions.filter(text => !named.test(text)).length
+  const linked = unnamed === 0 || input.thread === undefined ? [] : yield* input.linked(input.thread)
+  if (unnamed === 0 || linked.length === 0) {
+    yield* fs.remove(file, { force: true }).pipe(Effect.ignore)
+    if (unnamed === 0) return { workItems: [], warning: null }
+    const who = input.thread === undefined ? 'no thread queued it' : `thread ${input.thread} is linked to no work`
+
+    return {
+      workItems: [],
+      warning: `${String(unnamed)} of ${String(input.descriptions.length)} revisions of ${input.branch} name no work and ${who}, so the recap will list them unattributed. Link the thread with \`workstream.link\` (threadId, nodes) and enqueue again, or add \`Work-Item: <id>\` to the description.`,
+    }
+  }
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(Effect.ignore)
+  yield* fs.writeFileString(file, write(linked))
+
+  return { workItems: linked, warning: null }
+})
 
 export const WorkStamp = {
   envName,
   isWorkId,
   /** The sidecar file of one branch, under the queue's state directory. */
-  file: (input: { readonly join: (...parts: ReadonlyArray<string>) => string; readonly directory: string; readonly branch: string }) =>
-    input.join(input.directory, 'work-items', fileName(input.branch)),
+  file: sidecarOf,
+  ThreadLinks,
+  /** The work ids a decoded `workstream.thread` answer links; none when the answer did not decode. */
+  linkedIds: idsOf,
+  intake,
   /** True when the description already names an item it advances or finishes. */
   names: (description: string) => named.test(description),
   /** The sidecar's text: one id per line, invalid ids dropped. */
-  write: (items: ReadonlyArray<string>) => [...new Set(items.filter(isWorkId))].map(id => `${id}\n`).join(''),
+  write,
   read: (text: string): ReadonlyArray<string> => [
     ...new Set(
       text

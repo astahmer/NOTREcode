@@ -303,7 +303,7 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
             return UsageMessage.ChosePurpose({ purpose: purpose === 'all' ? '' : purpose })
           },
         }),
-      (model.tab === 'overview' || model.tab === 'requests') &&
+      (model.tab === 'overview' || model.tab === 'requests' || model.tab === 'quota') &&
         SelectField(h, {
           key: 'account',
           props: {
@@ -737,13 +737,14 @@ const quotaTab = (h: Html.H<UsageMsg>, model: UsageModel, accounts: ReadonlyArra
       text: 'Add a subscription or an API key in AI accounts; its limits show here.',
       action: { label: 'Open AI accounts', onPress: UsageMessage.ClickedOpenAccounts() },
     })
+  const shown = model.filters.account === '' ? accounts : accounts.filter(account => account.id === model.filters.account)
   return h.div
     .attr('id', 'usage-quota')
     .class(styles.quota)
     .children(
       quotaSortControl(h, model.quotaSort),
       h.div.class(styles.accounts).children(
-        UsageSort.orderBy(quotaRows(accounts, dashboard), quotaColumns, model.quotaSort).map(row =>
+        UsageSort.orderBy(quotaRows(shown, dashboard), quotaColumns, model.quotaSort).map(row =>
           accountCard(
             h,
             model,

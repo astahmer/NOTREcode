@@ -11,7 +11,7 @@ import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxList } from '@notrecode/inbox/contracts'
 import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
-import { threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
@@ -31,6 +31,7 @@ import {
 } from '../src/question-contracts.ts'
 import { questionNotificationKinds } from '../src/notification.ts'
 import { questionContributions } from '../src/questions.ts'
+import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
 
 /**
  * Where a question goes and how several meet: questions waiting in one thread share one inbox row and one form in ask
@@ -68,11 +69,35 @@ const wakesPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; r
     ]),
   })
 
+/** A judge that reads every question as moot and records the evidence it was given. */
+const mootJudge = (asked: Ref.Ref<ReadonlyArray<string>>) =>
+  definePlugin({
+    id: 'fixture-moot-judge',
+    version: '1.0.0',
+    operations: [decideAsk],
+    setup: Effect.succeed([
+      contribute(decideAsk).impl({
+        name: 'rules',
+        strength: 'default',
+        run: request =>
+          Ref.update(asked, seen => [...seen, request.evidence ?? '']).pipe(
+            Effect.as({
+              verdict: 'pass',
+              reason: 'the agent chose eu-west itself',
+              decidedBy: 'fixture/moot-judge',
+              model: null,
+              costMicros: 0,
+            } satisfies DecideOutcome),
+          ),
+      }),
+    ]),
+  })
+
 const agentIn = (thread: string, runId: string, id = 'agent:coder'): Invocation =>
   agent(id, { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
 const withQuestions = <A, E>(
-  options: QuestionsOptions & { readonly wake?: boolean },
+  options: QuestionsOptions & { readonly wake?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
   body: (
     kernel: KernelShape,
     wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
@@ -80,18 +105,26 @@ const withQuestions = <A, E>(
 ) =>
   Effect.gen(function* () {
     const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
-    const { wake, ...settings } = options
-    const kernel = yield* makeKernelWithBus([
-      exposureBase,
-      uiHostPlugin(),
-      threadsPlugin,
-      runsPlugin(),
-      makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
-      definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
-      ...(wake === false ? [] : [wakesPlugin(wakes)]),
-    ])
+    const kernel = yield* questionsKernel(options, wakes)
     return yield* body(kernel, wakes)
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
+
+const questionsKernel = (
+  options: QuestionsOptions & { readonly wake?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
+  wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
+) => {
+  const { wake, judge, ...settings } = options
+  return makeKernelWithBus([
+    exposureBase,
+    uiHostPlugin(),
+    threadsPlugin,
+    runsPlugin(),
+    makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
+    definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
+    ...(wake === false ? [] : [wakesPlugin(wakes)]),
+    ...(judge === undefined ? [] : [mootJudge(judge)]),
+  ])
+}
 
 const createThread = (kernel: KernelShape, title: string) => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(alice))
 
@@ -293,7 +326,7 @@ describe("a subagent's question goes to its parent agent first", () => {
           kernel.invoke(questionsGet, { id: question?.id ?? '' }).pipe(withInvocation(alice)),
           found => found.heldBy === undefined,
         )
-        assert.deepNestedInclude(raised, { 'escalation.by': 'agent-loop', 'escalation.reason': 'the parent agent did not answer in time' })
+        assert.deepNestedInclude(raised, { 'escalation.by': 'agent-loop', 'escalation.reason': 'the agent holding it did not answer in time' })
         yield* eventually(questionRows(kernel), found => found.length === 1)
       }),
     ),
@@ -312,7 +345,7 @@ describe("a subagent's question goes to its parent agent first", () => {
           kernel.invoke(questionsGet, { id: question?.id ?? '' }).pipe(withInvocation(alice)),
           found => found.heldBy === undefined,
         )
-        assert.strictEqual(raised.escalation?.reason, 'the parent agent could not be reached')
+        assert.strictEqual(raised.escalation?.reason, 'the agent above could not be reached')
       }),
     ),
   )
@@ -411,6 +444,224 @@ describe('answering a question asked without waiting', () => {
       const plain = yield* ask('Plain?')
       assert.strictEqual((yield* kernel.invoke(questionsGet, { id: parked.questionId }).pipe(withInvocation(alice))).onRunCard, true)
       assert.strictEqual((yield* kernel.invoke(questionsGet, { id: plain.questionId }).pipe(withInvocation(alice))).onRunCard, undefined)
+    }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+// Owner 2026-12-20: questions asked deep in an orchestrator's tree never reached it. A question climbs one agent at a
+// time, even when no call waits on it, and only the top of the chain hands it to the person.
+describe('a question climbs the delegation chain one agent at a time', () => {
+  it.live('a question asked without waiting goes to the parent, then the grandparent, and only the top passes it to the person', () =>
+    withQuestions({ pollMillis: 10 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const top = yield* createThread(kernel, 'Orchestrate')
+        const middle = yield* delegated(kernel, top.id, 'Ship the release')
+        const leaf = yield* delegated(kernel, middle.id, 'Write the notes')
+        const asked = yield* kernel
+          .invoke(questionsAsk, {
+            questions: [{ question: 'Mention the breaking change?', options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }],
+            wait: false,
+          })
+          .pipe(withInvocation(agentIn(leaf.id, 'run-leaf', 'agent:writer')))
+        const stored = yield* kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice))
+        assert.strictEqual(stored.heldBy?.threadId, middle.id, 'the agent that delegated the asking thread holds it first')
+        assert.strictEqual(stored.relayThreadId, top.id)
+        const [first] = yield* eventually(Ref.get(wakes), seen => seen.length === 1)
+        assert.strictEqual(first?.threadId, middle.id)
+
+        const climbed = yield* kernel
+          .invoke(questionsEscalate, { id: asked.questionId, reason: 'release notes are the lead’s call' })
+          .pipe(withInvocation(agentIn(middle.id, 'run-middle', 'agent:release')))
+        assert.strictEqual(climbed[0]?.heldBy?.threadId, top.id, 'passed one level up, not to the person')
+        const [, second] = yield* eventually(Ref.get(wakes), seen => seen.length === 2)
+        assert.strictEqual(second?.threadId, top.id)
+        assert.include(second?.text ?? '', 'passed up: release notes are the lead’s call')
+        assert.deepStrictEqual(yield* questionRows(kernel), [], 'the person is not asked while an agent above holds it')
+        const skipped = yield* kernel
+          .invoke(questionsAnswerSubagent, { id: asked.questionId, selected: ['No'] })
+          .pipe(withInvocation(agentIn(middle.id, 'run-middle', 'agent:release')), Effect.flip)
+        assert.strictEqual(skipped._tag, 'QuestionRefused', 'the agent that passed it up no longer answers it')
+
+        const raised = yield* kernel.invoke(questionsEscalate, { id: asked.questionId }).pipe(withInvocation(agentIn(top.id, 'run-top', 'agent:lead')))
+        assert.isUndefined(raised[0]?.heldBy, 'the top of the chain passes it to the person')
+        const form = yield* kernel.invoke(questionsPending, { threadId: top.id }).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          form.map(question => question.id),
+          [asked.questionId],
+          "it shows in the top thread's form",
+        )
+        yield* eventually(questionRows(kernel), found => found.length === 1 && found[0]?.thread === top.id)
+      }),
+    ),
+  )
+
+  it.live('an agent that lets its window pass hands a question asked without waiting one level up', () =>
+    withQuestions({ pollMillis: 10, parentWindowSeconds: 1, sweepMillis: 20 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const top = yield* createThread(kernel, 'Orchestrate')
+        const middle = yield* delegated(kernel, top.id, 'Benchmark')
+        const leaf = yield* delegated(kernel, middle.id, 'Run on the M1')
+        const asked = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Use the warm cache?', options: [{ label: 'Yes' }, { label: 'No' }] }], wait: false })
+          .pipe(withInvocation(agentIn(leaf.id, 'run-leaf', 'agent:bench')))
+        const climbed = yield* eventually(
+          kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)),
+          found => found.heldBy?.threadId === top.id,
+        )
+        assert.deepNestedInclude(climbed, { 'escalation.by': 'agent-loop', 'escalation.reason': 'the agent holding it did not answer in time' })
+        assert.deepStrictEqual(
+          (yield* Ref.get(wakes)).map(wake => wake.threadId),
+          [middle.id, top.id],
+        )
+        yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.heldBy === undefined)
+        yield* eventually(questionRows(kernel), found => found.length === 1 && found[0]?.thread === top.id)
+      }),
+    ),
+  )
+})
+
+// Owner 2026-12-20: questions asked without waiting stayed open for days. Nothing timed them out: only a waiting call did.
+describe('a question asked without waiting times out on the server', () => {
+  it.live('takes its recommended option and tells the asking thread; without one it stays with the person', () =>
+    withQuestions({ pollMillis: 10, sweepMillis: 20 }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel, 'Defaults')
+        const ask = (question: string, options: ReadonlyArray<{ readonly label: string; readonly recommended?: boolean }>) =>
+          kernel
+            .invoke(questionsAsk, { questions: [{ question, options }], timeoutSeconds: 1, wait: false })
+            .pipe(withInvocation(agentIn(thread.id, `run-${question}`)))
+        const recommended = yield* ask('Which cache?', [{ label: 'Redis' }, { label: 'None', recommended: true }])
+        const open = yield* ask('Which region?', [{ label: 'eu-west' }, { label: 'us-east' }])
+        const answered = yield* eventually(
+          kernel.invoke(questionsGet, { id: recommended.questionId }).pipe(withInvocation(alice)),
+          found => found.status !== 'open',
+        )
+        assert.deepNestedInclude(answered, { status: 'answered', 'answer.via': 'recommended', 'answer.by': 'agent-loop' })
+        const told = yield* eventually(kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(alice)), page =>
+          page.messages.some(message => message.parts.some(part => part._tag === 'Text' && part.text.includes('timed out'))),
+        )
+        assert.include(
+          told.messages.flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : []))).join('\n'),
+          `[answer] Question ${recommended.questionId} (“Which cache?”) timed out without an answer, so its recommended option applies: None.`,
+        )
+        yield* eventually(Ref.get(wakes), seen => seen.some(wake => wake.threadId === thread.id))
+        const unanswered = yield* kernel.invoke(questionsGet, { id: open.questionId }).pipe(withInvocation(alice))
+        assert.strictEqual(unanswered.status, 'open', 'no recommended option: the person still decides')
+      }),
+    ),
+  )
+})
+
+const sweptSentinel = (kernel: KernelShape, name: string) =>
+  Effect.gen(function* () {
+    const thread = yield* createThread(kernel, `Sentinel ${name}`)
+    const asked = yield* kernel
+      .invoke(questionsAsk, { questions: [{ question: `Sentinel ${name}?`, options: [{ label: 'Yes' }] }], wait: false })
+      .pipe(withInvocation(agentIn(thread.id, `run-sentinel-${name}`)))
+    yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+    yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.status !== 'open')
+  })
+
+// Owner 2026-12-20: six of the eight open questions waited in archived threads, where no agent would read the answer.
+describe('a question nobody can use any more', () => {
+  it.live('is withdrawn with a reason once its asking thread is archived, and kept', () =>
+    withQuestions({ pollMillis: 10, sweepMillis: 20 }, kernel =>
+      Effect.gen(function* () {
+        const thread = yield* createThread(kernel, 'Spike')
+        const asked = yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Keep the spike branch?', options: [{ label: 'Yes' }, { label: 'No' }] }], wait: false })
+          .pipe(withInvocation(agentIn(thread.id, 'run-spike')))
+        yield* eventually(questionRows(kernel), found => found.length === 1)
+        yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+        const withdrawn = yield* eventually(kernel.invoke(questionsGet, { id: asked.questionId }).pipe(withInvocation(alice)), found => found.status !== 'open')
+        assert.deepNestedInclude(withdrawn, { status: 'withdrawn', withdrawnReason: 'the asking thread was archived' })
+        yield* eventually(questionRows(kernel), found => found.length === 0)
+      }),
+    ),
+  )
+
+  it.live('with staleAdvice decide, is withdrawn once the judge reads it as moot from what the thread did since', () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<string>>([])
+      const moot = (staleAdvice: 'off' | 'decide') =>
+        withQuestions({ pollMillis: 10, sweepMillis: 20, staleAdvice, judge: asked }, kernel =>
+          Effect.gen(function* () {
+            const thread = yield* createThread(kernel, 'Hosting')
+            const question = yield* kernel
+              .invoke(questionsAsk, { questions: [{ question: 'Which region?', options: [{ label: 'eu-west' }, { label: 'us-east' }] }], wait: false })
+              .pipe(withInvocation(agentIn(thread.id, 'run-hosting')))
+            yield* kernel
+              .invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Went with eu-west: the billing docs settle it.' }] })
+              .pipe(withInvocation(agentIn(thread.id, 'run-hosting')))
+            const read = kernel.invoke(questionsGet, { id: question.questionId }).pipe(withInvocation(alice))
+            if (staleAdvice === 'decide') return yield* eventually(read, found => found.status !== 'open')
+            // Two archived sentinels withdrawn one after the other: the second proves a whole sweep ran past the quiet window.
+            yield* Effect.forEach(['first', 'second'], name => sweptSentinel(kernel, name), { discard: true })
+            return yield* read
+          }),
+        )
+
+      const kept = yield* moot('off')
+      assert.strictEqual(kept.status, 'open')
+      assert.deepStrictEqual(yield* Ref.get(asked), [], 'off by default: the judge is never asked')
+      const withdrawn = yield* moot('decide')
+      assert.deepNestedInclude(withdrawn, { status: 'withdrawn', withdrawnReason: 'the thread moved on: the agent chose eu-west itself' })
+      const [evidence] = yield* Ref.get(asked)
+      assert.include(evidence ?? '', 'Question: Which region?')
+      assert.include(evidence ?? '', 'Went with eu-west: the billing docs settle it.')
+    }),
+  )
+})
+
+// Owner 2026-12-20: every question stored before they climbed had no relay, so none showed in the top thread's form.
+describe('a question asked before questions climbed', () => {
+  it.live('is withdrawn, settled, kept for the person or sent climbing once, by a pass before the first sweep', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const wakes = yield* Ref.make<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>([])
+      const ask = (kernel: KernelShape, thread: string, question: string) =>
+        kernel.invoke(questionsAsk, { questions: [{ question, options: [{ label: 'Yes', recommended: true }, { label: 'No' }] }], wait: false }).pipe(
+          withInvocation(agentIn(thread, `run-${question}`)),
+          Effect.map(asked => asked.questionId),
+        )
+      const seeded = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const kernel = yield* questionsKernel({ pollMillis: 10, sweepMillis: 600_000 }, wakes)
+          const root = yield* createThread(kernel, 'Lead')
+          const child = yield* delegated(kernel, root.id, 'Child')
+          const spike = yield* delegated(kernel, root.id, 'Spike')
+          const ids = {
+            root: root.id,
+            archived: yield* ask(kernel, spike.id, 'Keep the spike?'),
+            kept: yield* ask(kernel, child.id, 'Land it?'),
+            settled: yield* ask(kernel, child.id, 'Retry the flake?'),
+            climbing: yield* ask(kernel, child.id, 'Which region?'),
+          }
+          yield* kernel.invoke(threadsArchive, { thread: spike.id }).pipe(withInvocation(alice))
+          // The shape these rows had before questions climbed: no relay, no holder, and two of them long past their timeout.
+          yield* sql`UPDATE inbox_questions SET relay_thread_id = NULL,
+              question = json_remove(question, '$.relayThreadId', '$.threadTitle', '$.heldBy', '$.escalation')`
+          yield* sql`UPDATE inbox_questions SET question = json_set(question, '$.expiresAt', 1) WHERE id IN (${ids.kept}, ${ids.settled})`
+          yield* sql`UPDATE inbox_questions SET question = json_remove(question, '$.detached') WHERE id = ${ids.settled}`
+          yield* sql`DELETE FROM inbox_questions_earlier_pass`
+
+          return ids
+        }),
+      )
+      yield* Ref.set(wakes, [])
+      const kernel = yield* questionsKernel({ pollMillis: 10, sweepMillis: 20, parentWindowSeconds: 600 }, wakes)
+      const read = (id: string) => kernel.invoke(questionsGet, { id }).pipe(withInvocation(alice))
+      const pass = yield* eventually(sql<{ readonly summary: string }>`SELECT summary FROM inbox_questions_earlier_pass`, found => found.length > 0)
+      assert.deepStrictEqual(JSON.parse(pass[0]?.summary ?? '{}').counts, { withdrawn: 1, keptWithPerson: 1, settled: 1, climbing: 1 })
+
+      assert.deepNestedInclude(yield* read(seeded.archived), { status: 'withdrawn', withdrawnReason: 'the asking thread was archived' })
+      assert.deepNestedInclude(yield* read(seeded.settled), { status: 'answered', 'answer.selected': ['Yes'], 'answer.via': 'recommended' })
+      assert.deepNestedInclude(yield* read(seeded.climbing), { status: 'open', relayThreadId: seeded.root, 'heldBy.threadId': seeded.root })
+      assert.isTrue((yield* Ref.get(wakes)).some(woken => woken.threadId === seeded.root && woken.text.includes('Which region?')))
+      yield* Effect.forEach(['first', 'second'], name => sweptSentinel(kernel, name), { discard: true })
+      const kept = yield* read(seeded.kept)
+      assert.deepNestedInclude(kept, { status: 'open', relayThreadId: seeded.root, waitsForPerson: true })
+      assert.isUndefined(kept.heldBy)
     }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -12,7 +12,7 @@
  *     (https://github.com/devinjameson/effect-traits, commit b85cebc), which reports every `switch`; narrowed here to
  *     switches whose discriminant reads a tagged union's `_tag`, so only union dispatch is banned. effect-traits is
  *     unpublished and ships no LICENSE file, so this derivation keeps the upstream rule's name and intent, and the
- *     adopt/adapt/reject reasoning lives in lead-tools/effect-traits-2026-12-12.md (pick list item 8).
+ *     adopt/adapt/reject reasoning lives in research/lead-tools/effect-traits-2026-12-12.md (pick list item 8).
  * Adopt/adapt/reject log: .agents/skills/adopt-from-reference/references/dshfiles-lint.md.
  * Fixtures: tooling/antislop/notrecode/fixtures/{bad,good}; check with `pnpm run lint:repo-rules`.
  */
@@ -467,7 +467,7 @@ const leadingComments = (node, sourceCode) => {
  * <https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect/keep-effect-import-names.ts> (read at commit
  * `b85cebc`, 2026-12-12), from the trait of the same name. Provenance and license: upstream ships no LICENSE file, so
  * this port keeps the rule's behaviour only, rewritten in this plugin's style, and records the source here; ask upstream
- * for a license before copying more of its rules (lead-tools/effect-traits-2026-12-12.md, risk 1).
+ * for a license before copying more of its rules (research/lead-tools/effect-traits-2026-12-12.md, risk 1).
  * Why: in a file that imports Effect's `Array`, `String` or `Record`, the bare name must mean the Effect module, so the
  * native one is written `globalThis.Array`; one name never means two things two files apart.
  */
@@ -513,7 +513,7 @@ const pinnedKey = (sourceCode, entry) => sourceCode.getText().slice(entry.start,
 /**
  * `notrecode/no-barrel`: a module that forwards values from two or more modules, or a whole module with `export *`, makes
  * every importer load all of them: the deleted kernel root's 23 re-exports put 1,841 of 2,313 unit test files on every kernel module
- * (lead-tools/fanout/report.md, 2026-12-13). Type-only forwards load nothing and stay free. The frozen offenders and
+ * (research/lead-tools/fanout/report.md, 2026-12-13). Type-only forwards load nothing and stay free. The frozen offenders and
  * their reasons live in `no-barrel.allow.json`, which only shrinks (`tooling/antislop/test/no-barrel.test.ts`).
  */
 const barrelScopePattern = /\/(?:packages|plugins)\/[^/]+\/src\//u
@@ -952,7 +952,7 @@ const plugin = {
      * Source: effect-traits `oxlint/effect-ui/use-null-for-a-model-without-state.ts` at `b85cebc`
      * (https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect-ui/use-null-for-a-model-without-state.ts).
      * License: the upstream repository ships no LICENSE file (research note
-     * `lead-tools/effect-traits-2026-12-12.md` §6.1), so this is a reimplementation on notrecode's own AST helpers, not
+     * `research/lead-tools/effect-traits-2026-12-12.md` §6.1), so this is a reimplementation on notrecode's own AST helpers, not
      * a verbatim copy, and it reports the same shape the upstream rule reports.
      */
     'use-null-for-a-model-without-state': {

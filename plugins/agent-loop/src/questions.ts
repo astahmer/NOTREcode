@@ -1,15 +1,16 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
-import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { processState } from '@notrecode/kernel/process-state'
+import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { type MessagePart, messagesList, messagesSend, threadsArchiveHolds, threadsGet, threadsTree } from '@notrecode/threads/contracts'
-import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schema, Scope, Stream, Struct } from 'effect'
+import { Clock, Deferred, Duration, Effect, Option, PubSub, Result, Schedule, Schema, Scope, Stream, Struct } from 'effect'
 import { agentRun } from './contracts.ts'
 import { QuestionNotices } from './notification.ts'
 import {
@@ -120,6 +121,13 @@ const migrations: ReadonlyArray<Migration> = [
           sql`CREATE INDEX inbox_questions_batch ON inbox_questions (batch_id, batch_index)`,
         ]),
       ),
+    ),
+  },
+  {
+    id: '005-questions-earlier-pass',
+    // One row once the one-time pass over the questions asked before they climbed and timed out has run: its outcomes.
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE inbox_questions_earlier_pass (ran_at INTEGER NOT NULL, summary TEXT NOT NULL)`),
     ),
   },
 ]
@@ -319,6 +327,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
   yield* migrate({ plugin: 'agent-loop-questions', migrations })
   const defaultTimeout = settings.defaultTimeoutSeconds ?? 1_800
   const parentWindow = settings.parentWindowSeconds ?? 300
+  /** Agents hold a question for half its timeout at most, so the person still sees it before a timeout answers it. */
+  const climbEnds = (question: { readonly createdAt: number; readonly expiresAt: number }) =>
+    question.createdAt + Math.floor((question.expiresAt - question.createdAt) / 2)
   const changes = yield* PubSub.unbounded<{ readonly questionId: string; readonly threads: ReadonlyArray<string> }>()
   /** Tells `questions.watch` which threads show these questions now: the asking one, where it is relayed, who holds it. */
   const announce = (questions: ReadonlyArray<Question>) =>
@@ -592,7 +603,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
           if (now >= question.heldBy.until) unanswered.push(question)
           else nextExpiry = Math.min(nextExpiry, question.heldBy.until)
         }
-        if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the parent agent did not answer in time' })
+        if (unanswered.length > 0) yield* passUp(unanswered, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' })
         const wake = yield* Deferred.make<void>()
         for (const id of ids) pending.set(id, wake)
         current = yield* Effect.forEach(current, question => Effect.map(byId(question.id), found => Option.getOrElse(found, () => question)))
@@ -614,8 +625,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
   const callIdOf = (part: MessagePart) => (part._tag === 'ToolCall' || part._tag === 'ToolResult' ? part.callId : undefined)
 
   /**
-   * A thread's place in its delegation chain, from one `threads.tree` read: the thread that delegated it (`parent`), the
-   * top of the chain (`root`, walking `delegation` parent edges) and its own title. Both null for a top-level thread and
+   * A thread's place in its delegation chain, from one `threads.tree` read: the threads above it along `delegation` parent
+   * edges, nearest first and ending at the top of the chain, and its own title. No ancestors for a top-level thread and
    * when the threads plugin is not loaded.
    */
   const delegationChain = (threadId: string) =>
@@ -623,20 +634,17 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const kernel = yield* Kernel
       const tree = yield* kernel.invoke(threadsTree, { threadId }).pipe(Effect.orElseSucceed(() => null))
 
-      if (tree === null) return { parent: null, root: null, title: null }
+      if (tree === null) return { ancestors: [], title: null }
       const nodes = new Map(tree.nodes.map(node => [node.thread.id, node]))
       const parentOf = (id: string) => {
         const edge = nodes.get(id)?.parent
         return edge === undefined || edge === null || edge.kind !== 'delegation' ? null : edge.threadId
       }
-      let current = threadId
-      for (let hop = 0; hop < 64; hop++) {
-        const next = parentOf(current)
-        if (next === null) break
-        current = next
-      }
+      const ancestors: Array<string> = []
+      for (let next = parentOf(threadId); next !== null && next !== threadId && ancestors.length < 64 && !ancestors.includes(next); next = parentOf(next))
+        ancestors.push(next)
       const title = nodes.get(threadId)?.thread.title.trim() ?? ''
-      return { parent: parentOf(threadId), root: current === threadId ? null : current, title: title === '' ? null : title }
+      return { ancestors, title: title === '' ? null : title }
     })
 
   /** Posts a relayed part in the parent thread once: a resumed turn re-runs the ask and must not duplicate the row. */
@@ -903,8 +911,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
       if (first === undefined || held === undefined) return false
       const kernel = yield* Kernel
       const from = first.threadTitle === undefined ? `thread ${first.threadId ?? '?'}` : `“${first.threadTitle}” (thread ${first.threadId ?? '?'})`
+      const passed = first.escalation
       const text = [
-        `[subagent question] Your subagent in ${from} asks:`,
+        passed === undefined
+          ? `[subagent question] Your subagent in ${from} asks:`
+          : `[subagent question] A subagent below yours, in ${from}, asks (passed up${passed.reason === null ? '' : `: ${passed.reason}`}):`,
         ...questions.flatMap(question => [
           `- ${question.id}: ${question.question}`,
           ...question.options.map(
@@ -912,7 +923,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
               `    - ${option.label}${option.recommended === true ? ' (recommended)' : ''}${option.description === undefined ? '' : `: ${option.description}`}`,
           ),
         ]),
-        `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them to the user with questions.escalate (id, reason). Without either, they go to the user in ${parentWindow} s.`,
+        `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in ${Math.max(0, Math.round((held.until - (yield* Clock.currentTimeMillis)) / 1_000))} s.`,
       ].join('\n')
       yield* kernel.invoke(agentRun, { threadId: held.threadId, message: { parts: [{ _tag: 'Text', text }] } })
 
@@ -924,33 +935,50 @@ export const questionContributions = Effect.fn('question contributions')(functio
     )
 
   /**
-   * The parent agent could not or would not answer (`by`, with its `reason`), or its window passed: the questions it held
-   * go to the person, gathered into the top thread's form with where they came from.
+   * The agent holding the questions could not or would not answer (`by`, with its `reason`), or its window passed: they go
+   * one level up, to the agent that delegated its thread, which is woken with them. From the top of the chain, from an
+   * agent that cannot be woken, or once the climb's time is spent, they go to the person, gathered into the top thread's
+   * form with where they came from. One batch at a time: every question here shares its holder.
    */
   const passUp = (questions: ReadonlyArray<Question>, escalation: { readonly by: string; readonly reason: string | null }) =>
     Effect.gen(function* () {
-      const at = yield* Clock.currentTimeMillis
-      const raised: Array<Question> = []
-      for (const question of questions) {
-        if (question.status !== 'open' || question.heldBy === undefined) continue
-        const next: Question = { ...Struct.omit(question, ['heldBy']), escalation: { by: escalation.by, at, reason: escalation.reason } }
-        if (yield* release(next)) raised.push(next)
+      let held = questions.filter(question => question.status === 'open' && question.heldBy !== undefined)
+      let passing = escalation
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each level is tried only when the one below could not be woken
+      while (held.length > 0) {
+        const first = held[0]!
+        const at = yield* Clock.currentTimeMillis
+        const ends = climbEnds(first)
+        const above = first.heldBy === undefined || at >= ends ? null : ((yield* delegationChain(first.heldBy.threadId)).ancestors[0] ?? null)
+        const raised: Array<Question> = []
+        for (const question of held) {
+          const stamped = { ...Struct.omit(question, ['heldBy']), escalation: { by: passing.by, at, reason: passing.reason } }
+          const next: Question = above === null ? stamped : { ...stamped, heldBy: { threadId: above, until: Math.min(at + parentWindow * 1_000, ends) } }
+          if (yield* release(next)) raised.push(next)
+        }
+        if (above === null) {
+          yield* reachPerson(raised)
+          return raised
+        }
+        if (yield* tellParent(raised)) return raised
+        held = raised
+        passing = { by: 'agent-loop', reason: 'the agent above could not be reached' }
       }
-      yield* reachPerson(raised)
 
-      return raised
+      return []
     })
 
-  /** A question nobody answered in time: its recommended choice is the answer when it has one, else it expires. */
+  /**
+   * A question nobody answered in time: its recommended choice is the answer when it has one, else it expires. The
+   * settled question, or null when it settled meanwhile.
+   */
   const expire = (question: Question, at: number) => {
     const recommended = recommendedLabels(question)
-    return recommended.length === 0
-      ? settle({ ...question, status: 'expired' })
-      : settle({
-          ...question,
-          status: 'answered',
-          answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' },
-        })
+    const next: Question =
+      recommended.length === 0
+        ? { ...question, status: 'expired' }
+        : { ...question, status: 'answered', answer: { selected: recommended, custom: null, by: 'agent-loop', at, via: 'recommended' } }
+    return Effect.map(settle(next), settled => (settled ? next : null))
   }
 
   /** What a `wait: false` ask answers at once: every question still open, and where its answer will arrive. */
@@ -980,7 +1008,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         return yield* new QuestionRefused({
           message: `no thread ${input.threadId} here, so nobody could read or answer the question`,
           hint:
-            bare !== input.threadId && (yield* threadPresence(bare)) === 'present'
+            bare !== input.threadId && (yield* threadPresence(bare)) !== 'missing'
               ? `Pass threadId ${bare}: thread-${bare} is its workspace folder, not its id.`
               : 'Leave threadId out to ask in your own thread, or pick an id from `notre threads list`.',
         })
@@ -995,16 +1023,16 @@ export const questionContributions = Effect.fn('question contributions')(functio
         return outcome
       }
       const chain = settings.relayToParent === false || threadId === null ? null : yield* delegationChain(threadId)
-      const relay = chain?.root ?? null
-      const parent = chain?.parent ?? null
+      const relay = chain?.ancestors.at(-1) ?? null
+      const parent = chain?.ancestors[0] ?? null
       const title = chain?.title ?? null
       const now = yield* Clock.currentTimeMillis
       const batchId = WallClock.randomId()
       // A subagent asks the agent that delegated its thread first: the person is asked only when that agent cannot answer.
       const timeout = (input.timeoutSeconds ?? defaultTimeout) * 1_000
       const onRunCard = yield* AskedOnRunCard
-      // Half the timeout at most, so the person still sees the question before a timeout answers it.
-      const heldBy = parent === null || detached ? undefined : { threadId: parent, until: now + Math.min(parentWindow * 1_000, Math.floor(timeout / 2)) }
+      const heldBy =
+        parent === null ? undefined : { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds({ createdAt: now, expiresAt: now + timeout })) }
       const questions: ReadonlyArray<Question> = input.questions.map((asked, index) => ({
         id: index === 0 ? batchId : WallClock.randomId(),
         askedBy: invocation.participant.id,
@@ -1036,7 +1064,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       for (const question of questions) yield* (yield* QuestionStored)(question)
       const anchored = yield* anchorAsk(questions, input.questions)
       if (heldBy === undefined) yield* reachPerson(questions)
-      else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the parent agent could not be reached' })
+      else if (!(yield* tellParent(questions))) yield* passUp(questions, { by: 'agent-loop', reason: 'the agent above could not be reached' })
       if (detached) return detachedOutcome(questions)
       const postedRow = relay === null && !anchored && threadId !== null ? yield* postAskRow(questions, threadId) : false
       const outcome = yield* wait(questions).pipe(
@@ -1083,9 +1111,11 @@ export const questionContributions = Effect.fn('question contributions')(functio
           {
             _tag: 'Text',
             text:
-              question.detached === true
-                ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”): ${said}.`
-                : `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
+              question.answer?.via === 'recommended'
+                ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) timed out without an answer, so its recommended option applies: ${said}.`
+                : question.detached === true
+                  ? `[answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”): ${said}.`
+                  : `[late answer] Question ${question.id} (“${question.question.split('\n')[0] ?? ''}”) expired before the user answered: ${said}.`,
           },
         ],
       })
@@ -1095,6 +1125,222 @@ export const questionContributions = Effect.fn('question contributions')(functio
         Effect.forkIn(scope),
       )
     }).pipe(Effect.catchCause(cause => Effect.logWarning(`question ${question.id}: the late answer is stored, but the asking thread was not told`, cause)))
+
+  const staleQuestion = 'Has the thread already answered this question, or made it moot?'
+  /** The last message of its thread each question was judged against: one judge call per question and thread state. */
+  const judged = new Map<string, string>()
+  /**
+   * With `staleAdvice: 'decide'`, a question whose thread went on after it and has been quiet since is put to the judge:
+   * the reason it is moot, or none while the thread may still need it. The judge only reads the thread; a fault abstains.
+   */
+  const mootReason = (question: Question, now: number) =>
+    Effect.gen(function* () {
+      if (settings.staleAdvice !== 'decide' || question.threadId === null) return Option.none<string>()
+      const kernel = yield* Kernel
+      if (!(yield* kernel.operations).some(operation => operation.id === DecisionAdvice.id)) return Option.none<string>()
+      const page = yield* kernel.invoke(messagesList, { thread: question.threadId, order: 'desc', limit: 20, view: 'text' })
+      const since = page.messages.filter(message => message.at > question.createdAt).toReversed()
+      const last = since.at(-1)
+      const textOf = (message: (typeof since)[number]) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+      if (last === undefined || now - last.at < sweepEvery || judged.get(question.id) === last.id) return Option.none<string>()
+      if (!since.some(message => message.author.kind === 'agent' && textOf(message).trim() !== '')) return Option.none<string>()
+      if (judged.size > 512) judged.clear()
+      judged.set(question.id, last.id)
+      const answer = yield* DecisionAdvice.ask(kernel, {
+        question: staleQuestion,
+        criteria:
+          'A pass needs a message after the question that decides it (picks one of its options, or an equivalent) or makes it irrelevant (the work it was about finished, was dropped, or went another way). When the thread still waits on the answer, or it is unclear, it fails.',
+        evidence: [
+          `Question: ${question.question.slice(0, 2_000)}`,
+          `Options: ${question.options.map(option => option.label).join(' | ') || '(free answer)'}`,
+          'The thread since, oldest first:',
+          since
+            .map(message => `${message.author.kind}: ${textOf(message)}`)
+            .join('\n')
+            .slice(-8_000),
+        ].join('\n'),
+      }).pipe(
+        Effect.timeoutOption('30 seconds'),
+        Effect.catchCause(cause => Effect.logDebug(`question ${question.id}: the staleness advice abstained`, cause).pipe(Effect.as(Option.none<unknown>()))),
+      )
+
+      return Option.flatMap(answer, value =>
+        Option.flatMap(DecisionAdvice.reasoned(value), verdict => (verdict.verdict === 'pass' ? Option.some(verdict.reason.slice(0, 300)) : Option.none())),
+      )
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.logDebug(`question ${question.id}: its thread was not read for staleness`, cause).pipe(Effect.as(Option.none<string>())),
+      ),
+    )
+  const sweepEvery = settings.sweepMillis ?? 15_000
+  const bootedAt = yield* Clock.currentTimeMillis
+
+  /** Rewrites an open question with where it now waits (`relay_thread_id` too): false when it settled meanwhile. */
+  const relocate = (question: Question) =>
+    Effect.flatMap(
+      encodeQuestion(question),
+      json =>
+        sql<{ readonly id: string }>`UPDATE inbox_questions SET question = ${json}, relay_thread_id = ${question.relayThreadId ?? null}
+            WHERE id = ${question.id} AND status = 'open' RETURNING id`,
+    ).pipe(
+      Effect.map(updated => updated.length > 0),
+      Effect.mapError(storageFailure),
+      Effect.tap(saved => (saved ? announce([question]) : Effect.void)),
+    )
+
+  /** Asked before questions climbed: no relay, no holder, never passed up, not yet kept for the person. */
+  const isEarlier = (question: Question) =>
+    question.relayThreadId === undefined && question.heldBy === undefined && question.escalation === undefined && question.waitsForPerson !== true
+
+  /**
+   * One batch asked before questions climbed and timed out. In an archived or gone thread it is withdrawn. Past its
+   * timeout, a question a call waited on takes its recommended option; one asked with `wait: false` went to the person,
+   * who held it past its timeout, so it stays theirs and shows in the top thread's form. Not yet timed out, a subagent's
+   * question climbs from the agent that delegated its thread, as a new one does.
+   */
+  const earlierBatch = (batch: ReadonlyArray<Question>, now: number) =>
+    Effect.gen(function* () {
+      const first = batch[0]
+      if (first === undefined) return []
+      const presence = first.threadId === null ? 'unknown' : yield* threadPresence(first.threadId)
+      if (presence === 'archived' || presence === 'missing') {
+        const reason = presence === 'archived' ? 'the asking thread was archived' : 'the asking thread is gone'
+        yield* Effect.forEach(batch, question => withdrawOpen(question, reason), { discard: true })
+        return batch.map(question => ({ questionId: question.id, outcome: 'withdrawn' as const }))
+      }
+      const chain = settings.relayToParent === false || first.threadId === null ? null : yield* delegationChain(first.threadId)
+      const relay = chain?.ancestors.at(-1)
+      const parent = chain?.ancestors[0]
+      const placed = (question: Question): Question =>
+        relay === undefined ? question : { ...question, relayThreadId: relay, ...(chain?.title == null ? {} : { threadTitle: chain.title }) }
+      if (now >= first.expiresAt) {
+        const settles = (question: Question) => question.detached !== true && recommendedLabels(question).length > 0
+        const settled = yield* Effect.forEach(batch.filter(settles), question => expire(question, now))
+        yield* Effect.forEach(
+          settled.flatMap(question => (question === null ? [] : [question])),
+          question => Effect.andThen(closeRelay([question], outcomeOf([question])), deliverLate(question)),
+          { discard: true },
+        )
+        const kept = batch.filter(question => !settles(question)).map(question => ({ ...placed(question), waitsForPerson: true }))
+        const relocated = yield* Effect.forEach(kept, relocate)
+        if (relay !== undefined) yield* reachPerson(kept.filter((_, index) => relocated[index] === true))
+        return batch.map(question => ({ questionId: question.id, outcome: settles(question) ? ('settled' as const) : ('keptWithPerson' as const) }))
+      }
+      if (parent === undefined) return batch.map(question => ({ questionId: question.id, outcome: 'unchanged' as const }))
+      const heldBy = { threadId: parent, until: Math.min(now + parentWindow * 1_000, climbEnds(first)) }
+      const climbing = batch.map(question => ({ ...placed(question), heldBy }))
+      yield* Effect.forEach(climbing, relocate, { discard: true })
+      if (!(yield* tellParent(climbing))) yield* passUp(climbing, { by: 'agent-loop', reason: 'the agent above could not be reached' })
+
+      return batch.map(question => ({ questionId: question.id, outcome: 'climbing' as const }))
+    })
+
+  /**
+   * Once per database, before the first sweep: the questions still open from before this process started, asked
+   * before questions climbed, timed out and closed on their own, are brought under those rules (`earlierBatch`).
+   * The outcome of each is stored with the pass, so it can be read back.
+   */
+  const earlierPass = Effect.gen(function* () {
+    const ran = yield* sql<{ readonly total: number }>`SELECT COUNT(*) AS total FROM inbox_questions_earlier_pass`.pipe(
+      Effect.flatMap(found => Schema.decodeUnknownEffect(AnchorTotalRows)(found)),
+      Effect.mapError(storageFailure),
+    )
+    if ((ran[0]?.total ?? 0) > 0) return
+    const now = yield* Clock.currentTimeMillis
+    const earlier = (yield* rows(
+      sql<{
+        readonly question: string
+      }>`SELECT question FROM inbox_questions WHERE status = 'open' AND created_at < ${bootedAt} ORDER BY created_at ASC, rowid ASC`,
+    )).filter(question => isEarlier(question) && !pending.has(question.id))
+    const batches = new Map<string, Array<Question>>()
+    for (const question of earlier) batches.set(batchIdOf(question), [...(batches.get(batchIdOf(question)) ?? []), question])
+    const outcomes = (yield* Effect.forEach(batches.values(), batch => earlierBatch(batch, now))).flat()
+    const counts: Record<string, number> = {}
+    for (const each of outcomes) counts[each.outcome] = (counts[each.outcome] ?? 0) + 1
+    yield* sql`INSERT INTO inbox_questions_earlier_pass (ran_at, summary) VALUES (${now}, ${JSON.stringify({ counts, outcomes })})`.pipe(
+      Effect.mapError(storageFailure),
+    )
+    yield* Effect.logInfo('questions: the one-time pass over earlier questions ran', { counts })
+  }).pipe(Effect.withSpan('questions earlier pass'))
+
+  /**
+   * The open questions no call in this process waits on (a `wait: false` ask, or one whose call is gone): one whose
+   * asking thread was archived or is gone is withdrawn, since nobody reads its answer there, and so is one the judge
+   * reads as moot (`staleAdvice`). One past its
+   * timeout takes its recommended option, posted to the asking thread when no call will return it; a `wait: false` one
+   * without a recommended option stays with the person. A hold whose window passed goes one level up. A waiting call
+   * keeps its own timers.
+   */
+  const sweep = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+    const open = (yield* rows(
+      sql<{ readonly question: string }>`SELECT question FROM inbox_questions WHERE status = 'open' ORDER BY created_at ASC, rowid ASC`,
+    )).filter(question => !pending.has(question.id))
+    const presence = new Map(
+      yield* Effect.forEach(new Set(open.flatMap(question => (question.threadId === null ? [] : [question.threadId]))), thread =>
+        Effect.map(threadPresence(thread), state => [thread, state] as const),
+      ),
+    )
+    const abandoned = open.filter(question => question.threadId !== null && ['archived', 'missing'].includes(presence.get(question.threadId) ?? 'unknown'))
+    yield* Effect.forEach(
+      abandoned,
+      question => withdrawOpen(question, presence.get(question.threadId ?? '') === 'archived' ? 'the asking thread was archived' : 'the asking thread is gone'),
+      { discard: true },
+    )
+    const moot = yield* Effect.forEach(
+      open.filter(question => !abandoned.includes(question) && now < question.expiresAt),
+      question => Effect.map(mootReason(question, now), reason => Option.map(reason, why => ({ question, why }))),
+    )
+    yield* Effect.forEach(
+      moot.flatMap(found => Option.toArray(found)),
+      found => withdrawWhole(found.question, `the thread moved on: ${found.why}`),
+      { discard: true },
+    )
+    const settledMoot = new Set(moot.flatMap(found => Option.toArray(Option.map(found, each => each.question.id))))
+    const live = open.filter(question => !abandoned.includes(question) && !settledMoot.has(question.id))
+    const timedOut = live.filter(
+      question => question.waitsForPerson !== true && now >= question.expiresAt && (question.detached !== true || recommendedLabels(question).length > 0),
+    )
+    yield* Effect.forEach(
+      timedOut,
+      question =>
+        Effect.gen(function* () {
+          const settled = yield* expire(question, now)
+          if (settled === null) return
+          yield* closeRelay([settled], outcomeOf([settled]))
+          if (settled.status === 'answered' && settled.detached === true) yield* deliverLate(settled)
+        }),
+      { discard: true },
+    )
+    const overdue = new Map<string, Array<Question>>()
+    for (const question of live)
+      if (!timedOut.includes(question) && question.heldBy !== undefined && now >= question.heldBy.until)
+        overdue.set(batchIdOf(question), [...(overdue.get(batchIdOf(question)) ?? []), question])
+    yield* Effect.forEach(overdue.values(), held => passUp(held, { by: 'agent-loop', reason: 'the agent holding it did not answer in time' }), {
+      discard: true,
+    })
+  }).pipe(Effect.withSpan('questions sweep'))
+  const handle = yield* KernelHandle
+  yield* Effect.forkIn(
+    Effect.flatMap(handle.ready, kernel =>
+      Effect.andThen(
+        earlierPass.pipe(
+          Effect.tapCause(cause =>
+            Effect.logWarning('questions: the pass over earlier questions failed; it retries before any sweep', { cause: String(cause) }),
+          ),
+          Effect.retry(Schedule.spaced(Duration.millis(sweepEvery))),
+        ),
+        sweep.pipe(
+          Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
+          Effect.repeat(Schedule.spaced(Duration.millis(sweepEvery))),
+        ),
+      ).pipe(
+        Effect.provideService(Kernel, kernel),
+        withInvocation({ participant: { id: 'automation:questions-sweep', kind: 'automation' }, scope: {}, correlationId: 'questions-sweep' }),
+      ),
+    ),
+    scope,
+  )
 
   /** A question still waiting on its person is unfinished work: auto-archive would hide it. */
   const pendingHold = contribute(threadsArchiveHolds).finalize({
@@ -1140,7 +1386,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
       const loaded = yield* kernel.operations
       if (!loaded.some(operation => operation.id === threadsGet.id)) return 'unknown' as const
       return yield* kernel.invoke(threadsGet, { thread }).pipe(
-        Effect.as('present' as const),
+        Effect.map(found => (found.archivedAt === null ? ('present' as const) : ('archived' as const))),
         Effect.catchTag('ThreadNotFound', () => Effect.succeed('missing' as const)),
         Effect.orElseSucceed(() => 'unknown' as const),
       )
@@ -1706,6 +1952,18 @@ export const questionContributions = Effect.fn('question contributions')(functio
     contribute(questionsList).impl({ name: 'sqlite', strength: 'default', run: list }),
     contribute(questionsBoard).impl({ name: 'sqlite', strength: 'default', run: board }),
     whenLoaded(pendingHold),
+    DecisionCallers.declare({
+      plugin: 'agent-loop',
+      callers: [
+        {
+          id: 'stale-question',
+          operation: questionsAsk.id,
+          question: staleQuestion,
+          setting: 'agent-loop.questions.staleAdvice',
+          active: settings.staleAdvice === 'decide',
+        },
+      ],
+    }),
     contributeUi({
       plugin: 'agent-loop',
       part: 'questions',

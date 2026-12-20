@@ -34,6 +34,8 @@ const cacheName = 'notrecode-shell'
 /** The cache of the next build, registered the way a page served by `notre serve` registers it. */
 const nextBuild = 'b2'
 const nextCacheName = `notrecode-shell-${nextBuild}`
+/** The page's conditional-read answers (`src/web/answer-store.ts`): no build owns them, so no activate drops them. */
+const answerCacheName = 'notrecode-answers-v1'
 const offlineShell = '[data-offline-shell]'
 /**
  * A chunk name the dev server does not have: its single-page fallback answers with `index.html`, token meta included.
@@ -210,7 +212,12 @@ describe('offline shell', () => {
             assert.include(sweptPaths, bootChunk, 'the carried shell starts offline: the chunk it names came with it')
             assert.notInclude(sweptPaths, otherChunk, 'a chunk the carried shell does not name stays with the dropped build')
             const generations = yield* Effect.promise(() => page.evaluate(() => caches.keys()))
-            assert.deepStrictEqual(generations, [nextCacheName], 'activating the worker kept a cache of another build')
+            assert.deepStrictEqual(
+              generations.filter(key => key.startsWith('notrecode-shell')),
+              [nextCacheName],
+              'activating the worker kept a cache of another build',
+            )
+            assert.include(generations, answerCacheName, "activating the worker dropped the page's conditional-read answers")
             yield* Effect.promise(() => page.close())
           }
           // Offline rounds fail their module and socket requests by design; only errors from an online page count.

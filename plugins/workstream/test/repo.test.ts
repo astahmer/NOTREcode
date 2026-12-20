@@ -5,19 +5,19 @@ import { WorkstreamFailure } from '../src/contracts.ts'
 /**
  * A recap's `from` is a revset fragment (`readWindow`, `sync`), so text the caller passes reaches `jj log` as code. A bare
  * ISO date is not a revision, and `2026-12-20T00:50:00Z` unquoted parses `:` as an operator: jj answers `Revision
- * \`2026-12-19\` doesn't exist` or `\`:\` is not an infix operator`. A date becomes its own `committer_date(after:…)`
+ * \`2026-12-19\` doesn't exist` or `\`:\` is not an infix operator`. A date becomes its own `committer_date(before:…)`
  * window; anything else stays a symbol (tag, bookmark, commit id, `trunk()`) with its name quoted, and is never spliced in
  * as an expression. Each expected form below is one `jj log -r` accepts (jj 0.48).
  */
 describe('WorkstreamRepo.revsetOf', () => {
-  it('turns a bare date into an unquoted time window', () => {
+  it('turns a bare date into the commits before it', () => {
     assert.strictEqual(
       WorkstreamRepo.revsetOf({ revision: '2026-12-20T00:50:00Z' }),
-      'committer_date(after:"2026-12-20T00:50:00Z")',
+      'committer_date(before:"2026-12-20T00:50:00Z")',
       '`:` inside the quotes is the date, not an infix operator',
     )
-    assert.strictEqual(WorkstreamRepo.revsetOf({ revision: '2026-12-19' }), 'committer_date(after:"2026-12-19")')
-    assert.strictEqual(WorkstreamRepo.revsetOf({ revision: '2026-12-20 00:50:00' }), 'committer_date(after:"2026-12-20 00:50:00")')
+    assert.strictEqual(WorkstreamRepo.revsetOf({ revision: '2026-12-19' }), 'committer_date(before:"2026-12-19")')
+    assert.strictEqual(WorkstreamRepo.revsetOf({ revision: '2026-12-20 00:50:00' }), 'committer_date(before:"2026-12-20 00:50:00")')
   })
 
   it('keeps a revision a symbol, quoting only its name, so no text becomes an operator', () => {

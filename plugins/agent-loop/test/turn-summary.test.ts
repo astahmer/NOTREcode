@@ -105,6 +105,12 @@ describe('turn summary and tool timing', () => {
             assert.match(turn?.line ?? '', /^Read the notes and ran echo · (?:\d+ms|\d+(?:\.\d)?s)$/)
             const again = yield* kernel.invoke(turnsSummary, { threadId: thread.id, runId: turn?.runId ?? '' })
             assert.strictEqual(again.turns[0]?.source, 'model', 'the line is cached: the script has no answer left for a second model call')
+            const asked = yield* kernel.invoke(turnsSummary, { threadId: thread.id, runIds: [turn?.runId ?? '', 'no-such-run'] })
+            assert.deepStrictEqual(
+              asked.turns.map(each => each.runId),
+              [turn?.runId],
+              'a page of turns is one read; a run it does not hold is left out',
+            )
             assert.deepStrictEqual(yield* kernel.invoke(turnsSummary, { threadId: 'no-such-thread' }), { turns: [] })
 
             // The two web views are Effect UI islands, drawn in test/turn-footer.effect.test.ts and test/tool-meta.effect.test.ts.

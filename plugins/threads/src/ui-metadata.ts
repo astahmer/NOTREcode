@@ -235,7 +235,8 @@ export const threadsMentionSource = {
   label: ['{title}'],
   detail: ['{project|tail}', '{updatedAt|ago}'],
   chip: {
-    read: { operation: 'threads.get', input: { thread: '{target}' } },
+    // One read for every thread a draw names, matched back by the id or prefix each was written as.
+    read: { operation: 'threads.titles', input: { threads: '{targets}' }, list: 'threads', match: 'ref' },
     label: ['{title}'],
     card: ['{project|tail}', 'Updated {updatedAt|ago}'],
     // The id the read resolved: a short id (`67cd6304`) opens the thread it names.

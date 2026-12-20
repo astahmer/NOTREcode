@@ -32,5 +32,7 @@ export const branchMapCard = {
   // One row per state that holds a branch: its mark, its name, its count at the line's end (owner 2026-12-18: the
   // label-and-value grid wrapped "Waiting on you" and left the counts adrift mid-card).
   rows: { list: 'states', label: ['{label}'], state: 'mark', value: ['{branches}'], open: openMap },
+  // A handful of counts reads as one line of chips (owner c90bce37), not a list as long as the card's other rows.
+  rowsAs: 'stats',
   actions: [{ id: 'open', title: 'Branch map', icon: 'graph', ...openMap, quiet: true, head: true }],
 } satisfies UiContribution

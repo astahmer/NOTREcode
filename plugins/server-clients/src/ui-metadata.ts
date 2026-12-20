@@ -28,6 +28,13 @@ export const clientsPanel = {
   icon: 'link',
   multiple: true,
   // A machine this installation never met: the unread inbox notices the server already sends the owner.
-  badge: { operation: 'inbox.list', input: { kind: 'server-clients.new', limit: 100 }, field: 'items', watch: 'inbox.watch', tone: 'accent' },
+  badge: {
+    operation: 'inbox.list',
+    input: { kind: 'server-clients.new', limit: 100 },
+    field: 'items',
+    watch: 'inbox.watch',
+    watchInput: { kind: 'server-clients.new' },
+    tone: 'accent',
+  },
   source: { _tag: 'Island', module: '@notrecode/server-clients/ui/clients-panel' },
 } satisfies UiContribution

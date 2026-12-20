@@ -1,11 +1,11 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { runsList } from '@notrecode/runs/contracts'
+import { runsList, runsWatchLifecycle } from '@notrecode/runs/contracts'
 import { messagesList, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { type PlacementFacts, type ThreadFacts, threadsCounts, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { ThreadSections } from '@notrecode/threads/thread-sections'
-import { Effect } from 'effect'
+import { Effect, Stream } from 'effect'
 import { turnRunKind } from './contracts.ts'
 import { questionsList } from './question-contracts.ts'
 
@@ -281,6 +281,27 @@ const threadCountsContribution = whenLoaded(
   }),
 )
 
+/** A run starting, parking or settling moves `working` and `attention`, so `threads.countsWatch` counts again. */
+const countsChangesContribution = whenLoaded(
+  contribute(threadsCountsChanges).around({
+    name: 'agent-loop-runs',
+    wrap: next => input =>
+      Stream.merge(
+        next(input),
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+
+            return kernel.stream(runsWatchLifecycle, {})
+          }),
+        ).pipe(
+          Stream.as({}),
+          Stream.catch(() => Stream.empty),
+        ),
+      ),
+  }),
+)
+
 const placementFactsContribution = whenLoaded(
   contribute(threadsPlacementFacts).finalize({
     name: 'agent-loop-state',
@@ -288,4 +309,10 @@ const placementFactsContribution = whenLoaded(
   }),
 )
 
-export const threadListContributions = [threadFactsContribution, threadCountsContribution, threadListEmptyContribution, placementFactsContribution]
+export const threadListContributions = [
+  threadFactsContribution,
+  threadCountsContribution,
+  countsChangesContribution,
+  threadListEmptyContribution,
+  placementFactsContribution,
+]

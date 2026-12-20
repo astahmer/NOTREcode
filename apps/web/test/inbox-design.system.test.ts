@@ -183,8 +183,8 @@ describe('the Notifications panel', () => {
       empty
         .resolve(Load, InboxMessage.Loaded({ items: [] }))
         .expect(Locator.attr('id', 'inbox-empty'))
-        // The shared empty state: its title, then the one line under it.
-        .toHaveText(/^No unread notifications\./u)
+        // The shared empty state: the open tab's one line, as the bell says it.
+        .toHaveText('You’re all caught up.')
         .expect(Locator.attr('data-inbox-item'))
         .toHaveCount(0)
         .expect(HtmlLocator.role('alert'))

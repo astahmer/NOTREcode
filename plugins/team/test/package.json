@@ -21,7 +21,9 @@
     "@notrecode/team": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

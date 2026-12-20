@@ -119,6 +119,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A paired device (Pair a phone) carries its lifetime in days instead of a fixed end: each use slides `expires_at`
+    // to that many days past the use, and the idle window of hours does not apply. Null keeps a browser session.
+    // Last although numbered 005 (upstream's, merged after this fork's 006 and 007): the runner applies every id it has
+    // not recorded, whatever its place, so a home that already ran 006 and 007 still gets it, and its columns touch
+    // nothing the others add.
+    id: '005-web-devices',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(Effect.all([sql`ALTER TABLE web_logins ADD COLUMN device_days INTEGER`, sql`ALTER TABLE web_sessions ADD COLUMN device_days INTEGER`])),
+    ),
+  },
 ]
 
 const SessionRow = Schema.Struct({
@@ -131,6 +142,7 @@ const SessionRow = Schema.Struct({
   revoked_at: Schema.NullOr(Schema.Int),
   user_agent: Schema.NullOr(Schema.String),
   address: Schema.NullOr(Schema.String),
+  device_days: Schema.NullOr(Schema.Int),
 })
 type SessionRow = typeof SessionRow.Type
 
@@ -138,6 +150,7 @@ type SessionRow = typeof SessionRow.Type
 export type LiveSession = WebSession & { readonly ceiling: string | null }
 
 const LoginRow = Schema.Struct({
+  device_days: Schema.NullOr(Schema.Int),
   participant: Schema.String,
   session_days: Schema.Int,
   participant_prefix: Schema.NullOr(Schema.String),
@@ -207,6 +220,7 @@ const pruneLimit = 500
 /** How seldom a session's `last_seen_at` is written: one row write per session per minute, at most. */
 export const lastSeenEveryMillis = 60_000
 const hourMillis = 60 * 60 * 1000
+const dayMillis = 24 * hourMillis
 
 /**
  * When one session goes idle: its last authenticated call (or its creation, while it was never used) plus the configured
@@ -224,6 +238,7 @@ const sessionOf = (row: SessionRow, participant: WebParticipant): LiveSession =>
   revokedAt: row.revoked_at,
   userAgent: row.user_agent,
   address: row.address,
+  paired: row.device_days !== null,
   ceiling: row.ceiling,
 })
 
@@ -236,10 +251,12 @@ export interface Consumed {
   readonly approval: boolean
   readonly sharer: string | null
   readonly thread: string | null
+  /** A paired device's lifetime past each use; null for a browser session. */
+  readonly deviceDays: number | null
 }
 
 export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
-  const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address')
+  const sessionColumns = sql.literal('id, participant, ceiling, created_at, last_seen_at, expires_at, revoked_at, user_agent, address, device_days')
 
   /**
    * The public session of one row (never its ceiling name); `idleAt` is the moment it goes idle unless used again.
@@ -247,7 +264,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
   const publicSession = (row: SessionRow) =>
     Effect.map(decodeParticipant(row.participant), (participant): WebSession => {
       const { ceiling: _ceiling, ...shown } = sessionOf(row, participant)
-      return { ...shown, idleAt: idleAtOf(shown, idleHours) }
+      return shown.paired ? shown : { ...shown, idleAt: idleAtOf(shown, idleHours) }
     }).pipe(Effect.mapError(corrupt))
 
   /** The same row as the resolver needs it, ceiling name included. */
@@ -269,11 +286,13 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     readonly approval?: boolean | undefined
     readonly sharer?: string | null | undefined
     readonly thread?: string | null | undefined
+    /** Set when the code pairs a device: the days it lives past each use. */
+    readonly deviceDays: number | null
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, approval, sharer, thread)
-        VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses}, ${input.approval === true ? 1 : 0}, ${input.sharer ?? null}, ${input.thread ?? null})`
+      yield* sql`INSERT INTO web_logins (code_hash, participant, session_days, created_at, expires_at, participant_prefix, ceiling, max_uses, approval, sharer, thread, device_days)
+        VALUES (${input.codeHash}, ${participant}, ${input.sessionDays}, ${input.createdAt}, ${input.expiresAt}, ${input.participantPrefix}, ${input.ceiling}, ${input.maxUses}, ${input.approval === true ? 1 : 0}, ${input.sharer ?? null}, ${input.thread ?? null}, ${input.deviceDays})`
     }).pipe(Effect.mapError(storageFailure))
 
   /**
@@ -286,7 +305,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         yield* sql`UPDATE web_logins
         SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END
         WHERE code_hash = ${input.codeHash} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
-        RETURNING participant, session_days, participant_prefix, ceiling, uses, approval, sharer, thread`,
+        RETURNING participant, session_days, participant_prefix, ceiling, uses, approval, sharer, thread, device_days`,
       )
       return yield* consumedOf(rows[0])
     }).pipe(Effect.mapError(storageFailure))
@@ -307,6 +326,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         approval: row.approval === 1,
         sharer: row.sharer,
         thread: row.thread,
+        deviceDays: row.device_days,
       })
     })
 
@@ -344,7 +364,7 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
         SET uses = uses + 1, used_at = CASE WHEN uses + 1 >= max_uses THEN ${input.at} END, short_hash = NULL, short_expires_at = NULL
         WHERE short_hash = ${input.shortHash} AND short_expires_at > ${input.at}
           AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ${input.at}
-        RETURNING participant, session_days, participant_prefix, ceiling, uses, approval, sharer, thread`,
+        RETURNING participant, session_days, participant_prefix, ceiling, uses, approval, sharer, thread, device_days`,
       )
       return yield* consumedOf(rows[0])
     }).pipe(Effect.mapError(storageFailure))
@@ -367,11 +387,13 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
     readonly ceiling: string | null
     /** The SHA-256 hex of the browser id the page sent, so a removed guest's browser is known on its link again. */
     readonly browserHash?: string | null | undefined
+    /** A paired device's lifetime past each use; null for a browser session. */
+    readonly deviceDays: number | null
   }) =>
     Effect.gen(function* () {
       const participant = yield* encodeParticipant(input.participant).pipe(Effect.mapError(corrupt))
-      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address, browser_hash)
-        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address}, ${input.browserHash ?? null})`
+      yield* sql`INSERT INTO web_sessions (id, token_hash, participant, ceiling, created_at, expires_at, user_agent, address, browser_hash, device_days)
+        VALUES (${input.id}, ${input.tokenHash}, ${participant}, ${input.ceiling}, ${input.createdAt}, ${input.expiresAt}, ${input.userAgent}, ${input.address}, ${input.browserHash ?? null}, ${input.deviceDays})`
     }).pipe(Effect.mapError(storageFailure))
 
   /** The resolver's lookup by token hash; `null` when no row has it. Carries the ceiling name the credential must resolve. */
@@ -405,9 +427,13 @@ export const makeWebStore = (sql: SqlClient.SqlClient, idleHours: number) => {
       return yield* publicSession(row)
     })
 
-  /** Writes `last_seen_at` only when it is older than the window, so a chatty page costs one row write a minute. */
+  /**
+   * Writes `last_seen_at` only when it is older than the window, so a chatty page costs one row write a minute; the same
+   * write slides a paired device's end to `device_days` past this use, never backwards.
+   */
   const touchSession = (input: { readonly id: string; readonly at: number; readonly staleBefore: number }) =>
-    sql`UPDATE web_sessions SET last_seen_at = ${input.at}
+    sql`UPDATE web_sessions SET last_seen_at = ${input.at},
+        expires_at = CASE WHEN device_days IS NULL THEN expires_at ELSE MAX(expires_at, ${input.at} + device_days * ${dayMillis}) END
       WHERE id = ${input.id} AND (last_seen_at IS NULL OR last_seen_at <= ${input.staleBefore})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   /** One session by id, revoked or expired included: the extension reads its creation and expiry before deciding. */

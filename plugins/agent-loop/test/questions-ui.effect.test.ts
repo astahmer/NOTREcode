@@ -10,7 +10,7 @@ import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-fie
 import { Effect, Schema } from 'effect'
 import { ContextCard, ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { TextKit } from '@notrecode/runtime-contracts/text'
-import { questionBoardOf } from '../src/question-board.ts'
+import { QuestionNames, questionBoardOf } from '../src/question-board.ts'
 import type { QuestionBoard, QuestionRow } from '../src/question-contracts.ts'
 import { questionsCard, questionsPanel } from '../src/ui-metadata.ts'
 import {
@@ -164,6 +164,15 @@ const opened = (url: Partial<typeof questionsUrl.defaults> = {}, boardValue: Que
     if (boardValue.rows.some(each => each.threadId !== null)) s.resolve(ReadThreadsSeen, QuestionsMessage.SawThreads({ seen: [{ thread: 't-1', at: seenAt }] }))
     return s
   })
+
+describe('QuestionNames', () => {
+  it('names an MCP client by its bare name, as it names an agent or a person', () => {
+    assert.deepStrictEqual(
+      ['mcp:claude-code', 'agent:coder', 'person:ana', 'person:me'].map(participant => QuestionNames.of(participant, 'person:me')),
+      ['claude-code', 'coder', 'ana', 'You'],
+    )
+  })
+})
 
 describe('the card and the panel agree on what is new', () => {
   // One fixture, both surfaces: three open questions (one asked after the viewer's last read at 100, two before) and an

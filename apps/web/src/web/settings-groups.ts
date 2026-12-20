@@ -84,11 +84,14 @@ const genericSections = (
 ): ReadonlyArray<SettingsSection> => {
   // A row that only opens a panel draws no form, so its plugin's settings still get a page of their own.
   const covered = new Set(sections.filter(section => (section.opens ?? '') === '').map(section => section.plugin))
+  // Two rows with one name cannot be told apart: a page that shares its link row's name is named as its settings.
+  const linked = new Set(sections.filter(section => (section.opens ?? '') !== '').map(section => section.label))
+  const labelOf = (title: string) => (linked.has(title) ? `${title} settings` : title)
   return index.plugins
     .filter(plugin => plugin.settings.length > 0 && !covered.has(plugin.id) && !isOff(plugin, enabled))
     .map(plugin => ({
       value: `config:${plugin.id}`,
-      label: withAcronyms(plugin.title),
+      label: labelOf(withAcronyms(plugin.title)),
       group: 'plugins',
       category: 'plugins',
       plugin: plugin.id,

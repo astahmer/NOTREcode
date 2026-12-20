@@ -31,6 +31,8 @@ export const entries: ReadonlyArray<Exposure> = [
         { label: 'STATE', value: '{state}' },
         { label: 'KIND', value: '{kind}' },
         { label: 'THREAD', value: '{threadId|head:8|default:-}' },
+        { label: 'ACCOUNT', value: '{agent.account|default:-}' },
+        { label: 'MODEL', value: '{agent.model|default:-}' },
         { label: 'UPDATED', value: '{updatedAt|time}' },
       ],
       empty: 'no run matches here',

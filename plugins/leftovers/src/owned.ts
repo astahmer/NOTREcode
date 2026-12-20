@@ -21,7 +21,7 @@ import type { Owners } from './owners.ts'
 const dayMillis = 86_400_000
 const stopGraceMs = 2_000
 
-type Criteria = { readonly olderThanDays: number; readonly project: string | null }
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread?: string | null | undefined }
 
 /** What the ledger needs to list and remove an owned record, resolved once when the plugin loads. */
 export interface OwnedDeps {
@@ -63,6 +63,16 @@ const whereOf = (record: OwnedRecord): string =>
 /** Why the preview calls a record blocked: nothing removal could prove it started. */
 const unprovedBlocker = 'This record has neither a pid nor a marked folder: it cannot prove what to remove. Delete the leftover yourself.'
 
+/** The kinds the ledger cannot release by pid or marker: each needs the plugin that owns it (a ref, a trigger, an inbox). */
+const releasedByOwner: ReadonlySet<OwnedRecord['kind']> = new Set(['bookmark', 'remote-branch', 'trigger', 'notification'])
+
+/** Why a record is kept, or null when its own proof lets removal act. */
+const blockerOf = (record: OwnedRecord): string | null => {
+  if (releasedByOwner.has(record.kind))
+    return `No plugin releases a ${record.kind} yet: release it yourself (a remote branch only once its commits are on trunk, a notification by archiving it).`
+  return hasRemovalProof(record) ? null : unprovedBlocker
+}
+
 /**
  * The one proof test the preview, its explanation and removal share: a pid together with the command line recorded at
  * start (the pid is signalled only while the live line still equals it), or a folder together with the marker naming
@@ -88,23 +98,33 @@ export const ownedScan = (deps: { readonly owners: Owners }) => (criteria: Crite
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const cutoff = now - criteria.olderThanDays * dayMillis
-    const records = yield* deps.owners.list
+    const thread = criteria.thread ?? null
+    const records = (yield* deps.owners.list).filter(record => thread === null || record.owner.thread === thread)
     const judged = yield* Effect.forEach(records, record => Effect.map(ownerStateOf(record.owner), state => ({ record, state })), { concurrency: 8 })
 
+    // A thread's cleanup lists every row it owns at any age; a row whose owner is not gone is listed blocked, never removed.
     return judged
-      .filter(({ record, state }) => state.state === 'gone' && record.startedAt <= cutoff)
-      .map(({ record, state }): Leftover => ({
-        id: record.id,
-        kind: 'owned',
-        title: record.title,
-        detail: `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${removalOf(record)}`,
-        owner: record.owner,
-        ownerGone: true,
-        since: record.startedAt,
-        path: record.path,
-        removable: hasRemovalProof(record),
-        blocker: hasRemovalProof(record) ? null : unprovedBlocker,
-      }))
+      .filter(({ record, state }) => (thread === null ? state.state === 'gone' && record.startedAt <= cutoff : true))
+      .map(({ record, state }): Leftover => {
+        const gone = state.state === 'gone'
+        const blocker = gone
+          ? blockerOf(record)
+          : `Thread ${thread} is not gone (${state.reason}): archive it first; nothing of an open or unreadable thread is released.`
+        return {
+          id: record.id,
+          kind: 'owned',
+          title: record.title,
+          detail: gone
+            ? `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}, which is gone (${state.reason}); ${removalOf(record)}`
+            : `${record.detail} — started by ${ownerLabel(record.owner)}${whereOf(record)}`,
+          owner: record.owner,
+          ownerGone: gone,
+          since: record.startedAt,
+          path: record.path,
+          removable: blocker === null,
+          blocker,
+        }
+      })
   }).pipe(Effect.withSpan('leftovers scan owned'), Effect.mapError(leftoverFailure))
 
 /** The command line the operating system reports for `pid`, or `None` when it no longer runs (or cannot be read). */
@@ -218,7 +238,7 @@ const removeRecordedPath = (
 export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyArray<string> } & Criteria) =>
   Effect.gen(function* () {
     const fresh = yield* ownedScan(deps)(input)
-    const listed = new Set(fresh.map(item => item.id))
+    const listed = new Set(fresh.filter(item => item.removable).map(item => item.id))
     return yield* Effect.forEach(
       input.ids,
       id =>

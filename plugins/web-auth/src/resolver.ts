@@ -68,9 +68,9 @@ const liveSession = (options: WebCredentialsOptions, token: string): Effect.Effe
     const session = yield* options.store.byTokenHash(hash)
     if (session === null) return { _tag: 'Ended' } as const
     if (session.revokedAt !== null || session.expiresAt <= at) return { _tag: 'Ended' } as const
-    // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept.
-    const idleAt = idleAtOf(session, options.idleHours)
-    if (at > idleAt) return { _tag: 'Idle', hours: options.idleHours } as const
+    // An unused session is a door nobody is watching: past the window it is refused, and still listed until swept. A
+    // paired device was let in on purpose and has no window of hours: its sliding expiry above is what ends it.
+    if (!session.paired && at > idleAtOf(session, options.idleHours)) return { _tag: 'Idle', hours: options.idleHours } as const
     yield* options.store.touchSession({ id: session.id, at, staleBefore: at - lastSeenEveryMillis })
 
     return { _tag: 'Live', session } as const

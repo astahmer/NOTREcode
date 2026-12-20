@@ -8,7 +8,7 @@ import type { TransportClient } from '@notrecode/transport/client'
 import { webRevoke, webSessions, WebSession } from '../src/contracts.ts'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { AskSignOut, CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/ui/browsers.ts'
+import { AskSignOut, CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, RevokeSession } from '../src/ui/browsers.ts'
 
 /**
  * Settings › Signed-in browsers (plans/17-verification-debt.md RL4): the page shows the browser session it signed in with and
@@ -32,10 +32,11 @@ const session = (over: Partial<WebSession> = {}): WebSession => ({
   revokedAt: null,
   userAgent: 'Mozilla/5.0 (iPhone) Safari/605.1',
   address: '203.0.113.9',
+  paired: false,
   ...over,
 })
 
-/** Another browser signed in with its own link: listed, never a sign-out target from this page. */
+/** Another browser signed in with its own link: listed, and signed out from here by its own row. */
 const other = session({ id: 'Zt7Qq0m2n4p6r8s0u2w4Y', userAgent: 'Mozilla/5.0 (Macintosh) Firefox/128.0', address: '198.51.100.7' })
 
 const action = (name: string) => Locator.attr('data-sessions-action', name)
@@ -87,7 +88,7 @@ describe('Settings › Signed-in browsers', () => {
         // The page dialog's yes, answered at once: this case is about the id the revoke carries.
         Component.provide([
           LoadSessions.layer,
-          SignOutThisDevice.layer,
+          RevokeSession.layer,
           AskSignOut.toLayer(Effect.succeed(({ id }) => Effect.succeed(SessionsMessage.SignOut({ id })))),
         ]),
         Component.provide(Layer.succeed(CurrentSession, { id: Option.some(current) })),
@@ -116,12 +117,30 @@ describe('Settings › Signed-in browsers', () => {
       // The confirmation is the human step: one click on the panel never ends a signed-in session.
       s.click(action('sign-out'))
       // Asked in the page dialog: nothing runs before the person's yes.
-      s.expectExact(AskSignOut.make({ id: current }))
+      s.expectExact(AskSignOut.make({ id: current, name: 'this device' }))
       s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
-      s.expectHas(SignOutThisDevice.make({ id: current }))
-      s.resolve(SignOutThisDevice, SessionsMessage.SignedOut({ id: current }))
+      s.expectHas(RevokeSession.make({ id: current }))
+      s.resolve(RevokeSession, SessionsMessage.SignedOut({ id: current }))
       s.expect(Locator.text('This device is signed out')).toExist()
       s.expect(action('sign-out')).toBeAbsent()
+    }),
+  )
+
+  it.effect('another row is signed out by its own button, named, behind a confirmation, and this device stays signed in', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SessionsNoDeps, {})
+      s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session(), other], current }))
+      s.expect(Locator.text('Firefox on Mac')).toExist()
+
+      s.click(action('sign-out-other'))
+      s.expectExact(AskSignOut.make({ id: other.id, name: 'Firefox on Mac' }))
+      s.resolve(AskSignOut, SessionsMessage.SignOut({ id: other.id }))
+      s.expectHas(RevokeSession.make({ id: other.id }))
+      s.resolve(RevokeSession, SessionsMessage.SignedOut({ id: other.id }))
+      s.expect(Locator.attr('data-session', other.id)).toBeAbsent()
+      s.expect(Locator.attr('data-session', current)).toExist()
+      s.expect(Locator.text('This device is signed out')).toBeAbsent()
+      s.expect(action('sign-out')).toHaveText('Sign out this device')
     }),
   )
 
@@ -140,9 +159,9 @@ describe('Settings › Signed-in browsers', () => {
       s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session()], current }))
       s.click(action('sign-out'))
       s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
-      s.expectHas(SignOutThisDevice.make({ id: current }))
+      s.expectHas(RevokeSession.make({ id: current }))
       s.resolve(
-        SignOutThisDevice,
+        RevokeSession,
         SessionsMessage.Failed({ message: 'this page may not end browser sessions; sign in as the owner, or end it with `notre web revoke <id>`.' }),
       )
       s.expect(HtmlLocator.role('alert')).toHaveText('this page may not end browser sessions; sign in as the owner, or end it with `notre web revoke <id>`.')

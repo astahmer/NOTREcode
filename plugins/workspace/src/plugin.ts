@@ -20,7 +20,6 @@ import { makeJj } from './jj.ts'
 import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { WorkspaceLeftovers } from './leftover-actions.ts'
 import { entries as catalogRows } from './exposures.ts'
-import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrationLedger, migrations } from './store.ts'
 import { startContributions } from './start.ts'
@@ -232,7 +231,6 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchorContributions.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
-        ...workspaceLeftovers({ jj, fs, path }),
         ...jjWorkspaceLeftovers({ jj, fs, path }),
         ...WorkspaceLeftovers.detail({ jj, fs, path }),
         ...WorkspaceLeftovers.land({ jj }),

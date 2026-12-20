@@ -4,7 +4,8 @@ import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@n
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
@@ -12,7 +13,7 @@ import { runsGet, runsStart } from '@notrecode/runs'
 import { runKind } from '@notrecode/runs/authoring'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Schema, type Scope, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { expandWake, type Fire, triggersFire, triggersList, triggersPlugin, triggersRun, wakeMe } from '../src/index.ts'
 
@@ -40,7 +41,7 @@ const externalTurns = definePlugin({
   ),
 })
 
-const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
+const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Scope>, plugins: ReadonlyArray<Plugin> = []) => {
   const extra = [
     builtin({
       id: 'models',
@@ -73,7 +74,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
     project: null,
     pluginLoad: 'off',
     builtins: distribution => withConfigBuiltin([...distribution.filter(entry => !['triggers', 'delegation', 'config'].includes(entry.id)), ...extra]),
-    plugins: [triggersPlugin({ reconcileInterval: '1 minute' }), externalTurns],
+    plugins: [triggersPlugin({ reconcileInterval: '1 minute' }), externalTurns, ...plugins],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
   return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), Effect.provideService(CurrentInvocation, alice))
@@ -123,8 +124,14 @@ describe('wake', () => {
               assert.include(fire.reason, `l-test ${verdict}`)
               const [trigger] = yield* kernel.invoke(triggersList, {})
               assert.isFalse(trigger?.enabled)
-              const page = yield* kernel.invoke(messagesList, { thread: id })
-              assert.include(page.messages.map(textOf)[0] ?? '', `l-test ${verdict}`)
+              // The fire is reported before its wake message is written: wait on that write, not on time.
+              const woken = yield* kernel.stream(messagesWatch, { thread: id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.map(textOf),
+                Stream.filter(text => text.includes(`l-test ${verdict}`)),
+                Stream.runHead,
+              )
+              assert.isTrue(Option.isSome(woken))
               assert.isTrue(Option.isNone(yield* Queue.poll(fires)), 'the second attempt must not wake a one-shot trigger')
             }),
           )
@@ -132,6 +139,124 @@ describe('wake', () => {
       // Boots the local runtime twice on one SQLite home and runs a scripted turn in between; 7.3 s measured on a loaded fleet host.
       30_000,
     )
+
+  it.effect(
+    'a landing wake retires on a cancel, and one armed after its bookmark settled takes that verdict',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-final-' })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, '')
+        const landed = '1\t2026-12-10 10:00:00\tl-done\tpushed\tsha=abc\n'
+        yield* fs.writeFileString(fleet.ledger, landed)
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            for (const target of ['l-done', 'l-drop']) {
+              const thread = yield* kernel.invoke(threadsCreate, { title: target })
+              yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target })
+            }
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            yield* TestClock.adjust('1 second')
+            const done = yield* Queue.take(fires)
+            assert.strictEqual(done.outcome, 'fired', done.reason)
+            assert.include(done.reason, 'l-done pushed')
+            yield* fs.writeFileString(fleet.ledger, `${landed}2\t2026-12-10 10:00:01\tl-drop\tcancelled\tdropped\n`)
+            yield* TestClock.adjust('30 seconds')
+            const dropped = yield* Queue.take(fires)
+            assert.strictEqual(dropped.outcome, 'fired', dropped.reason)
+            assert.include(dropped.reason, 'l-drop cancelled')
+            const triggers = yield* kernel.invoke(triggersList, {})
+            assert.deepStrictEqual(
+              triggers.map(trigger => trigger.enabled),
+              [false, false],
+            )
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
+    'landing wakes share one ledger read: a waiting trigger reads its own bookmark only when a new verdict names it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-shared-' })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, '')
+        const old = '1\t2026-12-10 10:00:00\tl-old\trefused\told failure\n'
+        yield* fs.writeFileString(fleet.ledger, old)
+        const reads = yield* Ref.make<ReadonlyArray<string>>([])
+        const decodeRead = Schema.decodeUnknownSync(Schema.Struct({ bookmark: Schema.optionalKey(Schema.String) }))
+        const counter = definePlugin({
+          id: 'fixture-landing-reads',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contributeEach({
+              select: operation => operation.id === 'landing.history',
+              build: () => ({
+                phase: 'around',
+                name: 'count',
+                wrap: next => input => {
+                  const result = next(input)
+
+                  return Effect.isEffect(result)
+                    ? Effect.andThen(
+                        Ref.update(reads, all => [...all, decodeRead(input).bookmark ?? '*']),
+                        result,
+                      )
+                    : result
+                },
+              }),
+            }),
+          ]),
+        })
+        const bookmarks = ['l-a', 'l-b', 'l-c', 'l-d', 'l-e']
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            for (const bookmark of bookmarks) {
+              const thread = yield* kernel.invoke(threadsCreate, { title: bookmark })
+              yield* kernel.invoke(wakeMe, { threadId: thread.id, on: 'landing', target: bookmark })
+            }
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            yield* Ref.set(reads, [])
+            for (let tick = 0; tick < 6; tick++) yield* TestClock.adjust('30 seconds')
+            const waiting = yield* Ref.get(reads)
+            assert.deepStrictEqual(
+              waiting.filter(bookmark => bookmark !== '*').toSorted(),
+              bookmarks,
+              'three idle minutes read each bookmark once, on its first tick',
+            )
+            assert.isAtMost(waiting.length, bookmarks.length + 14, 'the idle polls share one read per 15 seconds')
+
+            yield* fs.writeFileString(fleet.ledger, `${old}2\t2026-12-10 10:00:01\tl-c\tpushed\tgate=tests\n`)
+            yield* Ref.set(reads, [])
+            yield* TestClock.adjust('30 seconds')
+            const fire = yield* Queue.take(fires)
+            assert.strictEqual(fire.outcome, 'fired', fire.reason)
+            assert.include(fire.reason, 'l-c pushed')
+            assert.deepStrictEqual(
+              (yield* Ref.get(reads)).filter(bookmark => bookmark !== '*'),
+              ['l-c'],
+              'only the bookmark the new verdict names is read again',
+            )
+          }),
+          [counter],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
 
   it.effect(
     'wake.me on a timer survives a restart: the next process wakes the agent when the deadline passes',
@@ -249,6 +374,70 @@ describe('wake', () => {
           const refused = yield* Effect.flip(kernel.invoke(wakeMe, { threadId: native.id, on: 'landing', target: 'l-test' }).pipe(withInvocation(child)))
           assert.include(refused.message, 'has none to run on')
           assert.notInclude(refused.hint, '`model`', 'a queued wake cannot name a model, so the hint must not ask for one')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a CLI's own wake on the thread it serves, naming no agent or model, runs on that CLI", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          // Incident 2026-12-20: refused here, the child named `anthropic/…` as the hint asked, and every fire ran the native loop with no account.
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', agent: 'fixture' })
+          assert.notProperty(woken.trigger.action, 'model')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a CLI's own wake naming a bare model runs that model on the CLI that serves the thread", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.', model: 'claude-opus-5-5' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', model: 'fixture/claude-opus-5-5' })
+          assert.notProperty(woken.trigger.action, 'agent')
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect("a CLI's own wake naming a native provider's model runs that model on the CLI that serves the thread", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
+      yield* session(
+        home,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'claude code child' })
+          yield* kernel.invoke(runsStart, { kind: 'agent.external.fixture', input: {}, threadId: thread.id })
+          const cli = agent('claude-code', { scope: { thread: thread.id } })
+          // Incident 2026-12-20 (trg_f93f3598, third time): the child copied `anthropic/…` from its earlier wakes, and the fire failed with no anthropic account.
+          const woken = yield* kernel
+            .invoke(wakeMe, { threadId: thread.id, on: 'timer', target: '30m', message: 'Check the triage.', model: 'anthropic/claude-opus-5-5' })
+            .pipe(withInvocation(cli))
+          assert.deepInclude(woken.trigger.action, { _tag: 'Wake', model: 'fixture/claude-opus-5-5' })
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

@@ -837,6 +837,30 @@ it.effect('a passed row with a detail and no avatar keeps one row: glyph inline,
   }),
 )
 
+// Owner c90bce37: the Branch map's counts as one line of chips, the count before its state, each opening the map.
+it.effect('draws a card whose rows read as stats as one line of chips, each its mark, count and label, pressed to open', () =>
+  Effect.gen(function* () {
+    const openMap = { command: 'page.panel.open', input: { kind: 'branch-map', params: { threadId: 't1' } } }
+    const row = { detail: null, since: null, new: false, divider: null, avatar: null, links: [], open: openMap }
+    const branchMap = card('branch-map.branch-map', {
+      title: 'Branch map',
+      rowsAs: 'stats',
+      rows: [
+        { ...row, label: 'Waiting on you', value: '2', state: 'waiting' },
+        { ...row, label: 'Parked', value: '151', state: 'idle' },
+      ],
+    })
+    const column = yield* loaded([branchMap])
+    column.expect(Locator.attr('data-part', 'context-row')).toBeAbsent()
+    column.expect(Locator.attr('data-part', 'context-stat')).toHaveCount(2)
+    column.expect(Locator.attr('data-part', 'context-stat-mark')).toHaveCount(2)
+    const waiting = Locator.attr('data-context-stat', 'Waiting on you')
+    column.expect(Locator.inside(waiting, Locator.attr('data-part', 'context-stat-value'))).toHaveText('2')
+    column.expect(Locator.inside(waiting, Locator.attr('data-part', 'context-stat-label'))).toHaveText('Waiting on you')
+    column.click(waiting).emitted(ContextColumnEvents.Ran({ command: 'panel.open', input: openMap.input }))
+  }),
+)
+
 describe("a phone's context strip", () => {
   // Council round 5 (codex-ask13): "1 answered of 1" wore the hollow pending ring.
   // Codex-ask14: the check comes from the card's declared `settled`, never from a "✓" at the end of its words.

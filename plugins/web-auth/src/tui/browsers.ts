@@ -34,7 +34,7 @@ const deviceOf = (session: WebSession): string => session.userAgent ?? 'an unrec
 const detailOf = (session: WebSession): string =>
   [
     `ends ${moment(session.expiresAt)}`,
-    session.idleAt === undefined ? 'no idle window' : `idle until ${moment(session.idleAt)}`,
+    session.paired ? 'paired, ends if unused' : session.idleAt === undefined ? 'no idle window' : `idle until ${moment(session.idleAt)}`,
     `last seen ${session.lastSeenAt === null ? 'never' : moment(session.lastSeenAt)}`,
     `signed in ${moment(session.createdAt)}`,
   ].join(' · ')

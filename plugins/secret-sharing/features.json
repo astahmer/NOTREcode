@@ -134,17 +134,12 @@
         },
         {
           "kind": "unit",
-          "file": "plugins/fleet/test/host-roster.test.ts",
-          "test": "lists each host in secret sharing's machine picker as a worker, online while connected, by the fleet id its join credential vouches for"
-        },
-        {
-          "kind": "unit",
           "file": "plugins/secret-sharing/test/ui.effect.test.ts",
           "test": "scene: Share picks a peer or a worker from the list, and a worker is shared by its fleet id with no key to paste"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/secret-share-picker.system.test.ts",
+          "file": "plugins/secret-sharing/test/secret-share-picker.system.test.ts",
           "test": "the share form lists the fleet host to pick and Other…, and a picked worker needs no key, at 1280 and 390 px"
         },
         {

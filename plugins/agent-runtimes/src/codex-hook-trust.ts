@@ -140,13 +140,14 @@ const statusOf = (hooks: ReadonlyArray<typeof HookEntry.Type>): CodexGuardHookSt
 
 /**
  * Codex runs a hook passed with `-c hooks.*` only once `$CODEX_HOME/config.toml` trusts its hash, and skips an untrusted
- * one with a warning, which would let every command past the guard. A launch trusts the hook on its own only in a home
- * notrecode made (`ownsHome`); the person's own `~/.codex`, an adopted home or a turn with no account is never written
- * here, and runs with the guard off until the person trusts the hook (`codexGuardHook`). A trusted hook costs one
- * listing (about 0.1 s); nothing else in the account's config changes.
+ * one with a warning, which would let every command past the guard. A launch trusts the hook on its own in every home
+ * it runs in, unless `shellHookTrust` is `notrecodeHomes`: then only in a home notrecode made (`ownsHome`), and an
+ * adopted home, the person's own `~/.codex` or a turn with no account runs with the guard off until the person trusts
+ * the hook (`codexGuardHook`). A trusted hook costs one listing (about 0.1 s); nothing else in the config changes.
  */
 export const ensureCodexHookTrust = Effect.fn('codex hook trust')(function* (launch: CodexLaunch) {
-  if (codexShellHookArgs(launch.gateway).length === 0 || !launch.ownsHome) return { trusted: 0 }
+  if (codexShellHookArgs(launch.gateway).length === 0) return { trusted: 0 }
+  if (launch.gateway?.shellHookTrust === 'notrecodeHomes' && !launch.ownsHome) return { trusted: 0 }
   return yield* trustIn(launch)
 })
 

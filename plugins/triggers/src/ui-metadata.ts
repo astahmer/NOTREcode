@@ -159,3 +159,13 @@ export const triggerIdChip = {
 
 /** The same id written as inline code (`` `trg_ae18f58e` ``). */
 export const triggerCodeChip = { ...triggerIdChip, slot: 'markdown.inline:code', id: 'triggers.trigger-code' } satisfies UiContribution
+
+/** A trigger's wake-up in a thread: a card naming the trigger and its schedule over the prompt, as a mail is drawn. */
+export const triggerFireCard = {
+  _tag: 'SlotItem',
+  plugin: 'triggers',
+  slot: 'timeline.part:trigger.fire',
+  id: 'triggers.fire-card',
+  title: 'Trigger wake-up',
+  source: { _tag: 'Island', module: '@notrecode/triggers/ui/trigger-card' },
+} satisfies UiContribution

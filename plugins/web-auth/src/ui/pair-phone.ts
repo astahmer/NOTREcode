@@ -99,7 +99,7 @@ const mintPairing = Effect.fn('pairing mint')(function* (client: typeof KernelCl
   const now = yield* Clock.currentTimeMillis
   const origin = picked === null ? undefined : origins.get(picked)
   if (picked === null || origin === undefined) return { pairing: { choices, picked, code: null }, now }
-  const login = yield* client.invoke(webLogin, { origin })
+  const login = yield* client.invoke(webLogin, { origin, device: true })
   const qr = yield* Effect.promise(() => import('@notrecode/web-plugin/qr-encode'))
   const code = {
     reach: picked,

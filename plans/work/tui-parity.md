@@ -34,8 +34,8 @@ TUI screens are generated from plugin contributions (`node tooling/plugin-surfac
 
 ## Slices to close the gaps
 
-Each slice: failing-first test, then the smallest TUI surface that makes it pass. Run one file at a time on
-cachyos (`CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> ...`); no local test batches.
+Each slice: failing-first test, then the smallest TUI surface that makes it pass. Run one file at a time on a
+remote worker (`node --run test:remote -- unit <file>`); no local test batches.
 
 1. **Thread header carries its context.** Render parent, sub-threads and linked work (backlog id, issue, PR) in
    the TUI thread header from the same read the web header uses.

@@ -110,16 +110,20 @@ const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { 
   const seen = new Set<string>()
   let truncated = false
   const asked = new Set(chain.map(link => link.linked.thread.id))
+  // Room held back for the asked chain not reached yet: an older sibling's subtree must not spend it.
+  let askedAhead = asked.size
   // Depth-first, pre-order, siblings oldest first: a node always follows its parent. Children that do not fit leave the
   // oldest out, never the newest (the ones still working) nor the thread the tree was asked from.
   const visit = (linked: LinkedThread, parent: ThreadParent | null, depth: number): Effect.Effect<void, ThreadsStorageFailure> =>
     Effect.gen(function* () {
       if (seen.has(linked.thread.id)) return
-      if (nodes.length >= limit) {
+      const isAsked = asked.has(linked.thread.id)
+      if (nodes.length >= limit - (isAsked ? 0 : askedAhead)) {
         truncated = true
         return
       }
       seen.add(linked.thread.id)
+      if (isAsked) askedAhead -= 1
       nodes.push({ thread: yield* scopedThread(linked.thread, visibility), parent, depth })
       if (depth >= maxDepth) return
       const candidates = yield* store.childCandidates(linked.thread.id)

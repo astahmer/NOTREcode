@@ -31,6 +31,7 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'notrecode.profile', version: 1, name: 'work' })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
   yield* dirs.writeText(path.join(dirs.home, 'artifacts', 'blob.txt'), 'large attachment')
+  yield* dirs.writeText(path.join(dirs.home, 'data', 'archive', 'usage', '2026-10-05.zst'), 'archived usage rows')
   yield* dirs.writeText(path.join(dirs.home, 'ai-accounts', 'profiles', 'claude', '.credentials.json'), '{"token":"never copied"}')
 
   return dirs
@@ -127,6 +128,7 @@ describe('installation backup and restore', () => {
           'home/plugins/greeter/plugin.json',
           // Blind council 2026-12-06 #14: the user's profiles were left out of the backup.
           'home/profiles/work.json',
+          'data/archive/usage/2026-10-05.zst',
         ])
         assert.isFalse(
           paths.some(each => each.includes('node_modules') || each.includes('ai-accounts') || each.startsWith('home/artifacts')),
@@ -162,6 +164,11 @@ describe('installation backup and restore', () => {
         assert.include(config, 'MY_OPENAI_KEY', 'the secret reference (an env var name) is restored')
         assert.isFalse(yield* fs.exists(path.join(fresh, 'ai-accounts')))
         assert.isTrue(yield* fs.exists(path.join(fresh, 'profiles', 'work.json')), 'the user profile is restored')
+        assert.strictEqual(
+          yield* fs.readFileString(path.join(fresh, 'data', 'archive', 'usage', '2026-10-05.zst')),
+          'archived usage rows',
+          'the cold segments of pruned rows are restored',
+        )
 
         const again = yield* session({
           home: dirs.home,

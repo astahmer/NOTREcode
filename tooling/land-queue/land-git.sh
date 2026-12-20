@@ -718,7 +718,7 @@ host_retry() { # host_retry <step> → 0 when the retried step passes; writes <s
   echo $(( $(cat "$G/$n.secs" 2>/dev/null || echo 0) + prev )) >"$G/$n.secs"
   lander host-verdict "$n" "$why" "$G"
 }
-# M3's shadow (refusal-drop, `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
+# M3's shadow (refusal-drop, `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): for each red static step, what the
 # comparison decides beside the gate's own verdict. A pass excuses the step in gates(); rc 3 (unknown) keeps today's
 # behaviour, exactly as the module documents, and the note says pass, refuse or unknown with its counts, so the day's
 # refusals can be measured for flips. The base is origin/main's sha, whose diagnostics main-check wrote; the candidate is
@@ -1112,7 +1112,7 @@ land() { # land <branch>...
     regate_on && regate record --branch "${MEMBERS[0]}" --tip "$(git rev-parse "origin/${MEMBERS[0]}")" --rerun "$(regate_rerun_steps)" \
       --failing "$(cat "$G/tests.failing" "$G/system.failing" 2>/dev/null | sed 's/ > .*//' | sort -u | tr '\n' ',')" >/dev/null 2>&1
     A=$(keep_gate_logs refused)
-    local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
+    local headline="VERDICT agent-imp-${MEMBERS[0]} NOT_PUSHED agent-imp-${MEMBERS[0]} ${BISECT_FROM:+culprit-of-batch=$BISECT_FROM }gate=${FAILGATE:-gates}${REDS:+ reds=$REDS} first=${FAILLINE:-} ${GATETIME:-}${NOTESNOTE:-}" v="" slow="" repro="" tailfile=$G/refusal.tail extra=()
     # The kept output and the runnable repro: written before the verdict names the commit, and kept beside the gate logs.
     log_tail "${FAILGATE:-gates}" >"$tailfile"
     if [ -s "$tailfile" ]; then cp "$tailfile" "$A/tail-40.log"; extra=(--tail-file "$tailfile"); else tailfile=""; fi
@@ -1128,6 +1128,8 @@ land() { # land <branch>...
   # Bisect: a red batch of N costs about log2(N) more gate runs to find the culprit, and every other half still lands.
   # Each passing half prints its own LANDED; the queue pushes them in order and re-gates whatever main moved under.
   local ms=("${MEMBERS[@]}") half=$(( ${#MEMBERS[@]} / 2 ))
+  # The outermost batch's size: the line bisection isolates says it sank it, early enough to survive the ledger's 300-character cut.
+  BISECT_FROM=${BISECT_FROM:-${#MEMBERS[@]}}
   keep_gate_logs batch >/dev/null
   echo "BATCH_FAILED gate=${FAILGATE:-gates} ${FAILLINE:-}; bisecting ${#MEMBERS[@]} into ${half}+$(( ${#MEMBERS[@]} - half ))"
   land "${ms[@]:0:$half}"

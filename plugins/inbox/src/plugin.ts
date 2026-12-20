@@ -1407,9 +1407,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           run: () =>
             Effect.gen(function* () {
               const filter = yield* filterFor({})
-              const items = yield* visible(yield* store.list({ ...filter, status: 'all' }))
+              const listed = yield* store.list({ ...filter, status: 'all' })
+              // Access is checked per thread, so only the threads of the rows counted are read, never every thread the inbox kept.
+              const active = yield* visible(listed.filter(item => item.archivedAt === null && item.snooze === null && item.resolvedAt === null))
 
-              const active = items.filter(item => item.archivedAt === null && item.snooze === null && item.resolvedAt === null)
               // A question asked again in one thread is one row on the page, so the badges count it once.
               const unread = RepeatedAsks.fold(active.filter(item => item.status === 'unread')).map(row => row.item)
               const forYou = unread.filter(item => inInboxTab('for-you', item.kind)).length

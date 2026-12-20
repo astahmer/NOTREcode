@@ -1,6 +1,6 @@
 import { idempotencyKeyField } from '@notrecode/kernel/idempotency-key'
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, Struct } from 'effect'
 
 /**
  * Leftover state an owner contributes per kind: `<kind>:<key>` names one item, and the owner is the plugin whose
@@ -98,6 +98,11 @@ const Criteria = Schema.Struct({
   olderThanDays: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** The project to scan, or null for every project this installation knows. */
   project: Schema.NullOr(Schema.String),
+  /**
+   * Only what this thread owns, at any age: the plan of that thread's cleanup. A row of a thread that is not gone is
+   * listed and blocked, never removed. Absent or null scans every owner, behind the grace period.
+   */
+  thread: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 /**
@@ -180,7 +185,24 @@ export const leftoversReap = defineOperation({
  * scratch home, and — for a move — the port, route, spool handle and reservation it took, plus the wake reference that
  * kept the machine awake while it worked.
  */
-export const ownedKinds = ['process', 'server', 'daemon', 'job', 'workspace', 'scratch', 'port', 'route', 'spool', 'reservation', 'wake'] as const
+export const ownedKinds = [
+  'process',
+  'server',
+  'daemon',
+  'job',
+  'workspace',
+  'scratch',
+  'port',
+  'route',
+  'spool',
+  'reservation',
+  'wake',
+  'bookmark',
+  'remote-branch',
+  'trigger',
+  'tmp',
+  'notification',
+] as const
 
 /** One row of the ownership ledger: what was started, by whom, and how removal can prove it is the same thing. */
 export const OwnedRecord = Schema.Struct({
@@ -216,6 +238,11 @@ export const OwnedRecord = Schema.Struct({
    * alive. Null when nothing was recorded.
    */
   processGroup: Schema.NullOr(Schema.Int).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * The commit a bookmark or a remote branch pointed at when it was declared: a release acts only while the ref still
+   * points there, so a branch someone else moved since is never deleted. Null for a thing that is not a ref.
+   */
+  revision: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type OwnedRecord = typeof OwnedRecord.Type
 
@@ -236,8 +263,29 @@ export const OwnedInput = Schema.Struct({
   marker: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** The process group that runs inside `path`, which keeps the folder while it is alive. */
   processGroup: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+  /** The commit the declared ref pointed at, for a bookmark or a remote branch. */
+  revision: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type OwnedInput = typeof OwnedInput.Type
+
+/** What a thread declares about something it created: an owned record without an owner, which is always the caller's thread. */
+const DeclareInput = OwnedInput.mapFields(Struct.omit(['owner']))
+
+/**
+ * The agent's half of the ledger: a thread declares, as it goes, what it created that outlives the call (a bookmark, a
+ * pushed branch, a trigger, a `.tmp` folder, a dev server). The owner is always the calling thread, so no caller can write
+ * a row another thread's cleanup would act on; a call outside a thread is refused, because nothing could release it.
+ */
+export const leftoversDeclare = defineOperation({
+  id: 'leftovers.declare',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    "Declares something the current thread created that outlives the call (a jj bookmark or git branch, a pushed remote branch, a trigger, a .tmp folder, a process or dev server, a notification), so the thread's cleanup can preview and release it once the thread is archived. The owner is always the calling thread; a call outside a thread is refused. Idempotent per kind and key. Pass `revision` for a ref (the commit it points at) and `path` + `marker` for a folder whose marker file holds the returned id.",
+  input: DeclareInput,
+  output: OwnedRecord,
+  error: LeftoverFailure,
+})
 
 /**
  * Whether the owner of a record is gone. `unknown` is a doubt (no plugin can tell), and a doubt never lists a record as
@@ -322,6 +370,10 @@ export const leftoversList = defineOperation({
       description: 'Grace period: younger leftovers are left alone. Default: the configured threshold (7 days).',
     }),
     project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project’s leftovers (its absolute path).' }),
+    thread: Schema.optionalKey(Schema.String).annotate({
+      description:
+        'Only what this thread owns, at any age: the preview of its cleanup. Rows of a thread that is still open are listed blocked; another thread’s rows are never listed.',
+    }),
     refresh: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Scan now instead of answering the last scan while it is fresh (`leftovers.autoScan`). The panel’s Rescan sends it.',
     }),
@@ -489,6 +541,7 @@ export const leftoversPreview = defineOperation({
     ids: Schema.Array(LeftoverId).check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({ description: 'The ids to review.' }),
     olderThanDays: confirmed.olderThanDays,
     project: confirmed.project,
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread whose cleanup this reviews: only its rows can act.' }),
   }),
   output: LeftoverPreview,
 })

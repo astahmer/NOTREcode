@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Ref, Semaphore } from 'effect'
+import { Clock, Effect, Option, PubSub, Ref, Semaphore, Stream } from 'effect'
 import type { KeepAwakeHolder, KeepAwakeStatus } from './contracts.ts'
 import type { InhibitorHandle, SleepInhibitorShape } from './inhibitor.ts'
 
@@ -35,6 +35,8 @@ export interface KeepAwakeShape {
    * the same work joins it. Work that starts after this holds it again. Answers the status that follows.
    */
   readonly letSleep: Effect.Effect<KeepAwakeStatus>
+  /** The status on subscribing, then again each time a transition moves it: the holders, the hold or its failure. */
+  readonly changes: Stream.Stream<KeepAwakeStatus>
 }
 
 interface Held {
@@ -64,6 +66,7 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
   const gate = yield* Semaphore.make(1)
   const held = yield* Ref.make<ReadonlyMap<string, Held>>(new Map())
   const handle = yield* Ref.make<Option.Option<InhibitorHandle>>(Option.none())
+  const moved = yield* PubSub.unbounded<void>()
 
   /** Holds the assertion when nothing held it: the only place the platform is asked. */
   const acquire = Effect.gen(function* () {
@@ -97,40 +100,44 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
   )
 
   const retain = (work: KeepAwakeWork) =>
-    gate.withPermits(1)(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(held)
-        const existing = current.get(work.key)
-        if (existing !== undefined) {
-          yield* Ref.set(held, new Map(current).set(work.key, { ...existing, count: existing.count + 1 }))
-        } else {
-          const holder: KeepAwakeHolder = {
-            key: work.key,
-            label: work.label,
-            operation: work.operation,
-            subject: work.subject,
-            since: yield* Clock.currentTimeMillis,
+    gate
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(held)
+          const existing = current.get(work.key)
+          if (existing !== undefined) {
+            yield* Ref.set(held, new Map(current).set(work.key, { ...existing, count: existing.count + 1 }))
+          } else {
+            const holder: KeepAwakeHolder = {
+              key: work.key,
+              label: work.label,
+              operation: work.operation,
+              subject: work.subject,
+              since: yield* Clock.currentTimeMillis,
+            }
+            yield* Ref.set(held, new Map(current).set(work.key, { holder, count: 1, letGo: false }))
           }
-          yield* Ref.set(held, new Map(current).set(work.key, { holder, count: 1, letGo: false }))
-        }
-        yield* acquire
-      }),
-    )
+          yield* acquire
+        }),
+      )
+      .pipe(Effect.andThen(PubSub.publish(moved, undefined)))
 
   const release = (key: string) =>
-    gate.withPermits(1)(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(held)
-        const existing = current.get(key)
-        if (existing === undefined) return
-        const remaining = existing.count - 1
-        const next = new Map(current)
-        if (remaining > 0) next.set(key, { ...existing, count: remaining })
-        else next.delete(key)
-        yield* Ref.set(held, next)
-        yield* drop
-      }),
-    )
+    gate
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(held)
+          const existing = current.get(key)
+          if (existing === undefined) return
+          const remaining = existing.count - 1
+          const next = new Map(current)
+          if (remaining > 0) next.set(key, { ...existing, count: remaining })
+          else next.delete(key)
+          yield* Ref.set(held, next)
+          yield* drop
+        }),
+      )
+      .pipe(Effect.andThen(PubSub.publish(moved, undefined)))
 
   const status = Effect.gen(function* () {
     const current = yield* Ref.get(held)
@@ -153,7 +160,16 @@ export const makeKeepAwake = Effect.fn('keep awake make')(function* (options: Ke
         yield* drop
       }),
     )
-    .pipe(Effect.andThen(status))
+    .pipe(Effect.andThen(PubSub.publish(moved, undefined)), Effect.andThen(status))
 
-  return { retain, release, status, letSleep } satisfies KeepAwakeShape
+  // Subscribed before the first status is read, so a transition between the two is not lost. A second retain of a key
+  // already held moves nothing a view draws, so an equal status is not sent again.
+  const changes = Stream.unwrap(
+    Effect.map(PubSub.subscribe(moved), subscription => Stream.concat(Stream.make(undefined), Stream.fromSubscription(subscription))),
+  ).pipe(
+    Stream.mapEffect(() => status),
+    Stream.changesWith((left, right) => JSON.stringify(left) === JSON.stringify(right)),
+  )
+
+  return { retain, release, status, letSleep, changes } satisfies KeepAwakeShape
 })

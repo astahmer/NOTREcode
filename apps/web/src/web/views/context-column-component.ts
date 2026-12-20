@@ -644,6 +644,25 @@ const styles = {
   arrowUp: css.class({ transform: 'rotate(180deg)' }),
   arrangeFoot: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 0.75, paddingInline: 0.5 }),
   rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
+  // The count before its state on one line, a chip that never wraps inside, the line of chips wrapping between them.
+  stats: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, margin: 0, paddingInline: 1, listStyle: 'none' }),
+  stat: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    flex: 'none',
+    minHeight: '28px',
+    paddingInline: 1,
+    border: 'none',
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    whiteSpace: 'nowrap',
+    '&:is(button)': { cursor: 'pointer', backgroundColor: 'bg-muted', _hover: { backgroundColor: 'bg-active' } },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent', outlineOffset: '-2px' },
+  }),
+  statValue: css.class({ fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
+  statLabel: css.class({ fontSize: 'xs', color: 'fg-muted' }),
   // One rhythm with the facts and the Subagents rows: 28 px a line, the words in the page's small size, the detail under
   // them a step smaller (Linear's issue sidebar, Zed's agent panel).
   row: css.class({
@@ -1609,6 +1628,41 @@ const rowsView = (
   ]
 }
 
+/** A card of a few counts (`rowsAs: 'stats'`): one line of chips, each its state mark, count and label, pressed to open. */
+const statsView = (h: H, rows: Cards[number]['rows']) =>
+  h.ul
+    .class(styles.stats)
+    .attr('data-part', 'context-stats')
+    .children(
+      ...rows.map(row => {
+        const open = row.open
+        const words = [
+          h.span.class(marks[markTone(row.state)]).attr('data-part', 'context-stat-mark').attr('aria-hidden', 'true'),
+          h.span
+            .class(styles.statValue)
+            .attr('data-part', 'context-stat-value')
+            .children(row.value ?? ''),
+          h.span.class(styles.statLabel).attr('data-part', 'context-stat-label').children(row.label),
+        ]
+        const chip =
+          open === null
+            ? h.span
+                .class(styles.stat)
+                .attr('data-part', 'context-stat')
+                .attr('data-context-stat', row.label)
+                .children(...words)
+            : Link.on(
+                h.button
+                  .attr('type', 'button')
+                  .class(classes(styles.stat, phoneTargets))
+                  .attr('data-part', 'context-stat')
+                  .attr('data-context-stat', row.label),
+                { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: open.command, input: open.input, intent }) },
+              ).children(...words)
+        return h.li.children(chip)
+      }),
+    )
+
 /** A card's footer: its actions but those drawn on the row of the fact they name (`beside`). */
 const footerActions = (card: Cards[number]) =>
   card.actions.filter(action => action.beside === undefined || !card.facts.some(fact => fact.label === action.beside))
@@ -1656,18 +1710,20 @@ const bodyView = (
   const generic = () => [
     ...card.facts.map(fact => factView(h, fact, { copied: options.copied, actions: besideOf(fact.label) })),
     card.facts.length > 0 && shown.length > 0 && h.div.class(styles.rule).attr('aria-hidden', 'true'),
-    ...rowsView(h, {
-      card,
-      tab,
-      tabs,
-      more: listed.length - shown.length,
-      rows:
-        shown.length !== 0 &&
-        h.ul
-          .class(styles.rows)
-          .attr('data-list', '')
-          .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
-    }),
+    ...(card.rowsAs === 'stats' && tab === undefined
+      ? [statsView(h, card.rows)]
+      : rowsView(h, {
+          card,
+          tab,
+          tabs,
+          more: listed.length - shown.length,
+          rows:
+            shown.length !== 0 &&
+            h.ul
+              .class(styles.rows)
+              .attr('data-list', '')
+              .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
+        })),
   ]
   // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows, and
   // those rows (the data its count comes from) while the body's chunk loads.

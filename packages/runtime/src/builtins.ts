@@ -391,7 +391,7 @@ export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options:
     BootTrace.phase('plugin resolve', entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}), entry.id).pipe(
       Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),
       // A build that does not ship the entry's package boots without it (golden rule 1); `plugins.list` shows it as
-      // enabled but not serving.
+      // not installed.
       Effect.catchTag('BuiltinNotInstalled', () => Effect.succeed({ id: entry.id, plugins: [], installed: false })),
       Effect.mapError(error =>
         invalidConfig({
@@ -411,6 +411,7 @@ export const resolveBuiltins = Effect.fn('builtins resolve')(function* (options:
     plugins: resolved.flatMap(entry => entry.plugins),
     /** Built-in id → the plugin ids it loaded (one entry may load several plugins). */
     members: Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.map(plugin => plugin.id)])),
+    notInstalled: attempted.filter(entry => !entry.installed).map(entry => entry.id),
     definitions: () =>
       Object.fromEntries(resolved.map(entry => [entry.id, entry.plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id))])),
   }

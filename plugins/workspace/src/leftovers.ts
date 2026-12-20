@@ -6,16 +6,21 @@ import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { Array, Clock, Effect, type FileSystem, Option, type Path } from 'effect'
-import type { Workspace } from './contracts.ts'
-import { workspacesList, workspacesRemove, workspacesStatus } from './contracts.ts'
+import type { GitCommandFailed, JjCommandFailed, Workspace } from './contracts.ts'
+import { workspacesList, workspacesRemove } from './contracts.ts'
 import type { Jj } from './jj.ts'
-import { jjUnpushed } from './vcs-jj.ts'
 
 const dayMillis = 86_400_000
 
 type Criteria = { readonly olderThanDays: number; readonly project: string | null }
 
-type Deps = { readonly jj: Jj; readonly fs: FileSystem.FileSystem; readonly path: Path.Path }
+type Deps = {
+  readonly jj: Jj
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  /** How many revisions the workspace holds that auto-archive and `workspaces.remove` count as unlanded. */
+  readonly unlanded: (workspace: Workspace) => Effect.Effect<number, JjCommandFailed | GitCommandFailed>
+}
 
 /**
  * Whether the workspace's checkout is still on disk: the folder with its `.jj` or `.git`. A folder deleted, or recreated
@@ -150,15 +155,8 @@ const reap = (deps: Deps) => (input: { readonly ids: ReadonlyArray<string> } & C
 
 /** The revisions above its base a workspace has not landed: what its `threads.archiveHolds` hold counts. */
 const unlandedOf = (deps: Deps, workspace: Workspace) =>
-  Kernel.pipe(
-    Effect.flatMap(kernel => kernel.invoke(workspacesStatus, { thread: workspace.thread })),
-    Effect.map(status => status.revisions.filter(revision => !revision.empty)),
-    // A pushed revision outlives the copy, as `workspaces.remove` counts it.
-    Effect.flatMap(revisions => (workspace.vcs === 'jj' ? jjUnpushed(deps.jj, { cwd: workspace.path, revisions }) : Effect.succeed(revisions))),
-    Effect.map(revisions => revisions.length),
-    // A folder that is gone holds nothing to land; the `workspace` kind lists it once its thread is archived.
-    Effect.catchTag('WorkspaceMissingDirectory', () => Effect.succeed(0)),
-  )
+  // A folder that is gone holds nothing to land; the `workspace` kind lists it once its thread is archived.
+  Effect.flatMap(checkoutPresent(deps, workspace), present => (present ? deps.unlanded(workspace) : Effect.succeed(0)))
 
 /** The threads among `threads` the list draws under Done without a mark: the threads plugin's own `settled` fact. */
 const settledOf = (threads: ReadonlyArray<string>) =>

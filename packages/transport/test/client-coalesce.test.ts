@@ -11,7 +11,13 @@ import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../
 
 class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.String }) {}
 
-const read = defineOperation({ id: 'coalesce.read', kind: 'query', input: Schema.Struct({ key: Schema.String }), output: Schema.String, error: Refused })
+const read = defineOperation({
+  id: 'coalesce.read',
+  kind: 'query',
+  input: Schema.Struct({ key: Schema.String, cursor: Schema.optionalKey(Schema.Number) }),
+  output: Schema.String,
+  error: Refused,
+})
 const write = defineOperation({ id: 'coalesce.write', kind: 'mutation', input: Schema.Struct({ key: Schema.String }), output: Schema.String })
 const writeElsewhere = defineOperation({
   id: 'coalesce.writeElsewhere',
@@ -299,6 +305,20 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    // A view drawn again cancels its read and asks the same at once (live capture 2026-12-20: 96 of 128 threads.get).
+    it.effect('a read its only caller gave up is joined by the same read asked right after: one server call', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* Fiber.interrupt(first)
+        const again = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Deferred.succeed(t.release, undefined)
+        assert.strictEqual(yield* Fiber.join(again), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'the read asked again joined the one still in flight')
+      }),
+    )
+
     it.effect('a late subscriber to a change feed gets no earlier event: it opens its own stream', () =>
       Effect.gen(function* () {
         const t = yield* start
@@ -568,6 +588,82 @@ describe('the client merges identical calls in flight', () => {
         assert.strictEqual(yield* Ref.get(t.reads), 2, "the other key's page is still held")
         yield* t.client.invokeById('coalesce.read', { key: 'a' }, kept)
         assert.strictEqual(yield* Ref.get(t.reads), 3, 'the named key is read again')
+      }),
+    )
+
+    // Every new message in a busy thread dropped all of its older pages, though a page below the new seq cannot change:
+    // scrolling back then waited on the server for pages the client already held.
+    it.effect('`invalidate` with `{ above }` keeps the pages whose cursor is at or below it and drops the rest', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        const pages = [{ key: 't', cursor: 5 }, { key: 't', cursor: 12 }, { key: 't' }]
+        for (const page of pages) yield* t.client.invokeById('coalesce.read', page, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 3)
+
+        yield* t.client.invalidate?.({ operations: ['coalesce.read'], where: { key: 't', cursor: { above: 10 } } }) ?? Effect.void
+        yield* t.client.invokeById('coalesce.read', { key: 't', cursor: 5 }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 3, 'the page below the change is still held')
+        yield* t.client.invokeById('coalesce.read', { key: 't', cursor: 12 }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 4, 'the page above the change is read again')
+        yield* t.client.invokeById('coalesce.read', { key: 't' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 5, 'a page with no cursor, the newest, is read again')
+      }),
+    )
+
+    // The sharing key sorts object keys only (never an array's items), and `where` reads an input as JSON: a function in
+    // it never reaches the key, and an input holding one is not JSON, so no `where` holds for it.
+    it.effect('the client keeps the newest 128 answers: the 129th evicts the oldest, and the rest stay held', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        const keys = Array.from({ length: 129 }, (_, index) => `page-${index}`)
+        yield* Effect.forEach(keys, key => t.client.invokeById('coalesce.read', { key }, kept), { discard: true })
+        assert.strictEqual(yield* Ref.get(t.reads), 129)
+        yield* t.client.invokeById('coalesce.read', { key: 'page-1' }, kept)
+        yield* t.client.invokeById('coalesce.read', { key: 'page-128' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 129, 'the second oldest and the newest are still held')
+        yield* t.client.invokeById('coalesce.read', { key: 'page-0' }, kept)
+        assert.strictEqual(yield* Ref.get(t.reads), 130, 'the oldest was evicted and is read again')
+      }),
+    )
+
+    it.effect('the sharing key and `invalidate` `where` treat arrays, functions, null and nested non-JSON values as before', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Deferred.succeed(t.release, undefined)
+        const kept = { readOnly: true, keep: true }
+        const ask = (input: Schema.Json) => t.client.invokeById('coalesce.read', input, kept)
+        const reads = () => Ref.get(t.reads)
+
+        yield* ask({ key: 'a', nested: { y: 1, x: [2, 1] }, gone: null })
+        yield* ask({ gone: null, nested: { x: [2, 1], y: 1 }, key: 'a' })
+        assert.strictEqual(yield* reads(), 1, 'object keys in another order, nested too, share one read')
+        yield* ask({ key: 'a', nested: { y: 1, x: [1, 2] }, gone: null })
+        assert.strictEqual(yield* reads(), 2, "an array's items in another order are another read")
+        yield* ask({ key: 'a', nested: { y: 1, x: [2, 1] } })
+        assert.strictEqual(yield* reads(), 3, 'a null field is part of the input')
+
+        // A caller by id can still hand the client a function inside its input.
+        const withFunction = Object.defineProperty({ key: 'f' }, 'call', { value: () => 1, enumerable: true })
+        yield* ask(withFunction)
+        yield* ask({ key: 'f' })
+        assert.strictEqual(yield* reads(), 4, 'a function is not part of the key: JSON drops it')
+
+        yield* t.client.invalidate?.({ operations: ['coalesce.read'], where: { key: 'a' } }) ?? Effect.void
+        yield* ask({ key: 'a', nested: { y: 1, x: [2, 1] }, gone: null })
+        yield* ask({ key: 'a', nested: { y: 1, x: [2, 1] } })
+        assert.strictEqual(yield* reads(), 6, 'inputs holding arrays, nested objects and null hold their key field')
+        yield* t.client.invalidate?.({ operations: ['coalesce.read'], where: { key: 'f' } }) ?? Effect.void
+        yield* ask({ key: 'f' })
+        assert.strictEqual(yield* reads(), 6, 'an input holding a function is not JSON: no `where` holds for it')
+        yield* t.client.invalidate?.({ operations: ['coalesce.read'], where: { key: 'a', gone: null } }) ?? Effect.void
+        yield* ask({ key: 'a', nested: { y: 1, x: [2, 1] } })
+        assert.strictEqual(yield* reads(), 6, 'a `where` naming a null field holds only for an input that has it')
+        yield* ask({ key: 'a', nested: { y: 1, x: [2, 1] }, gone: null })
+        assert.strictEqual(yield* reads(), 7, 'and drops the one that does')
       }),
     )
   })

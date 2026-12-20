@@ -135,7 +135,7 @@ export const TimelineItem = Schema.Union([
   }),
   /**
    * A message's `Extension` part a plugin draws (`timeline.part:<kind>`, a subagent's report): it stands for the
-   * message, whose text is left out. `data` is the part's own JSON. A kind whose slot item declares `group` merges
+   * message, whose text is left out; `text` is that text, for a view that draws it. `data` is the part's own JSON. A kind whose slot item declares `group` merges
    * consecutive parts into one row, each part in `parts`; `at` is then the last part's time.
    */
   Schema.TaggedStruct('Part', {
@@ -144,6 +144,7 @@ export const TimelineItem = Schema.Union([
     messageId: Schema.String,
     data: Schema.Json,
     at: Schema.Number,
+    text: Schema.String,
     parts: Schema.optionalKey(Schema.Array(Schema.Struct({ messageId: Schema.String, at: Schema.Number, data: Schema.Json }))),
   }),
   /** `receipt`: the line under a thread's first answer naming the machine, account and model that handled it. */
@@ -468,7 +469,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Extension' && drawsPart(part))
-        items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at })
+        items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at, text })
       if (part._tag === 'Text' && part.text.trim() !== '' && !viewed) {
         items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at, ...mediaNamed })
         if (runId !== '') runOfItem.set(key, runId)

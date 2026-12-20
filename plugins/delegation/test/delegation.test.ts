@@ -38,6 +38,7 @@ import {
   delegationReport,
   delegationRunning,
   delegationSettled,
+  delegationPageTurnChildren,
   delegationThreadSubagents,
   delegationTurnChildren,
 } from '../src/contracts.ts'
@@ -349,6 +350,12 @@ describe('coordinator and subagents', () => {
               wake === undefined ? ['no wake turn'] : yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: wake.runId }),
               [],
               'the wake turn started none',
+            )
+            const page = yield* kernel.invoke(delegationPageTurnChildren, { threadId: thread.id, runIds: [first.runId, wake?.runId ?? 'no-such-run'] })
+            assert.deepStrictEqual(
+              page.map(child => [child.turnRunId, child.name]).toSorted(),
+              ofTurn.map(child => [first.runId, child.name]).toSorted(),
+              'a page of turns reads each turn as turnChildren does, in one read, each row naming its turn',
             )
             const tree = yield* kernel.invoke(threadsTree, { threadId: thread.id })
             assert.deepStrictEqual(

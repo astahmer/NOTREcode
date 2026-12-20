@@ -10,6 +10,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/drafts": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/instructions": "workspace:*",
@@ -20,6 +21,8 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "yjs": "13.6.33"
   }

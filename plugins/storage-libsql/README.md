@@ -29,14 +29,25 @@ local({ storageDrivers: [libsqlDriver] }) // and `{ "storage": { "driver": "libs
 ## Tests and numbers
 
 `test/libsql.test.ts`: the driver suite observes on libSQL what it observes on SQLite; the shared ledger both ways; the
-read-only refusal; and the local runtime booting every default built-in on libSQL, then the same home booting back on
+read-only refusal; the `storage.libsql` combinations (the local file, a remote URL with and without a token, a literal
+token refused, an unset alias failing the boot); and the local runtime booting every default built-in on libSQL, then the same home booting back on
 SQLite with its threads. `node plugins/storage-libsql/bench/drivers.ts` measures both drivers on one machine; the
 recorded run is in the composition plan.
 
+## A remote database
+
+`storage.libsql` holds the driver's own options. Unset, it opens the installation's database file as above. With `url`
+(`libsql://`, `https://`, `wss://`; `http://`/`ws://` for a local sqld), it opens that database instead, signed in with
+`authToken`, a `secret:ALIAS` the runtime's Secrets resolve at boot (the environment or the home's `secrets` directory):
+
+```json
+{ "storage": { "driver": "libsql", "libsql": { "url": "libsql://notes-acme.turso.io", "authToken": "secret:TURSO_TOKEN" } } }
+```
+
+A literal token is refused when the config is read, and an alias that is not set fails the boot with the variable to
+export instead of connecting without it. A remote server keeps its own journal, so only `foreign_keys` is set there.
+
 ## Open
 
-1. A remote libSQL database (Turso, `libsql://` with an auth token) needs driver options the port does not carry yet:
-   `StorageOpenOptions` has a file name, the read-only flag and `synchronous`, and a `storage.libsql` section beside
-   `storage.sqlite` would be the place.
-2. `notre` cannot select it: a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not
+1. `notre` cannot select it: a distribution names its storage drivers in code (`runtimeProfile({ storageDrivers })`), not
    in `distribution.json`.

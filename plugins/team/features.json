@@ -47,8 +47,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
-          "phone": "apps/web/artifacts/team-02-panel-phone.png"
+          "desktop": "plugins/team/artifacts/team-02-panel-desktop.png",
+          "phone": "plugins/team/artifacts/team-02-panel-phone.png"
         }
       ]
     },
@@ -71,8 +71,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/team-03-invite-desktop.png",
-          "phone": "apps/web/artifacts/team-03-invite-phone.png"
+          "desktop": "plugins/team/artifacts/team-03-invite-desktop.png",
+          "phone": "plugins/team/artifacts/team-03-invite-phone.png"
         }
       ]
     },
@@ -107,8 +107,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
-          "phone": "apps/web/artifacts/team-02-panel-phone.png"
+          "desktop": "plugins/team/artifacts/team-02-panel-desktop.png",
+          "phone": "plugins/team/artifacts/team-02-panel-phone.png"
         }
       ]
     },
@@ -153,8 +153,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/team-02-panel-desktop.png",
-          "phone": "apps/web/artifacts/team-02-panel-phone.png"
+          "desktop": "plugins/team/artifacts/team-02-panel-desktop.png",
+          "phone": "plugins/team/artifacts/team-02-panel-phone.png"
         }
       ]
     },
@@ -184,8 +184,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/team-04-comments-desktop.png",
-          "phone": "apps/web/artifacts/team-04-comments-phone.png"
+          "desktop": "plugins/team/artifacts/team-04-comments-desktop.png",
+          "phone": "plugins/team/artifacts/team-04-comments-phone.png"
         }
       ]
     },
@@ -227,12 +227,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/runtime/test/team-exposure.test.ts",
+          "file": "plugins/team/test/team-exposure.test.ts",
           "test": "serves every team operation to @admin, except the two peers reach through federation"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/team-exposure.test.ts",
+          "file": "plugins/team/test/team-exposure.test.ts",
           "test": "never lets a @default client, the UI or a guest reach a team operation"
         },
         {

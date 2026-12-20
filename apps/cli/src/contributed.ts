@@ -78,7 +78,7 @@ const invoke = Effect.fn('cli invoke')(function* (options: {
         onSome: packageName =>
           cliErrors.failure(
             `the ${options.entry.plugin} plugin is not installed in this build of notre (${packageName} is missing), so ${usage} cannot run`,
-            'Install a build that ships it (the release binary with its standard pack, or `node apps/cli/build.ts` in a checkout); `notre plugins list` shows what this one serves.',
+            cliErrors.notInstalledHint,
             'not_found',
           ),
         onNone: () =>

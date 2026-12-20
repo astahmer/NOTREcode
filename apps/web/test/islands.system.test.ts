@@ -15,6 +15,7 @@ import {
   seeGone,
   seeText,
   settingsTab,
+  shootInto,
   type Viewport,
   waitStep,
 } from '@notrecode/web-testing'
@@ -27,7 +28,7 @@ import {
  * tab lists a real background failure (a trace export to an endpoint nothing listens on), dismisses it and runs the
  * doctor; the Backup Settings tab writes an archive, previews its restore and cancels the confirm — at 1280 and 390 px,
  * with the phone's buttons measured at the 44 px touch target. Screenshots under `apps/web/artifacts/` (desktop 1280 and
- * phone 390) with `NOTRECODE_SCREENSHOTS=1`.
+ * phone 390) with `NOTRECODE_SCREENSHOTS=1`; the Processes panel's under `plugins/processes/artifacts/`, beside its proof.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -259,11 +260,15 @@ describe('web: registry islands', () => {
         Effect.gen(function* () {
           const project = yield* makeProject
           const { paths, open, pageErrors } = yield* openSession(script, { devArgs: ['--project', project] })
+          const processesShots = shootInto({
+            directory: (yield* Path.Path).resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'processes', 'artifacts'),
+          })
           const data = { thread: '', workspace: '' }
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
+            const shootProcesses = (name: string) => processesShots(page, `${name}-${viewport.name}.png`)
 
             if (data.thread === '') Object.assign(data, yield* fixture({ page, project }))
             const { thread, workspace } = data
@@ -340,13 +345,13 @@ describe('web: registry islands', () => {
             yield* seeAttached(page, '[data-start-form]')
             yield* fill(page, '#process-name', 'island-sleep')
             yield* fill(page, '#process-command', 'echo island-log-line; sleep 60')
-            yield* shoot('processes-01-panel')
+            yield* shootProcesses('processes-01-panel')
             yield* clickSelector(page, '[data-action="start"]')
             yield* seeText(page, '#processes-notice', 'Started island-sleep.')
             yield* seeText(page, '[data-process="island-sleep"]', 'running')
             yield* clickSelector(page, '[data-process="island-sleep"] [data-process-action="logs"]')
             yield* seeText(page, '[data-logs="island-sleep"]', 'island-log-line')
-            yield* shoot('processes-02-logs')
+            yield* shootProcesses('processes-02-logs')
             if (phone(viewport)) yield* Effect.forEach(processActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* clickSelector(page, '[data-process="island-sleep"] [data-process-action="stop"]')
             yield* seeText(page, '[data-process="island-sleep"]', 'stopped')

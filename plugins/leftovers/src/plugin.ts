@@ -18,6 +18,7 @@ import {
   type LeftoverOwner,
   leftoversAbandon,
   leftoversAbandonWork,
+  leftoversDeclare,
   leftoversDetail,
   leftoversDisown,
   leftoversInspect,
@@ -38,6 +39,7 @@ import {
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { leftoversExposureEntries } from './exposures.ts'
 import { ownedReap, ownedScan } from './owned.ts'
+import { ownerOf } from './owner.ts'
 import { makeOwners, type Owners } from './owners.ts'
 import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem } from './ui-metadata.ts'
 import { Reasons } from './reason.ts'
@@ -70,6 +72,9 @@ export interface LeftoversOptions {
 
 /** One kind's scan result: its report plus what it listed. */
 type KindBucket = KindReport & { readonly items: ReadonlyArray<Leftover> }
+
+/** What every scan narrows by: the grace period, a project, and the thread whose cleanup is being planned. */
+type Criteria = { readonly olderThanDays: number; readonly project: string | null; readonly thread: string | null }
 
 /** What a gate leaves for the write: the ids it may act on, the ids it refuses in words, and the ones no longer listed. */
 interface Gated {
@@ -135,6 +140,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       leftoversRescue,
       leftoversRemove,
       leftoversOwn,
+      leftoversDeclare,
       leftoversDisown,
       leftoversOwnerGone,
       leftoversLandWork,
@@ -165,17 +171,25 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         return makeOwners({ fs: fs.value, path: path.value, home })
       })
 
-      const criteriaOf = (input: { readonly olderThanDays?: number | undefined; readonly project?: string | undefined }) => ({
+      const criteriaOf = (input: {
+        readonly olderThanDays?: number | undefined
+        readonly project?: string | undefined
+        readonly thread?: string | undefined
+      }): Criteria => ({
         olderThanDays: input.olderThanDays ?? threshold,
         project: input.project ?? null,
+        thread: input.thread ?? null,
       })
 
-      /** The criteria as an operation input carries them: a null project is left out, never encoded. */
-      const wire = (criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
-        criteria.project === null ? { olderThanDays: criteria.olderThanDays } : { olderThanDays: criteria.olderThanDays, project: criteria.project }
+      /** The criteria as an operation input carries them: a null project or thread is left out, never encoded. */
+      const wire = (criteria: Criteria) => ({
+        olderThanDays: criteria.olderThanDays,
+        ...(criteria.project === null ? {} : { project: criteria.project }),
+        ...(criteria.thread === null ? {} : { thread: criteria.thread }),
+      })
 
       /** One kind's scan: a missing owner or a failed scan is a report, never a failed preview. */
-      const readKind = (kind: string, criteria: { readonly olderThanDays: number; readonly project: string | null }) =>
+      const readKind = (kind: string, criteria: Criteria) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           return yield* kernel.invoke(leftoversScan, { kind, ...criteria }).pipe(
@@ -299,12 +313,18 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         Effect.gen(function* () {
           const requested = [...new Set(input.kinds ?? configured)]
           const criteria = criteriaOf(input)
-          const key = `${requested.join(',')}|${String(criteria.olderThanDays)}|${criteria.project ?? ''}`
+          const key = `${requested.join(',')}|${String(criteria.olderThanDays)}|${criteria.project ?? ''}|${criteria.thread ?? ''}`
           const cached = yield* Ref.get(lastScan)
           const now = yield* Clock.currentTimeMillis
           if (autoScanMs > 0 && input.refresh !== true && cached !== null && cached.key === key && now - cached.at < autoScanMs)
             return { ...cached.answer, asOf: cached.at, cached: true }
-          const buckets = yield* Effect.forEach(requested, kind => readKind(kind, criteria), { concurrency: 4 })
+          const scanned = yield* Effect.forEach(requested, kind => readKind(kind, criteria), { concurrency: 4 })
+          // A thread's cleanup never shows another thread's row, whichever owner listed it and whether it narrowed itself.
+          const buckets = scanned.map(bucket => {
+            if (criteria.thread === null) return bucket
+            const items = bucket.items.filter(item => item.owner?.thread === criteria.thread)
+            return { ...bucket, items, count: items.length }
+          })
           const judged = yield* Effect.forEach(
             buckets.flatMap(bucket => bucket.items),
             judgeOwner,
@@ -611,6 +631,21 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
       /** Records what a starter leaves running; the record's start time is the ledger's, not the caller's. */
       const own = (input: typeof leftoversOwn.input.Type) => Effect.flatMap(owners, ledger => ledger.record(input)).pipe(Effect.mapError(leftoverFailure))
 
+      /** The thread's own declaration: the owner is the calling thread, so no caller can write a row of another thread. */
+      const declare = (input: typeof leftoversDeclare.input.Type) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const thread = invocation.scope.thread
+          if (thread === undefined)
+            return yield* new LeftoverFailure({
+              message: 'leftovers.declare needs a thread: the declaration is released by that thread’s cleanup, and this call has none',
+              hint: 'Declare from inside the thread that created the resource; a resource no thread owns is left to the leftovers sweep.',
+            })
+          const owner = ownerOf({ invocation, test: false, at: yield* Clock.currentTimeMillis })
+          const ledger = yield* owners
+          return yield* ledger.record({ ...input, owner: { ...owner, thread } })
+        }).pipe(Effect.mapError(leftoverFailure), Effect.withSpan('leftovers declare', { attributes: { kind: input.kind } }))
+
       const disown = (input: { readonly id: string }) => Effect.flatMap(owners, ledger => ledger.forget(input.id)).pipe(Effect.mapError(leftoverFailure))
 
       /**
@@ -647,13 +682,13 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         contribute(leftoversRescue).impl({ name: 'fan-out', strength: 'default', run: rescue }),
         contribute(leftoversRemove).impl({ name: 'fan-out', strength: 'default', run: remove }),
         contribute(leftoversOwn).impl({ name: 'ledger', strength: 'default', run: own }),
+        contribute(leftoversDeclare).impl({ name: 'ledger', strength: 'default', run: declare }),
         contribute(leftoversDisown).impl({ name: 'ledger', strength: 'default', run: disown }),
         contribute(leftoversOwnerGone).impl({ name: 'pid owners', match: { keys: ['pid'] }, run: ownerGone }),
         contribute(leftoversScan).impl({
           name: 'ledger',
           match: { keys: ['owned'] },
-          run: (input: { readonly kind: string } & { readonly olderThanDays: number; readonly project: string | null }) =>
-            Effect.flatMap(owners, ledger => ownedScan({ owners: ledger })(input)),
+          run: (input: { readonly kind: string } & typeof leftoversScan.input.Type) => Effect.flatMap(owners, ledger => ownedScan({ owners: ledger })(input)),
         }),
         contribute(leftoversReap).impl({
           name: 'ledger',

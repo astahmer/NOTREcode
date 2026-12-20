@@ -60,7 +60,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       entry('tools', () => [tools]),
       entry('workspace', () => [workspaces]),
       entry('agent-loop', () => [
-        agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'worker', systemPrompt: 'WORKER: attempt the task, answer briefly.', tools: [] }] }),
+        agentLoopPlugin({
+          defaultModel: 'scripted/default',
+          agents: [{ id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: attempt the task, answer briefly.', tools: [] }],
+        }),
       ]),
     ],
     plugins: [swarmPlugin(options.swarm ?? {})],

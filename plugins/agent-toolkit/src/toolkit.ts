@@ -59,7 +59,7 @@ const InstalledPlugins = Schema.Array(
     id: Schema.String,
     name: Schema.String,
     version: Schema.NullOr(Schema.String),
-    status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
+    status: Schema.Literals(['enabled', 'settings-only', 'not-installed', 'disabled', 'failed', 'pending']),
     exposes: Schema.Array(Schema.String),
   }),
 )

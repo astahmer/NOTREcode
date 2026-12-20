@@ -10,7 +10,7 @@ import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { agentEvents, isAgentProgress } from '../contracts.ts'
 
 /**
- * DSH's running tool beside the composer's model (owner round 5, r5-img8): its words sweep light (`textShimmer`), the
+ * DSH's running tool, first in the composer's end group (owner round 5, r5-img8): its words sweep light (`textShimmer`), the
  * tool or command the turn runs now, and how long it has run. A slot item of `thread.composer.end`; it hears the thread's
  * calls on `agent.events`
  * itself, so the thread panel hands it only the thread. A call parked on an approval or a question is not running: the

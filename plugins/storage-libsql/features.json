@@ -4,10 +4,10 @@
     {
       "id": "libsql-driver",
       "title": "The installation database on libSQL",
-      "summary": "A second storage driver, written against the storage port alone: with `storage.driver: libsql` and the driver loaded beside SQLite, the local runtime boots every default built-in on libSQL with no edit to the runtime or a plugin. The file format is SQLite's, so a home opens under either driver with its migration ledger and data. A BLOB reads back as a `Uint8Array`, as on SQLite, and a read-only open is refused with the setting that allows it. Not shipped: an embedding host or a distribution adds it in code.",
+      "summary": "A second storage driver, written against the storage port alone: with `storage.driver: libsql` and the driver loaded beside SQLite, the local runtime boots every default built-in on libSQL with no edit to the runtime or a plugin. The file format is SQLite's, so a home opens under either driver with its migration ledger and data. A BLOB reads back as a `Uint8Array`, as on SQLite, and a read-only open is refused with the setting that allows it. With `storage.libsql.url` it opens a remote database (`libsql://`, `https://`, `wss://`) instead, signed in with `storage.libsql.authToken`, a `secret:ALIAS` the runtime's Secrets resolve at boot; a literal token is refused when the config is read. Not shipped: an embedding host or a distribution adds it in code.",
       "surfaces": ["server"],
       "operations": [],
-      "settings": ["storage.driver"],
+      "settings": ["storage.driver", "storage.libsql"],
       "proof": [
         {
           "kind": "unit",
@@ -28,6 +28,36 @@
           "kind": "unit",
           "file": "plugins/storage-libsql/test/libsql.test.ts",
           "test": "boots every default built-in on libSQL, and the same home boots back on SQLite with its threads"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "opens the installation file when no url is set, exactly as before"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "opens a remote URL signed in with the token its secret reference resolves to"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "opens a remote URL with no token, for a server that asks for none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "refuses a literal token, and a url that is not a remote libSQL address"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "fails the open with the unset alias instead of connecting without the token"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/storage-libsql/test/libsql.test.ts",
+          "test": "resolves storage.libsql.authToken through the runtime secrets at boot, and refuses to boot without it"
         }
       ]
     }

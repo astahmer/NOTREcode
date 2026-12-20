@@ -103,6 +103,7 @@ export const makeOwners = (deps: { readonly fs: FileSystem.FileSystem; readonly 
         command: input.command ?? null,
         path: input.path ?? null,
         marker: input.marker ?? null,
+        revision: input.revision ?? null,
       }
       yield* write(io, [next, ...current.filter(entry => entry.id !== id)])
 

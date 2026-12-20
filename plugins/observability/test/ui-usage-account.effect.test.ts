@@ -15,7 +15,8 @@ import { usageDashboard, usageQuotaRises } from '@notrecode/observability/usage'
 import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { LoadDashboard, LoadRequests, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { LoadDashboard, LoadQuota, LoadRequests, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usageUrl } from '../src/ui/usage.ts'
 import { defaultFilters, type UsageFilters } from '../src/ui/usage-model.ts'
 
 /**
@@ -188,6 +189,39 @@ describe('Usage for one account', () => {
       written()
       assert.notInclude(globalThis.location.search, 'p.usage.account=')
       s.resolve(LoadRequests, UsageMessage.FailedLoad({ part: 'requests', key: 'settled', message: '' }))
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
+  it.effect('the Quota tab shows only the chosen account, and keeps the Account filter in reach', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?p.usage.tab=quota&p.usage.account=codex-work')
+      const quota = (id: string, name: string) => ({
+        id,
+        kind: 'subscription',
+        name,
+        provider: null,
+        enabled: true,
+        state: 'never' as const,
+        plan: null,
+        checkedAt: null,
+        windows: [],
+      })
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadQuota, UsageMessage.LoadedQuota({ accounts: [quota('codex-work', 'Codex Work'), quota('claude-home', 'Claude Home')] }))
+        .resolve(LoadDashboard, UsageMessage.FailedLoad({ part: 'dashboard', key: 'settled', message: '' }))
+        .expect(Locator.attr('data-account', 'codex-work'))
+        .toExist()
+        .expect(Locator.attr('data-account', 'claude-home'))
+        .toBeAbsent()
+        .childEmit(SelectField, 'account', SelectFieldEvents.Changed({ value: '' }))
+        .expect(Locator.attr('data-account', 'claude-home'))
+        .toExist()
+        .resolve(usageUrl.writing, undefined)
+        .resolve(LoadQuota, UsageMessage.FailedLoad({ part: 'quota', key: '', message: '' }))
+        .resolve(LoadDashboard, UsageMessage.FailedLoad({ part: 'dashboard', key: 'settled', message: '' }))
       globalThis.history.replaceState(null, '', '/')
     }),
   )

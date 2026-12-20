@@ -1,8 +1,8 @@
-import { Clock, Effect, type Layer, Schema } from 'effect'
+import { Clock, Effect, type Layer, type Redacted, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 import type { SqlError } from 'effect/sql/SqlError'
-import type { SqliteSynchronous, StorageSettings } from './settings.ts'
+import type { LibsqlSettings, SqliteSynchronous, StorageSettings } from './settings.ts'
 
 export interface Migration {
   /** Stable and unique within the plugin; applied migrations are recorded by id, so never rename one. */
@@ -56,6 +56,9 @@ export interface StorageOpenOptions {
   readonly filename: string
   readonly readonly?: boolean | undefined
   readonly synchronous?: SqliteSynchronous | undefined
+  readonly libsql?: LibsqlSettings | undefined
+  /** Resolves a `secret:ALIAS` a driver's options name; a driver that needs one fails to open without it. */
+  readonly resolveSecret?: ((ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown>) | undefined
 }
 
 /**
@@ -93,6 +96,7 @@ export const openStorage = Effect.fn('storage open')(function* (options: {
   readonly filename: string
   readonly settings?: StorageSettings | undefined
   readonly readonly?: boolean | undefined
+  readonly resolveSecret?: StorageOpenOptions['resolveSecret']
 }): Effect.fn.Return<Layer.Layer<SqlClient.SqlClient, unknown>, StorageDriverUnknown | StorageDriverAmbiguous> {
   const id = options.settings?.driver ?? 'sqlite'
   const claiming = options.drivers.filter(candidate => candidate.id === id)
@@ -110,5 +114,11 @@ export const openStorage = Effect.fn('storage open')(function* (options: {
       hint: `Set storage.driver to one of the loaded drivers (${options.drivers.map(candidate => candidate.id).join(', ')}), or load the plugin that provides it.`,
     })
 
-  return driver.open({ filename: options.filename, readonly: options.readonly, synchronous: options.settings?.sqlite?.synchronous })
+  return driver.open({
+    filename: options.filename,
+    readonly: options.readonly,
+    synchronous: options.settings?.sqlite?.synchronous,
+    libsql: options.settings?.libsql,
+    resolveSecret: options.resolveSecret,
+  })
 })

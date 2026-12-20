@@ -30,6 +30,7 @@ import {
   type ProcessScope,
   SurplusRefused,
 } from './contracts.ts'
+import { watchHeavyTsc } from './heavy-tsc.ts'
 import { surplusOf } from './limits.ts'
 import { listProcesses } from './process-list.ts'
 import { processRows, makeSampler } from './sampler.ts'
@@ -40,7 +41,8 @@ import { hostMonitorUi } from './ui-metadata.ts'
  * `host-monitor`: the host dashboard's server half. `host.metrics` and `host.processes` read this machine through one
  * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process notrecode owns.
  * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`;
- * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations. Nothing here samples in the background.
+ * with `worker`, by a fleet worker through `fleet.readHost`. Every machine is read with the same two operations. The one background read is a
+ * `ps` every 30 seconds that logs the parent chain of a `tsc` past 4 GiB.
  */
 export interface HostMonitorOptions {
   /** Two reads closer than this share one reading. Default 1000. */
@@ -125,6 +127,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         Option.orElse(configuredHome, () => userHome),
         () => '/',
       )
+      yield* Effect.forkScoped(watchHeavyTsc({ spawner, every: '30 seconds', thresholdKib: 4 * 1024 * 1024 }))
 
       // The processes the supervisor runs, with their threads: read through the processes plugin when it is loaded, and
       // nothing (never a failure) when it is not.

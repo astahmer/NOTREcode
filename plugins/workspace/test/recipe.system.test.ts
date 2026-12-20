@@ -125,6 +125,23 @@ describe.concurrent('workspace recipes', () => {
   )
 
   it.live(
+    'workspaces created at once in one project each get their own slot',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* recipeRepo({ setup: [], ports: { app: 3000 } })
+        const kernel = yield* workspaceKernel()
+        const threads = ['t-a', 't-b', 't-c']
+        yield* Effect.forEach(threads, thread => kernel.invoke(workspacesCreate, { thread, project: root }), { concurrency: 'unbounded', discard: true })
+        const slots = yield* Effect.forEach(threads, thread => Effect.map(kernel.invoke(workspacesRecipe, { thread }), recipe => recipe.slot))
+        assert.deepStrictEqual(
+          slots.toSorted((left, right) => left - right),
+          [0, 1, 2],
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
     'a new workspace carries only the ignored files the recipe selects, and never `.env` or a key file',
     () =>
       Effect.gen(function* () {

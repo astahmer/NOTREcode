@@ -344,7 +344,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     const none = { reasons: new Map<string, string>(), stale: false }
     if (!config.landGitDrift || deploySpecs === '') return none
     if (!(yield* exists(config.deployLander))) {
-      yield* log(`WARNING land-git.sh drift gate off: no ${config.deployLander} (deploy it with ${config.fleet}/lead-tools/deploy-lander.sh)`)
+      yield* log(`WARNING land-git.sh drift gate off: no ${config.deployLander} (deploy it with node ${config.deployLander})`)
       return none
     }
     const driftAnswer = Option.getOrElse(
@@ -355,7 +355,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     for (const line of drifted.log) yield* log(line)
     if (drifted.broken) {
       yield* log(
-        `WARNING land-git.sh drift gate off: deploy-lander.ts --drift exited ${String(driftAnswer.code)}; landing on whatever answers (see ${config.fleet}/lead-tools/deploy-lander.sh --dry-run)`,
+        `WARNING land-git.sh drift gate off: deploy-lander.ts --drift exited ${String(driftAnswer.code)}; landing on whatever answers (see node ${config.deployLander} --dry-run)`,
       )
     }
 
@@ -427,7 +427,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
         if (Option.isNone(chosen.lander) && seen.stale) {
           const skipped = chosen.skips.join(', ')
           yield* log(
-            `WARNING no lander runs main@origin's land-git.sh (${skipped}); landing anyway on a stale host with old gate budgets — run: ${config.fleet}/lead-tools/deploy-lander.sh --when-idle`,
+            `WARNING no lander runs main@origin's land-git.sh (${skipped}); landing anyway on a stale host with old gate budgets — run: node ${config.deployLander} --when-idle`,
           )
           chosen = yield* pass({ ...base, reasons: seen.reasons, allowDrift: true, quiet: true })
         }

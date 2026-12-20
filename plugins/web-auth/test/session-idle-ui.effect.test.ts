@@ -38,6 +38,7 @@ const session = (over: Partial<WebSession> = {}): WebSession => ({
   revokedAt: null,
   userAgent: 'Mozilla/5.0 (iPhone) Safari/605.1',
   address: '203.0.113.9',
+  paired: false,
   ...over,
 })
 

@@ -50,6 +50,8 @@ export const WebSession = Schema.Struct({
   revokedAt: Schema.NullOr(Millis),
   userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
   address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
+  /** A paired device (Pair a phone): each use pushes its end out, and it has no idle window. */
+  paired: Schema.Boolean,
   /**
    * When this session goes idle: its last authenticated call (or creation) plus the configured idle window,
    * after which its token is refused.
@@ -309,6 +311,13 @@ export const webLogin = defineOperation({
     sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
     /** The origin the browser reaches (`https://worker-a.tail1234.ts.net:3000`). Default `publicUrl`, the bound address. */
     origin: Schema.optionalKey(WebUrl),
+    /**
+     * Pair the browser that opens it as a device: it stays signed in until it goes `deviceDays` (90) unused or is
+     * revoked, with no idle window of hours. `sessionDays` does not apply to it.
+     */
+    device: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Pair the device that opens it: signed in until revoked or 90 days unused, with no idle window.' }),
+    ),
   }),
   output: Schema.Struct({
     /** `<origin>/#login=<code>`: the fragment never reaches a server log or a `Referer`. */

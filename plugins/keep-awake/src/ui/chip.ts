@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
-import { RunState, runsList, runsWatch } from '@notrecode/runs/contracts'
+import { RunState, runsList } from '@notrecode/runs/contracts'
 import { runShortId, runStateMarks } from '@notrecode/runs/run-states'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -11,7 +11,7 @@ import { classes, idText, truncate } from '@notrecode/web-plugin/design'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { readThreadTitles, ThreadTitle, titleOfThread } from '@notrecode/web-plugin/thread-titles'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { type KeepAwakeHolder, KeepAwakeStatus, keepAwakeRelease, keepAwakeStatus } from '../contracts.ts'
+import { type KeepAwakeHolder, KeepAwakeStatus, keepAwakeRelease, keepAwakeWatch } from '../contracts.ts'
 import { statusChip } from '@notrecode/web-plugin/status-chip'
 
 /**
@@ -21,10 +21,10 @@ import { statusChip } from '@notrecode/web-plugin/status-chip'
  * (its state mark, the thread's title else the run's kind else its short id, its age), a press on it opening that
  * thread; then "Let this Mac sleep", which releases the hold now while the work keeps going (`keepAwake.release`).
  *
- * It never polls. One read at mount, one per open, and one per lifecycle event of the runs the page already watches
- * (`runs.watch`), so a machine with nothing in flight draws nothing and costs no timer. Each read joins the holders to
- * the running runs (`runs.list`) for their threads; an open also reads the titles of the threads it draws (`threads.get`,
- * an optional peer, `@notrecode/web-plugin/thread-titles`). An Effect UI island
+ * It never polls and never reads the status: the server pushes it on subscribing and on each hold that starts, ends or is
+ * let go (`keepAwake.watch`), so a machine with nothing in flight costs no read. A holder naming a run the chip has not
+ * seen joins the running runs (`runs.list`) for their threads; an open also reads the titles of the threads it draws
+ * (`threads.get`, an optional peer, `@notrecode/web-plugin/thread-titles`). An Effect UI island
  * (`apps/web/src/web/effect-ui/island.ts`) reading through the page's own connection.
  */
 
@@ -33,16 +33,18 @@ const HeldRun = Schema.Struct({ runId: Schema.String, kind: Schema.String, threa
 type HeldRun = typeof HeldRun.Type
 
 export const KeepAwakeChipMessage = UiSchema.TaggedEnum({
-  Loaded: { status: KeepAwakeStatus, runs: Schema.Array(HeldRun), titles: Schema.Array(ThreadTitle), now: Schema.Int },
-  /** A read this page may not make, or a server that does not serve the plugin: the chip draws nothing. */
+  /** The status the server pushed, or the one a release answered. */
+  Watched: { status: KeepAwakeStatus, now: Schema.Int },
+  Joined: { runs: Schema.Array(HeldRun), titles: Schema.Array(ThreadTitle), now: Schema.Int },
+  /** A watch this page may not follow, or a server that does not serve the plugin: the chip draws nothing. */
   Failed: {},
   /** The kit's menu asked to open (a press on the chip) or to close (the chip again, a press outside, Escape). */
   Opened: {},
   Closed: {},
   /** A row or the release was picked. */
   Picked: { value: Schema.String },
-  /** An event of a run the page watches, or a release that answered: the holders are read again. */
-  Refreshed: {},
+  /** A release the server refused: the watch still says what holds the machine. */
+  Unreleased: {},
 })
 
 /** The work a holder belongs to holds a run: `runs.drive` names it as its subject. */
@@ -52,10 +54,10 @@ const noTitles: ReadonlyArray<ThreadTitle> = []
 const noRuns: ReadonlyArray<HeldRun> = []
 
 /**
- * `keepAwake.status`, joined to the running runs for the threads their holders drive, and to the threads' titles when
- * the menu is open. The runs and the titles are best effort: without them a row is named by its run's id.
+ * The running runs, for the threads the holders drive, and the threads' titles when the menu is open. Best effort:
+ * without them a row is named by its run's id.
  */
-export class LoadStatus extends Command.Service<LoadStatus>()('keep-awake-chip/LoadStatus', {
+export class JoinRuns extends Command.Service<JoinRuns>()('keep-awake-chip/JoinRuns', {
   args: { withTitles: Schema.Boolean },
   success: KeepAwakeChipMessage,
   mode: 'switch',
@@ -73,19 +75,17 @@ export class LoadStatus extends Command.Service<LoadStatus>()('keep-awake-chip/L
       const titlesOf = (threads: ReadonlyArray<string | null>) => readThreadTitles(client, threads)
       return ({ withTitles }: { readonly withTitles: boolean }) =>
         Effect.gen(function* () {
-          const status = yield* client.invoke(keepAwakeStatus, {})
-          const held = status.holders.some(holder => runOf(holder) !== null) ? yield* runs : noRuns
+          const held = yield* runs
           const named = withTitles ? yield* titlesOf(held.map(run => run.threadId)) : noTitles
           const now = yield* Clock.currentTimeMillis
 
-          return KeepAwakeChipMessage.Loaded({ status, runs: [...held], titles: [...named], now })
-          // A status bar reports no errors: a read nobody may make is a chip that is not there (the Portals chip's rule).
-        }).pipe(Effect.orElseSucceed(() => KeepAwakeChipMessage.Failed()))
+          return KeepAwakeChipMessage.Joined({ runs: [...held], titles: [...named], now })
+        })
     }),
   )
 }
 
-/** `keepAwake.release`: the machine may sleep now; the chip reads the holders again either way. */
+/** `keepAwake.release`: the machine may sleep now; it answers the status that follows. */
 export class Release extends Command.Service<Release>()('keep-awake-chip/Release', {
   args: {},
   success: KeepAwakeChipMessage,
@@ -94,7 +94,11 @@ export class Release extends Command.Service<Release>()('keep-awake-chip/Release
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return () => client.invoke(keepAwakeRelease, {}).pipe(Effect.ignore, Effect.as(KeepAwakeChipMessage.Refreshed()))
+      return () =>
+        client.invoke(keepAwakeRelease, {}).pipe(
+          Effect.flatMap(status => Effect.map(Clock.currentTimeMillis, now => KeepAwakeChipMessage.Watched({ status, now }))),
+          Effect.orElseSucceed(() => KeepAwakeChipMessage.Unreleased()),
+        )
     }),
   )
 }
@@ -107,7 +111,7 @@ const styles = {
 }
 
 const KeepAwakeChipModel = Schema.Struct({
-  /** What the last read answered; `null` before the first one and after a read this page may not make. */
+  /** What the watch last pushed; `null` before its first status and after a watch this page may not follow. */
   status: Schema.NullOr(KeepAwakeStatus),
   runs: Schema.Array(HeldRun),
   titles: Schema.Array(ThreadTitle),
@@ -158,12 +162,20 @@ const panelOf = (row: HoldRow) =>
 const KeepAwakeChipDef = Html.component({ name: 'KeepAwakeChip', model: KeepAwakeChipModel, message: KeepAwakeChipMessage, events: IslandEvents })
 
 export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
-  // One read at mount: the chip never has another source and never starts a timer.
-  init: $ => $.set({ status: null, runs: [], titles: [], now: 0, open: false }).run(LoadStatus.make({ withTitles: false })),
+  // Nothing to read at mount: the watch's first push is the status.
+  init: $ => $.set({ status: null, runs: [], titles: [], now: 0, open: false }),
   update: {
-    Loaded: ($, { status, runs, titles, now }) => $.evolve({ status, runs, titles, now }),
+    Watched: ($, { status, now }) => {
+      const watched = $.evolve({ status, now })
+      const unseen = status.holders.some(holder => {
+        const runId = runOf(holder)
+        return runId !== null && !$.model.runs.some(run => run.runId === runId)
+      })
+      return unseen ? watched.run(JoinRuns.make({ withTitles: $.model.open })) : watched
+    },
+    Joined: ($, { runs, titles, now }) => $.evolve({ runs, titles, now }),
     Failed: $ => $.evolve({ status: null, open: false }),
-    Opened: $ => $.evolve({ open: true }).run(LoadStatus.make({ withTitles: true })),
+    Opened: $ => $.evolve({ open: true }).run(JoinRuns.make({ withTitles: true })),
     Closed: $ => $.evolve({ open: false }),
     Picked: ($, { value }) => {
       const closed = $.evolve({ open: false })
@@ -171,18 +183,15 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
       const row = rowsOf($.model).find(candidate => candidate.key === value)
       return row === undefined ? closed : closed.emit(panelOf(row))
     },
-    // The titles are read when the menu opens and whenever its rows have none yet: a lifecycle refresh keeps the ones it has.
-    Refreshed: $ => $.run(LoadStatus.make({ withTitles: $.model.open && $.model.titles.length === 0 })),
+    Unreleased: $ => $,
   },
   subscriptions: () => [
-    // The runs the page already watches: their lifecycle events are exactly when a hold starts or ends.
     Subscription.make(
-      'runs',
-      // A kernel without the runs plugin (a plugin-only generation) serves none: the chip stays silent instead of failing.
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-        Stream.filter(watched => watched.event._tag === 'Lifecycle'),
-        Stream.map(() => KeepAwakeChipMessage.Refreshed()),
-        Stream.catchCause(() => Stream.empty),
+      'status',
+      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(keepAwakeWatch, {})))).pipe(
+        Stream.mapEffect(status => Effect.map(Clock.currentTimeMillis, now => KeepAwakeChipMessage.Watched({ status, now }))),
+        // A status bar reports no errors: a watch nobody may follow is a chip that is not there (the Portals chip's rule).
+        Stream.catchCause(() => Stream.make(KeepAwakeChipMessage.Failed())),
       ),
     ),
   ],
@@ -268,6 +277,6 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
 export const KeepAwakeChipEvents = IslandEvents
 
 /** The chip on Effect UI: its reads and its release go through the page's connection. */
-export const KeepAwakeChip = KeepAwakeChipNoDeps.pipe(Component.provide([LoadStatus.layer, Release.layer]))
+export const KeepAwakeChip = KeepAwakeChipNoDeps.pipe(Component.provide([JoinRuns.layer, Release.layer]))
 
 export default { component: KeepAwakeChip, events: KeepAwakeChipEvents } satisfies IslandModule

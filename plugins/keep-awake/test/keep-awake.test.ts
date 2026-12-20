@@ -6,7 +6,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Context, Deferred, Effect, Fiber, Layer, Logger, LogLevel, Option, Ref, Schema } from 'effect'
+import { Context, Deferred, Effect, Fiber, Layer, Logger, LogLevel, Option, Queue, Ref, Schema, Stream } from 'effect'
 import * as References from 'effect/References'
 import {
   type KeepAwakeStatus,
@@ -14,6 +14,7 @@ import {
   keepAwakePlugin,
   keepAwakeRelease,
   keepAwakeStatus,
+  keepAwakeWatch,
   makeKeepAwake,
   SleepInhibitor,
   type SleepInhibitorShape,
@@ -104,6 +105,25 @@ describe('makeKeepAwake: one assertion, reference-counted', () => {
       yield* keepAwake.release(aRun.key)
       assert.strictEqual(yield* fake.releases(), 1)
       assert.deepStrictEqual((yield* keepAwake.status).holders, [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('pushes a change only when the status moves: another work of a held key moves nothing', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const keepAwake = yield* counter({ enabled: true, inhibitor: fake.service })
+      const pushed = yield* Queue.unbounded<KeepAwakeStatus>()
+      yield* Effect.forkScoped(Stream.runForEach(keepAwake.changes, status => Queue.offer(pushed, status)))
+      const holders = Effect.map(Queue.take(pushed), status => status.holders.length)
+
+      assert.strictEqual(yield* holders, 0)
+      yield* keepAwake.retain(aRun)
+      assert.strictEqual(yield* holders, 1)
+      yield* keepAwake.retain(aRun)
+      yield* keepAwake.release(aRun.key)
+      yield* keepAwake.release(aRun.key)
+      assert.strictEqual(yield* holders, 0, 'the joined work and its release pushed nothing')
+      assert.strictEqual(Option.isNone(yield* Queue.poll(pushed)), true)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -340,6 +360,24 @@ describe('the keep-awake plugin', () => {
       const after = yield* awaitStatus(kernel, status => status.holders.length === 0)
       assert.strictEqual(after.inhibited, false)
       assert.strictEqual(yield* fake.releases(), 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keepAwake.watch pushes the status on subscribing, then when work starts and when it ends', () =>
+    Effect.gen(function* () {
+      const fake = yield* fakeInhibitor()
+      const first = { started: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      const kernel = yield* makeKernel([probePlugin(first), keepAwakePlugin({ watched })], {}).pipe(Effect.provide(Layer.succeed(SleepInhibitor, fake.service)))
+      const pushed = yield* Queue.unbounded<KeepAwakeStatus>()
+      yield* Effect.forkScoped(Stream.runForEach(kernel.stream(keepAwakeWatch, {}), status => Queue.offer(pushed, status)))
+      const subjects = Effect.map(Queue.take(pushed), status => status.holders.map(holder => holder.subject))
+
+      assert.deepStrictEqual(yield* subjects, [], 'the first push is the status itself')
+      const running = yield* Effect.forkChild(kernel.invoke(work, { runId: 'run-1' }))
+      assert.deepStrictEqual(yield* subjects, ['run-1'])
+      yield* Deferred.succeed(first.release, undefined)
+      yield* Fiber.join(running)
+      assert.deepStrictEqual(yield* subjects, [])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

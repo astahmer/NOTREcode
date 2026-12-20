@@ -15,6 +15,7 @@ import {
   threadsGet,
   threadsList,
   threadsSearch,
+  threadsTitles,
   threadsWatch,
 } from '@notrecode/threads/contracts'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
@@ -247,7 +248,7 @@ export const makeAccess = (options: AccessOptions) => {
     yield* state.bus.publish(changesTopic, { at: yield* Clock.currentTimeMillis })
   })
 
-  const factsOfThread = (thread: Thread): ThreadFacts =>
+  const factsOfThread = (thread: Pick<Thread, 'id' | 'project' | 'createdBy'>): ThreadFacts =>
     remember(state.threads, thread.id, { id: thread.id, project: thread.project, createdBy: thread.createdBy.id })
 
   /**
@@ -528,8 +529,12 @@ export const makeAccess = (options: AccessOptions) => {
       project: options_.facts.project,
     }).allowed
 
-  const readableThread = (options_: { readonly thread: Thread; readonly snapshot: Snapshot; readonly invocation: Invocation; readonly operation: string }) =>
-    readableFacts({ facts: factsOfThread(options_.thread), snapshot: options_.snapshot, invocation: options_.invocation, operation: options_.operation })
+  const readableThread = (options_: {
+    readonly thread: Pick<Thread, 'id' | 'project' | 'createdBy'>
+    readonly snapshot: Snapshot
+    readonly invocation: Invocation
+    readonly operation: string
+  }) => readableFacts({ facts: factsOfThread(options_.thread), snapshot: options_.snapshot, invocation: options_.invocation, operation: options_.operation })
 
   /**
    * Whether the caller may read one space, decided on the scope the row names: a thread space by its thread (private,
@@ -759,6 +764,19 @@ export const makeAccess = (options: AccessOptions) => {
       }),
     ),
     whenLoaded(
+      contribute(threadsTitles).finalize({
+        name: 'filter-threads-titles',
+        band: 'policy',
+        map: output =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const snapshot = yield* current
+
+            return { threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
+          }).pipe(Effect.orElseSucceed(() => ({ threads: [] }))),
+      }),
+    ),
+    whenLoaded(
       contribute(threadsSearch).finalize({
         name: 'filter-threads-search',
         band: 'policy',
@@ -834,6 +852,8 @@ export const makeAccess = (options: AccessOptions) => {
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               if (invocation.participant === lookup) return next(input)
+              // An installation owner reads every thread under any policy: nothing to filter, so its watch resumes as is.
+              if (options.installationOwners.has(subjectOf(invocation))) return next(input)
               const changes = yield* state.bus.subscribe(changesTopic)
 
               const delivered = new Set<string>()

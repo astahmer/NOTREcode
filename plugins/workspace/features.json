@@ -30,7 +30,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/screen-workspaces.test.ts",
+          "file": "plugins/workspace/test/screen-workspaces.test.ts",
           "test": "lists every workspace by project, shows one’s status and patch, and integrates or removes one after a second press"
         },
         {

@@ -5,7 +5,7 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { usageThread } from '@notrecode/observability/usage'
+import { usageRequests, usageThread } from '@notrecode/observability/usage'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'
@@ -294,6 +294,10 @@ describe.concurrent('external agent runtimes', () => {
           const usage = yield* kernel.invoke(usageReport, { groupBy: 'thread' })
           const group = usage.groups.find(entry => entry.key === threadId)
           assert.deepInclude(group, { calls: 1, inputTokens: 140, cachedTokens: 20, outputTokens: 30, costMicros: 12_000, estimatedCalls: 0 })
+          // The Requests log times an external turn as it does a model call: its duration and time to its first part.
+          const [request] = (yield* kernel.invoke(usageRequests, { thread: threadId })).requests
+          assert.isNumber(request?.durationMs)
+          assert.isNumber(request?.ttftMs)
           assert.deepInclude(yield* kernel.invoke(usageThread, { threadId }), { turns: 1, steps: 1 })
 
           const agents = yield* kernel.invoke(agentsList, {})
@@ -543,6 +547,9 @@ describe.concurrent('external agent runtimes', () => {
             usage.groups.find(entry => entry.key === 'codex'),
             { calls: 1, inputTokens: 100, cachedTokens: 10, outputTokens: 25 },
           )
+          const [request] = (yield* kernel.invoke(usageRequests, { thread: threadId })).requests
+          assert.isNumber(request?.durationMs)
+          assert.isNumber(request?.ttftMs)
           yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'again' }] })
           yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
           const again = yield* messagesOf(threadId)
@@ -843,6 +850,44 @@ describe.concurrent('external agent runtimes', () => {
       )
     },
     spawns(3),
+  )
+
+  live(
+    'the recovery pass leaves a thread alone when another agent already answered the input its last turn never read',
+    () => {
+      const draining = { on: false }
+      return withSession(
+        'both',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const movedOn = yield* threadWith('moved on to codex')
+            const open = yield* threadWith('still on claude')
+            yield* kernel.invoke(agentRun, { threadId: movedOn, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: open, agent: 'claude-code', wait: true })
+            yield* kernel.invoke(agentRun, { threadId: movedOn, agent: 'codex', wait: true, message: { parts: [{ _tag: 'Text', text: 'answered by codex' }] } })
+            draining.on = true
+            yield* Effect.exit(
+              kernel.invoke(agentRun, {
+                threadId: open,
+                agent: 'claude-code',
+                wait: true,
+                message: { parts: [{ _tag: 'Text', text: 'sent while draining' }] },
+              }),
+            )
+            draining.on = false
+            yield* kernel.invoke(runsRecover, {})
+            yield* settledTurns(open, 2)
+            assert.lengthOf(
+              yield* kernel.invoke(runsList, { threadId: movedOn, kind: claudeTurnKind, limit: 10 }),
+              1,
+              'every pass restarted Claude Code on a thread codex had taken over, under that thread’s route (2026-12-20: opencode-go model refused 3× a pass)',
+            )
+          }),
+        { plugins: [drainGate(draining)] },
+      )
+    },
+    spawns(4),
   )
 
   live(

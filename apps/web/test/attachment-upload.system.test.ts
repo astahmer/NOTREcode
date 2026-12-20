@@ -10,6 +10,7 @@ import { connect } from '@notrecode/transport/client'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { webBuiltins } from '../src/server/profile.ts'
+import { provideAttachmentReads } from '../src/web/shell/attachment-reads.ts'
 import { uploadAttachments } from '@notrecode/threads/web/attachment-io'
 
 const owner: Authenticated = { participant: { id: 'owner', kind: 'human' }, scope: {} }
@@ -53,6 +54,8 @@ describe('sending many attachments from the web composer', () => {
                 client.invoke(messagesSend, { thread: thread.id, parts: [], attachments: files.map(file => ({ base64: file.dataUrl, name: file.name })) }),
               )
               assert.instanceOf(inline, InvalidInput, 'together the files overflow one frame')
+
+              provideAttachmentReads()
 
               const parts = yield* uploadAttachments(client, { threadId: thread.id, files, correlationId: '' })
               yield* client.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'look' }, ...parts] })

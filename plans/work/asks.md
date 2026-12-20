@@ -8,7 +8,7 @@ audience: internal
 # Asks
 
 A plan of the one repository workstream: every ask the 2026-12-07 audit found (outside the repository,
-`lead-tools/owner-asks-audit-2026-12-07.md` §2), the state the audit gives, the message it came from and the commit when
+`research/lead-tools/owner-asks-audit-2026-12-07.md` §2), the state the audit gives, the message it came from and the commit when
 one exists. Only the person closes or declines. Re-read 2026-12-13 01:15 on `main@origin` `16360c30`: a `built` ask whose
 commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954da03ac8`; `ask00017`: `82fc651d26`;
 `ask00031`: `8b3781c50e`); its old branch id stays in the history, not in the line.

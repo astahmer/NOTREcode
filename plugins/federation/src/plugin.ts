@@ -143,6 +143,12 @@ const remoteSearchMessageLimit = 200
  */
 const remoteWatchFloorMs = 250
 
+/** A shared-thread watch's resume point: the local cursor and the digest of the shared rows it sent. */
+const SharedCursor = Schema.fromJsonString(Schema.Struct({ local: Schema.optionalKey(Schema.String), shared: Schema.String }))
+const decodeSharedCursor = Schema.decodeUnknownOption(SharedCursor)
+const encodeSharedCursor = Schema.encodeSync(SharedCursor)
+const rowsOf = (threads: ReadonlyArray<Thread>): ReadonlyMap<string, number> => new Map(threads.map(thread => [thread.id, thread.updatedAt]))
+
 /** `plugins.builtin.federation` / `federation.*` in the installation file: what leaves this installation, and how. */
 export interface FederationOptions {
   /** Redaction applied to everything leaving through federation. Default: on, built-in secret shapes plus the home path. */
@@ -547,6 +553,9 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           return hits.filter((hit): hit is ThreadSearchHit => hit !== undefined)
         })
 
+      const heldSharedThreads = (participant: Participant, includeArchived: boolean) =>
+        Effect.map(remoteThreadsFor(participant), threads => threads.filter(thread => includeArchived || thread.archivedAt === null))
+
       /**
        * A `threads.watch` over the local threads plus the shared ones: the first `Snapshot` carries the remote rows, and
        * every later re-read of the owners publishes the `Upserted` and `Removed` an owner write (or a revocation) means.
@@ -557,23 +566,35 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         local: Stream.Stream<ThreadsEvent, ThreadsStorageFailure | InvokeError, Kernel>,
         participant: Participant,
         includeArchived: boolean,
-        /** The local side resumed from a cursor and sends no snapshot: no shared row was in this watch's list yet. */
-        resumed: boolean,
+        /**
+         * The watch resumed from a cursor and the local side sends no snapshot: the shared rows the watcher already holds,
+         * which a re-read diffs against.
+         */
+        resumed: { readonly local: string | undefined; readonly shared: ReadonlyMap<string, number> } | undefined,
       ): Stream.Stream<ThreadsEvent, ThreadsStorageFailure | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
             const pollMs = Math.max(options.remoteThreads?.ttlMs ?? 30_000, remoteWatchFloorMs)
             const out = yield* Queue.unbounded<ThreadsEvent, ThreadsStorageFailure | InvokeError | Cause.Done>()
             const started = yield* Deferred.make<void>()
-            const emitted = yield* Ref.make<ReadonlyMap<string, number>>(new Map())
-            const held = Effect.map(remoteThreadsFor(participant), threads => threads.filter(thread => includeArchived || thread.archivedAt === null))
-            const remember = (threads: ReadonlyArray<Thread>) => Ref.set(emitted, new Map(threads.map(thread => [thread.id, thread.updatedAt])))
+            const emitted = yield* Ref.make<ReadonlyMap<string, number>>(resumed?.shared ?? new Map())
+            let localCursor = resumed?.local
+            const held = heldSharedThreads(participant, includeArchived)
+            const remember = (threads: ReadonlyArray<Thread>) => Ref.set(emitted, rowsOf(threads))
+            // Every event names the local position and the shared rows sent so far: a reconnect resumes from both.
+            const offer = (event: Exclude<ThreadsEvent, { readonly _tag: 'Gone' }>) =>
+              Effect.flatMap(Ref.get(emitted), shared =>
+                Queue.offer(out, {
+                  ...event,
+                  resumeCursor: encodeSharedCursor({ ...(localCursor === undefined ? {} : { local: localCursor }), shared: SharedThread.digest(shared) }),
+                }),
+              )
             const snapshot = (event: Extract<ThreadsEvent, { readonly _tag: 'Snapshot' }>) =>
               Effect.gen(function* () {
                 const remote = yield* held
                 yield* remember(remote)
                 // Offer before signalling: a poll can never publish an event ahead of the snapshot it refines.
-                yield* Queue.offer(out, {
+                yield* offer({
                   _tag: 'Snapshot' as const,
                   threads: SharedThread.snapshot({ local: event.threads, remote, includeArchived }),
                   ...(event.cursor === undefined ? {} : { cursor: event.cursor }),
@@ -586,10 +607,15 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               const previous = yield* Ref.get(emitted)
               const changes = SharedThread.diff(previous, remote)
               yield* remember(remote)
-              yield* Effect.forEach(changes.upserted, thread => Queue.offer(out, { _tag: 'Upserted' as const, thread }), { discard: true })
-              yield* Effect.forEach(changes.removed, id => Queue.offer(out, { _tag: 'Removed' as const, thread: id }), { discard: true })
+              yield* Effect.forEach(changes.upserted, thread => offer({ _tag: 'Upserted' as const, thread }), { discard: true })
+              yield* Effect.forEach(changes.removed, id => offer({ _tag: 'Removed' as const, thread: id }), { discard: true })
             })
-            if (resumed) yield* Deferred.succeed(started, void 0)
+            const relay = (event: ThreadsEvent) => {
+              if (event._tag === 'Gone') return Queue.offer(out, event)
+              localCursor = event.resumeCursor ?? event.cursor ?? localCursor
+              return event._tag === 'Snapshot' ? snapshot(event) : offer(event)
+            }
+            if (resumed !== undefined) yield* Deferred.succeed(started, void 0)
             yield* Effect.gen(function* () {
               yield* Stream.fromSchedule(Schedule.spaced(pollMs)).pipe(
                 Stream.runForEach(() =>
@@ -598,7 +624,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 Effect.forkScoped,
               )
               yield* local.pipe(
-                Stream.runForEach(event => (event._tag === 'Snapshot' ? snapshot(event) : Queue.offer(out, event))),
+                Stream.runForEach(relay),
                 // A typed failure reaches the watcher; a defect or an interrupt ends the watch instead of hanging it.
                 Effect.catchCause(cause =>
                   Result.match(Cause.findFail(cause), {
@@ -1236,14 +1262,18 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return next(input)
                 const invocation = yield* CurrentInvocation
                 const includeArchived = input.includeArchived === true
-                if (input.since === undefined) return watchSharedThreads(next(input), invocation.participant, includeArchived, false)
-                // The shared rows this watch sent before the reconnect are not known here: with any, start over from a snapshot.
-                const shared = yield* remoteThreadsFor(invocation.participant)
+                if (input.since === undefined) return watchSharedThreads(next(input), invocation.participant, includeArchived, undefined)
+                // A cursor from before this wrapper stamped one names the local position and no shared row.
+                const since = Option.getOrElse(decodeSharedCursor(input.since), () => ({ local: input.since, shared: SharedThread.digest(new Map()) }))
+                const shared = rowsOf(yield* heldSharedThreads(invocation.participant, includeArchived))
                 const { since: _since, ...fresh } = input
+                // A shared row changed while away is not in any history here: start over from a snapshot.
+                if (SharedThread.digest(shared) !== since.shared) return watchSharedThreads(next(fresh), invocation.participant, includeArchived, undefined)
 
-                return shared.length === 0
-                  ? watchSharedThreads(next(input), invocation.participant, includeArchived, true)
-                  : watchSharedThreads(next(fresh), invocation.participant, includeArchived, false)
+                return watchSharedThreads(next(since.local === undefined ? fresh : { ...fresh, since: since.local }), invocation.participant, includeArchived, {
+                  local: since.local,
+                  shared,
+                })
               }),
             ),
         }),

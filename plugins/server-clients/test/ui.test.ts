@@ -44,6 +44,7 @@ describe('server clients web surface', () => {
         input: { kind: 'server-clients.new', limit: 100 },
         field: 'items',
         watch: 'inbox.watch',
+        watchInput: { kind: 'server-clients.new' },
         tone: 'accent',
       })
     }).pipe(Effect.provide(database)),

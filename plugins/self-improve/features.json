@@ -26,7 +26,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/improve-signals.txt"
+          "recording": "plugins/self-improve/artifacts/improve-signals.txt"
         }
       ]
     },
@@ -40,13 +40,13 @@
       "proof": [
         {
           "kind": "system",
-          "file": "apps/web/test/improve-settings.system.test.ts",
+          "file": "plugins/self-improve/test/improve-settings.system.test.ts",
           "test": "a recorded proposal is listed with its proof, and a dismissal through its question leaves the list at 1280 and 390 px"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/improve-settings-desktop-01-proposals.png",
-          "phone": "apps/web/artifacts/improve-settings-phone-01-proposals.png"
+          "desktop": "plugins/self-improve/artifacts/improve-settings-desktop-01-proposals.png",
+          "phone": "plugins/self-improve/artifacts/improve-settings-phone-01-proposals.png"
         },
         {
           "kind": "unit",
@@ -60,7 +60,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/improve-review.txt"
+          "recording": "plugins/self-improve/artifacts/improve-review.txt"
         }
       ]
     },
@@ -180,8 +180,8 @@
           "file": "plugins/self-improve/test/retro.test.ts",
           "test": "fails closed when the ceiling it was told to respect cannot be read"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/improve-retro.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/improve-retros.txt" }
+        { "kind": "cli", "recording": "plugins/self-improve/artifacts/improve-retro.txt" },
+        { "kind": "cli", "recording": "plugins/self-improve/artifacts/improve-retros.txt" }
       ]
     }
   ]

@@ -230,13 +230,16 @@ export const turnWorkItem = {
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/live-work' },
 } satisfies UiContribution
 
-/** The tool the turn runs now, beside the composer's model (DSH's order: more, the model, this, the context ring, Send). */
+/**
+ * The tool the turn runs now, first in the composer's end group (this, more, the model, the context ring, Send): its label
+ * and clock change width on every tick, and the group is pinned right, so only the free space to its left moves.
+ */
 export const runningToolItem = {
   _tag: 'SlotItem',
   plugin: 'agent-loop',
   slot: 'thread.composer.end',
   id: 'agent-loop.running-tool',
-  rank: 300,
+  rank: 50,
   title: 'Running tool',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/running-tool' },
 } satisfies UiContribution

@@ -1,3 +1,4 @@
+import { ContentHash } from '@notrecode/kernel/hash'
 import { ThreadPages, type ThreadRow } from '@notrecode/threads/page-merge'
 
 /**
@@ -43,6 +44,18 @@ export class SharedThread {
     readonly includeArchived: boolean
   }): ReadonlyArray<T> {
     return [...options.local, ...options.remote.filter(row => options.includeArchived || row.archivedAt === null)].sort(ThreadPages.newestFirst)
+  }
+
+  /**
+   * A short fingerprint of the shared rows a watcher holds, order free: a reconnect whose cursor names the same one has
+   * every shared row already, so it resumes instead of reading the list again. `ContentHash` over `id@updatedAt`.
+   */
+  static digest(rows: ReadonlyMap<string, number>) {
+    const text = [...rows]
+      .map(([id, updatedAt]) => `${id}@${updatedAt}`)
+      .sort()
+      .join('\n')
+    return ContentHash.of(text).toString(36)
   }
 
   /**

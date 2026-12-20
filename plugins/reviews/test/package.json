@@ -22,6 +22,7 @@
     "@notrecode/tools-core": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/workspace": "workspace:*",
+    "@playwright/test": "catalog:",
     "effect": "catalog:",
     "happy-dom": "21.0.4"
   }

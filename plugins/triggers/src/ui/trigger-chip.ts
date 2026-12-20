@@ -64,7 +64,7 @@ export class Resolve extends Command.Service<Resolve>()('trigger-chip/Resolve', 
 const styles = { off: css.class({ color: 'fg-muted' }) }
 
 /** `2026-12-18 13:40`, UTC: the same minute on every screen and in every test. */
-const minuteOf = (epoch: number) => new Date(epoch).toISOString().slice(0, 16).replace('T', ' ')
+export const minuteOf = (epoch: number) => new Date(epoch).toISOString().slice(0, 16).replace('T', ' ')
 
 const Model = Schema.Struct({ triggerId: Schema.String, code: Schema.Boolean, found: Schema.NullOr(Found), open: Schema.Boolean })
 

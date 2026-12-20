@@ -29,3 +29,9 @@ const notrecode = (id: string) => {
  * produce the same module graph.
  */
 export const keepSideEffects = (id: string) => !notrecode(id)
+
+/**
+ * Native libraries a workerd bundle must not inline, resolved to a module that refuses its import instead. Used by
+ * `src/build-worker.ts`; the deployed graph reaches none of them.
+ */
+export const workerdAlias = { sharp: `${import.meta.dirname}/workerd-sharp.ts` }

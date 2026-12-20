@@ -238,6 +238,29 @@ describe('landing.history', () => {
       ),
     20_000,
   )
+
+  it.live(
+    'an unchanged ledger is read once for every caller, and the next append is read again',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const first = yield* kernel.invoke(landingHistory, { bookmark: 'l-r124-gamma' }).pipe(withInvocation(alice))
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.chmod(fleet.ledger, 0o000)
+          const again = yield* kernel.invoke(landingHistory, { bookmark: 'l-r124-gamma' }).pipe(withInvocation(alice))
+          const other = yield* kernel.invoke(landingHistory, { bookmark: 'l-r124-zeta' }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(again, first)
+          assert.strictEqual(other.rows[0]?.verdict, 'pushed')
+          yield* fs.chmod(fleet.ledger, 0o600)
+          yield* fs.writeFileString(fleet.ledger, `${ledger}903\t2026-12-16 21:41:00\tl-r124-gamma\trefused\tNOT_PUSHED gate=lint reds=lint\n`)
+          const appended = yield* kernel.invoke(landingHistory, { bookmark: 'l-r124-gamma' }).pipe(withInvocation(alice))
+          assert.strictEqual(appended.total, 2)
+          assert.strictEqual(appended.rows[0]?.verdict, 'refused')
+        }),
+      ),
+    20_000,
+  )
 })
 
 describe('landing.log and plain-word refusals', () => {

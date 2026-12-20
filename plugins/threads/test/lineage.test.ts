@@ -132,6 +132,34 @@ describe('threads.tree', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // Owner 2026-12-20: a sub-thread's question never reached the root form. Older siblings with sub-threads of their own
+  // filled the limit before the walk reached the thread being read, so its parent edge was missing.
+  it.live('a cut keeps the thread it was asked from when older siblings have subtrees', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const root = yield* createThread(kernel, { title: 'Root' })
+      const delegate = (parentId: string, title: string) =>
+        Effect.gen(function* () {
+          const child = yield* createThread(kernel, { title })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId, kind: 'delegation' })
+
+          return child.id
+        })
+      const c1 = yield* delegate(root.id, 'c1')
+      const g1 = yield* delegate(c1, 'g1')
+      const c2 = yield* delegate(root.id, 'c2')
+      yield* delegate(c2, 'g2')
+      const asked = yield* delegate(root.id, 'asked')
+      const tree = yield* kernel.invoke(threadsTree, { threadId: asked, limit: 4 })
+      assert.deepStrictEqual(
+        tree.nodes.map(node => node.thread.id),
+        [root.id, c1, g1, asked],
+      )
+      assert.strictEqual(tree.nodes.at(-1)?.parent?.threadId, root.id)
+      assert.isTrue(tree.truncated)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('threads.link replaces the recorded parent and refuses a cycle or an unknown thread', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])

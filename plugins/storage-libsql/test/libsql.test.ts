@@ -3,10 +3,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { local, type Runtime } from '@notrecode/runtime'
 import { type Migration, migrate, openStorage, type StorageDriver } from '@notrecode/storage'
+import { layerEnvSecrets, Secrets } from '@notrecode/runtime-contracts/secrets'
+import { StorageSettings } from '@notrecode/storage/settings'
 import { sqlStorageCases } from '@notrecode/storage/testing'
-import { LibsqlReadonlyUnsupported, libsqlDriver } from '@notrecode/storage-libsql'
+import { LibsqlReadonlyUnsupported, libsqlConnection, libsqlDriver } from '@notrecode/storage-libsql'
 import { sqliteDriver } from '@notrecode/storage-sqlite'
-import { Cause, ConfigProvider, Context, Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
+import { Cause, ConfigProvider, Context, Effect, Exit, FileSystem, Layer, Path, Redacted, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 const scratchDirectory = Effect.gen(function* () {
@@ -103,6 +105,78 @@ describe('libSQL behind the storage port', () => {
   )
 })
 
+const decodeStorage = Schema.decodeUnknownEffect(StorageSettings)
+
+/** The runtime's resolver over a fixed environment, the way boot resolves a storage token before the kernel exists. */
+const resolveFrom = (env: Record<string, string>) => (ref: string) =>
+  Effect.flatMap(Effect.service(Secrets), secrets => secrets.resolve(ref)).pipe(
+    Effect.provide(layerEnvSecrets().pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))),
+  )
+
+describe('storage.libsql options', () => {
+  it.effect('opens the installation file when no url is set, exactly as before', () =>
+    Effect.gen(function* () {
+      for (const input of [{ driver: 'libsql' }, { driver: 'libsql', libsql: {} }]) {
+        const settings = yield* decodeStorage(input)
+        const connection = yield* libsqlConnection({ filename: '/home/data/notrecode.sqlite', libsql: settings.libsql })
+        assert.deepStrictEqual(connection, { url: 'file:/home/data/notrecode.sqlite', remote: false })
+      }
+    }),
+  )
+
+  it.effect('opens a remote URL signed in with the token its secret reference resolves to', () =>
+    Effect.gen(function* () {
+      const settings = yield* decodeStorage({ driver: 'libsql', libsql: { url: 'libsql://notes-acme.turso.io', authToken: 'secret:TURSO_TOKEN' } })
+      const connection = yield* libsqlConnection({
+        filename: '/home/data/notrecode.sqlite',
+        libsql: settings.libsql,
+        resolveSecret: resolveFrom({ NOTRECODE_SECRET_TURSO_TOKEN: 'turso-token-value' }),
+      })
+      assert.strictEqual(connection.url, 'libsql://notes-acme.turso.io')
+      assert.isTrue(connection.remote)
+      assert.isDefined(connection.authToken)
+      assert.strictEqual(connection.authToken === undefined ? null : Redacted.value(connection.authToken), 'turso-token-value')
+      assert.notInclude(JSON.stringify(connection), 'turso-token-value', 'the token stays redacted until the client is created')
+    }),
+  )
+
+  it.effect('opens a remote URL with no token, for a server that asks for none', () =>
+    Effect.gen(function* () {
+      const settings = yield* decodeStorage({ driver: 'libsql', libsql: { url: 'http://127.0.0.1:8080' } })
+      const connection = yield* libsqlConnection({ filename: '/home/data/notrecode.sqlite', libsql: settings.libsql })
+      assert.deepStrictEqual(connection, { url: 'http://127.0.0.1:8080', remote: true })
+    }),
+  )
+
+  it.effect('refuses a literal token, and a url that is not a remote libSQL address', () =>
+    Effect.gen(function* () {
+      const literal = yield* Effect.flip(
+        decodeStorage({ driver: 'libsql', libsql: { url: 'libsql://notes-acme.turso.io', authToken: 'eyJhbGciOiJFZERTQSJ9.token' } }),
+      )
+      assert.include(literal.message, 'never the token itself')
+      const local = yield* Effect.flip(decodeStorage({ driver: 'libsql', libsql: { url: 'file:/tmp/other.db' } }))
+      assert.include(local.message, 'remote libSQL URL')
+    }),
+  )
+
+  it.effect('fails the open with the unset alias instead of connecting without the token', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const filename = path.join(yield* scratchDirectory, 'remote.db')
+      const layer = yield* openStorage({
+        drivers: [libsqlDriver],
+        settings: { driver: 'libsql', libsql: { url: 'libsql://notes-acme.turso.io', authToken: 'secret:TURSO_TOKEN' } },
+        filename,
+        resolveSecret: resolveFrom({}),
+      })
+      const error = yield* Effect.flip(Effect.scoped(Layer.build(layer)))
+      assert.include(String(error), 'secret:TURSO_TOKEN')
+      const fs = yield* FileSystem.FileSystem
+      assert.isFalse(yield* fs.exists(filename), 'the local file was not opened instead')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
 const ThreadPage = Schema.Struct({ threads: Schema.Array(Schema.Struct({ title: Schema.String })) })
 
 /** The built-in local runtime on a scratch home, with libSQL loaded beside SQLite and `storage.driver` from the home. */
@@ -185,5 +259,24 @@ describe('the runtime on libSQL', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // reason: two full local boots of every default built-in, each migrating a fresh or shared database
     30_000,
+  )
+
+  it.live('resolves storage.libsql.authToken through the runtime secrets at boot, and refuses to boot without it', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* scratchDirectory
+      const home = path.join(root, 'home')
+      const project = path.join(root, 'project')
+      yield* fs.makeDirectory(project, { recursive: true })
+      yield* fs.makeDirectory(home, { recursive: true })
+      yield* fs.writeFileString(
+        path.join(home, 'config.json'),
+        JSON.stringify({ storage: { driver: 'libsql', libsql: { url: 'libsql://notes-acme.turso.io', authToken: 'secret:TURSO_TOKEN' } } }),
+      )
+      const error = yield* Effect.flip(bootLocal({ home, opened: [], project, use: titles }))
+      assert.include(String(error), 'secret:TURSO_TOKEN')
+      assert.include(String(error), 'NOTRECODE_SECRET_TURSO_TOKEN')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

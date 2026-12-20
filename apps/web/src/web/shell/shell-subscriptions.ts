@@ -572,7 +572,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           }),
         ),
       ),
-      Subscription.make('thread-titles', connected, on => (on ? threadListChanges : Stream.empty)),
+      // Open through a drop: the transport resumes it from its cursor, where a new watch would start from a snapshot.
+      Subscription.make('thread-titles', model.status !== 'closed', on => (on ? threadListChanges : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),

@@ -62,6 +62,7 @@ import {
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, distributionBuiltins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { distributedBuiltinIds } from './distribution-entries.ts'
 import { resolveSharing, sharingFromConfig } from './sharing.ts'
 import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
@@ -348,10 +349,25 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         resolveSharing({
           catalog,
           config: each,
-          database: Layer.unwrap(openStorage({ drivers: storageDrivers, filename: each.sqlite, settings: each.storage, readonly: true })),
+          database: Layer.unwrap(
+            openStorage({
+              drivers: storageDrivers,
+              filename: each.sqlite,
+              settings: each.storage,
+              readonly: true,
+              // The kernel (and so the secret backends) is not up yet: a storage token resolves from the environment or
+              // the home's secrets directory, as the runtime's own connection resolves it before boot.
+              resolveSecret: ref =>
+                Effect.flatMap(Effect.service(Secrets), secrets => secrets.resolve(ref)).pipe(
+                  Effect.provide(layerEnvSecrets({ mapping: each.secrets, homeSecrets: `${paths.home}/secrets` })),
+                ),
+            }),
+          ),
         })
       const sharingRef = yield* Ref.make(yield* BootTrace.phase('sharing', sharingOf(merged)))
       const config: NotrecodeConfig = { ...merged, sharing: (yield* Ref.get(sharingRef)).on }
+      // Ids the distribution names that no entry of this build declares: a core-only build that left their package out.
+      const uncarried = distributedBuiltinIds.filter(id => !distribution.some(entry => entry.id === id))
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.
@@ -435,6 +451,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         builtin: builtins.ids,
         members: builtins.members,
         definitions: builtins.definitions,
+        notInstalled: [...builtins.notInstalled, ...uncarried],
         installed: load === 'off' ? [] : PluginSources.installedIds(activeSources),
         base: ownIds(),
         hosting: load !== 'off',
@@ -495,8 +512,27 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         ),
       }
 
+      const envSecrets = layerEnvSecrets({
+        mapping: Effect.map(currentConfig, each => each.secrets),
+        homeSecrets: `${paths.home}/secrets`,
+        lookup: backendSecretsLookup({ kernel: Ref.get(kernelRef), mapping: Effect.map(currentConfig, each => each.secrets) }),
+        // A caller never waits on, nor fails because of, the last-used time: without the secrets plugin it is not kept.
+        onResolved: alias =>
+          Effect.flatMap(Ref.get(kernelRef), kernel =>
+            Option.match(kernel, { onNone: () => Effect.void, onSome: shape => Effect.ignore(shape.invoke(secretsUsed, { alias })) }),
+          ),
+      })
       // Storage is provided to the kernel layer, so one connection lives exactly as long as the runtime.
-      const storage = BootTrace.layer('DB open/migrate', yield* openStorage({ drivers: storageDrivers, filename: config.sqlite, settings: config.storage }))
+      const storage = BootTrace.layer(
+        'DB open/migrate',
+        yield* openStorage({
+          drivers: storageDrivers,
+          filename: config.sqlite,
+          settings: config.storage,
+          // Before the kernel boots, so a storage token resolves from the environment or the home's secrets directory.
+          resolveSecret: ref => Effect.flatMap(Effect.service(Secrets), each => each.resolve(ref)).pipe(Effect.provide(envSecrets)),
+        }),
+      )
       // One connection registry per serving process: the transport reports sessions and their in-flight calls to it and
       // the server-clients plugin reads and persists them. A profile that serves nothing pays no tracking.
       const connections =
@@ -507,16 +543,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(RuntimeConfig, config),
         ...(connections === undefined ? [] : [Layer.succeed(ServerConnections, connections)]),
         Layer.succeed(TrustStore, trust),
-        layerEnvSecrets({
-          mapping: Effect.map(currentConfig, each => each.secrets),
-          homeSecrets: `${paths.home}/secrets`,
-          lookup: backendSecretsLookup({ kernel: Ref.get(kernelRef), mapping: Effect.map(currentConfig, each => each.secrets) }),
-          // A caller never waits on, nor fails because of, the last-used time: without the secrets plugin it is not kept.
-          onResolved: alias =>
-            Effect.flatMap(Ref.get(kernelRef), kernel =>
-              Option.match(kernel, { onNone: () => Effect.void, onSome: shape => Effect.ignore(shape.invoke(secretsUsed, { alias })) }),
-            ),
-        }),
+        envSecrets,
         // Persisted, so `decisions.recent` (and `notre decisions`) also lists what another process recorded.
         sqlDecisionRing(),
         sqlUsageStore,
@@ -721,6 +748,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               builtin: resolved.ids,
               members: resolved.members,
               definitions: resolved.definitions,
+              notInstalled: [...resolved.notInstalled, ...uncarried],
               base: ownIds(),
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)

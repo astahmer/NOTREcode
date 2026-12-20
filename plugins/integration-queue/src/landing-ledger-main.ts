@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Path, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { type CheckoutMove, launchConsumer, makeConsumerCheckout } from './landing-checkout.ts'
 import { configEnvironmentNames, type QueueConfig, QueueConfigRules } from './landing-config.ts'
 import { makeLandingConsumer, runConsumer } from './landing-consumer.ts'
@@ -12,6 +13,7 @@ import { HookRules } from './landing-detach.ts'
 import { makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStaging } from './landing-staging.ts'
 import { readRedLog } from './landing-red-log.ts'
+import { WorkStamp } from './work-stamp.ts'
 import { makePostMergeJob, type PostMergeRevertInput } from './post-merge.ts'
 import { makeRefusedNotes, RefusedNote } from './refused.ts'
 
@@ -135,6 +137,49 @@ const selfUpdateOf = Effect.fnUntraced(function* (config: QueueConfig) {
   return Option.some({ every: config.limits.selfUpdateEvery, behind: provide(checkout.behind), moveTo: (move: CheckoutMove) => provide(checkout.moveTo(move)) })
 })
 
+const decodeThreadLinksJson = Schema.decodeUnknownOption(Schema.fromJsonString(WorkStamp.ThreadLinks))
+
+/**
+ * The command that prints a thread's `workstream.thread` answer as JSON, given the thread id as its last word:
+ * `LANDQ_WORK_LINKS`, else the CLI of the checkout landq.conf names. None leaves the work stamp to `landing.enqueue`.
+ */
+const linksCommandOf = Effect.fnUntraced(function* (config: QueueConfig) {
+  const configured = yield* Config.option(Config.String('LANDQ_WORK_LINKS'))
+  if (Option.isSome(configured)) return configured
+
+  return Option.map(config.checkout, checkout => `node '${checkout.replaceAll("'", `'\\''`)}/apps/cli/src/main.ts' workstream thread --remote --json --thread`)
+})
+
+/**
+ * The work stamp `landing.enqueue` writes (`WorkStamp.intake`), for a line queued from the shell by `--by thread-<id>`.
+ * Reading the links is best-effort: a server that does not answer in time queues the line unstamped, with the warning.
+ */
+const stampWork = Effect.fnUntraced(function* (input: { readonly config: QueueConfig; readonly branch: string; readonly by: string }) {
+  const thread = /^thread-(.+)$/u.exec(input.by)?.[1]
+  const command = yield* linksCommandOf(input.config)
+  if (Option.isNone(command)) return
+  const log = yield* captureProcess({
+    command: 'git',
+    args: ['-C', input.config.repo, 'log', '--format=%B%x00', `refs/remotes/origin/main..refs/remotes/origin/${input.branch}`],
+    timeout: '30 seconds',
+    maxBytes: 1024 * 1024,
+  })
+  if (log.exitCode !== 0) return
+  const linked = (id: string) =>
+    captureProcess({ command: 'sh', args: ['-c', `${command.value} "$1"`, 'sh', id], timeout: '30 seconds', maxBytes: 1024 * 1024 }).pipe(
+      Effect.map(ran => (ran.exitCode === 0 ? WorkStamp.linkedIds(decodeThreadLinksJson(ran.stdout)) : [])),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    )
+  const work = yield* WorkStamp.intake({
+    directory: input.config.directory,
+    branch: input.branch,
+    descriptions: log.stdout.split('\0').filter(text => text.trim() !== ''),
+    thread,
+    linked,
+  })
+  if (work.warning !== null) yield* Console.log(`landq: ${work.warning}`)
+})
+
 /** One intake for `enqueue` and `stage`: a ledger entry, the intake stamp the `landing.enqueue` operation also writes, a started consumer. */
 const enqueueBranches = Effect.fnUntraced(function* (input: {
   readonly config: QueueConfig
@@ -149,6 +194,9 @@ const enqueueBranches = Effect.fnUntraced(function* (input: {
     const result = yield* input.ledger.enqueue(branch, input.by)
     yield* Console.log(result._tag === 'Queued' ? `QUEUED ${String(result.seq)} ${branch}` : `QUEUED ${String(result.seq)} ${branch} (already ${result.state})`)
     if (Option.isSome(input.config.queue)) yield* stampIntake({ fs, path, spawner, repo: input.config.repo, queue: input.config.queue.value, branch })
+    yield* stampWork({ config: input.config, branch, by: input.by }).pipe(
+      Effect.catch(error => Console.log(`landq: ${branch} queued without its work stamp: ${error.message}`)),
+    )
   }
   yield* startConsumer(input.config)
 })

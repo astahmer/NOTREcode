@@ -22,6 +22,8 @@ export const McpGatewayServer = Schema.Struct({
    * installation), so a command the CLI runs itself meets the guards `shell.run` applies. Absent when the setting is off.
    */
   shellHook: Schema.optionalKey(Schema.String),
+  /** Which Codex homes a launch trusts `shellHook` in on its own: every home (absent), or only the homes notrecode made. */
+  shellHookTrust: Schema.optionalKey(Schema.Literals(['allHomes', 'notrecodeHomes'])),
   /** Reach the running serve's `/mcp` directly from a CLI that speaks Streamable HTTP, instead of one stdio child per session. */
   overHttp: Schema.optionalKey(Schema.Boolean),
   /**
@@ -258,7 +260,7 @@ export interface ExternalLaunch {
   readonly environment: Readonly<Record<string, string | undefined>>
   /** Whether `environment` is laid over the server's own environment or is the whole of it. */
   readonly extendEnv: boolean
-  /** The lease's `ownsHome`: only then may a launch write the CLI's config in the profile on its own. */
+  /** The lease's `ownsHome`: notrecode made the profile (`McpGatewayServer.shellHookTrust` `notrecodeHomes` writes only there). */
   readonly ownsHome: boolean
 }
 

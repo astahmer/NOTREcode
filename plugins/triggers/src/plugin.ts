@@ -12,7 +12,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { runsKinds, runsList } from '@notrecode/runs/contracts'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
+import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {
   type Fire,
@@ -61,6 +61,7 @@ import {
   runTriggerCommand,
   threadAutomationsEntries,
   triggerCodeChip,
+  triggerFireCard,
   triggerIdChip,
   triggersPanel,
 } from './ui-metadata.ts'
@@ -114,7 +115,7 @@ const parseJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Un
 /** `tests.run` output, read loosely: a passed/failed tally makes a useful summary when the fleet reports results. */
 const testsTally = (output: Json) => {
   const results = Template.fieldOf(output, 'results')
-  if (!Array.isArray(results)) return null
+  if (!globalThis.Array.isArray(results)) return null
   const failed = results.filter((result: Json) => Template.fieldOf(result, 'exitCode') !== 0).length
   return { total: results.length, failed }
 }
@@ -280,10 +281,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         })
 
       /**
-       * A queued wake is sent by agent.queue, which starts the turn on the runtime the thread's last turn ran on: a thread
-       * a CLI runtime serves (Claude Code, Codex…: `agent.external.<runtime>`) runs there and needs no route of the loop's.
+       * The CLI runtime (Claude Code, Codex…: `agent.external.<runtime>`) the thread's last turn ran on, if any, and every
+       * CLI runtime there is. A queued wake runs there through agent.queue; a wake naming no agent, a bare model id, or (from
+       * an agent) another provider's model runs there too.
        */
-      const servedExternally = (threadId: string) =>
+      const externalRuntimeOf = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const turnKinds = (yield* kernel.invoke(runsKinds, {})).filter(kind => kind.startOperation === 'agent.run').map(kind => kind.kind)
@@ -295,8 +297,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               undefined,
             )
 
-          return last !== undefined && last.kind.startsWith('agent.external.')
-        }).pipe(Effect.orElseSucceed(() => false))
+          const runtimeOf = (kind: string) => (kind.startsWith('agent.external.') ? kind.slice('agent.external.'.length) : undefined)
+          const runtimes = new Set(turnKinds.flatMap(kind => runtimeOf(kind) ?? []))
+
+          return { served: last === undefined ? undefined : runtimeOf(last.kind), runtimes }
+        }).pipe(Effect.orElseSucceed(() => ({ served: undefined, runtimes: new Set<string>() })))
 
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
@@ -307,12 +312,16 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               message: `where.${broken.path}: /${broken.matches}/ is not a valid regular expression`,
               hint: 'Fix the pattern.',
             })
-          const wakes: ReadonlyArray<Extract<Trigger['action'], { _tag: 'Wake' }>> =
+          type Wake = Extract<Trigger['action'], { _tag: 'Wake' }>
+          const wakes: ReadonlyArray<Wake> =
             spec.action._tag === 'Steps'
               ? spec.action.steps.flatMap(step => (step._tag === 'Wake' ? [step] : []))
               : spec.action._tag === 'Wake'
                 ? [spec.action]
                 : []
+          const onRuntime = new Map<Wake, Wake>()
+          const invocation = yield* CurrentInvocation
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the first invalid wake ends the check
           for (const wake of wakes) {
             if (wake.queue && (wake.agent !== undefined || wake.model !== undefined))
               return yield* new InvalidTrigger({ message: 'A queued wake uses the thread’s route.', hint: 'Omit agent and model, or turn off queue.' })
@@ -326,15 +335,37 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                   }),
               ),
             )
-            if (wake.queue && (yield* servedExternally(wake.threadId))) continue
-            if (wake.agent === undefined && wake.model === undefined && !(yield* threadNamesARoute(wake.threadId)))
-              return yield* new InvalidTrigger({
-                message: `the wake names no agent or model, and thread ${wake.threadId} has none to run on`,
-                hint: wake.queue
-                  ? "A queued wake runs on the thread's own route: pick a model in that thread's composer first."
-                  : `Name one on the wake (\`agent\` or \`model\`, e.g. "model": "<provider/model>"), or pick a model in that thread's composer first.`,
-              })
+            if (wake.agent !== undefined) continue
+            const cli = yield* externalRuntimeOf(wake.threadId)
+            const runtime = cli.served
+            if (wake.model !== undefined) {
+              const [namespace, ...rest] = wake.model.split('/')
+              const id = rest.length === 0 ? wake.model : rest.join('/')
+              // An agent on a CLI's thread copies provider ids it saw elsewhere (`anthropic/…`), and a fire on a provider
+              // with no account fails: only a person or a project file may move the thread off its CLI this way.
+              const moved =
+                rest.length === 0 ||
+                (namespace !== undefined && !cli.runtimes.has(namespace) && (invocation.participant.kind === 'agent' || invocation.participant.kind === 'mcp'))
+              if (runtime !== undefined && moved) onRuntime.set(wake, { ...wake, model: `${runtime}/${id}` })
+              continue
+            }
+            if (runtime !== undefined) {
+              if (!wake.queue) onRuntime.set(wake, { ...wake, agent: runtime })
+              continue
+            }
+            if (yield* threadNamesARoute(wake.threadId)) continue
+            return yield* new InvalidTrigger({
+              message: `the wake names no agent or model, and thread ${wake.threadId} has none to run on`,
+              hint: wake.queue
+                ? "A queued wake runs on the thread's own route: pick a model in that thread's composer first."
+                : `Name one on the wake (\`agent\` or \`model\`, e.g. "model": "<provider/model>"), or pick a model in that thread's composer first.`,
+            })
           }
+
+          const filled = (wake: Wake) => onRuntime.get(wake) ?? wake
+          if (spec.action._tag === 'Wake') return filled(spec.action)
+          if (spec.action._tag === 'Steps') return { ...spec.action, steps: Array.map(spec.action.steps, step => (step._tag === 'Wake' ? filled(step) : step)) }
+          return spec.action
         })
 
       /** Refuses a template path this source's declared events cannot render, naming the paths that source sends. */
@@ -351,16 +382,30 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           })
         })
 
+      // A source config observes the same operations every time it is described: each one costs one `triggers.check`.
+      const observedBy = new Map<string, ReadonlyArray<string>>()
+      const observedKey = (source: Trigger['source']) => JSON.stringify([source.type, source.config])
+      const observedOf = (source: Trigger['source']) =>
+        Effect.gen(function* () {
+          const key = observedKey(source)
+          const known = observedBy.get(key)
+          if (known !== undefined) return { key, operations: known }
+          const described = yield* Effect.option(check(source))
+          if (Option.isNone(described)) return { key, operations: [] }
+          observedBy.set(key, described.value.operations)
+
+          return { key, operations: described.value.operations }
+        })
+
       /**
        * Taps exactly the operations the enabled triggers observe, refreshing the kernel in the background only when that set
        * changed: a disabled trigger taps nothing, so a project file holding one costs no rebuild at boot.
        */
       const rewatch = Effect.gen(function* () {
-        const wanted = new Set<string>()
-        for (const stored of yield* store.list({ enabled: true })) {
-          const described = yield* Effect.option(check(stored.trigger.source))
-          if (Option.isSome(described)) for (const id of described.value.operations) wanted.add(id)
-        }
+        const observed = yield* Effect.forEach(yield* store.list({ enabled: true }), stored => observedOf(stored.trigger.source))
+        const wanted = new Set(observed.flatMap(entry => entry.operations))
+        const current = new Set(observed.map(entry => entry.key))
+        for (const key of observedBy.keys()) if (!current.has(key)) observedBy.delete(key)
         if (wanted.size === watchedOperations.size && [...wanted].every(id => watchedOperations.has(id))) return
         watchedOperations.clear()
         for (const id of wanted) watchedOperations.add(id)
@@ -377,8 +422,9 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const save = (input: typeof triggersCreate.input.Type, origin: { readonly origin: 'api' | 'file'; readonly file: string | null }) =>
         Effect.gen(function* () {
           const described = yield* check(input.source)
+          observedBy.set(observedKey(input.source), described.operations)
           yield* validateTemplates(input, described.eventData)
-          yield* validateRest(input)
+          const action = yield* validateRest(input)
           const invocation = yield* CurrentInvocation
           const at = yield* Clock.currentTimeMillis
           const id = input.id ?? `trg_${WallClock.randomId().slice(0, 8)}`
@@ -388,7 +434,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             name: input.name,
             source: input.source.type === 'landing' && Option.isNone(existing) ? yield* armLanding(input.source) : input.source,
             where: input.where ?? [],
-            action: input.action,
+            action,
             dedupKey: input.dedupKey ?? null,
             rateLimit: input.rateLimit ?? defaultRateLimit,
             onMissed: input.onMissed ?? Option.match(existing, { onNone: () => 'latest', onSome: stored => stored.trigger.onMissed }),
@@ -618,7 +664,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             })
             continue
           }
-          const specs = Array.isArray(decoded.success) ? decoded.success : [decoded.success]
+          const specs = globalThis.Array.isArray(decoded.success) ? decoded.success : [decoded.success]
           for (const [index, spec] of specs.entries()) {
             const id = `file:${relative}${specs.length === 1 ? '' : `#${index}`}`
             seen.add(id)
@@ -839,6 +885,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             triggersPanel,
             triggerIdChip,
             triggerCodeChip,
+            triggerFireCard,
           ],
         }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.

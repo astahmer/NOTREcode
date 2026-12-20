@@ -557,6 +557,29 @@ describe.concurrent('leftovers kind unlanded-thread', () => {
     30_000,
   )
 
+  it.live(
+    'agrees with auto-archive: work the base already holds under another commit is not unlanded',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const kernel = yield* kernelWith({ kinds: ['unlanded-thread'], settleAfter: '0 millis' })
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'squash-landed', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root }).pipe(withInvocation(asThread(thread.id)))
+        yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'landed\n')
+        yield* jj.text(['describe', '-m', 'thread work'], { cwd: workspace.path })
+        // The land queue squashed it into a batch: the same content on main, under its own description and commit id.
+        yield* jj.text(['new', 'main', '-m', 'batch of 1'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'work.txt'), 'landed\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main'], { cwd: root })
+
+        assert.deepStrictEqual((yield* kernel.invoke(leftoversList, { kinds: ['unlanded-thread'], olderThanDays: 0 })).items, [])
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   // Owner 2026-12-15 (council, option a): an idle thread is a settled one, `threads.settleAfterHours` (24 h by default).
   it.live(
     'waits for the thread to settle before listing it, whatever the grace period',

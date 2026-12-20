@@ -25,18 +25,18 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/terminal-panel.system.test.ts",
+          "file": "plugins/terminal/test/terminal-panel.system.test.ts",
           "test": "opens a shell for the thread in the bottom dock, runs typed commands, survives a reload and quotes a selection into the message"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-terminal-01-shell.png",
-          "phone": "apps/web/artifacts/phone-terminal-01-shell.png"
+          "desktop": "plugins/terminal/artifacts/desktop-terminal-01-shell.png",
+          "phone": "plugins/terminal/artifacts/phone-terminal-01-shell.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-terminal-03-sent.png",
-          "phone": "apps/web/artifacts/phone-terminal-03-sent.png"
+          "desktop": "plugins/terminal/artifacts/desktop-terminal-03-sent.png",
+          "phone": "plugins/terminal/artifacts/phone-terminal-03-sent.png"
         }
       ]
     }

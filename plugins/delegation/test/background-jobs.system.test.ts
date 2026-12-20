@@ -24,8 +24,8 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
     if (viewport.width < 768) {
       const shown = page.locator(`[data-thread-panel="${thread}"] #thread-title`, { hasText: title })
       for (let attempt = 0; attempt < 3; attempt++) {
-        yield* Effect.promise(() => page.locator('#open-sidebar').first().click())
-        yield* Effect.promise(() => page.locator(`#drawer-thread-${thread}`).first().click())
+        yield* Effect.promise(() => page.locator('#phone-nav-threads').click())
+        yield* Effect.promise(() => page.locator(`#threads li[data-thread="${thread}"] button`).first().click())
         const opened = yield* Effect.promise(() =>
           shown.waitFor({ timeout: 10_000 }).then(
             () => true,
@@ -160,6 +160,13 @@ describe('web: the Background jobs card', () => {
               yield* seeAttached(page, strip)
               yield* Effect.promise(() => page.locator(strip).click())
               yield* seeAttached(page, `[data-part="context-sheet"] [data-context-card="delegation.background-jobs"]`)
+              yield* Effect.promise(() =>
+                page
+                  .locator(
+                    '[data-part="context-sheet"] [data-context-card="delegation.background-jobs"] [data-part="context-card-head"][aria-expanded="false"]',
+                  )
+                  .click(),
+              )
               yield* seeText(page, '[data-part="context-sheet"] [data-context-card="delegation.background-jobs"]', 'No end reported')
               yield* seeText(page, '[data-part="context-sheet"] [data-context-card="delegation.background-jobs"]', 'exit 0 · ')
               yield* paths.shoot(page, 'background-jobs/phone-01-card.png')

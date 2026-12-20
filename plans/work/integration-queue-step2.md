@@ -232,7 +232,7 @@ files, local repositories and TestClock; never a live queue, deployed host or pr
 ## Out of scope
 
 1. Manual edits to the live intake file, deploying the consumer from a slice, or weakening `qadd`'s refusal rules (rules 27,
-   30, 31 in `lead-tools/briefs/00-rules.md`).
+   30, 31 in `research/lead-tools/briefs/00-rules.md`).
 2. Nix, host setup, lander renames, `emi`'s role, `deploy-lander` runs (owned by `fleet-machine-change`).
 3. `plugins/fleet`'s worker model, microVMs, GitHub Actions or hosted CI parity.
 4. Signed per-landing attestations, an SDK, `land verify` (`tooling/land-queue/README.md:120-127`).

@@ -1,5 +1,6 @@
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { processState } from '@notrecode/kernel/process-state'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
 import { type Message, messagesList, PromptRead } from '@notrecode/threads/contracts'
@@ -16,17 +17,70 @@ import { registered } from './registry.ts'
 import { mentionsForMessage } from './mentions.ts'
 import type { ResolvedAgent, ResolvedMemory } from './settings.ts'
 
-/** Every message of a thread, oldest first. */
-export const threadMessages = Effect.fn('thread messages')(function* (threadId: string) {
+/** The messages a reader already holds of one thread, oldest first. */
+interface KnownHistory {
+  readonly messages: Array<Message>
+}
+
+const knownEntries = 8
+const knownMessages = 64_000
+
+/**
+ * Per kernel, per thread and per reader (a prompt read, or the caller whose redaction a page carries): what was already
+ * read. Messages are append-only per thread (a purge or a mirror replaces the whole thread), so the next read fetches
+ * only the rows after the newest known one; least recently read first, bounded by entries and messages.
+ */
+const known = processState({ key: '@notrecode/agent-loop/context#known', make: () => new WeakMap<object, Map<string, KnownHistory>>() })
+
+const rememberHistory = (histories: Map<string, KnownHistory>, key: string, history: KnownHistory) => {
+  histories.delete(key)
+  histories.set(key, history)
+  let held = [...histories.values()].reduce((total, entry) => total + entry.messages.length, 0)
+  for (const [oldest, entry] of histories) {
+    if (histories.size <= knownEntries && held <= knownMessages) return
+    if (oldest === key) return
+    histories.delete(oldest)
+    held -= entry.messages.length
+  }
+}
+
+/** The thread's messages after `cursor`, oldest first. */
+const messagesAfter = Effect.fn('messages after')(function* (threadId: string, cursor: number | undefined) {
   const kernel = yield* Kernel
   const all: Array<Message> = []
-  let cursor: number | undefined
+  let next = cursor
   while (true) {
-    const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor })
+    const page = yield* kernel.invoke(messagesList, next === undefined ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor: next })
     all.push(...page.messages)
     if (page.next === null) return all
-    cursor = page.next
+    next = page.next
   }
+})
+
+/**
+ * Every message of a thread, oldest first. A long thread is 30k rows of about 2 kB: read whole on each call, every
+ * `agent.context` and turn step held a busy host for a minute. The newest known row is read back with the delta, so a
+ * thread replaced under the same seqs reads whole again.
+ */
+export const threadMessages = Effect.fn('thread messages')(function* (threadId: string) {
+  const kernel = yield* Kernel
+  const reader = (yield* PromptRead) ? 'prompt' : JSON.stringify((yield* CurrentInvocation).participant)
+  const key = `${threadId}\u0000${reader}`
+  const histories = known.get(kernel) ?? new Map<string, KnownHistory>()
+  known.set(kernel, histories)
+  const held = histories.get(key)
+  const newest = held?.messages.at(-1)
+  const delta = yield* messagesAfter(threadId, newest === undefined ? undefined : newest.seq - 1).pipe(
+    Effect.tapError(() => Effect.sync(() => histories.delete(key))),
+  )
+  const continues = newest !== undefined && delta[0]?.id === newest.id
+  const base = continues ? (histories.get(key)?.messages ?? []) : []
+  const lastSeq = base.at(-1)?.seq ?? -1
+  const fetched = newest === undefined || continues ? delta : yield* messagesAfter(threadId, undefined)
+  const messages = [...base, ...fetched.filter(message => message.seq > lastSeq)]
+  rememberHistory(histories, key, { messages })
+
+  return messages.slice()
 })
 
 /**

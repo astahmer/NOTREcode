@@ -331,8 +331,12 @@ describe('questions (ask the user)', () => {
           [pending.id],
         )
         assert.strictEqual((yield* kernel.invoke(questionsGet, { threadId: parent.id, callId: call?.callId ?? '' }).pipe(withInvocation(alice))).id, pending.id)
-        const inbox = yield* kernel.invoke(inboxList, {}).pipe(withInvocation(alice))
-        const item = inbox.items.find(each => each.title === 'Ship it today?')
+        // The relay climbs every agent of the chain before the notice is written: wait for it rather than read once.
+        const item = yield* kernel.invoke(inboxList, {}).pipe(
+          withInvocation(alice),
+          Effect.map(inbox => inbox.items.find(each => each.title === 'Ship it today?')),
+          Effect.repeat({ until: found => found !== undefined }),
+        )
         assert.strictEqual(item?.thread, parent.id)
         assert.include(item?.body, `Asked by a subagent in thread ${grandchild.id}.`)
 

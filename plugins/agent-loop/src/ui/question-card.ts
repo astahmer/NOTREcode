@@ -567,11 +567,14 @@ export const QuestionCardNoDeps = Def.make({
     // An open form in the dock asks for the room the stack gives a row waiting on a person.
     const dockRoom = model.dock && !model.folded ? '' : undefined
     if (model.dock && formOf(model).length === 0) return h.span.attr('data-question-dock', '').attr('hidden', '')
+    // A call still streaming its input, or one that asked nothing, has no question: a card only draws a real one.
     if (questions.length === 0)
-      return h.section
-        .attr('data-question', 'loading')
-        .class(cardClass)
-        .children(...(model.error === null ? [h.p.class(styles.prompt).children('Question…')] : alert))
+      return model.error === null
+        ? h.span.attr('data-question', 'pending').attr('hidden', '')
+        : h.section
+            .attr('data-question', 'error')
+            .class(cardClass)
+            .children(...alert)
     const open = formOf(model)
     const settled = questions.filter(question => question.status !== 'open')
     const prompt = (question: Question) =>

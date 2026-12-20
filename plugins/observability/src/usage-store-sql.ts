@@ -104,6 +104,16 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX usage_entries_run ON usage_entries (run_id)`
     }),
   },
+  {
+    id: '012_usage_dsh_prompt_tokens',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // DSH imports stored only the uncached part of each prompt, so their cache hit read above 100%: add the cache
+      // reads and writes back, as usage.import now does. DSH's Vibe route already wrote the whole prompt.
+      yield* sql`UPDATE usage_entries SET input_tokens = input_tokens + cached_tokens + cache_write_tokens
+        WHERE source = 'dsh' AND provider <> 'vibe-cli'`
+    }),
+  },
 ]
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */

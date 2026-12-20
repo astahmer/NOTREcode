@@ -25,7 +25,10 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:"
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/kernel-test": "workspace:*",
+    "@playwright/test": "catalog:"
   },
   "notrecode": {
     "id": "terminal"

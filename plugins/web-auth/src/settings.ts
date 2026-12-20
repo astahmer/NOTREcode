@@ -42,6 +42,14 @@ export const WebAuthOptions = Schema.Struct({
       description: 'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Default 8.',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8))),
+  /**
+   * How long a paired device stays signed in after its last use. Each use pushes the end out again, and a paired device
+   * has no idle window of hours: it ends only when unused this long, or when revoked. Default 90 days.
+   */
+  deviceDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 730 }))).annotate({
+    description:
+      'How long a paired device (Pair a phone) stays signed in after its last use; each use pushes the end out again, and only a revoke or this long unused ends it. Default 90.',
+  }),
   /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
   requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
@@ -72,6 +80,7 @@ export const webAuthDefaults = {
   sessionDays: 7,
   sessionMaxDays: 7,
   sessionIdleHours: 8,
+  deviceDays: 90,
   requestTtlSeconds: 300,
   requestLimitPerAddress: 5,
   requestLimit: 20,
@@ -84,6 +93,8 @@ export interface ResolvedWebAuthOptions {
   readonly sessionMaxDays: number
   /** Hours a session may go unused before it is refused. */
   readonly sessionIdleHours: number
+  /** Days a paired device lives past its last use. */
+  readonly deviceDays: number
   readonly requestTtlSeconds: number
   readonly requestLimitPerAddress: number
   readonly requestLimit: number
@@ -96,6 +107,7 @@ export const resolveWebAuthOptions = (options: WebAuthOptions): ResolvedWebAuthO
   sessionDays: Math.min(options.sessionDays ?? webAuthDefaults.sessionDays, options.sessionMaxDays ?? webAuthDefaults.sessionMaxDays),
   sessionMaxDays: options.sessionMaxDays ?? webAuthDefaults.sessionMaxDays,
   sessionIdleHours: options.sessionIdleHours ?? webAuthDefaults.sessionIdleHours,
+  deviceDays: options.deviceDays ?? webAuthDefaults.deviceDays,
   requestTtlSeconds: options.requestTtlSeconds ?? webAuthDefaults.requestTtlSeconds,
   requestLimitPerAddress: options.requestLimitPerAddress ?? webAuthDefaults.requestLimitPerAddress,
   requestLimit: options.requestLimit ?? webAuthDefaults.requestLimit,

@@ -1,6 +1,8 @@
 import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
+import { makeConditionalReads } from '@notrecode/transport/conditional-reads'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { followReads } from '@notrecode/web-plugin/followed-reads'
+import { cacheAnswerStore } from './answer-store.ts'
 import { followSettingReads } from './web-settings.ts'
 import { type Effect as EffectType, Effect, Layer, type Option, Predicate, Stream } from 'effect'
 
@@ -62,6 +64,13 @@ const holdingDriftedWatches = (client: TransportClient): TransportClient => ({
  */
 const pageCatalogs = ['ui.contributions', 'ui.operations', 'plugins.list', 'tools.list']
 
+/**
+ * Reads a reload or a second tab asks again and the server mostly answers the same: sent with the etag of the answer
+ * kept on the device, so an unchanged one costs no body. Only answers that carry no credential: `config.get` stays out,
+ * since an environment-layer value is a raw secret.
+ */
+const deviceKeptReads = [...pageCatalogs, 'agents.list']
+
 /** The transport URL and token come from meta tags the dev entry injects; the browser socket is provided by the entry. */
 export const kernelClientLayer = (options: {
   readonly url: string
@@ -81,6 +90,7 @@ export const kernelClientLayer = (options: {
       // A page load read `ui.contributions` eight times from its islands (plans/work/web-sync-engine.md, S2).
       catalogs: pageCatalogs,
     }).pipe(
+      Effect.provide(makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) }).layer),
       Effect.flatMap(client => followReads(holdingDriftedWatches(client))),
       Effect.tap(followSettingReads),
       Effect.map(KernelClient.of),

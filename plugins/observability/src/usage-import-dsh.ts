@@ -89,6 +89,14 @@ const providerOf = (route: string): string => {
   return route
 }
 
+/**
+ * DSH records the uncached part of a prompt as `input` and prices cache reads and writes beside it; a prompt here counts
+ * all three, as every live recorder does. DSH's Vibe route alone wrote the whole prompt: none of its rows reads more from
+ * the cache than its input.
+ */
+const promptTokensOf = (request: { readonly input: number; readonly cache_read: number; readonly cache_write: number }, provider: string) =>
+  provider === 'vibe-cli' ? request.input : request.input + request.cache_read + request.cache_write
+
 /** DSH's purposes folded onto this installation's: both kinds of agent step are `agent`, compaction stays, the rest is `other`. */
 const purposeOf = (purpose: string): UsageEntry['purpose'] => {
   if (purpose === 'agent' || purpose === 'subagent') return 'agent'
@@ -179,6 +187,7 @@ export const readDshUsage = (input: { readonly path: string }) =>
               request.input * rate.input + request.output * rate.output + request.cache_read * rate.cache_read + request.cache_write * rate.cache_write,
             )
       const provider = providerOf(request.provider)
+      const promptTokens = promptTokensOf(request, provider)
       const entry: UsageEntry = {
         provider,
         model: `${provider}/${request.model}`,
@@ -186,7 +195,7 @@ export const readDshUsage = (input: { readonly path: string }) =>
         thread: `dsh:${request.session_id}`,
         account: request.provider,
         project: projectPathOf(session?.cwd ?? null, session?.project ?? null),
-        inputTokens: request.input,
+        inputTokens: promptTokens,
         outputTokens: request.output,
         cachedTokens: request.cache_read,
         cacheWriteTokens: request.cache_write,
@@ -203,7 +212,7 @@ export const readDshUsage = (input: { readonly path: string }) =>
       entries.push({ sourceId: request.id, entry })
       from = from === null ? request.started_at : Math.min(from, request.started_at)
       to = to === null ? request.started_at : Math.max(to, request.started_at)
-      inputTokens += request.input
+      inputTokens += promptTokens
       cachedTokens += request.cache_read
       cacheWriteTokens += request.cache_write
       outputTokens += request.output

@@ -69,6 +69,12 @@ describe('Settings sections grouping', () => {
     assert.deepStrictEqual(values(SettingsGroups.generic(linked, index, undefined)), ['config:budgets', 'config:runtime'])
   })
 
+  it('names a plugin’s settings page apart from its link row, so the two never share one name', () => {
+    const linked = [...listed, section('plugin:budgets.view', 'Budgets', { plugin: 'budgets', opens: 'budgets' })]
+    const labels = SettingsGroups.generic(linked, index, undefined).map(entry => entry.label)
+    assert.deepStrictEqual(labels, ['Budgets settings', 'Runtime'])
+  })
+
   it('the search finds a section by its words or by a setting’s label, key or description', () => {
     const found = (query: string) => values(listed.filter(entry => SettingsGroups.matches(entry, { ...none, query }, index)))
     assert.deepStrictEqual(found('BROWSER'), ['plugin:webmcp.settings'], 'by keyword, case-insensitively')

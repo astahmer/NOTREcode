@@ -1,4 +1,5 @@
 import { type ThreadsEvent, threadsWatch } from '@notrecode/threads/contracts'
+import { ThreadFeed, type ThreadFeedState } from '@notrecode/threads/thread-feed'
 import { Effect, Stream } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { ShellMessage } from './shell-model.ts'
@@ -19,12 +20,27 @@ const kept = 25
 const newestFirst = (left: Listed, right: Listed) =>
   right.updatedAt - left.updatedAt || (right.threadId > left.threadId ? 1 : right.threadId < left.threadId ? -1 : 0)
 
-const applied = (listed: ReadonlyArray<Listed>, event: ThreadsEvent): ReadonlyArray<Listed> => {
-  if (event._tag === 'Snapshot') return event.threads.map(thread => ({ threadId: thread.id, title: thread.title, updatedAt: thread.updatedAt }))
-  if (event._tag === 'Removed') return listed.filter(each => each.threadId !== event.thread)
-  if (event._tag === 'Gone' || event._tag === 'Bookmark') return listed
-  const thread = event.thread
-  return [...listed.filter(each => each.threadId !== thread.id), { threadId: thread.id, title: thread.title, updatedAt: thread.updatedAt }]
+interface Titles {
+  readonly listed: ReadonlyArray<Listed>
+  readonly feed: ThreadFeedState
+}
+
+/** The titles after `event`, or `undefined` for a change a resumed watch replays that the titles already hold. */
+const applied = (titles: Titles, event: ThreadsEvent): Titles | undefined => {
+  if (event._tag === 'Gone' || event._tag === 'Bookmark') return titles
+  if (event._tag === 'Snapshot')
+    return {
+      listed: event.threads.map(thread => ({ threadId: thread.id, title: thread.title, updatedAt: thread.updatedAt })),
+      feed: ThreadFeed.relisted(titles.feed, event.cursor),
+    }
+  const removed = event._tag === 'Removed'
+  const threadId = removed ? event.thread : event.thread.id
+  const feed = ThreadFeed.accept(titles.feed, { thread: threadId, cursor: event.cursor, removed })
+  if (feed === undefined) return undefined
+  const others = titles.listed.filter(each => each.threadId !== threadId)
+  if (removed) return { listed: others, feed }
+
+  return { listed: [...others, { threadId, title: event.thread.title, updatedAt: event.thread.updatedAt }], feed }
 }
 
 const sameTitles = (left: ReadonlyArray<Listed>, right: ReadonlyArray<Listed>) =>
@@ -40,12 +56,14 @@ export const threadListChanges: Stream.Stream<ShellMessage, never, KernelClient>
   KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, { limit: kept }))),
 ).pipe(
   Stream.mapAccum(
-    (): ReadonlyArray<Listed> => [],
-    (listed, event) => {
-      const next = applied(listed, event).toSorted(newestFirst)
-      const shown = next.slice(0, kept)
+    (): Titles => ({ listed: [], feed: ThreadFeed.empty }),
+    (titles, event) => {
+      const changed = applied(titles, event)
+      if (changed === undefined) return [titles, []]
+      const next = { ...changed, listed: changed.listed.toSorted(newestFirst) }
+      const shown = next.listed.slice(0, kept)
       const left = event._tag === 'Removed' ? [ShellMessage.ThreadLeftList({ threadId: event.thread })] : []
-      if (event._tag !== 'Snapshot' && sameTitles(listed.slice(0, kept), shown)) return [next, left]
+      if (event._tag !== 'Snapshot' && sameTitles(titles.listed.slice(0, kept), shown)) return [next, left]
       return [next, [ShellMessage.ReceivedThreadTitles({ threads: shown.map(each => ({ threadId: each.threadId, title: each.title })) }), ...left]]
     },
   ),

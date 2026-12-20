@@ -20,7 +20,7 @@ import { projectPath } from './project.ts'
 import { installationHome, served } from './served.ts'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { HostLifetime } from '@notrecode/runtime-contracts/services'
+import { HostLifetime, PluginControl } from '@notrecode/runtime-contracts/services'
 
 /**
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
@@ -129,6 +129,9 @@ const boot = Effect.fn('cli boot')(function* <A, E>(
     const runtime = yield* Runtime
     // Never race boot recovery: it would see this command's new runs as stranded and resume one mid-flight.
     yield* Effect.ignore(runtime.recovery)
+    // An operation of a built-in this build does not ship fails naming the install, not `notre plugins enable`.
+    const control = yield* Effect.serviceOption(PluginControl)
+    if (Option.isSome(control)) cliErrors.printWith({ notInstalled: new Set((yield* control.value.active).notInstalled) })
     // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
     // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page. Run from an
     // agent turn's shell, it is that turn's agent acting for the participant.

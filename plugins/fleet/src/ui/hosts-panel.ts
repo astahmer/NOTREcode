@@ -475,10 +475,18 @@ const styles = {
     minWidth: 0,
     position: 'relative',
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
-  // A phone sets Pause and Resume beside the name, above the meters: beside the meters they squeeze five columns into a third.
-  quick: css.class({ justifySelf: 'end', minWidth: '5rem', marginBlock: 1, marginRight: 2, phone: { position: 'absolute', top: 0, right: 0 } }),
+  // A phone or a narrow pane sets Pause and Resume beside the name, above the meters: beside the meters they squeeze five columns into a third.
+  quick: css.class({
+    justifySelf: 'end',
+    minWidth: '5rem',
+    marginBlock: 1,
+    marginRight: 2,
+    phone: { position: 'absolute', top: 0, right: 0 },
+    paneNarrow: { position: 'absolute', top: 0, right: 0 },
+  }),
   // A table row on a wide screen, Beszel's: the host, then its meters in the same columns on every row; a phone stacks them.
   row: css.class({
     display: 'grid',
@@ -500,10 +508,18 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     phone: { gridTemplateColumns: '10px minmax(0, 1fr)' },
+    paneTable: { gridTemplateColumns: '10px minmax(0, 1fr)' },
   }),
   rowStatic: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent' } }),
   // A phone's name line is as tall as the Pause beside it; the dot stays on its middle.
-  dot: css.class({ width: '8px', height: '8px', marginTop: 0.75, borderRadius: 'round', phone: { $raw: { marginTop: '18px' } } }),
+  dot: css.class({
+    width: '8px',
+    height: '8px',
+    marginTop: 0.75,
+    borderRadius: 'round',
+    phone: { $raw: { marginTop: '18px' } },
+    paneNarrow: { $raw: { marginTop: '18px' } },
+  }),
   dotTone: {
     success: css.class({ backgroundColor: 'success' }),
     accent: css.class({ backgroundColor: 'accent' }),
@@ -518,6 +534,7 @@ const styles = {
     gap: 0.75,
     minWidth: 0,
     phone: { $raw: { minHeight: '44px', paddingRight: '6rem' } },
+    paneNarrow: { $raw: { minHeight: '44px', paddingRight: '6rem' } },
   }),
   name: css.class({ fontWeight: 'semibold', overflowWrap: 'anywhere' }),
   id: css.class(mono, { color: 'fg-subtle' }),
@@ -535,15 +552,17 @@ const styles = {
     paddingTop: 0.5,
     '@container (inline-size < 32rem)': { columnGap: 1 },
     phone: { gridColumn: '2 / -1' },
+    paneTable: { gridColumn: '2 / -1' },
+    paneNarrow: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
   }),
   metersStale: css.class({ opacity: 0.5 }),
   meterCell: css.class({ display: 'grid', rowGap: 0.5, minWidth: 0 }),
-  // A phone labels each meter in its cell instead: a header row scrolls away from the hosts below it.
-  columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' } }),
-  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', phone: { display: 'block' } }),
+  // A phone or a pane too tight for the table labels each meter in its cell instead: the meters fold under the host's name.
+  columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' }, paneTable: { display: 'none' } }),
+  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'xs', phone: { display: 'block' }, paneTable: { display: 'block' } }),
   columnsHost: css.class({ paddingTop: 0.5, color: 'fg-muted', fontSize: 'xs', phone: { display: 'none' } }),
   meterLabel: css.class({ color: 'fg-muted', fontSize: 'xs' }),
-  meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
+  meterValue: css.class(mono, { color: 'fg', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
   note: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   seen: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   controls: css.class({

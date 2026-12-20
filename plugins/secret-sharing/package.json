@@ -26,9 +26,11 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/federation": "workspace:*",
     "@notrecode/secret-stores": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   },
   "notrecode": {

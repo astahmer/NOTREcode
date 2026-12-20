@@ -5,7 +5,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type InboxItem, RepeatedAsks } from '../src/contracts.ts'
 import { IslandEvents } from '@notrecode/web-plugin'
-import Island, { InboxMessage, Load, NotificationInboxEvents, NotificationInboxNoDeps, RunAnswer } from '../src/ui/notifications.ts'
+import Island, { InboxMessage, Load, NotificationInboxEvents, NotificationInboxNoDeps, RunAnswer, Write } from '../src/ui/notifications.ts'
+import { RepeatedRows } from '../src/ui/inbox-rows.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { notificationsPanel } from '../src/ui-metadata.ts'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
@@ -259,6 +261,130 @@ describe('the Notifications panel', () => {
       s.expect(Locator.inside(Locator.attr('data-inbox-item', 'row-3'), Locator.attr('data-part', 'repeats'))).toBeAbsent()
     }),
   )
+
+  /** A failed turn as the live inbox holds it: the same error, run after run, thread after thread. */
+  const { reason: _reason, actor: _actor, threadTitle: _threadTitle, choices: _choices, answers: _answers, ...plain } = ask
+  const failure = (over: Partial<InboxItem> & Pick<InboxItem, 'id'>): InboxItem => ({
+    ...plain,
+    kind: 'failed',
+    title: 'Turn failed',
+    body: "ModelError: no anthropic account is configured; add { id, provider: 'anthropic', apiKey } to accounts. — Run `notre accounts add` to add one.",
+    notification: null,
+    runId: 'run-a1b2c3d4',
+    ...over,
+  })
+
+  it.effect('reads the bell’s three tabs with their counts, and a tab press reads that tab', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items: [ask], counts: { unread: 6, forYou: 2, needsAction: 4, agents: 0 } }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.expect(Locator.attr('data-inbox-view', 'for-you')).toHaveText('For you2')
+      s.expect(Locator.attr('data-inbox-view', 'needs-action')).toHaveText('Needs action4')
+      s.expect(Locator.attr('data-inbox-view', 'agents')).toHaveText('Agents')
+      s.click(Locator.attr('data-inbox-view', 'needs-action'))
+      s.expectHas(Load.make({ view: 'needs-action' }))
+      s.resolve(Load, InboxMessage.Loaded({ items: [] }))
+      s.expect(Locator.attr('data-inbox-view', 'needs-action')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.text('Nothing needs you.')).toExist()
+    }),
+  )
+
+  it.effect('repeated failures are one row with a count that lists each run, linked to its thread and run', () =>
+    Effect.gen(function* () {
+      const items = [
+        failure({ id: 'f-1', thread: 'thread-1', runId: 'run-11111111', createdAt: 3, updatedAt: 3 }),
+        failure({ id: 'f-2', thread: 'thread-2', runId: 'run-22222222', createdAt: 2, updatedAt: 2 }),
+        failure({ id: 'f-3', thread: 'thread-1', runId: 'run-33333333', createdAt: 1, updatedAt: 1, status: 'read' }),
+        failure({ id: 'f-4', body: 'ExternalAgentFailure: the external agent exited with code 143', createdAt: 0, updatedAt: 0 }),
+      ]
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(Load, InboxMessage.Loaded({ items, titles: { 'thread-1': 'Fix login', 'thread-2': 'Docs' } }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.expect(Locator.attr('data-inbox-item')).toHaveCount(2)
+      const row = Locator.attr('data-inbox-item', 'f-1')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'repeats'))).toHaveText('3 runs')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'repeats'))).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'occurrences'))).toBeAbsent()
+      s.click(Locator.inside(row, Locator.attr('data-part', 'repeats')))
+      s.expect(Locator.inside(row, Locator.attr('data-occurrence'))).toHaveCount(3)
+      s.expect(Locator.inside(row, Locator.attr('data-occurrence', 'f-2'))).toHaveText(/^Docs/u)
+      s.click(Locator.inside(Locator.attr('data-occurrence', 'f-2'), Locator.attr('data-part', 'run'))).emitted(
+        IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'run-22222222' } }),
+      )
+      s.click(Locator.inside(row, Locator.attr('data-inbox-read', 'f-1')))
+      s.expectExact(Write.make({ write: 'read', ids: ['f-1', 'f-2'] })).resolve(Write, InboxMessage.Written())
+      s.expect(Locator.inside(row, Locator.attr('data-inbox-read', 'f-1'))).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-inbox-item', 'f-4'), Locator.attr('data-inbox-archive', 'f-4')))
+      s.expectExact(Write.make({ write: 'archive', ids: ['f-4'] })).resolve(Write, InboxMessage.Written())
+      s.expect(Locator.attr('data-inbox-item', 'f-4')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a long error is clamped until Show more, and the row names its thread and links its run', () =>
+    Effect.gen(function* () {
+      const long = failure({ id: 'f-9', body: `${'ModelError: no anthropic account is configured. '.repeat(8)}\nSecond line` })
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({ items: [long, failure({ id: 'f-10', body: 'Short error.', title: 'Other' })], titles: { 'thread-1': 'Fix login' } }),
+      )
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      const row = Locator.attr('data-inbox-item', 'f-9')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'evidence'))).toHaveAttribute('data-clamped', 'true')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'thread'))).toHaveText('Fix login')
+      s.click(Locator.inside(row, Locator.attr('data-part', 'expand')))
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'evidence'))).toHaveAttribute('data-clamped', 'false')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'expand'))).toHaveText('Show less')
+      s.expect(Locator.inside(Locator.attr('data-inbox-item', 'f-10'), Locator.attr('data-part', 'expand'))).toBeAbsent()
+      s.click(Locator.inside(row, Locator.attr('data-part', 'run'))).emitted(IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'run-a1b2c3d4' } }))
+    }),
+  )
+
+  it.effect('rows sit under their day, a day heading reads its unread rows, and Mark all read reads every row', () =>
+    Effect.gen(function* () {
+      const today = WallClock.currentTimeMillis()
+      const s = yield* HtmlScene.make(NotificationInboxNoDeps, {})
+      s.resolve(
+        Load,
+        InboxMessage.Loaded({
+          items: [
+            failure({ id: 'f-1', createdAt: today, updatedAt: today }),
+            failure({ id: 'f-2', title: 'Old', createdAt: today - 3 * 86_400_000, updatedAt: today - 3 * 86_400_000 }),
+            failure({ id: 'f-3', title: 'Older', createdAt: today - 5 * 86_400_000, updatedAt: today - 5 * 86_400_000, status: 'read' }),
+          ],
+          counts: { unread: 2, forYou: 0, needsAction: 2, agents: 0 },
+        }),
+      )
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      s.expect(Locator.attr('data-inbox-day', 'Today')).toExist()
+      s.expect(Locator.attr('data-inbox-read-day')).toHaveCount(2)
+      s.click(Locator.attr('data-inbox-read-day', 'Today'))
+      s.expect(Locator.attr('data-inbox-read-day')).toHaveCount(1)
+      s.expectExact(Write.make({ write: 'read', ids: ['f-1'] })).resolve(Write, InboxMessage.Written())
+      s.click(Locator.attr('data-inbox-read-all'))
+      s.expectExact(Write.make({ write: 'readAll', ids: [] })).resolve(Write, InboxMessage.Written())
+      s.expect(Locator.attr('data-inbox-read-all')).toBeAbsent()
+    }),
+  )
+
+  it('folds failures on their title and error, ids and numbers aside, never across titles', () => {
+    const rows = RepeatedRows.fold([
+      failure({ id: 'a', body: 'ExternalAgentFailure: delivery uncertain (intent b9a7ba88-1234) — Check that claude is signed in.' }),
+      failure({ id: 'b', body: 'ExternalAgentFailure: delivery uncertain (intent 0c207318-9999) — Check that claude is signed in.' }),
+      failure({ id: 'c', title: 'Run failed: agent.external.codex', body: 'ExternalAgentFailure: delivery uncertain (intent 1)' }),
+      ask,
+      { ...ask, id: 'row-2', createdAt: 9 },
+    ])
+    assert.deepStrictEqual(
+      rows.map(row => [row.item.id, row.members.map(member => member.id)]),
+      [
+        ['a', ['a', 'b']],
+        ['c', ['c']],
+        ['row-2', ['row-2', 'row-1']],
+      ],
+    )
+  })
 
   it('collapses only open asks that share a thread and a question', () => {
     const notice: InboxItem = { ...ask, id: 'n-1', thread: null }

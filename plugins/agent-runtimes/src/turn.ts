@@ -585,6 +585,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const sessionSpent = yield* Ref.make(noSpend)
     /** The running totals of the turn's last report: what a resume of its session restores, so a ping takes them off. */
     const lastReported = yield* Ref.make(noSpend)
+    /**
+     * When the span the next usage row covers began, and when its first part streamed: the row's duration and time to
+     * first token. `started` is null once replayed lines (an earlier server's) fell in the span, whose start is unknown.
+     */
+    const spanTiming = yield* Ref.make<{ readonly started: number | null; readonly firstPartAt: number | null }>({
+      started: yield* Clock.currentTimeMillis,
+      firstPartAt: null,
+    })
     const toolCalls = yield* Ref.make(0)
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
@@ -823,6 +831,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return post(parts, key === undefined ? undefined : `${key}/${String(posted)}`)
         }
         const parts: Array<MessagePart> = []
+        if (!live) yield* Ref.set(spanTiming, { started: null, firstPartAt: null })
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const event of events) {
@@ -916,6 +925,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               )
             if ((spent.inputTokens === 0 && spent.outputTokens === 0 && spent.costMicros === 0) || !live) continue
             const account = yield* Ref.get(currentAccount)
+            const now = yield* Clock.currentTimeMillis
+            const timing = yield* Ref.getAndSet(spanTiming, { started: now, firstPartAt: null })
             yield* kernel
               .invoke(usageRecord, {
                 provider: event.provider,
@@ -930,6 +941,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 costMicros: spent.costMicros,
                 measured: true,
                 purpose: 'agent',
+                ...(timing.started === null ? {} : { durationMs: Math.max(0, now - timing.started) }),
+                ...(timing.started === null || timing.firstPartAt === null ? {} : { ttftMs: Math.max(0, timing.firstPartAt - timing.started) }),
               })
               .pipe(
                 withInvocation(as),
@@ -962,6 +975,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           if (event._tag === 'Text' && event.text.trim() !== '') yield* effect(deps.publish({ _tag: 'TextDelta', ...base, delta: event.text }))
           const part = partOf(event)
           if (part !== undefined) parts.push(part)
+          if (part !== undefined && live && (yield* Ref.get(spanTiming)).firstPartAt === null) {
+            const at = yield* Clock.currentTimeMillis
+            yield* Ref.update(spanTiming, timing => ({ ...timing, firstPartAt: at }))
+          }
           if (event._tag === 'ToolCall') launches.noteCall(event.callId, event.tool, event.input)
           if (event._tag === 'ToolResult') launches.noteResult(event.callId, event.output)
           if (event._tag === 'ToolCall') yield* Ref.update(toolCalls, count => count + 1)

@@ -32,6 +32,7 @@ const item = (input: {
   readonly needsYou: boolean
   readonly createdAt: number
   readonly thread?: string | null
+  readonly threadTitle?: string
   readonly runId?: string | null
   readonly url?: string | null
   readonly source?: InboxItem['source']
@@ -57,6 +58,7 @@ const item = (input: {
   expiresAt: null,
   resolvedAt: null,
   resolution: null,
+  ...(input.threadTitle === undefined ? {} : { threadTitle: input.threadTitle }),
 })
 
 /** `web-app`'s sign-in request: the id, the two-word match code and the two decisions, as the plugin publishes them. */
@@ -95,6 +97,7 @@ const failedRun = item({
   needsYou: true,
   createdAt: now - 20 * minute,
   thread: 't1',
+  threadTitle: 'Fix login',
   runId: 'run-scene-1',
 })
 
@@ -106,6 +109,7 @@ const mention = item({
   needsYou: true,
   createdAt: now - 40 * minute,
   thread: 't1',
+  threadTitle: 'Fix login',
 })
 
 const finished = item({
@@ -116,6 +120,7 @@ const finished = item({
   needsYou: false,
   createdAt: now - 90 * minute,
   thread: 't1',
+  threadTitle: 'Fix login',
   runId: 'run-scene-2',
 })
 
@@ -131,31 +136,51 @@ const processNotice = item({
 
 const list = (items: ReadonlyArray<InboxItem>) => ({ ok: true as const, output: { items } })
 
+/** The tab counts the panel reads beside its rows, as the kernel counts the rows a scene lists (every one unread). */
+const counts = (items: ReadonlyArray<InboxItem>) => {
+  const tab = (kinds: ReadonlyArray<InboxItem['kind']>) => items.filter(each => kinds.includes(each.kind)).length
+  return {
+    operation: 'inbox.counts',
+    reply: {
+      ok: true as const,
+      output: {
+        unread: items.length,
+        needsYou: items.filter(each => each.needsYou).length,
+        forYou: tab(['mentioned', 'notification']),
+        needsAction: tab(['needsApproval', 'failed']),
+        agents: tab(['finished']),
+        byKind: [],
+      },
+    },
+  }
+}
+const populated = [signIn, failedRun, mention, finished, processNotice]
+
 export default defineScenes({
   plugin: 'inbox',
   scenes: [
-    { id: 'inbox-empty', label: 'No unread row', state: 'empty', viewport: 'desktop', fixtures: [{ operation: 'inbox.list', reply: list([]) }] },
+    { id: 'inbox-empty', label: 'No unread row', state: 'empty', viewport: 'desktop', fixtures: [{ operation: 'inbox.list', reply: list([]) }, counts([])] },
     { id: 'inbox-loading', label: 'Reading the inbox', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'inbox-error',
       label: 'The read failed',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'inbox.list', reply: { ok: false, error: 'InboxStorageFailure: database is locked — check the SQLite file' } }],
+      fixtures: [{ operation: 'inbox.list', reply: { ok: false, error: 'InboxStorageFailure: database is locked — check the SQLite file' } }, counts([])],
     },
     {
       id: 'inbox-populated',
       label: 'A sign-in request with Approve and Deny, a failed run, a mention and two notices',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'inbox.list', reply: list([signIn, failedRun, mention, finished, processNotice]) }],
+      fixtures: [{ operation: 'inbox.list', reply: list(populated) }, counts(populated)],
     },
     {
       id: 'inbox-phone',
       label: 'The inbox on a phone, its actions a 44 px target',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'inbox.list', reply: list([signIn, failedRun, mention, finished, processNotice]) }],
+      fixtures: [{ operation: 'inbox.list', reply: list(populated) }, counts(populated)],
     },
   ],
 })

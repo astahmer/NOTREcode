@@ -1,0 +1,53 @@
+import { assert, describe } from '@effect/vitest'
+import { agentRun } from '@notrecode/agent-loop'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { runsGet, runsStart } from '@notrecode/runs'
+import { Effect } from 'effect'
+import { live, spawns, threadWith, withSession } from './harness.ts'
+
+const refuseRuns = definePlugin({
+  id: 'test-refuse-runs',
+  version: '1.0.0',
+  setup: Effect.succeed([contribute(runsStart).admit({ name: 'no-runs', guard: () => Effect.succeed(Verdict.deny('runs are paused for this test')) })]),
+})
+
+/**
+ * A caller that does not wait (`agent.delegate`, a trigger) reads the run id `agent.run` answers as a started turn. The
+ * run row must exist when the call answers: a refusal of `runs.start` is the caller's error, not a log line, and a
+ * process that stops right after the answer still leaves a run that recovery drives.
+ */
+describe('an external turn started without waiting', () => {
+  live(
+    'a refused runs.start fails agent.run instead of answering started',
+    () =>
+      withSession(
+        'claude',
+        () =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('start without waiting')
+            const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId, agent: 'claude-code' }))
+            assert.strictEqual(refused._tag, 'OperationDenied')
+          }),
+        { plugins: [refuseRuns] },
+      ),
+    spawns(0),
+  )
+
+  live(
+    'the run row exists when agent.run answers',
+    () =>
+      withSession('claude', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('start without waiting')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code' })
+          const run = yield* kernel.invoke(runsGet, { runId: started.runId })
+          assert.strictEqual(run.threadId, threadId)
+        }),
+      ),
+    spawns(1),
+  )
+})

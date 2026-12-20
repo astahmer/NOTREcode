@@ -1329,7 +1329,7 @@ export type MarketSignature = typeof MarketSignature.Type
 export const MarketEntry = Schema.Struct({
   ...Struct.pick(PluginSummary.fields, ['id', 'name', 'description', 'version', 'source', 'area', 'tags', 'icon', 'core', 'onboarding']),
   kind: Schema.Literals(['builtin', 'installed', 'hot', 'index']),
-  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending', 'available']),
+  status: Schema.Literals(['enabled', 'settings-only', 'not-installed', 'disabled', 'failed', 'pending', 'available']),
   /** The catalog page's first paragraph; `null` when the plugin has no page. */
   pitch: Schema.NullOr(Schema.String),
   useCases: Schema.Array(Schema.String),

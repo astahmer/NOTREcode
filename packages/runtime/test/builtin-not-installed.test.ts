@@ -3,6 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Layer, Schema } from 'effect'
 import { builtin, local, type ProfileOptions, runtimeInfo } from '../src/index.ts'
 import { importIfInstalled } from '@notrecode/runtime-contracts/not-installed'
+import { pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
@@ -44,6 +45,22 @@ describe('a built-in whose package is not installed', () => {
       ]
       const ids = yield* boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: () => builtins } })
       assert.deepStrictEqual(ids, ['fixture-present'])
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('plugins.list says it is not installed, not that it holds settings only', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const builtins = [fixture({ id: 'fixture-gone', load: () => Promise.reject(notInstalled('@notrecode/fixture-gone')) })]
+      const listed = yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        return yield* kernel.invoke(pluginsList, {})
+      }).pipe(
+        Effect.provide(
+          local({ project: dirs.project, pluginLoad: 'off', builtins: () => builtins }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
+        ),
+      )
+      assert.strictEqual(listed.find(plugin => plugin.id === 'fixture-gone')?.status, 'not-installed')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 

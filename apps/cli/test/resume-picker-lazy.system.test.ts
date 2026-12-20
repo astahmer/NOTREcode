@@ -126,7 +126,8 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
 
           /** The one emitted chunk holding the picker's own text: a static import beside the dynamic one merges it elsewhere. */
           const chunks = path.join(dist, 'chunks')
-          const names = yield* fs.readDirectory(chunks)
+          // `.builds/` and `.current` beside the chunks are the publish ledger (`dist-swap.ts`), not code.
+          const names = (yield* fs.readDirectory(chunks)).filter(name => !name.startsWith('.'))
           const holding = yield* Effect.filter(names, name => Effect.map(fs.readFileString(path.join(chunks, name)), code => code.includes(pickerMarker)))
           assert.lengthOf(holding, 1, `one chunk holds the picker (looked for ${JSON.stringify(pickerMarker)}): the picker is its own module`)
           const pickerChunk = holding[0] ?? ''

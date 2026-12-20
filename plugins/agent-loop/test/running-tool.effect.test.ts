@@ -24,6 +24,8 @@ describe('the running tool beside the model', () => {
     Effect.sync(() => {
       assert.deepStrictEqual(runningToolItem.source, { _tag: 'Island', module: '@notrecode/agent-loop/ui/running-tool' })
       assert.strictEqual(runningToolItem.slot, 'thread.composer.end')
+      // Before `core:more` (rank 100): a label that changes width never shifts more or the model picker.
+      assert.isBelow(runningToolItem.rank, 100)
       assert.strictEqual(runningToolIsland.component, RunningTool)
       assert.strictEqual(runningToolIsland.events, IslandEvents)
     }),

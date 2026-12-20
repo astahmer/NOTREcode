@@ -241,6 +241,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
   const statusOf = (collected: Collected, known: Known): PluginStatus => {
     if (!known.configured) return 'disabled'
     if (known.kind === 'installed' && !collected.active.hosting) return 'pending'
+    if (known.kind === 'builtin' && collected.active.notInstalled.includes(known.id)) return 'not-installed'
     // A built-in entry that resolves no plugin holds settings only (its config). It loads no code, so it cannot fail.
     if (known.kind === 'builtin' && known.members.length === 0) return 'settings-only'
     const loaded = known.members.length > 0 && known.members.every(member => collected.loadedIds.has(member))

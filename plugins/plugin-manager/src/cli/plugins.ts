@@ -42,6 +42,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 const glyphs = {
   enabled: '●',
   'settings-only': '·',
+  'not-installed': '○',
   disabled: '○',
   failed: '✕',
   pending: '◌',
@@ -50,6 +51,7 @@ const glyphs = {
 const stateWords = {
   enabled: 'enabled',
   'settings-only': 'settings only',
+  'not-installed': 'not installed',
   disabled: 'disabled',
   failed: 'failed',
   pending: 'pending',

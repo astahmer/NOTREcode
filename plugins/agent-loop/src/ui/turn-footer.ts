@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { pageBatch, perConnection } from '@notrecode/web-plugin/page-batch'
 import { Effect, Schema } from 'effect'
 import { TurnSummary, turnsSummary } from '../turn-summary-contracts.ts'
 
@@ -17,17 +18,29 @@ export const TurnFooterMessage = UiSchema.TaggedEnum({
   Failed: { error: Schema.String },
 })
 
-/** The slot's turn, read once at mount. */
+/** The footers a page draws together ask `turns.summary` once, by thread. */
+const batchOf = perConnection((client: KernelClient['Service']) =>
+  pageBatch({
+    max: 50,
+    read: request =>
+      client
+        .invoke(turnsSummary, { threadId: request.group, runIds: request.ids }, { keep: true })
+        .pipe(Effect.map(output => new Map(output.turns.map(turn => [turn.runId, turn])))),
+  }),
+)
+
+/** The slot's turn, read once at mount with the rest of its page. */
 export class ReadSummary extends Command.Service<ReadSummary>()('turn-footer/Read', { args: {}, success: TurnFooterMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const params = yield* IslandParams
       const client = yield* KernelClient
+      const read = batchOf(client)
 
       return () =>
-        client.invoke(turnsSummary, { threadId: params['threadId'] ?? '', runId: params['runId'] ?? '' }).pipe(
+        read({ group: params['threadId'] ?? '', id: params['runId'] ?? '' }).pipe(
           Effect.match({
-            onSuccess: output => TurnFooterMessage.Loaded({ turn: output.turns[0] ?? null }),
+            onSuccess: turn => TurnFooterMessage.Loaded({ turn: turn ?? null }),
             onFailure: error => TurnFooterMessage.Failed({ error: describeError(error) }),
           }),
         )

@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Schema, Stream } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
 import { contributeUi, UiContribution, uiContextCards } from '../src/ui.ts'
 import { uiHostPlugin } from '../src/ui-host.ts'
@@ -554,6 +554,62 @@ describe('reading the context cards', () => {
           ['demo-hang.hang', null, true],
         ],
       )
+    }).pipe(Effect.scoped),
+  )
+
+  // 2026-12-20: the Where card's editor detection and the Changes card's `jj log` fill their cache only when they finish.
+  // Interrupted at the budget, they started cold on every read, so the card stayed unread and the column re-read all its
+  // cards every 10 s (~45 MB of garbage per read on the owner's server).
+  it.live('lets a query that runs past the budget finish, and shares it with the reads that ask for it meanwhile', () =>
+    Effect.gen(function* () {
+      const slow = defineOperation({
+        id: 'demo.slow',
+        kind: 'query',
+        description: 'A cold query.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ state: Schema.String }),
+      })
+      const runs = { started: 0, finished: 0 }
+      let warm: { state: string } | undefined
+      const release = yield* Deferred.make<void>()
+      const finished = yield* Deferred.make<void>()
+      const cold = definePlugin({
+        id: 'demo-slow',
+        version: '1.0.0',
+        operations: [slow],
+        setup: Effect.succeed([
+          contributeUi({
+            plugin: 'demo-slow',
+            entries: [{ _tag: 'ContextCard', plugin: 'demo-slow', id: 'slow', title: 'Slow', query: { operation: 'demo.slow' }, summary: ['{state}'] }],
+          }),
+          contribute(slow).impl({
+            name: 'demo-slow',
+            run: () =>
+              warm !== undefined
+                ? Effect.succeed(warm)
+                : Effect.sync(() => runs.started++).pipe(
+                    Effect.andThen(Deferred.await(release)),
+                    Effect.andThen(Effect.sync(() => (runs.finished++, (warm = { state: 'warm' })))),
+                    Effect.tap(() => Deferred.succeed(finished, undefined)),
+                  ),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([uiHostPlugin(), cold])
+      const read = kernel.invoke(uiContextCards, { threadId: 't9', timeoutMillis: 30 })
+      const [first, second] = yield* Effect.all([read, read], { concurrency: 'unbounded' })
+      assert.deepStrictEqual(
+        [first, second].map(cards => cards.map(card => card.unread ?? false)),
+        [[true], [true]],
+      )
+      yield* Deferred.succeed(release, undefined)
+      yield* Deferred.await(finished)
+      const after = yield* read
+      assert.deepStrictEqual(
+        after.map(card => [card.summary, card.unread ?? false]),
+        [['warm', false]],
+      )
+      assert.deepStrictEqual(runs, { started: 1, finished: 1 }, 'one cold run for both reads, finished past the budget')
     }).pipe(Effect.scoped),
   )
 

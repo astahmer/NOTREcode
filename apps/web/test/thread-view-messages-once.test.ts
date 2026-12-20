@@ -40,4 +40,18 @@ describe('a thread view asks for a page once', () => {
     assert.isDefined(dropped, 'a message event drops the pages the thread held')
     assert.include(JSON.stringify(dropped), 't1', 'the thread that changed, not every page on the page')
   })
+
+  // Every new message in a busy thread dropped all of its older pages too, so scrolling back waited on a stalled server
+  // for history the client already held. Messages are only appended: a page ending below the new seq cannot change.
+  it('drops only the pages that could hold the new messages: from the lowest seq the event carries', () => {
+    const view = opened()
+    const delta = ThreadViewPart.update(view, decode({ _tag: 'ReceivedMessages', event: { _tag: 'Delta', message: message(90), cursor: 90 } }))
+    const dropped = delta.commands.find(command => command.name === 'InvalidateMessages')
+    assert.include(JSON.stringify(dropped), '"from":90', 'a delta keeps every page that ends below its own seq')
+    const snapshot = ThreadViewPart.update(
+      view,
+      decode({ _tag: 'ReceivedMessages', event: { _tag: 'Snapshot', thread: 't1', messages: [41, 42].map(message), cursor: 42, earlier: 40 } }),
+    )
+    assert.include(JSON.stringify(snapshot.commands.find(command => command.name === 'InvalidateMessages')), '"from":41', 'a snapshot from its oldest message')
+  })
 })

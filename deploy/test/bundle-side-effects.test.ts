@@ -122,5 +122,20 @@ describe('Worker bundle: which modules keep their side effects', () => {
       // A full rolldown build of the Worker graph, on a loaded machine, is the slowest part of this file.
       30_000,
     )
+
+    it.effect(
+      'leaves the native image library out of a Worker that carries the artifacts plugin',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-sharp-' })
+          const entry = path.resolve(import.meta.dirname, 'fixtures', 'upload-catalog', 'worker.ts')
+          const bundle = yield* bundleWorker({ entry, file: path.join(directory, 'worker.js'), minify: true })
+          assert.deepStrictEqual(bundle.imports, [], 'the artifacts Worker imports nothing external, node: included')
+          assert.notInclude(bundle.moduleIds.join('\n'), '/node_modules/sharp/', 'sharp is not inlined into the Worker')
+        }),
+      30_000,
+    )
   })
 })

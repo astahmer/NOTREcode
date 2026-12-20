@@ -31,12 +31,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/review.txt"
+          "recording": "plugins/reviews/artifacts/review.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-review-01-card.png",
-          "phone": "apps/web/artifacts/phone-review-01-card.png"
+          "desktop": "plugins/reviews/artifacts/desktop-review-01-card.png",
+          "phone": "plugins/reviews/artifacts/phone-review-01-card.png"
         },
         {
           "kind": "unit",
@@ -80,12 +80,12 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/review.txt"
+          "recording": "plugins/reviews/artifacts/review.txt"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-review-03-accepted.png",
-          "phone": "apps/web/artifacts/phone-review-03-accepted.png"
+          "desktop": "plugins/reviews/artifacts/desktop-review-03-accepted.png",
+          "phone": "plugins/reviews/artifacts/phone-review-03-accepted.png"
         }
       ]
     },
@@ -113,8 +113,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-review-02-comment.png",
-          "phone": "apps/web/artifacts/phone-review-02-comment.png"
+          "desktop": "plugins/reviews/artifacts/desktop-review-02-comment.png",
+          "phone": "plugins/reviews/artifacts/phone-review-02-comment.png"
         }
       ]
     },
@@ -127,17 +127,17 @@
         "web": {
           "scenes": ["reviews-thread-diff", "reviews-thread-diff-phone"],
           "screenshots": [
-            "apps/web/artifacts/desktop-review-panel-01-tree.png",
-            "apps/web/artifacts/phone-review-panel-01-tree.png",
-            "apps/web/artifacts/desktop-review-panel-03-viewed.png",
-            "apps/web/artifacts/phone-review-panel-03-viewed.png"
+            "plugins/reviews/artifacts/desktop-review-panel-01-tree.png",
+            "plugins/reviews/artifacts/phone-review-panel-01-tree.png",
+            "plugins/reviews/artifacts/desktop-review-panel-03-viewed.png",
+            "plugins/reviews/artifacts/phone-review-panel-03-viewed.png"
           ],
           "recordings": []
         },
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/threads-changes.txt"]
+          "recordings": ["plugins/reviews/artifacts/threads-changes.txt"]
         }
       },
       "operations": ["reviews.threadDiff", "reviews.markViewed"],
@@ -165,22 +165,22 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/threads-changes.txt"
+          "recording": "plugins/reviews/artifacts/threads-changes.txt"
         },
         {
           "kind": "system",
-          "file": "apps/web/test/review-panel.system.test.ts",
+          "file": "plugins/reviews/test/review-panel.system.test.ts",
           "test": "draws a thread’s change set: totals, a tree with its status letters, hunks that n and N walk, and a line comment it reads back"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-review-panel-01-tree.png",
-          "phone": "apps/web/artifacts/phone-review-panel-01-tree.png"
+          "desktop": "plugins/reviews/artifacts/desktop-review-panel-01-tree.png",
+          "phone": "plugins/reviews/artifacts/phone-review-panel-01-tree.png"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-review-panel-02-comment.png",
-          "phone": "apps/web/artifacts/phone-review-panel-02-comment.png"
+          "desktop": "plugins/reviews/artifacts/desktop-review-panel-02-comment.png",
+          "phone": "plugins/reviews/artifacts/phone-review-panel-02-comment.png"
         }
       ]
     },
@@ -192,7 +192,7 @@
       "evidence": {
         "web": {
           "scenes": ["reviews-changed-image"],
-          "screenshots": ["apps/web/artifacts/desktop-review-panel-04-image.png", "apps/web/artifacts/phone-review-panel-04-image.png"],
+          "screenshots": ["plugins/reviews/artifacts/desktop-review-panel-04-image.png", "plugins/reviews/artifacts/phone-review-panel-04-image.png"],
           "recordings": []
         }
       },
@@ -206,13 +206,13 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/review-panel.system.test.ts",
+          "file": "plugins/reviews/test/review-panel.system.test.ts",
           "test": "draws an added image from the thread workspace instead of a binary note, inside the pane"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-review-panel-04-image.png",
-          "phone": "apps/web/artifacts/phone-review-panel-04-image.png"
+          "desktop": "plugins/reviews/artifacts/desktop-review-panel-04-image.png",
+          "phone": "plugins/reviews/artifacts/phone-review-panel-04-image.png"
         }
       ]
     },

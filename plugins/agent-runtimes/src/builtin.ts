@@ -80,6 +80,13 @@ export const AgentRuntimesConfig = Schema.Struct({
       "With mcpGateway: run each command a Claude Code or Codex turn on this machine starts with its own shell tool past the guards notrecode's own shell tool has (the local main bookmark stays the landing queue's, the processes plugin's command limits), through a hook handed to that turn only. A command the guards refuse is refused in the CLI with the reason. Codex asks to trust a hook once: notrecode records that trust in the account's Codex config. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  codexHookTrust: Schema.Literals(['allHomes', 'notrecodeHomes'])
+    .annotate({
+      description:
+        'With shellHook: which Codex homes a turn records its trust in the hook in on its own. `allHomes` trusts it in every home a Codex turn runs in, an adopted account or your own `~/.codex` included; `notrecodeHomes` only in the homes notrecode made, and leaves the guard off elsewhere until you trust it in AI accounts. Default allHomes.',
+      default: 'allHomes',
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed('allHomes' as const))),
   globalInstructions: Schema.Boolean.annotate({
     description:
       "Let Claude Code and OpenCode load your own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`) in a turn on this machine. Off runs them with the thread's instructions only (Claude Code then skips every CLAUDE.md); Codex has no switch and always reads `$CODEX_HOME/AGENTS.md`. Default true.",

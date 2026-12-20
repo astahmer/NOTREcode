@@ -40,10 +40,12 @@ export const sqliteDriver: StorageDriver = {
 }
 ```
 
-`openStorage({ drivers, filename, settings })` resolves `storage.driver` (default `sqlite`) once at boot and returns the
+`openStorage({ drivers, filename, settings, resolveSecret })` resolves `storage.driver` (default `sqlite`) once at boot and returns the
 layer to provide; an id no loaded driver claims fails with `StorageDriverUnknown`, naming the ids it does have. A
 profile adds drivers through `runtimeProfile({ storageDrivers: [...] })`, and `storage` is an installation setting, so a
-project file cannot repoint a home's database.
+project file cannot repoint a home's database. A driver's own options live in a section beside `driver`
+(`storage.sqlite.synchronous`, `storage.libsql.url`/`authToken`); a credential there is a `secret:ALIAS` the open resolves
+through `resolveSecret` (the runtime passes its Secrets), never the value itself.
 
 ## Testing a driver
 
@@ -57,4 +59,3 @@ driver and on the in-memory fixture (`test/memory.ts`), and boots the kernel on 
 ## Open
 
 1. Down migrations are not supported; a plugin ships forward fixes.
-2. `storage.sqlite.synchronous` is the only driver option today; another driver adds its own section beside `sqlite`.

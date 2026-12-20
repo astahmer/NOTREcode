@@ -50,6 +50,7 @@ const isVersionRow = (row: ScreenRow) => Result.isSuccess(Schema.decodeUnknownRe
 const glyphs = {
   enabled: '●',
   'settings-only': '·',
+  'not-installed': '○',
   disabled: '○',
   failed: '✗',
   pending: '◌',
@@ -78,7 +79,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
     key: plugin.id,
     label: `${glyphs[plugin.status]} ${plugin.name}`,
     detail: `${plugin.kind} · ${plugin.version ?? 'no version'} · ${TextKit.plural({ count: plugin.exposes.length, one: 'op' })}${
-      plugin.status === 'settings-only' ? ' · settings only' : ''
+      plugin.status === 'settings-only' || plugin.status === 'not-installed' ? ` · ${statusText(plugin.status)}` : ''
     }${plugin.missing.length === 0 ? '' : ` · ${plugin.missing.length} missing`}${
       plugin.status === 'failed' ? ` · ${plugin.diagnostics[0] ?? 'not serving'}` : ''
     }`,
@@ -98,7 +99,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
 }
 
 /** A status as a person reads it: `settings-only` is a neutral state, not a hyphenated identifier. */
-const statusText = (status: PluginStatus) => (status === 'settings-only' ? 'settings only' : status)
+const statusText = (status: PluginStatus) => status.replace('-', ' ')
 
 /** What a scope's settings say: unset (the plugin's defaults), on, or off, with its own config. */
 const scopeText = (scope: { readonly enabled: boolean | null; readonly config: Schema.Json }) => {

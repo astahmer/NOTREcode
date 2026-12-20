@@ -33,7 +33,7 @@ Three measurements on that table, all cheap to re-run:
    loop turned a correction into that line.
 3. **The lesson note the brief expected, council-and-design-lessons-2026-12-08, does not exist** on
    `main@origin` nor in the r95 workspace on 2026-12-08 12:30. Tonight's lesson corpus is `00-rules.md` rules 19–30,
-   `lead-tools/audit-rules-2026-12-08.md` and the `*-council-*.md` research notes — files a person must point an agent
+   `research/lead-tools/audit-rules-2026-12-08.md` and the `*-council-*.md` research notes — files a person must point an agent
    at. That absence is itself the finding.
 
 ## 2. The need, stated neutrally (what the seats were asked)

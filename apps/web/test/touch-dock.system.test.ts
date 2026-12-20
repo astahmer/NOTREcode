@@ -119,12 +119,13 @@ const dragging = (page: Page) =>
   })
 
 /**
- * Usage, Traces and the VCS graph are their plugins' rail views (`PanelKind.rail`): tracing is off by default, so these
- * sessions turn it on, and the VCS graph, offered last (round 12 gave it a rail tab on purpose, like DSH's Jujutsu page),
- * says the rail is complete before they count it.
+ * Threads and the plugins' rail views (`PanelKind.rail`) make up the rail: tracing is off by default, so these sessions
+ * turn it on. The plugins offer theirs in no fixed order, so the rail is complete once every one of them is drawn.
  */
 const railViews = { env: { NOTRECODE_WEB_ENABLE: 'tracing' } }
-const lastRailView = '[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS"]'
+const railTips = ['Threads', 'VCS', 'Usage', 'Triggers', 'Traces', 'Skills', 'Improve', 'Memory', 'Storage']
+const railComplete = (page: Page) =>
+  Effect.forEach(railTips, tip => wait(page.locator(`[data-wb-rail="left"] [data-wb-rail-item][data-tip="${tip}"]`)), { discard: true })
 
 describe('touch pointers on the dock', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -135,16 +136,16 @@ describe('touch pointers on the dock', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), railViews)
           const page = yield* open(tablet)
           yield* ready(page)
-          yield* wait(page.locator(lastRailView))
+          yield* railComplete(page)
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'Threads, Storage, Usage, Traces and the VCS graph')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), railTips.length, 'Threads and the rail views')
           assert.strictEqual(yield* count(page, centerGroup), 1, 'one group in the main area')
           yield* paths.shoot(page, 'touch-dock-tablet-01-rail.png')
 
           // A tap on the shown rail item collapses its sidebar, the rail itself staying.
           yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item][aria-selected="true"]').tap())
           yield* wait(page.locator('[data-wb-dock="left"]'), 'detached')
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'a collapsed sidebar keeps its rail')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), railTips.length, 'a collapsed sidebar keeps its rail')
           // A tap on another one shows it again.
           yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item]').first().tap())
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
@@ -178,9 +179,10 @@ describe('touch pointers on the dock', () => {
           yield* wait(page.locator('[data-wb-center] [data-wb-tab]').nth(1))
           assert.strictEqual(yield* count(page, centerGroup), 1, 'a second tab, still one group')
 
-          // The finger drags the second tab to the group's right quarter, where a drop splits instead of merging.
+          // The finger drags the second tab to the group's right quarter, where a drop splits instead of merging. The
+          // group reaches the window's edge, where a drag draws the empty right dock's 60 px drop strip: 0.85 stays clear.
           const from = yield* pointIn(page, '[data-wb-center] [data-wb-tab]', 0.5, 0.5, 1)
-          const to = yield* pointIn(page, centerGroup, 0.93, 0.5)
+          const to = yield* pointIn(page, centerGroup, 0.85, 0.5)
           const midDrag = { ghost: false, overlay: 0 }
           yield* touchDrag(
             page,
@@ -221,7 +223,7 @@ describe('touch pointers on the dock', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), railViews)
           const page = yield* open(tablet)
           yield* ready(page)
-          yield* wait(page.locator(lastRailView))
+          yield* railComplete(page)
           // The sidebar's thread list mounts after the rail: a press that lands while it mounts never becomes a drag
           // (measured 2026-12-02: no ghost, the tab stays), so the finger waits for it like the other cases here.
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
@@ -232,12 +234,13 @@ describe('touch pointers on the dock', () => {
           yield* Effect.promise(() => page.locator('[data-wb-open-kind="thread"]').first().tap())
           yield* wait(page.locator('[data-wb-center] [data-wb-tab]').nth(1))
 
-          // Dock: the first tab onto the rail's list, below the last item (the drop appends it there).
+          // Dock: the first tab onto the rail's list, at the second item's lower edge (the drop inserts it after that item,
+          // clear of its middle band, which folds). A crowded rail's foot overlaps the list's own end, so not there.
           const tab = yield* pointIn(page, '[data-wb-center] [data-wb-tab]', 0.5, 0.5, 0)
-          const railEnd = yield* pointIn(page, '[data-wb-rail="left"] [role="tablist"]', 0.5, 1)
-          yield* touchDrag(page, tab, railEnd, paths.shoot(page, 'touch-dock-tablet-04-docking.png'))
+          const railPlace = yield* pointIn(page, '[data-wb-rail="left"] [data-wb-rail-item]', 0.5, 0.9, 1)
+          yield* touchDrag(page, tab, railPlace, paths.shoot(page, 'touch-dock-tablet-04-docking.png'))
           assert.isTrue(yield* attachedWithin(page, '[data-wb-rail="left"] [data-wb-rail-item]', 4), 'the finger docked the tab')
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 6, 'the tab is a rail item')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), railTips.length + 1, 'the tab is a rail item')
           assert.strictEqual(yield* count(page, '[data-wb-center] [data-wb-tab]'), 1, 'the main area kept its other tab')
           yield* paths.shoot(page, 'touch-dock-tablet-05-docked.png')
 
@@ -247,7 +250,7 @@ describe('touch pointers on the dock', () => {
           yield* touchDrag(page, railItem, main)
           assert.isTrue(yield* attachedWithin(page, '[data-wb-center] [data-wb-tab]', 1), 'the finger undocked the rail item')
           assert.strictEqual(yield* count(page, '[data-wb-center] [data-wb-tab]'), 2, 'the rail item is a tab again')
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5, 'the rail is back to five')
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), railTips.length, 'the rail is back to its views')
           yield* saved(page)
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
@@ -264,29 +267,28 @@ describe('touch pointers on the dock', () => {
           const page = yield* open(phone)
           yield* ready(page)
           assert.strictEqual(yield* count(page, '[data-wb-rail]'), 0, 'a phone draws no rail')
-          yield* wait(page.locator('[data-wb-switch]', { hasText: 'VCS' }))
-          assert.strictEqual(yield* count(page, '[data-wb-switch]'), 5, 'every panel is in the switcher')
           const shown = () => Effect.promise(() => page.locator('[data-wb-body]').first().getAttribute('data-wb-body'))
 
-          // A tap on the switcher shows that panel.
-          yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).tap())
+          // A tap on the bottom bar's Threads shows the list, one panel at a time (no switcher row on a phone).
+          yield* Effect.promise(() => page.locator('#phone-nav-threads').tap())
           yield* wait(page.locator('#thread-search'))
           const list = yield* shown()
+          assert.strictEqual(yield* count(page, '[data-wb-body]'), 1, 'one panel')
           yield* paths.shoot(page, 'touch-dock-phone-01-threads.png')
 
-          // A finger drag across the switcher row splits nothing and docks nothing: one panel at a time.
-          const from = yield* pointIn(page, '[data-wb-switch]', 0.5, 0.5, 0)
-          const to = yield* pointIn(page, '[data-wb-switch]', 0.5, 0.5, 1)
+          // A finger drag across the bottom bar splits nothing and docks nothing.
+          const from = yield* pointIn(page, '#phone-nav-threads')
+          const to = yield* pointIn(page, '#phone-nav-search')
           yield* touchDrag(page, from, to)
-          assert.strictEqual(yield* count(page, '[data-wb-switch]'), 5, 'no panel was moved out of the switcher')
+          assert.strictEqual(yield* count(page, '[data-wb-body]'), 1, 'still one panel')
           assert.strictEqual(yield* count(page, '[data-wb-rail]'), 0, 'still no rail')
           assert.strictEqual(yield* shown(), list, 'the same panel is shown')
           yield* paths.shoot(page, 'touch-dock-phone-02-after-drag.png')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }),
-      // Justified: one dev process and Chromium.
-      60_000,
+      // Justified: one dev process (≈50 s to READY on a loaded machine) and Chromium.
+      120_000,
     )
   })
 })

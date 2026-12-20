@@ -19,7 +19,7 @@ the plugin's own island (`src/ui/backup.ts`).
 and no `node:` module is needed): `manifest.json` first (format, version, source paths, SHA-256 and size of every entry,
 the `_migrations` rows, what was skipped and what is never copied), then `database.sqlite` from `VACUUM INTO` on the
 runtime's own connection (consistent while runs write), then an allowlist: `home/{config.json,plugins.lock.json,trust.json,onboarding.json}`,
-`home/{plugins,packs,skills}/`, `data/{config,plugin-history}/`, and `home/artifacts/` with `artifacts: true`.
+`home/{plugins,packs,skills}/`, `data/{config,plugin-history,archive}/` (`archive` holds the cold segments of pruned rows), and `home/artifacts/` with `artifacts: true`.
 
 Never copied: `ai-accounts/` (official CLI logins hold credentials), `lkg/`, `cache/`, `backups/`, `processes/`, logs,
 symbolic links and `node_modules/` (reported in `skipped`; `notre plugins sync` reinstalls). Secret values are never on disk:

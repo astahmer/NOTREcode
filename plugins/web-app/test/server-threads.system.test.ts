@@ -28,7 +28,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { threadsFacts } from '@notrecode/threads/facts'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
-import { Clock, Effect, Exit, FileSystem, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
+import { Clock, Effect, Exit, Fiber, FileSystem, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
 import { webServerTurns } from '../src/contracts.ts'
 import { webAppPlugin, webServers } from '../src/index.ts'
 
@@ -246,6 +246,62 @@ describe("fleet threads: a paired server's threads in this server's list", () =>
       const { each: event, started } = Option.getOrThrow(found)
       assert.isTrue(event._tag === 'Upserted')
       assert.deepStrictEqual(event._tag === 'Upserted' ? [event.thread.id, event.thread.project] : [], [`server:b/${started.id}`, null])
+    }),
+  )
+
+  scenario('a reconnect resumes from its cursor: the changes made here and on B while away, without a snapshot', ({ a, b }) =>
+    Effect.gen(function* () {
+      const resumeCursor = (event: ThreadsEvent) => threadsWatch.resume?.cursor(event)
+      const follow = (input: typeof threadsWatch.input.Type) =>
+        Effect.gen(function* () {
+          const events = yield* Queue.unbounded<ThreadsEvent>()
+          const fiber = yield* a.stream(threadsWatch, input).pipe(
+            Stream.provideService(CurrentInvocation, owner),
+            Stream.runForEach(event => Queue.offer(events, event)),
+            Effect.forkScoped,
+          )
+
+          return { events, fiber }
+        })
+      const first = yield* follow({})
+      let cursor: string | undefined
+      const keep = (event: ThreadsEvent) => {
+        cursor = resumeCursor(event) ?? cursor
+        return event
+      }
+      assert.strictEqual(keep(yield* Queue.take(first.events))._tag, 'Snapshot')
+      // B's watch starts a moment after this one: start threads on B until one arrives, so B's place is in the cursor.
+      const linked = Effect.gen(function* () {
+        const started = yield* b.invoke(threadsCreate, { title: 'Live on B' }).pipe(withInvocation(owner))
+        return yield* Queue.take(first.events).pipe(
+          Effect.map(keep),
+          Effect.repeat({ until: each => each._tag === 'Upserted' && each.thread.id === `server:b/${started.id}` }),
+          Effect.timeoutOption('1 second'),
+        )
+      }).pipe(Effect.repeat({ until: Option.isSome, times: 10 }))
+      assert.isTrue(Option.isSome(yield* linked), "B's changes reach this list")
+      yield* Fiber.interrupt(first.fiber)
+
+      const hereWhileAway = yield* a.invoke(threadsCreate, { title: 'Made on A while away' }).pipe(withInvocation(owner))
+      const thereWhileAway = yield* b.invoke(threadsCreate, { title: 'Made on B while away' }).pipe(withInvocation(owner))
+      assert.isDefined(cursor)
+      const resumed = yield* follow(threadsWatch.resume?.from({}, cursor ?? '') ?? {})
+      const missed = new Set([hereWhileAway.id, `server:b/${thereWhileAway.id}`])
+      const seen: Array<ThreadsEvent> = []
+      yield* Queue.take(resumed.events).pipe(
+        Effect.tap(event => Effect.sync(() => seen.push(event))),
+        Effect.repeat({ until: () => [...missed].every(id => seen.some(event => event._tag === 'Upserted' && event.thread.id === id)) }),
+        Effect.timeoutOption('5 seconds'),
+      )
+      assert.deepStrictEqual(
+        seen.map(event => event._tag).filter(tag => tag === 'Snapshot' || tag === 'Gone'),
+        [],
+        'a resumed watch sends no snapshot',
+      )
+      assert.sameMembers(
+        seen.flatMap(event => (event._tag === 'Upserted' && missed.has(event.thread.id) ? [event.thread.title] : [])),
+        ['Made on A while away', 'Made on B while away'],
+      )
     }),
   )
 

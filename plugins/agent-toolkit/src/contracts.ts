@@ -92,7 +92,7 @@ export const ToolkitPlugin = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   version: Schema.NullOr(Schema.String),
-  status: Schema.Literals(['enabled', 'settings-only', 'disabled', 'failed', 'pending']),
+  status: Schema.Literals(['enabled', 'settings-only', 'not-installed', 'disabled', 'failed', 'pending']),
   native: Schema.Boolean,
   tools: Count,
 })

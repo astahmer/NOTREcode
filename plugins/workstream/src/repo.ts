@@ -53,7 +53,7 @@ const hintFor = (root: string) => `Check that \`jj\` is installed and that ${roo
 
 /**
  * A bare date or date-time (`2026-12-19`, `2026-12-20T00:50:00Z`, `2026-12-20 00:50:00`), which `jj` does not take as a
- * revision: a recap asked for a day works, and the same text is what `committer_date`'s `after:` takes.
+ * revision: a recap asked for a day works, and the same text is what `committer_date`'s `before:` takes.
  */
 const datePattern = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u
 
@@ -71,10 +71,10 @@ const namePattern = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/u
 const isName = (text: string) => namePattern.test(text) && !text.includes('..')
 
 /**
- * One tip as revset text. A bare date becomes the commits at or after it (`committer_date(after:"…")`), since jj has no
- * revision by that name. `@` and the `trunk()` alias go through as they are, because quoting erases them. `name@remote`
- * and `name@` quote only the name: jj resolves `"main"@origin` and refuses `"main@origin"`, whose `@origin` it then reads
- * as text. Anything else is a symbol quoted whole, so its text is a name and never an expression.
+ * One tip as revset text. A bare date becomes the commits before it (`committer_date(before:"…")`), since jj has no
+ * revision by that name; `tipsOf` keeps the last one on the line. `@` and the `trunk()` alias go through as they are,
+ * because quoting erases them. `name@remote` and `name@` quote only the name: jj resolves `"main"@origin` and refuses
+ * `"main@origin"`, whose `@origin` it then reads as text. Anything else is a symbol quoted whole, so its text is a name and never an expression.
  */
 const revsetOf = (input: { readonly revision: string }): string | WorkstreamFailure => {
   const revision = input.revision.trim()
@@ -85,7 +85,7 @@ const revsetOf = (input: { readonly revision: string }): string | WorkstreamFail
     })
   if (revision === '') return refusal('the window start is empty')
   if (revision.includes('\n')) return refusal('the window start holds a line break')
-  if (datePattern.test(revision)) return `committer_date(after:${quoteRevset(revision)})`
+  if (datePattern.test(revision)) return `committer_date(before:${quoteRevset(revision)})`
   if (revision === '@' || revision === trunk) return revision
   const at = revision.indexOf('@')
   if (at > 0) {
@@ -213,31 +213,29 @@ const oldestOf = (commits: ReadonlyArray<NamedCommit>) =>
 
 /**
  * The two tips as commits: what a recap or a sync reads its window between, so a stored recap says exactly which tips it
- * read. `to` is one commit, the newest a date names. `from` is resolved inside `::to`, so a date starts the window at
- * the oldest commit at or after it *on that line* (`roots`), not at the working copy nor at a commit of another head,
- * which is what the bare `after:` set answers first.
+ * read. A date names the last commit landed before it on a line: `trunk()`'s for `to`, `to`'s for `from`. The window
+ * `from..to` then holds every commit landed after the date, and never starts at the working copy, at a commit of another
+ * head or at the root commit.
  */
 const tipsOf = Effect.fn('workstream tips read')(function* (input: { readonly root: string; readonly from: string; readonly to: string }) {
   const from = revsetOf({ revision: input.from })
   const to = revsetOf({ revision: input.to })
   if (from instanceof WorkstreamFailure) return yield* from
   if (to instanceof WorkstreamFailure) return yield* to
-  const head = newestOf(yield* namedCommits({ root: input.root, revset: to }))
+  const onLine = (tip: { readonly revision: string; readonly revset: string; readonly line: string }) =>
+    datePattern.test(tip.revision.trim()) ? `${tip.revset} & ::${tip.line} & ~root()` : tip.revset
+  const head = newestOf(yield* namedCommits({ root: input.root, revset: onLine({ revision: input.to, revset: to, line: trunk }) }))
   if (head === undefined)
     return yield* new WorkstreamFailure({
-      message: `nothing matches ${input.to.trim()}`,
+      message: datePattern.test(input.to.trim()) ? `no commit of trunk() landed before ${input.to.trim()}` : `nothing matches ${input.to.trim()}`,
       hint: 'Pass a revision, a tag or an ISO date (`notre workstream recap --from 2026-12-19`).',
     })
-  const start = oldestOf(
-    yield* namedCommits({
-      root: input.root,
-      revset: datePattern.test(input.from.trim()) ? `roots(${from} & ::${quoteRevset(head.commit)})` : from,
-    }),
-  )
+  const starts = yield* namedCommits({ root: input.root, revset: onLine({ revision: input.from, revset: from, line: quoteRevset(head.commit) }) })
+  const start = datePattern.test(input.from.trim()) ? newestOf(starts) : oldestOf(starts)
   if (start === undefined)
     return yield* new WorkstreamFailure({
-      message: `no commit at or after ${input.from.trim()} on the line of ${input.to.trim()}`,
-      hint: 'Pass an earlier ISO date, or a revision on the line of `to` (an older tag or main commit).',
+      message: `no commit of ${input.to.trim()} landed before ${input.from.trim()}`,
+      hint: 'Pass a later ISO date, or a revision on the line of `to` (an older tag or main commit).',
     })
 
   return { from: start.commit, to: head.commit }

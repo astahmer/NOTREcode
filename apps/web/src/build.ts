@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Console, Effect, FileSystem, Option, Path, Queue, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'vite'
 import { BuildInputs, inputsFile } from './build-inputs.ts'
@@ -135,44 +135,118 @@ const watchWeb = (options: { readonly outDir: string }) =>
     yield* fs.remove(path.join(path.resolve(packageDirectory, options.outDir), inputsFile), { force: true }).pipe(Effect.ignore)
     const config = webViteConfig({ root: packageDirectory })
     globalThis.process.env['NODE_ENV'] = 'production'
-    const watcher = yield* Effect.promise(() =>
-      build({
-        ...config,
-        // yumcss's transform was ~8 s of a ~9 s rebuild: unchanged modules keep its last answer (`transform-memo.ts`).
-        plugins: (config.plugins ?? []).map(plugin =>
-          plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
-        ),
-        // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
-        define: { ...config.define, [hotBuildDefine]: 'true' },
-        build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
-      }),
+    // yumcss's transform was ~8 s of a ~9 s rebuild: unchanged modules keep its last answer (`transform-memo.ts`).
+    const plugins = (config.plugins ?? []).map(plugin =>
+      plugin !== null && typeof plugin === 'object' && 'name' in plugin && plugin.name === 'yumcss:extract-css' ? TransformMemo.wrap(plugin) : plugin,
     )
-    if (!('on' in watcher))
-      return yield* new WebWatchUnavailable({ hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot' })
-    let started = WallClock.currentTimeMillis()
-    // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
-    let failed = false
-    watcher.on('event', event => {
-      if (event.code === 'START') {
-        started = WallClock.currentTimeMillis()
-        failed = false
+    const relative = (file: string) => path.relative(repositoryRoot, file)
+    /**
+     * One watcher, running until it has to be closed and started afresh; its answer is why. Rolldown watches a file only once
+     * its first run is done (breaker F1), so a first run that read a file saved since it started has missed that save. And it
+     * watches a directory by path once (breaker W-B1, Linux): one deleted and recreated is a new directory it never watches, so
+     * a build that read a file in a directory made since starts afresh. ext4 hands the new directory the old inode number, so
+     * a directory is its inode and its birth time.
+     */
+    const watchRun = Effect.gen(function* () {
+      const startedAt = WallClock.currentTimeMillis()
+      const parsed = new Set<string>()
+      const directoryIdentities = new Map<string, string>()
+      /** When each run ended. */
+      const ends = yield* Queue.unbounded<number>()
+      const watcher = yield* Effect.promise(() =>
+        build({
+          ...config,
+          plugins: [
+            ...plugins,
+            {
+              name: 'notrecode:watch-inputs',
+              moduleParsed: info => void parsed.add(info.id),
+            },
+          ],
+          // Views are swapped while open in this build only: it keeps each drawn instance's Model across a swap.
+          define: { ...config.define, [hotBuildDefine]: 'true' },
+          build: { ...config.build, outDir: options.outDir, emptyOutDir: false, write: true, minify: false, watch: {} },
+        }),
+      )
+      if (!('on' in watcher))
+        return yield* new WebWatchUnavailable({
+          hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot',
+        })
+      yield* Effect.addFinalizer(() => Effect.promise(() => watcher.close()))
+      let started = startedAt
+      // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
+      let failed = false
+      watcher.on('event', event => {
+        if (event.code === 'START') {
+          started = WallClock.currentTimeMillis()
+          failed = false
+        }
+        if (event.code === 'BUNDLE_END') return event.result.close()
+        if (event.code === 'END') {
+          if (!failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
+          Queue.offerUnsafe(ends, WallClock.currentTimeMillis())
+        }
+        if (event.code === 'ERROR') {
+          failed = true
+          console.log(`web build failed: ${describeBuildError(event.error)}`)
+          return event.result.close()
+        }
+      })
+      /** The files the build that just ended parsed, and then forgets them. */
+      const parsedFiles = () => {
+        const files = [...parsed].map(id => id.replace(/\?.*$/u, '')).filter(file => path.isAbsolute(file))
+        parsed.clear()
+        return files
       }
-      if (event.code === 'BUNDLE_END') return event.result.close()
-      if (event.code === 'END' && !failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
-      if (event.code === 'ERROR') {
-        failed = true
-        console.log(`web build failed: ${describeBuildError(event.error)}`)
-        return event.result.close()
+      /** The first directory of `files` that is not the one this watcher first saw at its path. */
+      const recreatedDirectory = (files: ReadonlyArray<string>) =>
+        Effect.map(
+          Effect.forEach(new Set(files.map(file => path.dirname(file))), directory =>
+            fs.stat(directory).pipe(
+              Effect.map(info => ({
+                directory,
+                identity: Option.isSome(info.ino) && Option.isSome(info.birthtime) ? `${info.ino.value}@${info.birthtime.value.getTime()}` : undefined,
+              })),
+              Effect.orElseSucceed(() => ({ directory, identity: undefined })),
+            ),
+          ),
+          found => {
+            const changed = found.find(entry => {
+              const seen = directoryIdentities.get(entry.directory)
+              return entry.identity !== undefined && seen !== undefined && seen !== entry.identity
+            })
+            for (const entry of found) if (entry.identity !== undefined) directoryIdentities.set(entry.directory, entry.identity)
+            return Option.fromUndefinedOr(changed?.directory)
+          },
+        )
+      const firstEnded = yield* Queue.take(ends)
+      const firstFiles = parsedFiles()
+      const [saved] = yield* Effect.filter(firstFiles, file =>
+        fs.stat(file).pipe(
+          // A save after the run ended is one this watcher sees.
+          Effect.map(info => Option.exists(info.mtime, mtime => mtime.getTime() >= startedAt && mtime.getTime() < firstEnded)),
+          Effect.orElseSucceed(() => false),
+        ),
+      )
+      if (saved !== undefined) return `${relative(saved)} was saved during the first build`
+      yield* recreatedDirectory(firstFiles)
+      while (true) {
+        yield* Queue.take(ends)
+        const recreated = yield* recreatedDirectory(parsedFiles())
+        if (Option.isSome(recreated)) return `${relative(recreated.value)} was deleted and made again`
       }
+    }).pipe(Effect.scoped)
+    const watching = Effect.gen(function* () {
+      while (true) console.log(`web build: ${yield* watchRun}, building again`)
     })
-    yield* Effect.addFinalizer(() => Effect.promise(() => watcher.close()))
     // `notre serve --hot` holds this process's stdin open: when it closes, the server is gone and so is the reason to watch.
-    return yield* Effect.callback<void>(resume => {
+    const serverGone = Effect.callback<void>(resume => {
       const stdin = globalThis.process.stdin
       stdin.on('end', () => resume(Effect.void))
       stdin.on('close', () => resume(Effect.void))
       stdin.resume()
     })
+    return yield* Effect.raceFirst(watching, serverGone)
   }).pipe(Effect.scoped)
 
 /**

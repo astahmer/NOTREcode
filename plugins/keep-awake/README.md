@@ -57,6 +57,9 @@ log entry sits below the level a person sees.
 text and a test run's paths never reach the status. `unavailable` says why the platform tool could not start, with the
 fix to apply; `notre doctor` reports the same failure as its `inhibitor` finding.
 
+`keepAwake.watch` pushes the same status once on subscribing, then each time work starts or ends or the hold is let go.
+The status chip follows it instead of reading the status on every run event, so an idle page asks for nothing.
+
 ## Letting the machine sleep
 
 `keepAwake.release` (`notre keep-awake release`, and "Let this Mac sleep" in the status chip's menu) releases the OS

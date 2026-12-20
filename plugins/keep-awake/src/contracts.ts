@@ -47,6 +47,15 @@ export const keepAwakeStatus = defineOperation({
   output: KeepAwakeStatus,
 })
 
+export const keepAwakeWatch = defineOperation({
+  id: 'keepAwake.watch',
+  kind: 'subscription',
+  description:
+    'What `keepAwake.status` answers, once on subscribing and again each time the work holding this machine awake starts, ends or is let go: what a live view follows instead of reading the status on every run event. Read-only.',
+  input: Schema.Struct({}),
+  output: KeepAwakeStatus,
+})
+
 export const keepAwakeRelease = defineOperation({
   id: 'keepAwake.release',
   kind: 'mutation',

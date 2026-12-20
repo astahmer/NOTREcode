@@ -119,10 +119,22 @@ const waitForTurn = (installation: Installation) =>
     )
   })
 
-const configOf = (port: number, participant: { readonly id: string; readonly kind: string }) => ({
-  server: { host: '127.0.0.1', port, tokens: [] },
-  plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
-  participant,
+interface InstallationConfig {
+  readonly port: number
+  readonly participant: { readonly id: string; readonly kind: string }
+  /** The model the installation's default agent runs: a turn nobody named a model for is refused without one. */
+  readonly agentModel?: string
+}
+
+const configOf = (options: InstallationConfig) => ({
+  server: { host: '127.0.0.1', port: options.port, tokens: [] },
+  plugins: {
+    builtin: {
+      federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${options.port}` } },
+      ...(options.agentModel === undefined ? {} : { 'agent-loop': { config: { agents: [{ id: 'default', model: options.agentModel }] } } }),
+    },
+  },
+  participant: options.participant,
 })
 
 /** Every did, bare key and signature the recording would otherwise carry from this run. */
@@ -163,27 +175,32 @@ describe('notre agents send --via peer between two served installations', () => 
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-mail-peer-' })
-        const installationOf = (name: string, port: number, participant: { readonly id: string; readonly kind: string }) =>
+        const installationOf = (name: string, config: InstallationConfig) =>
           Effect.gen(function* () {
             const home = path.join(root, name, 'home')
             const project = path.join(root, name, 'project')
             yield* fs.makeDirectory(home, { recursive: true })
             yield* fs.makeDirectory(project, { recursive: true })
-            yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(configOf(port, participant)))
+            yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(configOf(config)))
 
             return { home, project, env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: project } } satisfies Installation
           })
 
         // A is the person sending; B hosts the shared agent and answers as it (`participant:agent:default` is the key
         // `federation.agents.share` names, so B's CLI speaks as that agent — a scripted model cannot echo a mail id into `replyTo`).
-        const a = yield* installationOf('a', yield* freePort, { id: 'local', kind: 'human' })
-        const b = yield* installationOf('b', yield* freePort, { id: 'agent:default', kind: 'agent' })
+        const a = yield* installationOf('a', { port: yield* freePort, participant: { id: 'local', kind: 'human' } })
+        const b = yield* installationOf('b', {
+          port: yield* freePort,
+          participant: { id: 'agent:default', kind: 'agent' },
+          agentModel: 'scripted/default',
+        })
         const script = path.join(root, 'turns.json')
         yield* fs.writeFileString(script, JSON.stringify([{ text: ['noted on B'] }]))
         const envB = { ...b.env, NOTRECODE_SCRIPTED_MODEL: script }
 
         const urlA = yield* serve(a)
-        const urlB = yield* serve(b)
+        // B's server runs the turn the peer mail wakes, so it needs the scripted model too.
+        const urlB = yield* serve({ ...b, env: envB })
 
         const transcript: Array<string> = []
         const run = (who: 'A' | 'B', args: ReadonlyArray<string>, options: { readonly status?: (text: string) => string } = {}) =>

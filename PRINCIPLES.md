@@ -103,16 +103,17 @@ rows, operation and field descriptions. A synonym makes two features out of one.
 first label ships; `apps/web/test/vocabulary.test.ts` fails on any word in backticks in the **Never** column. Search
 `keywords` may list synonyms, so a person typing the other word still finds the feature.
 
-| Concept                                                 | Say       | Never                                         |
-| ------------------------------------------------------- | --------- | --------------------------------------------- |
-| One agent's line of work: its messages, runs and folder | thread    | `conversation`, `conversations`               |
-| What a thread said, in order                            | messages  | `conversation`                                |
-| What a thread changed in its workspace, file by file    | changes   | `diffs`, `change set`, `change sets`          |
-| A run held for a person to accept or send back          | review    | changes (that is what a review looks at)      |
-| What an agent asks a person and waits on                | question  | ask, asks (as nouns)                          |
-| What a person asked for, tracked until it is done       | ask       | question (that is the agent's side)           |
-| The isolated checkout a thread works in                 | workspace | worktree, except git's own "New worktree"     |
-| A capability package installed into the harness         | plugin    | extension (of the harness), `add-on`, `addon` |
+| Concept                                                 | Say           | Never                                         |
+| ------------------------------------------------------- | ------------- | --------------------------------------------- |
+| One agent's line of work: its messages, runs and folder | thread        | `conversation`, `conversations`               |
+| What a thread said, in order                            | messages      | `conversation`                                |
+| What a thread changed in its workspace, file by file    | changes       | `diffs`, `change set`, `change sets`          |
+| A run held for a person to accept or send back          | review        | changes (that is what a review looks at)      |
+| What an agent asks a person and waits on                | question      | ask, asks (as nouns)                          |
+| What a person asked for, tracked until it is done       | ask           | question (that is the agent's side)           |
+| The isolated checkout a thread works in                 | workspace     | worktree, except git's own "New worktree"     |
+| A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
+| A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
 
 ## Decision test
 

@@ -1,5 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contributeEach } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Path, Ref, Schedule } from 'effect'
 import { triggersCreate, triggersDisable, triggersEnable, triggersList } from '../src/index.ts'
 import { as, boot, type Recorded, scratch } from './harness.ts'
@@ -71,6 +73,48 @@ describe('which triggers observe their operation', () => {
       yield* untilTapped(kernel, 'fixture.status', true)
       yield* as(kernel.invoke(triggersDisable, { id: trigger.id }))
       yield* untilTapped(kernel, 'fixture.status', false)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a trigger saved beside others describes only its own source, not every enabled one again', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const checks = yield* Ref.make(0)
+      const counter = definePlugin({
+        id: 'fixture-check-count',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contributeEach({
+            select: operation => operation.id === 'triggers.check',
+            build: () => ({
+              phase: 'around',
+              name: 'count',
+              wrap: next => input => {
+                const result = next(input)
+
+                return Effect.isEffect(result)
+                  ? Effect.andThen(
+                      Ref.update(checks, count => count + 1),
+                      result,
+                    )
+                  : result
+              },
+            }),
+          }),
+        ]),
+      })
+      const kernel = yield* boot({ db: dirs.db, calls, plugins: [counter] })
+      const every = (n: number) => ({
+        name: `every ${n}`,
+        source: { type: 'timer', config: { every: `${n + 1}h` } },
+        action: { _tag: 'Invoke' as const, operation: 'fixture.record', input: { note: n } },
+      })
+      for (let n = 0; n < 5; n++) yield* as(kernel.invoke(triggersCreate, every(n)))
+      yield* Ref.set(checks, 0)
+
+      yield* as(kernel.invoke(triggersCreate, every(5)))
+      assert.strictEqual(yield* Ref.get(checks), 1, 'the save checks its own source; the rewatch reuses every description it has')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

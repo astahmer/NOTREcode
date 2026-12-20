@@ -221,6 +221,30 @@ export const threadsGet = defineOperation({
   error: ReadError,
 })
 
+export const threadsTitles = defineOperation({
+  id: 'threads.titles',
+  kind: 'query',
+  exposure: ['default', 'guest'],
+  description:
+    'Read several threads by id or unique prefix in one call, as `threads.get` reads one: what a page names its thread references by. A thread that is missing or unreadable is left out.',
+  input: Schema.Struct({
+    threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The ids or unique prefixes to read, at most 100.' }),
+  }),
+  output: Schema.Struct({
+    threads: Schema.Array(
+      Schema.Struct({
+        ref: Schema.String.annotate({ description: 'The id or prefix it was asked by.' }),
+        id: Schema.String,
+        title: Schema.String,
+        project: Schema.NullOr(Schema.String),
+        createdBy: ParticipantRef,
+        updatedAt: Millis,
+      }),
+    ),
+  }),
+  error: ReadError,
+})
+
 export const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
@@ -295,15 +319,21 @@ export const threadsSearch = defineOperation({
  */
 const revisionCursor = Schema.optionalKey(Schema.String)
 
+/**
+ * The `since` that resumes this watch when it differs from `cursor`: a list merged from several histories (a paired
+ * server's beside this one's) resumes each of them, so a change from another scope moves it too.
+ */
+const resumeCursor = Schema.optionalKey(Schema.String)
+
 export const ThreadsEvent = Schema.Union([
-  Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread), cursor: revisionCursor }),
-  Schema.TaggedStruct('Upserted', { thread: Thread, cursor: revisionCursor }),
+  Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread), cursor: revisionCursor, resumeCursor }),
+  Schema.TaggedStruct('Upserted', { thread: Thread, cursor: revisionCursor, resumeCursor }),
   /** The thread left the watched set (archived while `includeArchived` is false). */
-  Schema.TaggedStruct('Removed', { thread: Schema.String, cursor: revisionCursor }),
+  Schema.TaggedStruct('Removed', { thread: Schema.String, cursor: revisionCursor, resumeCursor }),
   /** `since` is older than the history the server keeps: what the client holds is stale, and a fresh `Snapshot` follows. */
   Schema.TaggedStruct('Gone', {}),
   /** Changes outside the watched set moved the history on: the cursor to resume from, so a quiet scope never falls out of it. */
-  Schema.TaggedStruct('Bookmark', { cursor: Schema.String }),
+  Schema.TaggedStruct('Bookmark', { cursor: Schema.String, resumeCursor }),
 ])
 export type ThreadsEvent = typeof ThreadsEvent.Type
 
@@ -323,7 +353,7 @@ export const threadsWatch = defineOperation({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),
     since: Schema.optionalKey(Schema.String).annotate({
-      description: 'The last `cursor` this client applied: the changes after it, without a snapshot.',
+      description: 'The last `resumeCursor`, else `cursor`, this client applied: the changes after it, without a snapshot.',
     }),
   }),
   output: ThreadsEvent,
@@ -332,7 +362,7 @@ export const threadsWatch = defineOperation({
   onGenerationChange: 'restart',
   // A reconnect sends the last applied cursor back: the changes missed while away, not the list again.
   resume: {
-    cursor: event => (event._tag === 'Gone' ? undefined : event.cursor),
+    cursor: event => (event._tag === 'Gone' ? undefined : (event.resumeCursor ?? event.cursor)),
     from: (input, cursor) => ({ ...input, since: cursor }),
   },
 })
@@ -845,6 +875,7 @@ export const threadsReplay = defineOperation({
 export const operations = [
   threadsCreate,
   threadsGet,
+  threadsTitles,
   threadsList,
   threadsSearch,
   threadsWatch,

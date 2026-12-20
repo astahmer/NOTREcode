@@ -139,7 +139,7 @@ describe('the plan’s pinned step', () => {
             // Every step that started carries how long it took; a pending one has none and says nothing rather than "0s".
             const times = yield* Effect.promise(() => page.locator(`${steps} [data-elapsed]`).allTextContents())
             assert.isAtLeast(times.length, 2, `a step that started or finished carries its time (${times.join(', ')})`)
-            for (const shown of times) assert.match(shown, /^\d+[smh]/u, `a duration, not a raw count (${shown})`)
+            for (const shown of times) assert.match(shown, /^\d+(?:\.\d)?(?:ms|[smh])/u, `a duration, not a raw count (${shown})`)
             // The open list stays inside the page: a phone scrolls nothing sideways (DESIGN.md, Phone 4).
             const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
             assert.isAtMost(overflow, 1, `the open plan adds no horizontal overflow (${overflow} px)`)

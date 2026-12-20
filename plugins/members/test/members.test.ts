@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
+import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsTitles, threadsWatch } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -53,6 +53,18 @@ describe('members', () => {
       const me = yield* kernel.invoke(membersMe, {}).pipe(withInvocation(bob))
       assert.deepInclude(me, { enforced: false, installationOwner: false })
     }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('an installation owner resumes the thread watch from its cursor, without a snapshot', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const first = yield* (yield* open(kernel.stream(threadsWatch, {}), root)).take
+      if (first._tag !== 'Snapshot' || first.cursor === undefined) return assert.fail('expected a snapshot with a cursor')
+      const made = yield* createThread(kernel, alice, 'While away')
+      const next = yield* (yield* open(kernel.stream(threadsWatch, { since: first.cursor }), root)).take
+      assert.deepInclude(next, { _tag: 'Upserted' })
+      assert.strictEqual(next._tag === 'Upserted' ? next.thread.id : undefined, made.id)
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.effect('boot creates no membership table', () =>
@@ -116,6 +128,11 @@ describe('members', () => {
       assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(carol))).threads, 0)
       assert.lengthOf((yield* kernel.invoke(threadsSearch, { query: 'secret' }).pipe(withInvocation(carol))).hits, 0)
       assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(carol)))))
+      assert.lengthOf((yield* kernel.invoke(threadsTitles, { threads: [thread.id] }).pipe(withInvocation(carol))).threads, 0)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(threadsTitles, { threads: [thread.id] }).pipe(withInvocation(alice))).threads.map(row => row.id),
+        [thread.id],
+      )
 
       const list = yield* open(kernel.stream(threadsWatch, {}), carol)
       assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })

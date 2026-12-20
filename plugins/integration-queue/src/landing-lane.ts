@@ -1,5 +1,6 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { HookRules } from './landing-detach.ts'
 import type { makeLandingLedger } from './landing-ledger.ts'
 import type { makeLandingPush } from './landing-push.ts'
 import type { makeLandingVerdicts } from './landing-verdicts.ts'
@@ -75,6 +76,28 @@ interface LaneInput {
 
 /** The lane's text rules. */
 export class LaneGate {
+  /**
+   * `bash` argv of the delete-landed hook: its output goes to `log`, and it exits non-zero when the hook failed or reported a
+   * branch it could not delete (`; true` hid every failure, so a broken hook looked like a quiet one).
+   */
+  static deleteLandedArgv(input: {
+    readonly script: string
+    readonly repo: string
+    readonly log: string
+    readonly jjRepo: string
+    readonly branches: ReadonlyArray<string>
+  }) {
+    return [
+      '-c',
+      `out=$(cd "$1" 2>&1 && { if command -v timeout >/dev/null 2>&1; then tm="timeout 60"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$3" $tm ${HookRules.command(input.script)} origin "\${@:4}"; } 2>&1); rc=$?; printf '%s %s\\n' "$(date "+%F %T")" "$out" >>"$2"; [ "$rc" -eq 0 ] && ! printf '%s' "$out" | grep -qE 'DELETE_FAILED|FORGET_FAILED'`,
+      'landq-delete-landed',
+      input.repo,
+      input.log,
+      input.jjRepo,
+      ...input.branches,
+    ]
+  }
+
   /**
    * The lander script naming the steps a gate killed at its budget was still in: each `<step>.cmd` land-git wrote at the
    * step's start with no `<step>.rc` yet, and its seconds so far; none when every step had ended.
@@ -289,16 +312,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         yield* remove(verifyFails)
         if (Option.isSome(input.deleteLanded) && (yield* fs.exists(input.deleteLanded.value.script).pipe(Effect.orElseSucceed(() => false)))) {
           const hook = input.deleteLanded.value
-          yield* shell([
-            '-c',
-            '( cd "$1" 2>/dev/null && { printf "%s " "$(date "+%F %T")"; if command -v timeout >/dev/null 2>&1; then tm="timeout 60"; else tm=""; fi; DELETE_LANDED_JJ_REPO="$4" $tm node "$2" origin "${@:5}"; } ) >>"$3" 2>&1; true',
-            'landq-delete-landed',
-            hook.repo,
-            hook.script,
-            hook.log,
-            hook.jjRepo,
-            ...lines.map(line => line.branch),
-          ])
+          const branches = lines.map(line => line.branch)
+          const code = yield* shell(LaneGate.deleteLandedArgv({ script: hook.script, repo: hook.repo, log: hook.log, jjRepo: hook.jjRepo, branches }))
+          if (code !== 0) yield* appendLog(`=== delete-landed FAILED (exit ${String(code)}) for ${branches.join(' ')}; see ${hook.log}`)
         }
         result = yield* record(verified.output, lines, '', ran.over, trailer)
         break

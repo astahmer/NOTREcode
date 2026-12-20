@@ -9,7 +9,6 @@
     "apps/cli/build.ts → ../../tooling/composition/workspace.ts",
     "apps/cli/src/contributed-entries.gen.ts → ../../../packages/runtime/src/manifest.ts",
     "apps/cli/src/contributed.gen.ts → ../../../packages/runtime/src/manifest.ts",
-    "apps/cli/test/board-output.test.ts → ../../../packages/cli-plugin/src/presentation.ts",
     "apps/cli/test/bootstrap-imports.test.ts → ../../../tooling/composition/imports.ts",
     "apps/cli/test/bootstrap-imports.test.ts → ../../../tooling/composition/workspace.ts",
     "apps/cli/test/cli-presentation.test.ts → ../../../packages/cli-plugin/src/presentation.ts",

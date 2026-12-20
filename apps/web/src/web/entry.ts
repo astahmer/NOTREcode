@@ -12,6 +12,7 @@ import { islandDevtools } from './effect-ui/island.ts'
 import { KernelClient, kernelClientLayer } from './kernel-client.ts'
 import { artifactBaseOf, connectionOf } from './connection-choice.ts'
 import { registerServiceWorker } from './install.ts'
+import { servedKernel } from './served-kernel.ts'
 import { pageRoutes } from './page-routes.gen.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
@@ -76,16 +77,16 @@ const devConnection = () => {
 /** The app's connection is the page's own origin, over the WebSocket scheme. */
 const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
 
-/** The shell on this origin with the credential the sign-in route holds; a refused connection, never a drop, is the route's to answer. */
+/** The shell on this origin with the credential the sign-in route holds (`served-kernel.ts`: a server that is down, a refusal). */
 const mountServedShell = (options: ServedShellOptions) =>
   mountShell(
-    kernelClientLayer(
-      options.renewToken === undefined ? { url: wsOrigin, token: options.token } : { url: wsOrigin, token: options.token, renewToken: options.renewToken },
-    ).pipe(
-      Layer.provide(BrowserSocket.layerWebSocketConstructor),
-      Layer.tapError(error => Effect.sync(() => (error._tag === 'Disconnected' ? undefined : options.refused?.()))),
-      Layer.orDie,
-    ),
+    servedKernel({
+      kernel: kernelClientLayer(
+        options.renewToken === undefined ? { url: wsOrigin, token: options.token } : { url: wsOrigin, token: options.token, renewToken: options.renewToken },
+      ).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor)),
+      refused: options.refused,
+      reload: Effect.sync(() => globalThis.location.reload()),
+    }),
     options.connected,
   )
 

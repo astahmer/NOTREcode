@@ -1048,6 +1048,7 @@ const stateWord = (entry: MarketEntry): string => {
     case 'disabled':
       return 'Disabled'
     case 'available':
+    case 'not-installed':
       return 'Not installed'
   }
 }

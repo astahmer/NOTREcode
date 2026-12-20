@@ -15,7 +15,7 @@ import {
 } from './ui-metadata.ts'
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { delegationChain } from '@notrecode/kernel/delegation'
-import { InvalidInput } from '@notrecode/kernel/errors'
+import { InvalidInput, type InvokeError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, localParticipant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { replayApprovals } from './replay-approvals.ts'
@@ -26,7 +26,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Semaphore, Stream, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Schema, Scope, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -54,6 +54,7 @@ import {
   threadsFork,
   threadsGet,
   threadsImport,
+  threadsTitles,
   threadsList,
   threadsPurge,
   threadsPurgeable,
@@ -66,9 +67,20 @@ import {
   threadsWatch,
   ThreadNotFound,
   ThreadsStorageFailure,
+  type ReadError,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
-import { emptyFacts, threadsCounts, threadsFacts, threadsMark, threadsMarkAllRead, threadsPlacementFacts } from './facts-contracts.ts'
+import {
+  emptyFacts,
+  type ThreadCounts,
+  threadsCounts,
+  threadsCountsChanges,
+  threadsCountsWatch,
+  threadsFacts,
+  threadsMark,
+  threadsMarkAllRead,
+  threadsPlacementFacts,
+} from './facts-contracts.ts'
 import { ThreadSections } from './thread-sections.ts'
 import { ThreadLineage } from './lineage.ts'
 import { MessageViews } from './message-view.ts'
@@ -199,6 +211,11 @@ export const ForkIdentity = Context.Reference<ForkIdentityShape | undefined>('no
 /** The change feeds on the event bus: every process sharing the bus backend sees them. */
 const threadsTopic = EventTopic.make({ name: 'threads.threads', schema: Thread })
 const messagesTopic = EventTopic.make({ name: 'threads.messages', schema: Message })
+/** The participant whose marks or places moved: only their own counts change. */
+const marksTopic = EventTopic.make({ name: 'threads.marks', schema: Schema.String })
+
+/** How long `threads.countsWatch` waits for a burst of changes to end before it counts once. */
+const countsSettle = '250 millis'
 
 /** Live state of one database in this process: the bus, the write order and presence. */
 interface Live {
@@ -240,7 +257,18 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsMarkAllRead, threadsCounts, threadsPlacementFacts, ...projectOperations],
+    operations: [
+      ...operations,
+      ...seenOperations,
+      threadsFacts,
+      threadsMark,
+      threadsMarkAllRead,
+      threadsCounts,
+      threadsCountsWatch,
+      threadsCountsChanges,
+      threadsPlacementFacts,
+      ...projectOperations,
+    ],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
@@ -253,6 +281,8 @@ export const makePortableThreadsPlugin = (
       const store = makeStore({ sql, fullTextSearch })
       const live = yield* liveFor(sql)
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
+      const countsScope = yield* Scope.Scope
+      const sharedCounts = new Map<string, Stream.Stream<typeof ThreadCounts.Type, typeof ReadError.Type | InvokeError>>()
       // The housekeeping sweeper's own delay when it runs, so `threads.housekeeping` and the list's Done agree.
       const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
@@ -442,6 +472,34 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
+        // Through `threads.get`, so a paired server's or a shared thread reads as it does alone: one call for a page's
+        // references instead of one per reference queued behind the server's other work.
+        contribute(threadsTitles).impl({
+          name: 'threads.get',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const read = yield* Effect.forEach(
+                [...new Set(input.threads)],
+                ref =>
+                  kernel.invoke(threadsGet, { thread: ref }).pipe(
+                    Effect.map(thread => ({
+                      ref,
+                      id: thread.id,
+                      title: thread.title,
+                      project: thread.project,
+                      createdBy: thread.createdBy,
+                      updatedAt: thread.updatedAt,
+                    })),
+                    Effect.option,
+                  ),
+                { concurrency: 8 },
+              )
+
+              return { threads: read.flatMap(found => (Option.isSome(found) ? [found.value] : [])) }
+            }).pipe(Effect.withSpan('threads titles read', { attributes: { threads: input.threads.length } })),
+        }),
         // A reader's place in a thread: the participant is the caller, never an input, so no one moves another's place.
         contribute(threadsSeen).impl({
           name: 'sqlite',
@@ -522,6 +580,47 @@ export const makePortableThreadsPlugin = (
               }
             }),
         }),
+        contribute(threadsCountsChanges).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: () =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const participant = (yield* CurrentInvocation).participant.id
+                const threads = yield* live.bus.subscribe(threadsTopic)
+                const marks = yield* live.bus.subscribe(marksTopic)
+                const ownMarks = marks.pipe(Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value === participant))
+
+                return Stream.merge(threads, ownMarks).pipe(Stream.as({}))
+              }),
+            ),
+        }),
+        // Each viewer counts through `threads.counts` as themselves: marks, places and what the other plugins add are theirs.
+        // Subscribers with the same caller and input share one count; the last one leaving ends it and drops its value.
+        contribute(threadsCountsWatch).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const key = JSON.stringify({ participant: (yield* CurrentInvocation).participant, input })
+                const known = sharedCounts.get(key)
+                if (known !== undefined) return known
+                const kernel = yield* Kernel
+                const bursts = kernel.stream(threadsCountsChanges, {}).pipe(Stream.debounce(countsSettle))
+                const counts = Stream.merge(Stream.succeed({}), bursts).pipe(
+                  // A count runs for seconds: the bursts that arrive meanwhile wait as one follow-up.
+                  Stream.buffer({ capacity: 1, strategy: 'sliding' }),
+                  Stream.mapEffect(() => kernel.invoke(threadsCounts, input)),
+                  Stream.changesWith((before, after) => JSON.stringify(before) === JSON.stringify(after)),
+                )
+                const shared = yield* Stream.share(counts, { capacity: 1, strategy: 'sliding', replay: 1 }).pipe(Scope.provide(countsScope))
+                sharedCounts.set(key, shared)
+
+                return shared
+              }),
+            ),
+        }),
         contribute(threadsPlacementFacts).impl({
           name: 'sqlite',
           strength: 'default',
@@ -556,6 +655,7 @@ export const makePortableThreadsPlugin = (
                 snoozedUntil: input.snoozedUntil === undefined ? marks.snoozedUntil : input.snoozedUntil,
               }
               yield* store.mark({ thread: thread.id, participant, ...next })
+              yield* live.bus.publish(marksTopic, participant)
               if (input.unread === true) {
                 // Back to just before the newest message someone else posted, so the facts read it unread again.
                 const recent = yield* store.latestMessages({ thread: thread.id, after: 0, limit: 50 })
@@ -575,7 +675,10 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
 
-              return { marked: yield* store.seeAllUnread({ participant: invocation.participant.id, project: input.project ?? null, at }) }
+              const marked = yield* store.seeAllUnread({ participant: invocation.participant.id, project: input.project ?? null, at })
+              yield* live.bus.publish(marksTopic, invocation.participant.id)
+
+              return { marked }
             }),
         }),
         contribute(threadsSee).impl({
@@ -587,6 +690,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
               yield* store.see({ thread: thread.id, participant: invocation.participant.id, seq: input.seq, at })
+              yield* live.bus.publish(marksTopic, invocation.participant.id)
 
               return { thread: thread.id, ...(yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })) }
             }),

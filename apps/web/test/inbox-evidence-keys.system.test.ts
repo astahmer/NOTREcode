@@ -71,7 +71,10 @@ const evidenceScene = {
   label: 'One notification with long evidence and one short mention',
   state: 'populated' as const,
   viewport: 'phone' as const,
-  fixtures: [{ operation: 'inbox.list', reply: { ok: true as const, output: { items: longRecord() } } }],
+  fixtures: [
+    { operation: 'inbox.list', reply: { ok: true as const, output: { items: longRecord() } } },
+    { operation: 'inbox.counts', reply: { ok: true as const, output: { unread: 2, needsYou: 2, forYou: 1, needsAction: 1, agents: 0, byKind: [] } } },
+  ],
 }
 
 /** The discovered index plus that scene, under the plugin that renders it: the viewer builds from this, on disk unchanged. */
@@ -135,25 +138,30 @@ const wellOf = (page: Page, item: string) =>
     }, `[data-inbox-item="${item}"] [data-part="evidence"]`),
   )
 
-/** Every element a Tab reaches from the top of the page, as the row and part it belongs to. */
-const stops = (page: Page, presses: number) =>
+/**
+ * The focused element as the row and part it belongs to: its `data-part`, its decision, or the row's Mark read and Archive.
+ * Self-contained, because the browser runs its source.
+ */
+const activeStop = () => {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return 'body'
+  const part =
+    active.getAttribute('data-part') ??
+    active.getAttribute('data-decision') ??
+    (active.hasAttribute('data-inbox-read') ? 'read' : active.hasAttribute('data-inbox-archive') ? 'archive' : active.tagName.toLowerCase())
+  const row = active.closest('[data-inbox-item]')?.getAttribute('data-inbox-item')
+  if (row === undefined || row === null) return part
+  return `${row}:${part}`
+}
+
+/** Every element a Tab reaches from a row (the header's tabs sit above every row), the row first. */
+const stops = (page: Page, from: string, presses: number) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
-    const seen: Array<string> = []
+    yield* Effect.promise(() => page.locator(from).focus())
+    const seen: Array<string> = [yield* Effect.promise(() => page.evaluate(activeStop))]
     for (let press = 0; press < presses; press += 1) {
       yield* Effect.promise(() => page.keyboard.press('Tab'))
-      seen.push(
-        yield* Effect.promise(() =>
-          page.evaluate(() => {
-            const active = document.activeElement
-            if (!(active instanceof HTMLElement)) return 'body'
-            const row = active.closest('[data-inbox-item]')?.getAttribute('data-inbox-item')
-            if (row === undefined || row === null) return active.tagName.toLowerCase()
-            const part = active.getAttribute('data-part') ?? active.getAttribute('data-decision') ?? active.tagName.toLowerCase()
-            return `${row}:${part}`
-          }),
-        ),
-      )
+      seen.push(yield* Effect.promise(() => page.evaluate(activeStop)))
     }
 
     return seen
@@ -181,15 +189,7 @@ const previousStop = (page: Page, selector: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.locator(selector).focus())
     yield* Effect.promise(() => page.keyboard.press('Shift+Tab'))
-    return yield* Effect.promise(() =>
-      page.evaluate(() => {
-        const active = document.activeElement
-        if (!(active instanceof HTMLElement)) return 'body'
-        const row = active.closest('[data-inbox-item]')?.getAttribute('data-inbox-item')
-        const part = active.getAttribute('data-part') ?? active.getAttribute('data-decision') ?? active.tagName.toLowerCase()
-        return row === undefined || row === null ? part : `${row}:${part}`
-      }),
-    )
+    return yield* Effect.promise(() => page.evaluate(activeStop))
   })
 
 /**
@@ -267,6 +267,12 @@ describe('the Notifications evidence well', () => {
           // A mounted frame whose two rows are drawn: the scene's own state, not a sleep.
           yield* Effect.promise(() => page.locator('#scene-frame[data-scene-mount="mounted"] #notification-inbox li').nth(1).waitFor({ timeout: 0 }))
 
+          // A long record is clamped to two lines until Show more draws the whole well.
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('[data-inbox-item="inbox-web-access"] [data-part="evidence"]').getAttribute('data-clamped')),
+            'true',
+          )
+          yield* Effect.promise(() => page.locator('[data-inbox-item="inbox-web-access"] [data-part="expand"]').click())
           const long = yield* wellOf(page, 'inbox-web-access')
           const short = yield* wellOf(page, 'inbox-mention')
           if (long === undefined || short === undefined) throw new Error('the frame drew no evidence well')
@@ -274,13 +280,16 @@ describe('the Notifications evidence well', () => {
           assert.isAbove(long.scrollHeight, long.clientHeight + 1, 'the long record fills its well at 390 px')
           assert.isAtMost(short.scrollHeight, short.clientHeight + 1, 'the short record fits its well at 390 px')
 
-          // The tab order: the long row itself (a thread-less row holds the focus for the arrow keys), its well — the browser
-          // gives a scroll region a stop only while it overflows — then its two decisions, and the short row's evidence is
-          // skipped: the next stop is the short row's thread link.
-          const reached = yield* stops(page, 5)
+          // The tab order: the long row itself (a thread-less row holds the focus for the arrow keys), its Mark read and
+          // Archive, its well — the browser gives a scroll region a stop only while it overflows — its Show less, then its
+          // two decisions, and the short row's evidence is skipped: the next stop is the short row's thread link.
+          const reached = yield* stops(page, '[data-inbox-item="inbox-web-access"]', 7)
           assert.deepStrictEqual(reached, [
             'inbox-web-access:li',
+            'inbox-web-access:read',
+            'inbox-web-access:archive',
             'inbox-web-access:evidence',
+            'inbox-web-access:expand',
             'inbox-web-access:approve',
             'inbox-web-access:deny',
             'inbox-mention:title',
@@ -345,6 +354,7 @@ describe('the Notifications evidence well', () => {
           const light = yield* Effect.acquireRelease(open({ width: 390, height: 844 }, 'light'), closed => Effect.promise(() => closed.close()))
           yield* Effect.promise(() => light.goto(`${url}${Link.deepLink({ scene: evidenceScene.id, viewport: '390', scheme: 'light' })}`))
           yield* Effect.promise(() => light.locator('#scene-frame[data-scene-mount="mounted"] #notification-inbox li').nth(1).waitFor({ timeout: 0 }))
+          yield* Effect.promise(() => light.locator('[data-inbox-item="inbox-web-access"] [data-part="expand"]').click())
           yield* Effect.promise(() => light.locator('[data-inbox-item="inbox-web-access"] [data-part="evidence"]').focus())
           yield* Effect.promise(() => light.keyboard.press('End'))
           // The same settled last line the dark picture shows: a capture taken mid-scroll is a different picture each run.
@@ -355,7 +365,8 @@ describe('the Notifications evidence well', () => {
             const wide = yield* Effect.acquireRelease(open({ width: 1280, height: 800 }, scheme), closed => Effect.promise(() => closed.close()))
             yield* Effect.promise(() => wide.goto(`${url}${Link.deepLink({ scene: evidenceScene.id, viewport: '1280', scheme })}`))
             yield* Effect.promise(() => wide.locator('#scene-frame[data-scene-mount="mounted"] #notification-inbox li').nth(1).waitFor({ timeout: 0 }))
-            // At a desktop width the same body fits its well, so the well is not a stop there: the picture shows the whole
+            yield* Effect.promise(() => wide.locator('[data-inbox-item="inbox-web-access"] [data-part="expand"]').click())
+            // At a desktop width the same body, drawn whole, fits its well, so the well is not a stop there: the picture shows the whole
             // record, and Shift+Tab from its first decision lands before the evidence rather than inside it.
             const fits = yield* wellOf(wide, 'inbox-web-access')
             if (fits === undefined) throw new Error('the desktop frame drew no evidence well')

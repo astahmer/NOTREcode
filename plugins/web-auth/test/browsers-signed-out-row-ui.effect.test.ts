@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { WebSession } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskSignOut, LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/ui/browsers.ts'
+import { AskSignOut, LoadSessions, SessionsMessage, SessionsNoDeps, RevokeSession } from '../src/ui/browsers.ts'
 
 /**
  * Settings › Signed-in browsers (work order H4): the row this page signed in with leaves the visible list the moment
@@ -27,6 +27,7 @@ const session = (over: Partial<WebSession> = {}): WebSession => ({
   revokedAt: null,
   userAgent: 'Mozilla/5.0 (iPhone) Safari/605.1',
   address: '203.0.113.9',
+  paired: false,
   ...over,
 })
 
@@ -45,8 +46,8 @@ describe('Settings › Signed-in browsers: the ended device leaves the list at o
 
       s.click(action('sign-out'))
       s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
-      s.expectHas(SignOutThisDevice.make({ id: current }))
-      s.resolve(SignOutThisDevice, SessionsMessage.SignedOut({ id: current }))
+      s.expectHas(RevokeSession.make({ id: current }))
+      s.resolve(RevokeSession, SessionsMessage.SignedOut({ id: current }))
 
       // The row is gone before the outer page's sign-in check runs, so nothing on the panel still says "This device".
       s.expect(Locator.attr('data-session', current)).toBeAbsent()

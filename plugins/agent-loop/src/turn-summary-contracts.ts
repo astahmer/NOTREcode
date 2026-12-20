@@ -60,6 +60,11 @@ export class TurnsUnavailable extends Schema.TaggedError<TurnsUnavailable>()('Tu
 const ThreadInput = {
   threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
   runId: Schema.optionalKey(Schema.String.annotate({ description: 'One turn (its run id); default the newest turns.' })),
+  runIds: Schema.optionalKey(
+    Schema.Array(Schema.String)
+      .check(Schema.isMaxLength(50))
+      .annotate({ description: 'These turns (their run ids), as one read for a page of them; default the newest turns.' }),
+  ),
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
 }
 

@@ -5,6 +5,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
+import { ThreadCounts, threadsCountsWatch } from '../src/facts-contracts.ts'
 
 /** A fresh SQLite file per test. */
 export const database = temporaryDatabase('threads.db')
@@ -58,3 +59,5 @@ export const seqs = (event: MessagesEvent) => (event._tag === 'Snapshot' ? event
 
 export const texts = (event: MessagesEvent) =>
   (event._tag === 'Snapshot' ? event.messages : [event.message]).flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+
+export const watchCounts = (kernel: KernelShape, as: Invocation) => open<typeof ThreadCounts.Type>(kernel.stream(threadsCountsWatch, {}), as)

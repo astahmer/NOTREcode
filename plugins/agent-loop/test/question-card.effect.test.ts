@@ -85,8 +85,8 @@ describe('the question card', () => {
   it.effect('scene: reading, then the question, a choice and Answer through questions.answer', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
-      s.expect(Locator.attr('data-question', 'loading'))
-        .toExist()
+      s.expect(Locator.attr('data-question', 'pending'))
+        .toHaveAttribute('hidden', '')
         .expectHas(ReadQuestion.make())
         .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [question()] }))
         .expectMount(PluginComposer.Completion({}))
@@ -118,6 +118,19 @@ describe('the question card', () => {
         .expect(Locator.attr('data-answer'))
         .toHaveText('Answered: Yes')
         .expect(Locator.attr('data-question-answer'))
+        .toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-20: a "Question…" box sat above the composer while a turn worked and no question ever showed.
+  it.effect('scene: a call with no question yet, or none at all, draws nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
+      s.expectHas(ReadQuestion.make())
+        .resolve(ReadQuestion, QuestionCardMessage.Loaded({ questions: [] }))
+        .expect(Locator.attr('data-question', 'pending'))
+        .toHaveAttribute('hidden', '')
+        .expect(Locator.text('Question…'))
         .toBeAbsent()
     }),
   )

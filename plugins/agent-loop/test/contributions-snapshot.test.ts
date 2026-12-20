@@ -10,7 +10,7 @@ import { agentLoopPlugin, agentLoopContributionDomains } from '../src/plugin.ts'
 /**
  * What the agent loop registers, as the setup effect hands it to the kernel: ordered, with the phase and the name each
  * contribution registers under. The expected list was captured on `main@origin` before `plugin.ts` was split into
- * `contributions/` (D2, lead-tools/refusal-2pct/briefs/conflicts-registry-split.md), so this test fails if the split
+ * `contributions/` (D2, research/lead-tools/refusal-2pct/briefs/conflicts-registry-split.md), so this test fails if the split
  * drops, adds, renames or reorders one row.
  *
  * An `each` row (a `whenLoaded` or `contributeEach` contribution) has no operation id of its own: it is built for
@@ -68,6 +68,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'questions.list impl sqlite strength=default',
         'questions.board impl sqlite strength=default',
         '(when loaded) finalize questions-pending',
+        '(when loaded) finalize decision-callers-agent-loop',
         '(when loaded) finalize ui-agent-loop-questions',
         '(when loaded) finalize expose-questions',
         'agent.queue.list impl native strength=default',

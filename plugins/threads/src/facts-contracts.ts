@@ -110,19 +110,42 @@ export const ThreadCounts = Schema.Struct({
   activeSubagents: Schema.Array(Schema.Struct({ thread: Schema.String, ancestors: Schema.Array(Schema.String) })),
 })
 
+const CountsInput = Schema.Struct({
+  project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }),
+  open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: 'Threads the caller has open: an empty one is drawn as a row of its section, not as a draft.',
+  }),
+})
+
 export const threadsCounts = defineOperation({
   id: 'threads.counts',
   kind: 'query',
   exposure: ['ui'],
   description:
     "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (marked done, or settled: no write for the settle delay; never pinned), unread, working (a turn queued, running, waiting, parked or waiting on the person), attention (waiting on the caller: an approval or a question), and each section's rows as the list places them (`sections`: subagents and empty drafts in none), and the subagents a turn works on at any depth with their ancestors (`activeSubagents`). `project` counts that project's threads only. Read-only.",
-  input: Schema.Struct({
-    project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }),
-    open: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
-      description: 'Threads the caller has open: an empty one is drawn as a row of its section, not as a draft.',
-    }),
-  }),
+  input: CountsInput,
   output: ThreadCounts,
+  error: ReadError,
+})
+
+export const threadsCountsWatch = defineOperation({
+  id: 'threads.countsWatch',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description:
+    '`threads.counts` for the caller, then again after each burst of changes that can move it (a thread written, joined, archived, marked or read by the caller; a run starting, parking or settling), sent only when the counts moved. Read-only.',
+  input: CountsInput,
+  output: ThreadCounts,
+  error: ReadError,
+})
+
+export const threadsCountsChanges = defineOperation({
+  id: 'threads.countsChanges',
+  kind: 'subscription',
+  description:
+    "Internal to `threads.countsWatch`: one element per change that can move the caller's counts; a plugin whose state the counts read (the agent loop's runs) merges its own changes in. Not exposed.",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
   error: ReadError,
 })
 

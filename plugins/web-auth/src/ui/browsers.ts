@@ -15,14 +15,15 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * Settings › Signed-in browsers (`plans/17-verification-debt.md` RL4): the browser sessions minted from login links, this page's
- * own row marked "This device", and one command that ends it — `web.revoke` for the id the redeem answered.
+ * own row marked "This device", and `web.revoke` behind a confirmation: Sign out this device for the id the redeem
+ * answered, and Sign out on any other row, so the owner drops a lost phone from the phone or desktop in hand.
  *
  * Each row says when that browser was last used and when it ends, and on an installation that set
  * `plugins.builtin.web-auth.config.sessionIdleHours` it says the earlier of the two: the hours of idleness, or the date. The
  * window is not a setting of its own here — the row's `idleAt` carries it.
  *
- * The id comes from the page's own stored session, never from the list: a sign-out ends the browser that asked and
- * cannot be pointed at someone else's session. It sits behind a confirmation because it cannot be undone, and its
+ * This device's id comes from the page's own stored session, never from the list, so its sign-out ends the browser that
+ * asked. Every sign-out sits behind a confirmation because it cannot be undone, and its
  * result is not a page reload: the transport refuses a revoked session on its next call, so the app's session watch
  * (`entry.ts`) gives way to the sign-in screen within five seconds, and the section says so in the meantime.
  */
@@ -38,6 +39,8 @@ export class CurrentSession extends Context.Service<CurrentSession, { readonly i
 export const SessionsMessage = UiSchema.TaggedEnum({
   Loaded: { sessions: Schema.Array(WebSession), current: Schema.NullOr(Schema.String) },
   ClickedSignOut: {},
+  /** Sign out another browser or paired device this list shows: the owner's way to drop a lost phone. */
+  ClickedSignOutOther: { id: Schema.String, name: Schema.String },
   Cancelled: {},
   SignOut: { id: Schema.String },
   SignedOut: { id: Schema.String },
@@ -69,17 +72,17 @@ export class LoadSessions extends Command.Service<LoadSessions>()('sessions-isla
 /** `web.revoke`: ends the session whose id the page kept, and nothing else. */
 /** Signing out is a person's decision, asked in the page dialog: a yes is `SignOut`, anything else keeps the session. */
 export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/AskSignOut', {
-  args: { id: Schema.String },
+  args: { id: Schema.String, name: Schema.String },
   success: SessionsMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
 
-      return ({ id }: { readonly id: string }) =>
+      return ({ id, name }: { readonly id: string; readonly name: string }) =>
         askPerson<typeof SessionsMessage.Type>(dialogs, {
           plugin: 'web-auth',
-          title: 'Sign out this device?',
+          title: `Sign out ${name}?`,
           body: 'Its next call is refused, and only a fresh `notre web login` link signs it back in.',
           confirmLabel: 'Sign out',
           tone: 'danger',
@@ -91,7 +94,7 @@ export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/A
   )
 }
 
-export class SignOutThisDevice extends Command.Service<SignOutThisDevice>()('sessions-island/SignOutThisDevice', {
+export class RevokeSession extends Command.Service<RevokeSession>()('sessions-island/RevokeSession', {
   args: { id: Schema.String },
   success: SessionsMessage,
 }) {
@@ -149,6 +152,31 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 
 const describe = (session: WebSession): string => session.userAgent ?? 'an unrecorded client'
 
+const platforms: ReadonlyArray<readonly [RegExp, string]> = [
+  [/iPhone/, 'iPhone'],
+  [/iPad/, 'iPad'],
+  [/Android/, 'Android'],
+  [/Macintosh/, 'Mac'],
+  [/Windows/, 'Windows'],
+  [/Linux/, 'Linux'],
+]
+const browsers: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Edg\//, 'Edge'],
+  [/Firefox\/|FxiOS\//, 'Firefox'],
+  [/Chrome\/|CriOS\//, 'Chrome'],
+  [/Safari\//, 'Safari'],
+]
+const firstMatch = (agent: string, table: ReadonlyArray<readonly [RegExp, string]>) => table.find(([pattern]) => pattern.test(agent))?.[1]
+
+/** `Chrome on Android`: the name a person knows the device by, read from its user agent; the raw string otherwise. */
+const deviceName = (session: WebSession): string => {
+  const agent = session.userAgent
+  if (agent === null) return describe(session)
+  const platform = firstMatch(agent, platforms)
+  const browser = firstMatch(agent, browsers)
+  return platform === undefined || browser === undefined ? agent : `${browser} on ${platform}`
+}
+
 /** `8 hours`, `1 hour`: the idle window as the number a person set. */
 const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(count)} hours`)
 
@@ -159,9 +187,11 @@ const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(cou
  * row names the number a person configured instead of a second setting of its own.
  */
 const ending = (session: WebSession): string =>
-  session.idleAt === undefined
-    ? `ends at ${moment(session.expiresAt)} UTC`
-    : `ends after ${hours(Math.round((session.idleAt - (session.lastSeenAt ?? session.createdAt)) / (60 * 60 * 1000)))} idle, or at ${moment(session.expiresAt)} UTC, whichever comes first`
+  session.paired
+    ? `paired · ends if unused until ${moment(session.expiresAt)} UTC`
+    : session.idleAt === undefined
+      ? `ends at ${moment(session.expiresAt)} UTC`
+      : `ends after ${hours(Math.round((session.idleAt - (session.lastSeenAt ?? session.createdAt)) / (60 * 60 * 1000)))} idle, or at ${moment(session.expiresAt)} UTC, whichever comes first`
 
 /** When this browser last made an authenticated call: what the idle window counts from. */
 const lastActivity = (session: WebSession): string => (session.lastSeenAt === null ? 'no activity yet' : `last activity ${moment(session.lastSeenAt)}`)
@@ -178,10 +208,15 @@ const sessionRow = SessionsDef.fragment((h, model: SessionsModel, row: WebSessio
       h.div
         .class(styles.head)
         .children(
-          h.span.class(styles.title).children(mine ? 'This device' : describe(row)),
+          h.span.class(styles.title).children(mine ? 'This device' : deviceName(row)),
           h.span.class(styles.facts).children(`${row.address ?? 'an unknown address'} · ${lastActivity(row)} · ${ending(row)}`),
         ),
-      mine ? h.p.class(styles.facts).children(describe(row)) : [],
+      mine
+        ? h.p.class(styles.facts).children(deviceName(row))
+        : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignOutOther({ id: row.id, name: deviceName(row) }) })
+            .attr('data-sessions-action', 'sign-out-other')
+            .class(buttonClasses.secondarySm)
+            .children('Sign out'),
     )
 })
 
@@ -197,11 +232,19 @@ export const SessionsNoDeps = SessionsDef.make({
         error: '',
         busy: false,
       }),
-    ClickedSignOut: $ => ($.model.current === null ? $ : $.evolve({ confirming: true, error: '' }).run(AskSignOut.make({ id: $.model.current }))),
+    ClickedSignOut: $ =>
+      $.model.current === null ? $ : $.evolve({ confirming: true, error: '' }).run(AskSignOut.make({ id: $.model.current, name: 'this device' })),
+    ClickedSignOutOther: ($, { id, name }) => $.evolve({ confirming: true, error: '' }).run(AskSignOut.make({ id, name })),
     Cancelled: $ => $.evolve({ confirming: false }),
-    SignOut: ($, { id }) => $.evolve({ confirming: false, busy: true, error: '' }).run(SignOutThisDevice.make({ id })),
+    SignOut: ($, { id }) => $.evolve({ confirming: false, busy: true, error: '' }).run(RevokeSession.make({ id })),
     SignedOut: ($, { id }) =>
-      $.evolve({ busy: false, signedOutId: id, confirming: false, loading: false, sessions: $.model.sessions.filter(row => row.id !== id) }),
+      $.evolve({
+        busy: false,
+        signedOutId: id === $.model.current ? id : $.model.signedOutId,
+        confirming: false,
+        loading: false,
+        sessions: $.model.sessions.filter(row => row.id !== id),
+      }),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
   },
   view: (h, model) =>
@@ -261,7 +304,7 @@ export const SessionsEvents = IslandEvents
  * other: the outer `CurrentSession` is what the two command layers read.
  */
 export const Sessions = SessionsNoDeps.pipe(
-  Component.provide([LoadSessions.layer, SignOutThisDevice.layer, AskSignOut.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadSessions.layer, RevokeSession.layer, AskSignOut.layer.pipe(Layer.provide(PageDialog.layer))]),
   Component.provide(CurrentSession.layer),
 )
 

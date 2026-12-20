@@ -13,6 +13,7 @@ import { TestClock } from 'effect/testing'
 import {
   type AttentionItem,
   type InboxEvent,
+  inboxArchive,
   inboxList,
   inboxMarkAllRead,
   inboxMarkRead,
@@ -403,6 +404,46 @@ describe('attention inbox', () => {
       const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] }).pipe(withInvocation(alice))
       assert.strictEqual(facts[0]?.notified, 1)
       assert.deepStrictEqual(yield* Ref.get(seen), { inboxList: 0, threadsGet: 0 })
+    }).pipe(Effect.provide(database)),
+  )
+
+  // 2026-12-20: inbox.counts checked access to every thread the inbox ever named, archived rows included: 270
+  // threads.get per call, 24k an hour, for counts that only read the open rows.
+  it.effect('inbox.counts checks access only to the threads of the rows it counts', () =>
+    Effect.gen(function* () {
+      const reads = yield* Ref.make(0)
+      const counter = definePlugin({
+        id: 'fixture-thread-reads',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(threadsGet).around({
+            name: 'count-threads-get',
+            wrap: next => input => {
+              const result = next(input)
+              return Effect.isEffect(result)
+                ? Effect.andThen(
+                    Ref.update(reads, count => count + 1),
+                    result,
+                  )
+                : result
+            },
+          }),
+        ]),
+      })
+      const capture = yield* deliveryCapture
+      const kernel = yield* makeKernelWithBus([...plugins(), capture.plugin, counter])
+      const open = yield* createThread(kernel, { title: 'Open ask' })
+      const done = yield* createThread(kernel, { title: 'Archived ask' })
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'go' }, threadId: open.id })
+      yield* takeUntil(capture.take, delivered => delivered.item.kind === 'needsApproval' && delivered.item.thread === open.id)
+      yield* startRun(kernel, { kind: 'fixture.approval', input: { label: 'go' }, threadId: done.id })
+      const archived = yield* takeUntil(capture.take, delivered => delivered.item.kind === 'needsApproval' && delivered.item.thread === done.id)
+      yield* kernel.invoke(inboxArchive, { ids: [archived.item.id] }).pipe(withInvocation(alice))
+
+      yield* Ref.set(reads, 0)
+      const counts = yield* countsInbox(kernel)
+      assert.strictEqual(counts.needsYou, 1)
+      assert.strictEqual(yield* Ref.get(reads), 1)
     }).pipe(Effect.provide(database)),
   )
 

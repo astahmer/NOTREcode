@@ -135,7 +135,6 @@ const subagentWindow = Stream.suspend(() => pageSettings.of().follow(['web.subag
 
 const styles = {
   card: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
-  empty: css.class({ marginInline: 1, color: 'fg-muted', fontSize: 'xs' }),
   more: css.class({
     alignSelf: 'flex-start',
     marginLeft: 1,
@@ -247,9 +246,7 @@ export const SubagentsCardNoDeps = Def.make({
             ],
             onSelect: value => SubagentsCardMessage.SelectedView({ view: value === 'all' ? 'all' : 'running' }),
             body: [
-              listed.length === 0
-                ? h.p.class(styles.empty).attr('data-part', 'subagents-none').children('None running')
-                : SubagentList(h, { rows: listed.slice(0, drawn), now: model.now, onOpen, label: 'Subagents', stacked: true }),
+              listed.length > 0 && SubagentList(h, { rows: listed.slice(0, drawn), now: model.now, onOpen, label: 'Subagents', stacked: true }),
               listed.length > drawn &&
                 h.button
                   .attr('type', 'button')

@@ -429,8 +429,9 @@ describe('accounts.select', () => {
 })
 
 describe('external agent turns', () => {
-  // Council 2026-12-19 (codex-hook-trust r1): a launch writes Codex's hook trust only into a home notrecode made, judged
-  // on real paths, so the person's own ~/.codex, an adopted home and a link to one are never written on their own.
+  // Council 2026-12-19 (codex-hook-trust r1): with `codexHookTrust: notrecodeHomes`, a launch writes Codex's hook trust
+  // only into a home notrecode made, judged on real paths, so the person's own ~/.codex, an adopted home and a link to
+  // one are never written on their own.
   it.effect('a lease owns only a home notrecode made: an adopted home and a link to one under the profiles root are the person’s', () =>
     Effect.gen(function* () {
       const { kernel, profilesRoot } = yield* accountsKernel()

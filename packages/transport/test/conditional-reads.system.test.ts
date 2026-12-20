@@ -1,0 +1,237 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, Layer, Ref, Schema } from 'effect'
+import { Socket } from 'effect/socket'
+import { connect } from '../src/client.ts'
+import { type AnswerStore, type ConditionalReads, makeConditionalReads, type StoredAnswer } from '../src/conditional-reads.ts'
+import { type Authenticated, type Exposure, layerStaticTokens, type ProtocolRange, serve } from '../src/index.ts'
+import { decodeServerFrame, encodeClientFrame } from '../src/protocol.ts'
+
+/**
+ * Conditional reads: a client that holds a read's answer sends its etag, and a server whose answer is unchanged replies
+ * `NotModified` with no body. A second tab or a reload of the page then pays a few bytes for each catalog instead of the
+ * whole catalog. A client without them sees the frames it always did.
+ */
+
+const catalog = defineOperation({ id: 'catalog.list', kind: 'query', input: Schema.Struct({}), output: Schema.Array(Schema.String) })
+
+const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
+const bob: Authenticated = { participant: { id: 'bob', kind: 'human' }, scope: { project: 'p1' } }
+const tokens = new Map([
+  ['alice-token', alice],
+  ['bob-token', bob],
+])
+const exposed: Exposure = ['catalog.list']
+const legacyRange: ProtocolRange = { min: 1, max: 2 }
+
+/** About 40 kB: what one catalog weighs on the wire. */
+const entries = (version: number) => Array.from({ length: 1000 }, (_, index) => `entry ${index} of version ${version} padded out`)
+
+const memoryStore = () => {
+  const entries = new Map<string, StoredAnswer>()
+  const store: AnswerStore = {
+    get: key => Effect.sync(() => entries.get(key)),
+    put: (key, answer) => Effect.sync(() => void entries.set(key, answer)),
+    clear: Effect.sync(() => entries.clear()),
+  }
+  /** The read answers held, without the contract fingerprints every connection stores beside them. */
+  const reads = () => [...entries].filter(([key]) => key !== 'contracts')
+  return { store, entries, reads }
+}
+
+/** What every socket this layer opens receives, so a test reads what one call cost on the wire. */
+const countingSockets = (received: { bytes: number; readonly frames: Array<string> }) =>
+  Layer.effect(Socket.WebSocketConstructor)(
+    Effect.map(Effect.service(Socket.WebSocketConstructor), make => (url: string) => {
+      const socket = make(url)
+      socket.addEventListener('message', event => {
+        if (typeof event.data !== 'string') return
+        received.bytes += event.data.length
+        received.frames.push(event.data)
+      })
+      return socket
+    }),
+  ).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor))
+
+const start = () =>
+  Effect.gen(function* () {
+    const version = yield* Ref.make(1)
+    const runs = yield* Ref.make(0)
+    const plugin = definePlugin({
+      id: 'catalog',
+      version: '1.0.0',
+      operations: [catalog],
+      setup: Effect.succeed([
+        contribute(catalog).impl({
+          name: 'impl',
+          run: () => Ref.update(runs, count => count + 1).pipe(Effect.andThen(Ref.get(version)), Effect.map(entries)),
+        }),
+      ]),
+    })
+    const kernel = yield* makeKernel([plugin])
+    const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
+    const received = { bytes: 0, frames: new Array<string>() }
+    const open = (connectOptions: { readonly token?: string; readonly reads?: ConditionalReads }) =>
+      connect(server.wsUrl, { token: connectOptions.token ?? 'alice-token' }).pipe(
+        Effect.provide(
+          connectOptions.reads === undefined ? countingSockets(received) : connectOptions.reads.layer.pipe(Layer.provide(countingSockets(received))),
+        ),
+      )
+    /** The bytes one read cost on the wire, and its answer. */
+    const measure = <A, E>(read: Effect.Effect<A, E>) =>
+      Effect.gen(function* () {
+        const before = received.bytes
+        const value = yield* read
+
+        return { value, bytes: received.bytes - before }
+      })
+
+    /** The `Welcome` of the newest connection, as JSON text. */
+    const lastWelcome = () => received.frames.findLast(frame => frame.startsWith('{"_tag":"Welcome"')) ?? ''
+
+    return { server, version, runs, open, measure, lastWelcome }
+  })
+
+describe('conditional reads', () => {
+  it.layer(NodeSocket.layerWebSocketConstructor, { excludeTestServices: true })(it => {
+    it.effect('a read the page already holds is answered NotModified, under 1 kB, and still runs on the server', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const client = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.*'] }) })
+        const first = yield* t.measure(client.invoke(catalog, {}))
+        const second = yield* t.measure(client.invoke(catalog, {}))
+        assert.isAbove(first.bytes, 30_000, 'the first read carries the catalog')
+        assert.isBelow(second.bytes, 1024, 'the second read carries no body')
+        assert.deepStrictEqual(second.value, first.value)
+        assert.strictEqual(yield* Ref.get(t.runs), 2, 'the server computed both reads')
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a second client sharing the store is answered NotModified on its first read', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        const firstTab = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+        const expected = yield* firstTab.invoke(catalog, {})
+        // The store is written beside the answer, not before it.
+        yield* Effect.yieldNow
+        assert.strictEqual(shared.reads().length, 1)
+        assert.isTrue(
+          shared.reads().every(([key]) => key.startsWith('alice\n')),
+          'keyed on the participant',
+        )
+        const secondTab = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+        const read = yield* t.measure(secondTab.invoke(catalog, {}))
+        assert.isBelow(read.bytes, 1024)
+        assert.deepStrictEqual(read.value, expected)
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('an answer that changed (a plugin install bumps the generation) comes back whole and replaces the stored one', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        const client = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+        yield* client.invoke(catalog, {})
+        yield* Ref.set(t.version, 2)
+        const changed = yield* t.measure(client.invoke(catalog, {}))
+        assert.isAbove(changed.bytes, 30_000)
+        assert.deepStrictEqual(changed.value, entries(2))
+        yield* Effect.yieldNow
+        assert.deepStrictEqual(
+          shared.reads().map(([, answer]) => answer.value),
+          [entries(2)],
+        )
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('another participant never reads what one participant stored', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        const alices = yield* t.open({ reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+        yield* alices.invoke(catalog, {})
+        yield* Effect.yieldNow
+        const bobs = yield* t.open({ token: 'bob-token', reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) })
+        const read = yield* t.measure(bobs.invoke(catalog, {}))
+        assert.isAbove(read.bytes, 30_000, "bob's first read carries the whole answer")
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a refused token clears the store', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        shared.entries.set('alice\ncatalog.list\n{}', { etag: 'e', value: ['kept'] })
+        const refused = yield* Effect.flip(t.open({ token: 'revoked', reads: makeConditionalReads({ revalidate: ['catalog.list'], store: shared.store }) }))
+        assert.strictEqual(refused._tag, 'Unauthenticated')
+        assert.strictEqual(shared.entries.size, 0)
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a client without conditional reads reads whole answers and a Welcome with no etag', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const client = yield* t.open({})
+        assert.notInclude(t.lastWelcome(), '"contractsEtag"')
+        const first = yield* t.measure(client.invoke(catalog, {}))
+        const second = yield* t.measure(client.invoke(catalog, {}))
+        assert.isAbove(second.bytes, 30_000)
+        assert.deepStrictEqual(second.value, first.value)
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a client holding the contract fingerprints gets a Welcome without them, and still checks its calls', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        yield* t.open({ reads: makeConditionalReads({ revalidate: [], store: shared.store }) })
+        assert.include(t.lastWelcome(), '"contracts":{')
+        yield* Effect.yieldNow
+        assert.isDefined(shared.entries.get('contracts'))
+        const secondTab = yield* t.open({ reads: makeConditionalReads({ revalidate: [], store: shared.store }) })
+        assert.notInclude(t.lastWelcome(), '"contracts"')
+        assert.include(t.lastWelcome(), '"contractsEtag"')
+        assert.deepStrictEqual(yield* secondTab.invoke(catalog, {}), entries(1))
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a held copy of the fingerprints is what the client checks calls against', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        yield* t.open({ reads: makeConditionalReads({ revalidate: [], store: shared.store }) })
+        yield* Effect.yieldNow
+        const held = shared.entries.get('contracts')
+        if (held === undefined) return assert.fail('the first client stored the fingerprints')
+        // Same etag, other fingerprints: the server leaves them out, so the client checks against this copy.
+        shared.entries.set('contracts', { etag: held.etag, value: { 'catalog.list': 'not-the-fingerprint' } })
+        const client = yield* t.open({ reads: makeConditionalReads({ revalidate: [], store: shared.store }) })
+        const refused = yield* Effect.flip(client.invoke(catalog, {}))
+        assert.strictEqual(refused._tag, 'ProtocolError')
+      }).pipe(Effect.scoped),
+    )
+
+    it.effect('a client that speaks 2 gets the Result frame it always did, byte for byte', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const socket = yield* Socket.makeWebSocket(t.server.wsUrl)
+        const pull = yield* Socket.readerString(socket)
+        const writer = yield* socket.writer
+        yield* writer.write(encodeClientFrame({ _tag: 'Hello', token: 'alice-token', protocol: legacyRange }))
+        const [welcomeRaw] = yield* pull
+        const welcome = yield* decodeServerFrame(welcomeRaw)
+        assert.strictEqual(welcome._tag === 'Welcome' ? welcome.protocol : undefined, 2)
+        assert.notInclude(welcomeRaw, '"contractsEtag"')
+        yield* writer.write(encodeClientFrame({ _tag: 'Invoke', id: 'r1', operation: 'catalog.list', input: {} }))
+        const [resultRaw] = yield* pull
+        assert.strictEqual(resultRaw, JSON.stringify({ _tag: 'Result', id: 'r1', output: entries(1) }))
+      }).pipe(Effect.scoped),
+    )
+  })
+})

@@ -28,6 +28,39 @@ describe('landq.conf environment', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  /**
+   * The decoder keeps only the `landq.conf` lines whose key is in `confKeys`; a key it reads but that set omits is always
+   * unset. 2026-12-20: `delete_landed_jj` was missing, so the delete-landed hook never forgot a landed line's local jj
+   * bookmarks and 300 of them piled up in the lead's repository.
+   */
+  it.effect('keeps every landq.conf key the decoder reads', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const source = yield* fs.readFileString(path.join(import.meta.dirname, '..', 'src', 'landing-config.ts'))
+      const read = new Set(
+        [...source.matchAll(/value\(\s*'[A-Z][A-Z0-9_]+',\s*'([a-z_]+)'\s*\)|keys\.get\('([a-z_]+)'\)/gu)].map(match => match[1] ?? match[2] ?? ''),
+      )
+      const block = /const confKeys = new Set\(\[([^\]]*)\]\)/u.exec(source)?.[1] ?? ''
+      const kept = new Set([...block.matchAll(/'([a-z_]+)'/gu)].map(match => match[1] ?? ''))
+      assert.deepStrictEqual(
+        [...read].filter(key => !kept.has(key)),
+        [],
+        'a landq.conf key the decoder reads is not in confKeys, so its line is dropped',
+      )
+      assert.include([...read], 'delete_landed_jj')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a landq.conf naming delete_landed_jj decodes it', () =>
+    Effect.sync(() => {
+      const text = ['fleet=/f', 'repo=/f/git', 'delete_landed=/f/delete-landed.ts', 'delete_landed_jj=/f/jj', 'host m1,config=/f/lander.conf'].join('\n')
+      const decoded = QueueConfigRules.decode('/f/landq.conf', text, () => Option.none())
+      if ('message' in decoded) return assert.fail(decoded.message)
+      assert.deepStrictEqual(decoded.deleteLandedJj, Option.some('/f/jj'))
+    }),
+  )
+
   it.effect('a landq.conf naming main_system_workers reads its launcher from the environment', () =>
     Effect.sync(() => {
       const text = ['fleet=/f', 'repo=/f/git', 'main_system_workers=/f/workers.json', 'main_check=/f/main-check.ts', 'host m1,config=/f/lander.conf'].join('\n')

@@ -44,6 +44,8 @@ interface WorkspaceLedger {
   readonly asked: Ref.Ref<ReadonlyArray<string>>
   readonly created: Ref.Ref<ReadonlyArray<string>>
   readonly removed: Ref.Ref<ReadonlyArray<string>>
+  /** Threads still live when their workspace was removed: a slow removal kept them on the user's list. */
+  readonly removedLive: Ref.Ref<ReadonlyArray<string>>
   readonly inFlight: Ref.Ref<number>
 }
 
@@ -51,6 +53,7 @@ const ledger = Effect.all({
   asked: Ref.make<ReadonlyArray<string>>([]),
   created: Ref.make<ReadonlyArray<string>>([]),
   removed: Ref.make<ReadonlyArray<string>>([]),
+  removedLive: Ref.make<ReadonlyArray<string>>([]),
   inFlight: Ref.make(0),
 })
 
@@ -91,7 +94,14 @@ const workspaceFixture = (input: { readonly ledger: WorkspaceLedger; readonly fa
       contribute(workspacesRemove).impl({
         name: 'fixture',
         strength: 'default',
-        run: remove => Ref.update(input.ledger.removed, threads => [...threads, remove.thread]).pipe(Effect.as({ removed: true })),
+        run: remove =>
+          Effect.gen(function* () {
+            const thread = yield* Effect.orDie((yield* Kernel).invoke(threadsGet, { thread: remove.thread }))
+            if (thread.archivedAt === null) yield* Ref.update(input.ledger.removedLive, threads => [...threads, remove.thread])
+            yield* Ref.update(input.ledger.removed, threads => [...threads, remove.thread])
+
+            return { removed: true }
+          }),
       }),
     ]),
   })
@@ -231,6 +241,7 @@ describe('a delegated batch in isolated workspaces', () => {
           for (const thread of created) assert.isTrue(yield* archived(thread), `child ${thread} is archived`)
           const removed = yield* Ref.get(workspaces.removed)
           for (const thread of yield* Ref.get(workspaces.asked)) assert.include(removed, thread, `the workspace asked for ${thread} is removed`)
+          assert.deepStrictEqual(yield* Ref.get(workspaces.removedLive), [], 'each child is archived before its workspace is removed')
           assert.lengthOf(yield* childrenOf(parent), 0, 'no delegation row holds a maxChildren slot')
         }),
       )

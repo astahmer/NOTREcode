@@ -1,7 +1,7 @@
 import { Option, Schema } from 'effect'
 
 /**
- * M3 (refusal-drop, `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): a static gate step refuses only on a
+ * M3 (refusal-drop, `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): a static gate step refuses only on a
  * diagnostic the same step does not show on the base.
  *
  * The comparison is a multiset of fingerprints keyed by `(path, rule, normalized message, symbol)` — never by line or

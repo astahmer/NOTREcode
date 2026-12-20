@@ -133,7 +133,8 @@ describe('the Subagents card body', () => {
   )
 
   // Owner 2026-12-18: the noise hides by default. Running first, All for the settled ones, the failures counted in red.
-  it.effect('shows the running ones under Running, everything under All with its failures counted, and None running once all settled', () =>
+  // Owner 2026-12-19: once all settled, Running draws nothing under its tabs, no "None running" line.
+  it.effect('shows the running ones under Running, everything under All with its failures counted, and nothing under Running once all settled', () =>
     Effect.gen(function* () {
       const s = yield* loaded('tabs', [row('a'), row('b', { state: 'failed', mark: 'failed' }), row('c', { state: 'failed', mark: 'failed' })], 2)
       s.expect(Locator.attr('data-card-tab', 'running')).toHaveAttribute('aria-selected', 'true')
@@ -146,7 +147,8 @@ describe('the Subagents card body', () => {
       s.childEmit(cardTabsChild.component, 'subagents-tabs', cardTabsChild.selected('running'))
       const settled = yield* loaded('tabs', [row('a', { state: 'finished', mark: 'passed' })], 1)
       settled.expect(Locator.attr('data-card-tab', 'running')).toHaveAttribute('aria-selected', 'true')
-      settled.expect(Locator.attr('data-part', 'subagents-none')).toHaveText('None running')
+      settled.expect(Locator.attr('data-part', 'subagents-none')).toBeAbsent()
+      settled.expect(Locator.attr('data-part', 'subagent-row')).toHaveCount(0)
     }),
   )
 

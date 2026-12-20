@@ -181,7 +181,7 @@ A read-only audit by the strongest model over the landed range (`<base>::main@or
 2. Rewriting a goal: keep every standing clause. Dropping "when the queue is empty, keep going" ended one night
    3.5 h early. A goal that should never end at an empty queue says so and completes only when the owner says stop.
 3. The session caps live children at 12 (a running workflow's children count) and refuses spawns while this Mac's
-   load exceeds 3 per core: kill a helper's local batch run on sight and point it at `remote-test.sh`.
+   load exceeds 3 per core: kill a helper's local batch run on sight and point it at `node --run test:remote`.
    `node --run check` runs `vitest related`, which can spill into hundreds of files: helpers use single files.
 4. Decide the small things yourself (signing-key storage, a self-hosted runner when hosted CI is blocked) and
    report them; ask only what inspection cannot answer.

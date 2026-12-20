@@ -6,7 +6,7 @@ import { type Scan, type StaticStep, StaticDiff } from './static-diff.ts'
 /**
  * `node tooling/land-queue/static-diff-main.ts --step <step> --output <file> (--base <sha> --state <dir> | --base-output
  * <file>) [--verdict red|green|unknown] [--root <dir>] [--emit text|json]` (M3,
- * `lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): what a static gate step should decide for one line, next to
+ * `research/lead-tools/refusal-2pct/briefs/static-new-diagnostics.md`): what a static gate step should decide for one line, next to
  * the verdict the gate took today.
  *
  * The base's set comes from the per-sha base-status record C1 writes (`<state>/base-status/<sha>.json`, the file

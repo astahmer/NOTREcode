@@ -80,9 +80,9 @@ const questionMark = (question: Question): QuestionRow['mark'] => {
 
 /** How the reader names the people on a row, one place for the panel and the card. */
 export class QuestionNames {
-  /** A participant as the reader names them: You for the reader, an agent's or person's bare name for anyone else. */
+  /** A participant as the reader names them: You for the reader, an agent's, person's or MCP client's bare name for anyone else. */
   static readonly of = (participant: string, viewer: string): string =>
-    participant === viewer || participant === '' ? 'You' : participant.replace(/^(agent|person):/u, '')
+    participant === viewer || participant === '' ? 'You' : participant.replace(/^(agent|person|mcp):/u, '')
 
   /** Who asked a row: You for what the reader asked, else the asker's name. */
   static readonly asker = (row: Pick<QuestionRow, 'direction' | 'participant'>, viewer: string): string =>

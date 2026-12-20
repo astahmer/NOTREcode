@@ -565,6 +565,7 @@ const fieldBase = {
 const dots = {
   enabled: statusDot.success,
   'settings-only': statusDot.neutral,
+  'not-installed': statusDot.neutral,
   disabled: statusDot.neutral,
   failed: statusDot.danger,
   pending: statusDot.warning,
@@ -723,6 +724,7 @@ const styles = {
 const statusWords = {
   enabled: 'On',
   'settings-only': 'Settings only',
+  'not-installed': 'Not installed',
   disabled: 'Off',
   failed: 'Failed',
   pending: 'Pending',

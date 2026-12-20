@@ -598,7 +598,7 @@ describe.concurrent('runs operations', () => {
               index =>
                 session.kernel.invoke(runsStart, {
                   kind: 'fixture.lines',
-                  input: { path: file, lines: [], agent: 'codex', model: 'gpt-6.2-sol', execution: { workerId: 'm1' } },
+                  input: { path: file, lines: [], agent: 'codex', model: 'gpt-6.2-sol', account: 'codex-alex2', execution: { workerId: 'm1' } },
                   runId: `run-${index}`,
                 }),
             )
@@ -609,7 +609,7 @@ describe.concurrent('runs operations', () => {
             const fibers = nextFiberId() - before - 1
 
             assert.strictEqual(listed.length, 40)
-            assert.deepInclude(listed[0], { state: 'completed', agent: { id: 'codex', model: 'gpt-6.2-sol' }, host: 'm1' })
+            assert.deepInclude(listed[0], { state: 'completed', agent: { id: 'codex', model: 'gpt-6.2-sol', account: 'codex-alex2' }, host: 'm1' })
             assert.isBelow(fibers, 20, `listing 40 runs started ${fibers} fibers`)
           }),
       })

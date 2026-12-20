@@ -17,6 +17,7 @@ import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { type Artifact, Artifact as ArtifactSchema, artifactsGet, artifactsList, artifactsMedia, type MediaItem } from '../contracts.ts'
 import { isTextual } from '../sniff.ts'
 import { deliverablesThreadParam } from '../ui-metadata.ts'
+import { threadChanges } from './thread-changes.ts'
 import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
@@ -48,9 +49,6 @@ const previewChars = 200_000
 
 /** How much of a Markdown note the card reads for its excerpt. */
 const excerptChars = 1_200
-
-/** How often an open panel re-reads its thread, so a deliverable stored while the reader watches appears. */
-const refreshEvery = '15 seconds'
 
 /** Thumbnails read per batch: a few rows of the grid, not the whole page at once. */
 const thumbBatch = 12
@@ -1120,8 +1118,8 @@ export const DeliverablesNoDeps = DeliverablesDef.make({
   subscriptions: ({ model }) => [
     model.loaded && model.thread !== ''
       ? Subscription.make('deliverables', [model.thread, model.kind, model.threadFilter, model.query] as const, ([thread, kind, threadFilter, query]) =>
-          Stream.tick(refreshEvery).pipe(
-            Stream.drop(1),
+          // A deliverable stored while the reader watches appears: the thread's next message re-reads the panel.
+          threadChanges(thread === '' ? threadFilter : thread).pipe(
             Stream.mapEffect(
               (): Effect.Effect<Option.Option<{ readonly page: Page; readonly sources: Readonly<Record<string, DeliverableSource>> }>, never, KernelClient> =>
                 KernelClient.use(client =>

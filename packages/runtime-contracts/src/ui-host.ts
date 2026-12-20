@@ -1,8 +1,9 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Context, Effect, FileSystem, Layer, Option, Path, Stream } from 'effect'
+import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, type Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ContextCards } from './context-cards.ts'
 import { exposeTools } from './exposure.ts'
@@ -113,6 +114,35 @@ export const serveUiFolder = Effect.fn('ui folder serve')(function* (options: { 
   )
 })
 
+/**
+ * A card query that runs past the read's budget keeps running instead of being interrupted, and a read asking the same
+ * caller's same query meanwhile waits on that run. A query that fills its cache only when it finishes (the Where card's
+ * editor detection, the Changes card's `jj log`) then answers the next read warm instead of starting cold on each one.
+ */
+const shareRuns = () => {
+  const running = new Map<string, Deferred.Deferred<unknown, unknown>>()
+
+  return <E>(invoke: (operation: string, payload: Schema.Json) => Effect.Effect<unknown, E>) =>
+    (operation: string, payload: Schema.Json): Effect.Effect<unknown, unknown> =>
+      Effect.gen(function* () {
+        const grant = yield* CallerGrant
+        const key = JSON.stringify([(yield* CurrentInvocation).participant, grant === undefined ? null : [...grant].toSorted(), operation, payload])
+        const known = running.get(key)
+        if (known !== undefined) return known
+        const done = yield* Deferred.make<unknown, unknown>()
+        running.set(key, done)
+        yield* Effect.forkDetach(
+          invoke(operation, payload).pipe(
+            Effect.exit,
+            Effect.flatMap(exit => Deferred.done(done, exit)),
+            Effect.ensuring(Effect.sync(() => running.delete(key))),
+          ),
+        )
+
+        return done
+      }).pipe(Effect.uninterruptible, Effect.flatMap(Deferred.await))
+}
+
 const uiHostOperations = [uiContributions, uiOperations, uiStatusItems, uiContextCards, uiContextCardsChanges, uiModule] as const
 
 const exposures = exposeTools({
@@ -162,6 +192,7 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
     setup: Effect.gen(function* () {
       const folders = options.folders ?? {}
       const read = yield* makeUiReader
+      const shared = shareRuns()
 
       return [
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
@@ -191,11 +222,14 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.flatMap(Kernel, kernel =>
-              ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), {
-                threadId: input.threadId,
-                since: input.since ?? null,
-                timeoutMillis: input.timeoutMillis,
-              }),
+              ContextCards.read(
+                shared((operation, payload) => kernel.invokeEncoded(operation, payload)),
+                {
+                  threadId: input.threadId,
+                  since: input.since ?? null,
+                  timeoutMillis: input.timeoutMillis,
+                },
+              ),
             ),
         }),
         contribute(uiContextCardsChanges).impl({

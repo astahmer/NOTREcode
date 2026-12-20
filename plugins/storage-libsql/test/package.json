@@ -9,6 +9,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-libsql": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",

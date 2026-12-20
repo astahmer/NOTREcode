@@ -450,55 +450,21 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
-  // 2026-12-19, live :7340 with agents running: threads.counts was read 111 times in 5 idle minutes, 110 of them the same
-  // answer, because the key followed the top row's `updatedAt` and every message in that thread moved it.
-  it.effect('threads.counts is read again when a thread joins, leaves, is archived or changes state, never for a message', () =>
+  // 2026-12-19, live :7340: threads.counts was read 111 times in 5 idle minutes; after a read per turn step, still 30 times
+  // on scratch with 11 turns (2026-12-20), every one the same input. The server now counts after each burst and pushes.
+  it.effect('the counts watch stays open through messages, turns, archives, joins and leaves, and draws what it sends', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 3), thread('b', 2)])
       const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:'))
-      const first = countsKey()
+      const watching = countsKey()
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: { ...thread('a', 30), title: 'Renamed' } } }))
-      assert.strictEqual(countsKey(), first, 'a message or a rename counts nothing new')
-      s.send(ThreadListMessage.Refresh())
-        .resolve(
-          LoadThreadsPage,
-          ThreadListMessage.ReceivedPage({ threads: [thread('b', 40), thread('a', 30)], next: null, append: false, empty: [], refresh: true }),
-        )
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      assert.strictEqual(countsKey(), first, 'a re-read page that only reorders its rows counts nothing new')
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
-      const working = countsKey()
-      assert.notStrictEqual(working, first, 'a turn starting moves its thread to Active')
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
-      assert.strictEqual(countsKey(), working, 'a later step of the same turn changes no count')
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('a', 31, 31) } }))
-      const archived = countsKey()
-      assert.notStrictEqual(archived, working, 'an archive elsewhere moves a thread out of All')
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
-      const joined = countsKey()
-      assert.notStrictEqual(joined, archived, 'a new thread joins All')
       s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'new' } }))
-      assert.notStrictEqual(countsKey(), joined, 'a removed thread leaves All')
-    }),
-  )
-
-  // Owner 2026-12-19, :7340: the server took 4 to 95 s to count, and each turn step restarted the read, so 56 of 56
-  // threads.counts Invokes were cancelled before they answered.
-  it.effect('a change while threads.counts is being read waits for its answer, then reads once more', () =>
-    Effect.gen(function* () {
-      const s = yield* loaded([thread('a', 3), thread('b', 2)])
-      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:')) ?? ''
-      const reading = countsKey()
-      s.subscription(reading, ThreadListMessage.ReadingCounts({ version: '0:0' }))
-      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
-      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 50) } }))
-      assert.strictEqual(countsKey(), reading, 'the read in flight keeps running')
-      s.subscription(reading, ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: {} }) }))
-      assert.notStrictEqual(countsKey(), reading, 'its answer is older than the list, so the counts are read again')
-      s.subscription(countsKey(), ThreadListMessage.ReadingCounts({ version: `${s.model.factsVersion}:${s.model.listVersion}` }))
-      const again = countsKey()
-      s.subscription(again, ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: {} }) }))
-      assert.strictEqual(countsKey(), again, 'an answer for the current list reads nothing more')
+      assert.strictEqual(countsKey(), watching, 'the server pushes what these move; the page opens no new read')
+      s.subscription(watching ?? '', ThreadListMessage.LoadedCounts({ counts: counts({ all: 3, sections: {} }) }))
+      assert.strictEqual(s.model.counts?.all, 3)
     }),
   )
 
@@ -1508,7 +1474,7 @@ describe('the thread list empty drafts', () => {
       const s = yield* loadedScene([thread('quiet', 6_000)])
       s.subscription(Subscription.keyOf('facts', ['quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('quiet', false)] }))
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
+        Subscription.keyOf('counts', ['', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
       )
       const glyph = Locator.inside(Locator.attr('data-thread', 'quiet'), Locator.attr('data-part', 'row-glyph'))
@@ -1530,7 +1496,7 @@ describe('the thread list empty drafts', () => {
         ThreadListMessage.LoadedFacts({ facts: [fact('fresh', false), { ...fact(remote, false), host: 'lead' }] }),
       )
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
+        Subscription.keyOf('counts', ['', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, settleAfter: 5_000, sections: { idle: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('data-thread', 'fresh'), Locator.attr('data-part', 'row-glyph'))).toHaveAttribute('data-state', 'idle')
@@ -1544,7 +1510,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('fresh', 9_000), thread('old', 1)])
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
+        Subscription.keyOf('counts', ['', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, settleAfter: 5_000, sections: { idle: 1, done: 1 } }) }),
       )
       // Idle and Done both sit under Earlier, which counts nothing: neither row waits for its facts to be drawn there.
@@ -1666,7 +1632,7 @@ describe('the thread list empty drafts', () => {
       )
       // The server's presets count both turns as working and the pinned one as pinned; its sections place them as the list does.
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
+        Subscription.keyOf('counts', ['', '']),
         ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, pinned: 1, working: 2, sections: { 'needs-you': 1, active: 1 } }) }),
       )
       s.expect(Locator.inside(Locator.attr('id', 'section-needs-you'), Locator.text('1'))).toExist()
@@ -1690,7 +1656,7 @@ describe('the thread list empty drafts', () => {
         )
         // 52 threads: 2 loaded rows, 17 done, 3 failed, and 30 subagents and empty drafts drawn in no section.
         s.subscription(
-          Subscription.keyOf('counts', ['', '', '0:0']),
+          Subscription.keyOf('counts', ['', '']),
           ThreadListMessage.LoadedCounts({ counts: counts({ all: 52, done: 17, working: 1, sections: { active: 1, failed: 3, idle: 1, done: 17 } }) }),
         )
         s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
@@ -1706,7 +1672,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([{ ...thread('lead', 2), title: 'Lead plan' }])
       s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
+        Subscription.keyOf('counts', ['', '']),
         ThreadListMessage.LoadedCounts({
           counts: counts({ all: 3, sections: { idle: 1 }, activeSubagents: [{ thread: 'grand', ancestors: ['lead', 'mid'] }] }),
         }),
@@ -1731,7 +1697,7 @@ describe('the thread list empty drafts', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('cli', 2), thread('quiet', 1)])
       s.subscription(Subscription.keyOf('facts', ['cli,quiet', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('cli', false), fact('quiet', false)] }))
-      s.subscription(Subscription.keyOf('counts', ['', '', '0:0']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
+      s.subscription(Subscription.keyOf('counts', ['', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 2, sections: { idle: 2 } }) }))
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli', state: 'running' } }))
       s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'cli'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.text('1'))).toExist()
@@ -1745,10 +1711,7 @@ describe('the thread list empty drafts', () => {
         Subscription.keyOf('facts', ['a,b,c', 0]),
         ThreadListMessage.LoadedFacts({ facts: [fact('a', false), fact('b', false), fact('c', false)] }),
       )
-      const countsKey = () => s.subscriptions.find(key => key.startsWith('counts:'))
-      const settled = countsKey()
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: 'running' } }))
-      assert.notStrictEqual(countsKey(), settled, 'the turn moves b to Active, so the counts are read again')
       s.subscription(Subscription.keyOf('facts', ['b', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('b', false), state: 'working' }] }))
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'b', state: null } }))
       s.subscription(Subscription.keyOf('facts', ['b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('b', false)] }))
@@ -1845,10 +1808,7 @@ describe('the thread list rows', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
-      s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
-        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
-      )
+      s.subscription(Subscription.keyOf('counts', ['', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }))
       s.expect(Locator.inside(Locator.attr('data-section', 'pinned'), Locator.attr('data-thread', 'a'))).toExist()
       s.click(Locator.attr('data-row-actions', 'a'))
       s.expect(Locator.attr('data-row-menu-item', 'unpin')).toHaveText(/Unpin thread/u)
@@ -1887,10 +1847,7 @@ describe('the thread list rows', () => {
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
       s.subscription(Subscription.keyOf('facts', ['a', 0]), ThreadListMessage.LoadedFacts({ facts: [{ ...fact('a', false), pinned: true }] }))
-      s.subscription(
-        Subscription.keyOf('counts', ['', '', '0:0']),
-        ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }),
-      )
+      s.subscription(Subscription.keyOf('counts', ['', '']), ThreadListMessage.LoadedCounts({ counts: counts({ all: 1, pinned: 1, sections: { pinned: 1 } }) }))
       pick(s, 'a', 'unpin')
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toExist()
       s.resolve(MarkThread, ThreadListMessage.MarkFailed({ threadId: 'a', mark: 'unpin', message: 'Could not mark the thread: offline' }))

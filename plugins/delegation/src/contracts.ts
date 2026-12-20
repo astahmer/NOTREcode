@@ -221,6 +221,20 @@ export const delegationTurnChildren = defineOperation({
   error: DelegationError,
 })
 
+export const delegationPageTurnChildren = defineOperation({
+  id: 'delegation.pageTurnChildren',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The subagents several turns of one thread started, as `delegation.turnChildren` reads each turn's own rows, in one read for a page of turns: each row names its turn (`turnRunId`). Read-only.",
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'The thread the turns ran in.' }),
+    runIds: Schema.Array(Schema.String).check(Schema.isMaxLength(50)).annotate({ description: 'The turns (agent.turn run ids) a page draws.' }),
+  }),
+  output: Schema.Array(TurnChild),
+  error: DelegationError,
+})
+
 /**
  * A tool call that started a subagent or wrote to one, as its timeline row reads it (dshfiles' subagent rows): a
  * `Launch` names its subagent, the model it runs on and where it stands; a `Message` names whom it went to (the
@@ -402,6 +416,7 @@ export const operations = [
   delegationChildCounts,
   delegationActivity,
   delegationTurnChildren,
+  delegationPageTurnChildren,
   delegationRunning,
   delegationThreadSubagents,
   delegationThreadBackgroundJobs,

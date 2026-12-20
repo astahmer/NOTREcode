@@ -69,13 +69,13 @@ describe('web: keep-awake chip', () => {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${name}-${viewport.name}.png`)
 
-            // A hold that is on from boot, so the page reads it on its first `keepAwake.status` and never has to race a run.
+            // A hold that is on from boot, so the first `keepAwake.watch` push carries it and the page never has to race a run.
             yield* configure(page, 'on')
             yield* reload(page)
             yield* openStatusRow(page, viewport)
 
-            // 15 s, not seeVisible's 5: a cold start under load (load1m ~13 on build-box) took longer than 5 s to read the
-            // first `keepAwake.status` after the reload, and the chip then showed; the hold itself is not slower.
+            // 15 s, not seeVisible's 5: a cold start under load (load1m ~13 on build-box) took longer than 5 s to get the
+            // first `keepAwake.watch` push after the reload, and the chip then showed; the hold itself is not slower.
             yield* seeVisible(page, chip, 15_000)
             yield* seeText(page, chip, 'Keeping awake · 1')
             yield* shoot('keep-awake-01-held')

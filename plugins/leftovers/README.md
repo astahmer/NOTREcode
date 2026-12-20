@@ -8,20 +8,21 @@ is the one place this package ends a process or deletes a folder itself, and onl
 
 ## What it provides
 
-| Operation             | Kind     | Notes                                                                                                                                                                                                         |
-| --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `leftovers.list`      | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why), plus the reasons, counters, size and holder of each item and the read's `asOf` |
-| `leftovers.inspect`   | query    | One row's detail: the held commits, the ignored files, the bookmark land would use                                                                                                                            |
-| `leftovers.preview`   | query    | The receipt of `land`, `abandon`, `rescue` or `remove`: items, counts, bytes, the token a write takes back                                                                                                    |
-| `leftovers.land`      | mutation | Person-only: integrates the work onto a durable ref through each owner's `leftovers.landWork` seam                                                                                                            |
-| `leftovers.abandon`   | mutation | Person-only: drops the held commits through each owner's `leftovers.abandonWork` (reversible with `vcs.undo`)                                                                                                 |
-| `leftovers.rescue`    | mutation | Person-only: copies the ignored files out into `<home>/leftovers/rescued/<id>`                                                                                                                                |
-| `leftovers.remove`    | mutation | `confirm: true` and the receipt's `expectedToken`; only the ids the receipt said would act are touched, and a person must have asked                                                                          |
-| `leftovers.scan`      | query    | Internal seam: owners contribute an impl matched on the kind                                                                                                                                                  |
-| `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                                                                                     |
-| `leftovers.own`       | mutation | Internal seam: a starter records what it leaves running, under the thread, run, test or person that owns it, with the proof removal needs                                                                     |
-| `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                                                                          |
-| `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown                                                         |
+| Operation             | Kind     | Notes                                                                                                                                                                                                           |
+| --------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leftovers.list`      | query    | The preview, over the configured kinds, and one report per kind: `ok`, `unavailable` (no owner loaded) or `failed` (with why), plus the reasons, counters, size and holder of each item and the read's `asOf`   |
+| `leftovers.inspect`   | query    | One row's detail: the held commits, the ignored files, the bookmark land would use                                                                                                                              |
+| `leftovers.preview`   | query    | The receipt of `land`, `abandon`, `rescue` or `remove`: items, counts, bytes, the token a write takes back                                                                                                      |
+| `leftovers.land`      | mutation | Person-only: integrates the work onto a durable ref through each owner's `leftovers.landWork` seam                                                                                                              |
+| `leftovers.abandon`   | mutation | Person-only: drops the held commits through each owner's `leftovers.abandonWork` (reversible with `vcs.undo`)                                                                                                   |
+| `leftovers.rescue`    | mutation | Person-only: copies the ignored files out into `<home>/leftovers/rescued/<id>`                                                                                                                                  |
+| `leftovers.remove`    | mutation | `confirm: true` and the receipt's `expectedToken`; only the ids the receipt said would act are touched, and a person must have asked                                                                            |
+| `leftovers.scan`      | query    | Internal seam: owners contribute an impl matched on the kind                                                                                                                                                    |
+| `leftovers.reap`      | mutation | Internal seam: owners remove only the ids a fresh scan lists as removable                                                                                                                                       |
+| `leftovers.own`       | mutation | Internal seam: a starter records what it leaves running, under the thread, run, test or person that owns it, with the proof removal needs                                                                       |
+| `leftovers.declare`   | mutation | Agent entry to the ledger: records what the calling thread created (a bookmark, a remote branch, a trigger, a `.tmp` folder, a server); the owner is always that thread, and a call outside a thread is refused |
+| `leftovers.disown`    | mutation | Internal seam: the owner stopped what it started, so the record goes                                                                                                                                            |
+| `leftovers.ownerGone` | query    | Internal seam: whether the owner recorded for a leftover is gone (an archived or purged thread, a dead test or CLI pid); an unanswered key is unknown                                                           |
 
 The default kinds are `process`, `workspace`, `unlanded-thread`, `jj-workspace`, `run`, `artifact`, `owned` and `worker-run`. Each is contributed by the plugin
 that owns it, only when that plugin is loaded; a kind with no owner shows `unavailable` and hides no other kind. Every item
@@ -68,6 +69,17 @@ Removal of an `owned` record never trusts the record alone: a pid is signalled o
 contains the command line recorded at start, and a directory is deleted only while its marker file still holds the record's
 id and the process group the record names as running inside it (a scratch instance's dev server) is gone. A pid that was handed to another program, a folder without the marker, a record with neither, and a ledger that cannot be
 read are refusals naming the next step, never a guess.
+
+## Thread cleanup
+
+A thread declares, as it goes, what it creates that outlives a call (`leftovers.declare`, or the starter's own
+`leftovers.own`), and its cleanup is the same three operations as any leftover, narrowed by `thread`:
+`leftovers.list { thread }` is the plan, `leftovers.preview { action: 'remove', ids, thread }` the receipt and its token,
+`leftovers.remove` the apply. With `thread`, every kind is narrowed to rows whose owner is that thread (another thread's
+row is never listed, whichever owner scanned it), the grace period does not apply, and every row of a thread that is not
+gone is listed blocked. The ledger kinds `bookmark`, `remote-branch`, `trigger` and `notification` are recorded (a ref
+with the `revision` it pointed at) and stay blocked until the plugin that owns them releases them; a `tmp` folder with a
+marker is released like a scratch home. Design and slices: [research/thread-cleanup-2026-12-20.md](../../research/thread-cleanup-2026-12-20.md).
 
 ## Configuration
 

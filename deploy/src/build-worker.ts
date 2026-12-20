@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { build } from 'rolldown'
-import { keepSideEffects } from './bundle.ts'
+import { keepSideEffects, workerdAlias } from './bundle.ts'
 
 /** A module a build read, or the bundle it wrote: its path and its content identity. */
 const Fingerprint = Schema.Tuple([Schema.String, Schema.String])
@@ -132,7 +132,7 @@ export const bundleWorker = Effect.fn('worker bundle')(function* (options: { rea
     build({
       input: options.entry,
       platform: 'neutral',
-      resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'] },
+      resolve: { conditionNames: ['workerd', 'worker', 'browser', 'import', 'default'], alias: workerdAlias },
       external: [/^cloudflare:/, /^node:/],
       treeshake: { moduleSideEffects: keepSideEffects },
       output: { file: options.file, format: 'esm', minify: options.minify, codeSplitting: false },

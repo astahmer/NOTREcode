@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
-import { Effect, Exit, FileSystem, Path } from 'effect'
+import { Effect, Exit, FileSystem, Path, Ref } from 'effect'
 import { artifactsMedia, artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'
 
@@ -163,6 +163,50 @@ describe('artifacts.media', () => {
       )
       const refused = yield* Effect.exit(kernel.invoke(artifactsMedia, { thread: two.id }))
       assert.isTrue(Exit.isFailure(refused), 'asking for that thread by id is refused as messages.list refuses it')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+  it.live('a read after the first fetches only the messages that landed since (the panel refreshes every few seconds)', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const rows = yield* Ref.make(0)
+      const counter = definePlugin({
+        id: 'row-counter',
+        version: '1',
+        setup: Effect.succeed([
+          contribute(messagesList).around({
+            name: 'row-counter',
+            band: 'innermost',
+            wrap: next => input => Effect.tap(next(input), page => Ref.update(rows, count => count + page.messages.length)),
+          }),
+        ]),
+      })
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [counter] })
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Long' })
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [], attachments: [{ base64: pngBase64, name: 'first.png' }] })
+      yield* Effect.forEach(
+        Array.from({ length: 40 }, (_, index) => `message ${index}`),
+        text => kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }),
+      )
+
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(artifactsMedia, { thread: thread.id })).items.map(item => item.name),
+        ['first.png'],
+      )
+      assert.isAtLeast(yield* Ref.getAndSet(rows, 0), 41, 'the first read walks the thread')
+      yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.isAtMost(yield* Ref.getAndSet(rows, 0), 1, 'nothing new: only the newest known row is read back')
+
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'see out/later.png' }] })
+      const later = yield* kernel.invoke(artifactsMedia, { thread: thread.id })
+      assert.isAtMost(yield* Ref.getAndSet(rows, 0), 2, 'one new message: the newest known row and the new one')
+      assert.deepStrictEqual(
+        later.items.map(item => [item.name, item.turn]),
+        [
+          ['later.png', 42],
+          ['first.png', 1],
+        ],
+        'the turn count carries on from the messages read before',
+      )
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

@@ -126,6 +126,8 @@ interface RenderOptions {
   readonly verbose?: boolean | undefined
   /** `undefined` clears what an earlier arming recorded, which is what a test of the quiet path wants. */
   readonly owners?: OperationOwners | undefined
+  /** The built-ins this invocation's boot found its build does not ship (`ActivePlugins.notInstalled`). */
+  readonly notInstalled?: ReadonlySet<string> | undefined
 }
 
 /**
@@ -240,6 +242,16 @@ const unknownOperationHint = (operationId: string): string => {
     : `Enable the plugin that serves ${operationId} (notre plugins enable ${plugin}); if it is on already, notre plugins history says what its file did and notre plugins update ${plugin} reinstalls it. \`notre ops\` lists what this installation provides.`
 }
 
+/** The built-in plugin serving `operationId` when this build does not ship it: no switch brings it back, an install does. */
+const notInstalledOwner = (operationId: string): string | undefined => {
+  const owner = invocation.owners?.get(operationId)
+  return owner?.kind === 'builtin' && invocation.notInstalled?.has(owner.plugin) === true ? owner.plugin : undefined
+}
+
+/** What to do about a plugin this build does not ship: `notre plugins enable` cannot load a package that is not there. */
+const notInstalledHint =
+  'Install a build that ships it (the release binary, or `node apps/cli/build.ts` in a checkout); `notre plugins list` shows what this one serves.'
+
 /**
  * The recovery path is `errorHint`'s, the one table every channel reads (the operation's own hint, then the wire hint,
  * then a `notre` command). The CLI keeps its own wording only where this invocation knows more: the plugin its manifest
@@ -252,12 +264,16 @@ const renderWireError = (error: WireError): CliFailure =>
       failure(oneSentence(`${denied.operationId} was refused by ${denied.by}: ${denied.reason}`), errorHint({ error: denied, channel: 'cli' })),
     ApprovalRequired: required =>
       failure(oneSentence(`${required.operationId} needs approval from ${required.by}: ${required.reason}`), errorHint({ error: required, channel: 'cli' })),
-    ResolutionError: unresolved =>
-      failure(
+    ResolutionError: unresolved => {
+      const missing = unresolved.kind === 'UnknownOperation' ? notInstalledOwner(unresolved.operationId) : undefined
+      if (missing !== undefined)
+        return failure(`the ${missing} plugin is not installed in this build of notre, so ${unresolved.operationId} cannot run`, notInstalledHint, 'not_found')
+      return failure(
         oneSentence(`${unresolved.operationId}: ${unresolved.kind} — ${unresolved.message}`),
         unresolved.kind === 'UnknownOperation' ? unknownOperationHint(unresolved.operationId) : errorHint({ error: unresolved, channel: 'cli' }),
         unresolved.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
-      ),
+      )
+    },
     InvalidInput: invalid =>
       failure(
         oneSentence(`invalid input for ${invalid.operationId}: ${invalid.message}`),
@@ -352,6 +368,7 @@ export const cliErrors = {
   exitCodeOf,
   failure,
   isCliFailure,
+  notInstalledHint,
   ownersOf,
   printWith,
   renderCommandError,

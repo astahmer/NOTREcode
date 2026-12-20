@@ -62,10 +62,14 @@ interface ThreadWatch {
  * can change the owner's thread after subscribing; the kernel reads `CurrentInvocation` when the stream starts, hence the
  * service on the whole stream.
  */
-const openThreadWatch = (installation: Installation, invocation: Invocation): Effect.Effect<ThreadWatch, never, Scope.Scope> =>
+const openThreadWatch = (
+  installation: Installation,
+  invocation: Invocation,
+  input: typeof threadsWatch.input.Type = {},
+): Effect.Effect<ThreadWatch, never, Scope.Scope> =>
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<ThreadsEvent, ThreadsStorageFailure | InvokeError | Cause.Done>()
-    yield* installation.kernel.stream(threadsWatch, {}).pipe(
+    yield* installation.kernel.stream(threadsWatch, input).pipe(
       Stream.provideService(CurrentInvocation, invocation),
       Stream.runForEach(event => Queue.offer(queue, event)),
       // A stream failure must reach the queue, or a test would hang instead of reporting the error.
@@ -142,6 +146,55 @@ describe.concurrent('federation: a shared thread reaches search and watch on the
         assert.isAbove(updated?.updatedAt ?? 0, first?.updatedAt ?? 0, 'the message moved the thread forward')
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     15_000, // two installations, loopback HTTP, and one poll of the owner
+  )
+
+  it.live(
+    'a reconnect resumes from its cursor while the shared rows are unchanged: the change made while away, no snapshot',
+    () =>
+      Effect.gen(function* () {
+        const { a, b } = yield* startOwnerPeer()
+        const alice = yield* a.participant('alice')
+        const shared = yield* shareThread({ owner: b, peer: alice, title: 'Shared before the reconnect' })
+        yield* a.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, shared.invitation))
+        const firstScope = yield* Scope.make()
+        const first = yield* openThreadWatch(a, invocationOf(alice)).pipe(Effect.provideService(Scope.Scope, firstScope))
+        const snapshot = yield* first.until(event => event._tag === 'Snapshot')
+        const cursor = threadsWatch.resume?.cursor(snapshot)
+        assert.isDefined(cursor)
+        yield* Scope.close(firstScope, Exit.void)
+
+        const made = yield* a.kernel.invoke(threadsCreate, { title: 'Made while away' }).pipe(as(alice))
+        const resumed = yield* openThreadWatch(a, invocationOf(alice), threadsWatch.resume?.from({}, cursor ?? '') ?? {})
+        const next = yield* resumed.until(event => event._tag !== 'Bookmark')
+        assert.strictEqual(next._tag, 'Upserted', 'a resumed watch sends the change, not the list again')
+        assert.strictEqual(next._tag === 'Upserted' ? next.thread.id : undefined, made.id)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    15_000, // two installations, a loopback HTTP call between them
+  )
+
+  it.live(
+    'a reconnect after the owner wrote in a shared thread starts over from a snapshot that carries the write',
+    () =>
+      Effect.gen(function* () {
+        const { a, b } = yield* startOwnerPeer({ remoteThreads: { ttlMs: 0 } })
+        const alice = yield* a.participant('alice')
+        const shared = yield* shareThread({ owner: b, peer: alice, title: 'Written while away' })
+        yield* a.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, shared.invitation))
+        const firstScope = yield* Scope.make()
+        const first = yield* openThreadWatch(a, invocationOf(alice)).pipe(Effect.provideService(Scope.Scope, firstScope))
+        const snapshot = yield* first.until(event => event._tag === 'Snapshot')
+        const before = snapshot._tag === 'Snapshot' ? snapshot.threads[0]?.updatedAt : undefined
+        const cursor = threadsWatch.resume?.cursor(snapshot)
+        yield* Scope.close(firstScope, Exit.void)
+
+        yield* b.kernel.invoke(messagesSend, { thread: shared.thread.id, parts: [text('while the peer was away')] })
+        const resumed = yield* openThreadWatch(a, invocationOf(alice), threadsWatch.resume?.from({}, cursor ?? '') ?? {})
+        const next = yield* resumed.until(event => event._tag !== 'Bookmark')
+        assert.strictEqual(next._tag, 'Snapshot', 'no history here holds the owner write')
+        const row = next._tag === 'Snapshot' ? next.threads.find(thread => thread.id === shared.resource) : undefined
+        assert.isAbove(row?.updatedAt ?? 0, before ?? 0)
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    15_000,
   )
 
   it.live(

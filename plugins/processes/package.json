@@ -45,6 +45,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/transport": "workspace:*",
+    "@playwright/test": "catalog:",
     "happy-dom": "catalog:"
   },
   "notrecode": {

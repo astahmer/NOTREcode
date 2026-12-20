@@ -8,16 +8,17 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Layer, Option } from 'effect'
 import { type KeepAwakeHolder, type KeepAwakeStatus } from '../src/contracts.ts'
 import { keepAwakePlugin, SleepInhibitor, type SleepInhibitorShape } from '../src/index.ts'
-import { KeepAwakeChipMessage, KeepAwakeChipNoDeps, LoadStatus, Release } from '../src/ui/chip.ts'
+import { JoinRuns, KeepAwakeChipMessage, KeepAwakeChipNoDeps, Release } from '../src/ui/chip.ts'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 
 /**
  * The keep-awake status chip (`statusbar.items`): "Keeping awake · N" while work holds the OS sleep inhibitor, N the
  * threads and other work holding it, nothing at all while nothing holds it, and Amphetamine's menu on click: one row per
- * thread at the Runs panel's marks, a press opening it, then "Let this Mac sleep" (`keepAwake.release`). The chip asks
- * once at mount and again each time the person opens it, and refreshes on the run events the page already receives: no
- * timer anywhere, so a machine with nothing in flight costs nothing.
+ * thread at the Runs panel's marks, a press opening it, then "Let this Mac sleep" (`keepAwake.release`). The server
+ * pushes the status (`keepAwake.watch`) when work starts or ends; the chip reads the runs only to name a holder it has
+ * not seen, or when the person opens it: no read per run event and no timer, so a machine with nothing in flight costs
+ * nothing.
  */
 
 const holder = (over: Partial<KeepAwakeHolder> = {}): KeepAwakeHolder => ({
@@ -59,16 +60,17 @@ const runs = [
 ]
 const titles = [{ id: 't1', title: 'Fix the login page' }]
 
-const loaded = (over: Partial<KeepAwakeStatus>, read: { readonly titles?: typeof titles } = {}) =>
-  KeepAwakeChipMessage.Loaded({ status: status(over), runs, titles: read.titles ?? [], now })
+const watched = (over: Partial<KeepAwakeStatus>) => KeepAwakeChipMessage.Watched({ status: status(over), now })
+const joined = (read: { readonly titles?: typeof titles } = {}) => KeepAwakeChipMessage.Joined({ runs, titles: read.titles ?? [], now })
 
 const opened = (over: Partial<KeepAwakeStatus>) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-    s.resolve(LoadStatus, loaded(over))
+    s.subscription('status', watched(over))
+    if (over.holders?.some(held => held.operation === 'runs.drive')) s.resolve(JoinRuns, joined())
     s.childEmit(Menu, 'keep-awake', pressed)
-    s.expectHas(LoadStatus.make({ withTitles: true }))
-    s.resolve(LoadStatus, loaded(over, { titles }))
+    s.expectHas(JoinRuns.make({ withTitles: true }))
+    s.resolve(JoinRuns, joined({ titles }))
 
     return s
   })
@@ -103,9 +105,10 @@ describe('the keep-awake status chip', () => {
   it.effect('draws nothing, and no pill, while no work holds the machine awake', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      // `init` asks `keepAwake.status` once, without the titles a closed menu does not draw: no other source, no timer.
-      s.expectHas(LoadStatus.make({ withTitles: false }))
-      s.resolve(LoadStatus, loaded({}))
+      // Nothing is read at mount: the status comes pushed, and an empty one names no run to look up.
+      s.expectNone()
+      s.subscription('status', watched({}))
+      s.expectNone()
       s.expect(Locator.text('Keeping awake')).toBeAbsent()
       s.expect(chip).toBeAbsent()
       s.expect(popover).toBeAbsent()
@@ -115,10 +118,13 @@ describe('the keep-awake status chip', () => {
   it.effect("counts threads, not holders: a turn and its session's wake run are one, a fleet command another", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      s.resolve(LoadStatus, loaded({ holders: [turn, wake] }))
+      s.subscription('status', watched({ holders: [turn, wake] }))
+      s.expectHas(JoinRuns.make({ withTitles: false }))
+      s.resolve(JoinRuns, joined())
       s.expect(chip).toHaveText('Keeping awake · 1')
-      s.subscription('runs', KeepAwakeChipMessage.Refreshed())
-      s.resolve(LoadStatus, loaded({ holders: [turn, wake, fleet] }))
+      // A push naming only runs already joined reads nothing more.
+      s.subscription('status', watched({ holders: [turn, wake, fleet] }))
+      s.expectNone()
       s.expect(chip).toHaveText('Keeping awake · 2')
       // The count is what is held, not what is clicked: the menu stays shut until someone opens it.
       s.expect(chip).toHaveAttribute('aria-expanded', 'false')
@@ -148,9 +154,10 @@ describe('the keep-awake status chip', () => {
   it.effect('names a run by its kind when its thread has no title', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(KeepAwakeChipNoDeps, {})
-      s.resolve(LoadStatus, loaded({ holders: [turn] }))
+      s.subscription('status', watched({ holders: [turn] }))
+      s.resolve(JoinRuns, joined())
       s.childEmit(Menu, 'keep-awake', pressed)
-      s.resolve(LoadStatus, loaded({ holders: [turn] }))
+      s.resolve(JoinRuns, joined())
       s.expect(Locator.attr('data-keep-awake-holder', turn.key)).toHaveText('●agent.turn5m')
     }),
   )
@@ -160,7 +167,7 @@ describe('the keep-awake status chip', () => {
       const s = yield* opened({ holders: [turn, wake, unnamed] })
       s.childEmit(Menu, 'keep-awake', MenuEvents.Picked({ value: turn.key })).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 't1' } }))
       s.expect(chip).toHaveAttribute('aria-expanded', 'false')
-      s.childEmit(Menu, 'keep-awake', pressed).resolve(LoadStatus, loaded({ holders: [turn, wake, unnamed] }, { titles }))
+      s.childEmit(Menu, 'keep-awake', pressed).resolve(JoinRuns, joined({ titles }))
       s.childEmit(Menu, 'keep-awake', MenuEvents.Picked({ value: unnamed.key })).emitted(
         IslandEvents.OpenPanel({ kind: 'runs', params: { runId: 'e479ce99-0000-4000-8000-000000000001' } }),
       )
@@ -173,9 +180,7 @@ describe('the keep-awake status chip', () => {
       s.expect(releaseRow).toHaveText('Let this Mac sleep')
       s.childEmit(Menu, 'keep-awake', MenuEvents.Picked({ value: 'keep-awake:release' }))
       s.expectHas(Release.make())
-      s.resolve(Release, KeepAwakeChipMessage.Refreshed())
-      s.expectHas(LoadStatus.make({ withTitles: false }))
-      s.resolve(LoadStatus, KeepAwakeChipMessage.Loaded({ status: status({ inhibited: false }), runs, titles: [], now }))
+      s.resolve(Release, watched({ inhibited: false }))
       s.expect(chip).toBeAbsent()
       s.expect(popover).toBeAbsent()
     }),

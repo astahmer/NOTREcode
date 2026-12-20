@@ -21,17 +21,12 @@
     "plugins/memory": 12,
     "plugins/plugin-manager": 6,
     "plugins/presence": 8,
-    "plugins/processes": 12,
-    "plugins/reviews": 17,
-    "plugins/secret-sharing": 2,
-    "plugins/self-improve": 7,
-    "plugins/spaces": 8,
-    "plugins/team": 12,
-    "plugins/terminal": 5,
+    "plugins/processes": 2,
+    "plugins/spaces": 2,
     "plugins/threads": 54,
     "plugins/web-app": 9,
     "plugins/web-auth": 18,
-    "plugins/workspace": 3,
-    "plugins/workstream": 7
+    "plugins/workspace": 2,
+    "plugins/workstream": 1
   }
 }

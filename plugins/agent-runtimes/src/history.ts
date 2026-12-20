@@ -251,6 +251,14 @@ export class ExternalThreadHistory {
       return Math.max(highest, answeredThrough(message))
     }, 0)
 
+  /** Highest seq another agent answered: the input before it was read by the agent the thread moved on to. */
+  static readonly lastOtherAnswerSeq = (messages: ReadonlyArray<Message>, agent: string): number =>
+    messages.reduce(
+      (highest, message) =>
+        message.author.kind !== 'agent' || message.author.id === participantIdOf(agent) || isNoticeOnly(message) ? highest : Math.max(highest, message.seq),
+      0,
+    )
+
   /**
    * The CLI session stored by an earlier turn of the same agent: the account it ran as, and the model it was opened with
    * (null when that turn selected none); or null.

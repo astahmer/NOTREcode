@@ -56,7 +56,7 @@
     "apps/web/src/web/shell/status-items.ts": 1,
     "apps/web/src/web/shell/tab-menu.ts": 3,
     "apps/web/src/web/shell/thread-tab-acts.ts": 2,
-    "apps/web/src/web/shell/thread-titles.ts": 1,
+    "apps/web/src/web/shell/thread-titles.ts": 2,
     "apps/web/src/web/shell/turn-steps.ts": 3,
     "apps/web/src/web/ui-control/snapshot.ts": 1,
     "apps/web/src/web/views/composer-loan.ts": 2,

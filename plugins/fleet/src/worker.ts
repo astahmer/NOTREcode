@@ -42,6 +42,22 @@ export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError'
   ),
 }) {}
 
+const defaultPorts: Readonly<Record<string, string>> = { 'ws:': '80', 'wss:': '443' }
+
+/**
+ * A dial that never reached the coordinator. On a tailnet that is usually an access rule, not a stopped server: the rule
+ * drops the packets, so the dial looks like an outbound network fault (emi-fixe, 2026-12-19, reached only the one port
+ * its rule named). The hint names the host and port the rule needs.
+ */
+const dialFailed = (url: string, detail: string) => {
+  const parsed = URL.parse(url)
+  const target = parsed === null ? url : `${parsed.hostname}:${parsed.port || (defaultPorts[parsed.protocol] ?? '')}`
+  return new CoordinatorUnreachable({
+    message: `cannot reach coordinator at ${url}: ${detail}`,
+    hint: `Check that the coordinator runs (notre serve prints its URL). If it does, something between the machines drops the connection: on a tailnet, an access rule must let this machine reach ${target} over TCP.`,
+  })
+}
+
 /**
  * The coordinator is not answering: the connection ended before it greeted this worker, or the URL it was told carries
  * nothing. The session is gone, not this machine's environment, so `notre worker join` reconnects on it.
@@ -209,9 +225,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const materialized = new Set<string>()
 
   const socket = yield* Socket.makeWebSocket(options.url)
-  const pull = yield* Socket.readerString(socket).pipe(
-    Effect.mapError(error => new CoordinatorUnreachable({ message: `cannot reach coordinator at ${options.url}: ${error.message}` })),
-  )
+  const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(error => dialFailed(options.url, error.message)))
   const writer = yield* socket.writer
   // audit-justified unbounded-queue: the coordinator waits for each reply (Ready, ShardDone, CommandDone), so few frames are in flight; the socket reader must not drop one
   const inbox = yield* Queue.unbounded<CoordinatorMessage>()

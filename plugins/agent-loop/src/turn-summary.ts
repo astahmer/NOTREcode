@@ -197,15 +197,22 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
       hint: 'Check that the threads and runs plugins are loaded (notre plugins list) and the thread id is right.',
     })
 
-  const turnsOf = (input: { readonly threadId: string; readonly runId?: string | undefined; readonly limit?: number | undefined }) =>
+  const turnsOf = (input: {
+    readonly threadId: string
+    readonly runId?: string | undefined
+    readonly runIds?: ReadonlyArray<string> | undefined
+    readonly limit?: number | undefined
+  }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
+      const asked = input.runIds ?? (input.runId === undefined ? undefined : [input.runId])
       const runs = yield* kernel.invoke(runsList, {
         kind: 'agent.turn',
         threadId: input.threadId,
-        limit: input.runId === undefined ? (input.limit ?? 20) : 200,
+        limit: asked === undefined ? (input.limit ?? 20) : 200,
       })
-      const selected = input.runId === undefined ? runs : runs.filter(run => run.runId === input.runId)
+      const wanted = asked === undefined ? undefined : new Set(asked)
+      const selected = wanted === undefined ? runs : runs.filter(run => wanted.has(run.runId))
       if (selected.length === 0) return []
       const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
       const calls = callsByRun(page.messages.toReversed())

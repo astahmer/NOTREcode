@@ -103,7 +103,8 @@ self.addEventListener('activate', event => {
       const keys = await caches.keys()
       const cache = await caches.open(version)
       await carryShell(keys, cache)
-      await Promise.all(keys.filter(key => key !== version).map(key => caches.delete(key)))
+      // Only builds' caches: `notrecode-answers-v1` (the page's conditional reads) outlives a build.
+      await Promise.all(keys.filter(key => key !== version && key.startsWith('notrecode-shell')).map(key => caches.delete(key)))
       const requests = await cache.keys()
       await Promise.all(requests.map(async request => ((await kept(request, cache)) ? undefined : cache.delete(request))))
       await self.clients.claim()

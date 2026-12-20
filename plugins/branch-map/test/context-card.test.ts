@@ -48,6 +48,7 @@ describe('the Branch map card', () => {
       ],
     )
     assert.deepStrictEqual(card?.rows[0]?.open, openMap)
+    assert.strictEqual(card?.rowsAs, 'stats')
     assert.deepStrictEqual(
       card?.actions.map(action => [action.title, action.command, action.input]),
       [['Branch map', openMap.command, openMap.input]],

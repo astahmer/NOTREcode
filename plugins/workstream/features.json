@@ -4,13 +4,13 @@
     {
       "id": "recap",
       "title": "Recap and changelog computed from what landed",
-      "summary": "workstream.recap folds the Work-Item, Work-Done and Work-Revert trailers of landed revisions against the work files at both tips: done, partial, claimed, reverted, removed and moved items, and revisions that name no item, the same bytes for the same tips. workstream.changelog is the same data filtered to items whose audience is the user. `from` is a revision, a tag or an ISO date, and a date starts the window at the first commit at or after it. Run `notre workstream recap --from <rev>` or `notre workstream changelog --from <tag>`, and `--from 2026-12-19` for a day.",
+      "summary": "workstream.recap folds the Work-Item, Work-Done and Work-Revert trailers of landed revisions against the work files at both tips: done, partial, claimed, reverted, removed and moved items, and revisions that name no item, the same bytes for the same tips. workstream.changelog is the same data filtered to items whose audience is the user. `from` is a revision, a tag or an ISO date, and a date names the last main commit landed before it. Run `notre workstream recap --from <rev>` or `notre workstream changelog --from <tag>`, and `--from 2026-12-19` for a day.",
       "surfaces": ["cli", "agent"],
       "evidence": {
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -19,7 +19,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "system",
@@ -29,7 +29,7 @@
         {
           "kind": "system",
           "file": "plugins/workstream/test/recap.system.test.ts",
-          "test": "starts a window at a date, on the line of `to`, and names a date after every commit"
+          "test": "names by a date the last commit of the line landed before it, for either tip"
         },
         {
           "kind": "unit",
@@ -47,7 +47,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -56,7 +56,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",
@@ -74,7 +74,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -83,7 +83,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",
@@ -163,7 +163,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         },
         "tui": {
           "scenes": ["workstream-work-populated"],
@@ -179,7 +179,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",
@@ -188,7 +188,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/cli/test/board-output.test.ts",
+          "file": "plugins/workstream/test/board-output.test.ts",
           "test": "board puts what the person owes first, then one group per stage, with the command that does it"
         },
         {
@@ -212,7 +212,7 @@
         "cli": {
           "scenes": [],
           "screenshots": [],
-          "recordings": ["apps/cli/artifacts/workstream.txt"]
+          "recordings": ["plugins/workstream/artifacts/workstream.txt"]
         }
       },
       "evidenceVersion": 1,
@@ -221,7 +221,7 @@
       "proof": [
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/workstream.txt"
+          "recording": "plugins/workstream/artifacts/workstream.txt"
         },
         {
           "kind": "unit",

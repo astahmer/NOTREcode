@@ -1,7 +1,7 @@
 import { LibsqlClient } from '@effect/sql-libsql'
 import { type Client, createClient, type InArgs, type InStatement, type ResultSet, type Row, type Transaction, type TransactionMode } from '@libsql/client'
 import type { StorageDriver, StorageOpenOptions } from '@notrecode/storage'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Redacted, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 /** libSQL opens a local file read-write or not at all, so a read-only open is refused rather than quietly granted writes. */
@@ -9,6 +9,30 @@ export class LibsqlReadonlyUnsupported extends Schema.TaggedError<LibsqlReadonly
   filename: Schema.String,
   hint: Schema.String,
 }) {}
+
+/** `storage.libsql.authToken` names a secret, and the open was given nothing to resolve it with. */
+class LibsqlTokenUnresolvable extends Schema.TaggedError<LibsqlTokenUnresolvable>()('LibsqlTokenUnresolvable', {
+  ref: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * Where the client connects: the installation's file, or `storage.libsql.url` signed in with the token its
+ * `secret:ALIAS` resolves to. The token stays `Redacted` until the client is created.
+ */
+export const libsqlConnection = Effect.fn('libsql connection resolve')(function* (options: StorageOpenOptions) {
+  const url = options.libsql?.url
+  if (url === undefined) return { url: `file:${options.filename}`, remote: false }
+  const ref = options.libsql?.authToken
+  if (ref === undefined) return { url, remote: true }
+  if (options.resolveSecret === undefined)
+    return yield* new LibsqlTokenUnresolvable({
+      ref,
+      hint: 'Open the database through the runtime, which resolves secret references, or pass resolveSecret to openStorage.',
+    })
+
+  return { url, remote: true, authToken: yield* options.resolveSecret(ref) }
+})
 
 const toBytes = (value: unknown) => (value instanceof ArrayBuffer ? new Uint8Array(value) : value)
 
@@ -69,9 +93,26 @@ const bytesClient = (client: Client): Client => ({
   },
 })
 
+/** The file pragmas of the SQLite driver, so a plugin's SQL sees one behaviour; a remote server keeps its own journal. */
+const pragmas = (options: StorageOpenOptions, remote: boolean) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.all(
+      remote
+        ? [sql`PRAGMA foreign_keys = ON`]
+        : [
+            sql`PRAGMA journal_mode = WAL`,
+            sql`PRAGMA busy_timeout = 5000`,
+            sql`PRAGMA foreign_keys = ON`,
+            options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`,
+            sql`PRAGMA journal_size_limit = 67108864`,
+          ],
+      { discard: true },
+    ),
+  )
+
 /**
- * One connection, so the pragmas below hold for every statement: libSQL pools connections per client and a pragma only
- * reaches the connection that ran it. The same pragmas as the SQLite driver, so a plugin's SQL sees one behaviour.
+ * One connection, so the pragmas hold for every statement: libSQL pools connections per client and a pragma only
+ * reaches the connection that ran it.
  */
 const open = (options: StorageOpenOptions): Layer.Layer<SqlClient.SqlClient, unknown> =>
   options.readonly === true
@@ -84,28 +125,25 @@ const open = (options: StorageOpenOptions): Layer.Layer<SqlClient.SqlClient, unk
           }),
         ),
       )
-    : Layer.provideMerge(
-        Layer.effectDiscard(
-          Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-            Effect.all(
-              [
-                sql`PRAGMA journal_mode = WAL`,
-                sql`PRAGMA busy_timeout = 5000`,
-                sql`PRAGMA foreign_keys = ON`,
-                options.synchronous === 'full' ? sql`PRAGMA synchronous = FULL` : sql`PRAGMA synchronous = NORMAL`,
-                sql`PRAGMA journal_size_limit = 67108864`,
-              ],
-              { discard: true },
+    : Layer.unwrap(
+        Effect.map(libsqlConnection(options), connection =>
+          Layer.provideMerge(
+            Layer.effectDiscard(pragmas(options, connection.remote)),
+            Layer.unwrap(
+              Effect.map(
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    createClient({
+                      url: connection.url,
+                      ...(connection.authToken === undefined ? {} : { authToken: Redacted.value(connection.authToken) }),
+                      concurrency: 1,
+                    }),
+                  ),
+                  client => Effect.sync(() => client.close()),
+                ),
+                client => LibsqlClient.layer({ liveClient: bytesClient(client) }),
+              ),
             ),
-          ),
-        ),
-        Layer.unwrap(
-          Effect.map(
-            Effect.acquireRelease(
-              Effect.sync(() => createClient({ url: `file:${options.filename}`, concurrency: 1 })),
-              client => Effect.sync(() => client.close()),
-            ),
-            client => LibsqlClient.layer({ liveClient: bytesClient(client) }),
           ),
         ),
       )

@@ -47,6 +47,7 @@ import {
   delegationThreadBackgroundJobs,
   delegationSettled,
   delegationTurnChildren,
+  delegationPageTurnChildren,
   operations,
   type TurnChild,
 } from './contracts.ts'
@@ -405,7 +406,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       /**
        * Undoes what a failed agent.delegate made: its caller sees an error and delegates again, so a child left running (or a
        * row whose run never started) would do the same work twice. A cancel keeps the children already running, as they were
-       * asked for, and undoes only the rows whose run never started. Best effort, step by step.
+       * asked for, and undoes only the rows whose run never started. Best effort, step by step. Children are archived
+       * before their workspaces go: removing a checkout takes minutes on a large repository, and they would sit live meanwhile.
        */
       const undoBatch = ({ made, keepStarted }: { readonly made: DelegateBatch; readonly keepStarted: boolean }) =>
         Effect.gen(function* () {
@@ -431,10 +433,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               ),
             { discard: true },
           )
+          yield* Effect.forEach(threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
           yield* Effect.forEach(workspaces, thread => Effect.ignore(kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true })), {
+            concurrency: workspaceCreatesAtOnce,
             discard: true,
           })
-          yield* Effect.forEach(threads, thread => Effect.ignore(kernel.invoke(threadsArchive, { thread })), { discard: true })
         }).pipe(
           Effect.uninterruptible,
           Effect.withSpan('agent delegate undo', { attributes: { threads: made.threads.length, started: made.started.length, keepStarted } }),
@@ -1604,6 +1607,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             }).pipe(Effect.mapError(failure("reading the thread's background commands"))),
         }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),
+        contribute(delegationPageTurnChildren).impl({
+          name: 'threads',
+          run: input =>
+            Effect.forEach(input.runIds, runId => turnChildren({ threadId: input.threadId, runId }), { concurrency: 4 }).pipe(
+              Effect.map(turns => turns.flat()),
+              Effect.withSpan('page turn subagents list', { attributes: { thread: input.threadId, turns: input.runIds.length } }),
+            ),
+        }),
         DecisionCallers.declare({
           plugin: 'delegation',
           callers: [

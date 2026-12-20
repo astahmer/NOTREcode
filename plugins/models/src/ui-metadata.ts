@@ -16,7 +16,7 @@ export const modelsSettingsSection = {
 } satisfies UiContribution
 
 /**
- * DSH's model seat beside Send ("model · effort ⌄", its order: more, the model, the running tool, the context ring, Send):
+ * DSH's model seat beside Send ("model · effort ⌄", its order: the running tool, more, the model, the context ring, Send):
  * the chip in the composer's control row, which opens the agent and model picker above the card itself. Its writes are
  * `models.route.set` (the thread's route, or what new threads start on) and `models.fallbacks.set`.
  */

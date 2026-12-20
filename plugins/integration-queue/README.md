@@ -104,6 +104,10 @@ A landed revision that names no `Work-Item` or `Work-Done` would reach `workstre
 A revision that names its own work keeps it. With no thread or no link, the line still queues and the answer carries a
 `warning` naming `workstream.link`. Without the workstream plugin, nothing is stamped.
 
+`landq.sh enqueue <bookmark> --by thread-<id>` writes the same file. It reads the links with the checkout's CLI
+(`workstream thread --remote --json --thread <id>`, or the command `LANDQ_WORK_LINKS` names). That read gives up after 30
+seconds, and the line then queues unstamped with the same warning.
+
 ## Design
 
 1. **One batch per target is the invariant.** `integration_batches` holds one row per target (`target TEXT PRIMARY KEY`),

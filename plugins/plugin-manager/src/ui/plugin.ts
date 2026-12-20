@@ -258,10 +258,14 @@ const tabsOf = (detail: PluginDetail, anatomy: PluginAnatomy, model: Pick<Plugin
     }
   })
 
-const statusWords = { enabled: 'On', 'settings-only': 'Settings only', disabled: 'Off', failed: 'Failed', pending: 'Pending' } satisfies Record<
-  PluginDetail['status'],
-  string
->
+const statusWords = {
+  enabled: 'On',
+  'settings-only': 'Settings only',
+  'not-installed': 'Not installed',
+  disabled: 'Off',
+  failed: 'Failed',
+  pending: 'Pending',
+} satisfies Record<PluginDetail['status'], string>
 
 const styles = {
   facts: css.class({

@@ -18,7 +18,7 @@ interface FleetLine {
 }
 
 /** One event of `ledger.tsv`. */
-interface FleetEvent {
+export interface FleetEvent {
   readonly n: number | null
   readonly at: string
   readonly bookmark: string
@@ -275,11 +275,11 @@ interface HistoryPage {
   readonly total: number
 }
 
-const historyRows = (input: { readonly ledger: string; readonly limit: number; readonly bookmark?: string | undefined }): HistoryPage => {
+const historyRows = (input: { readonly events: ReadonlyArray<FleetEvent>; readonly limit: number; readonly bookmark?: string | undefined }): HistoryPage => {
   const running = new Map<string, DefinedVerdict>()
   const queuedBy = new Map<string, string>()
   const settled: Array<LandingHistoryRow> = []
-  for (const event of parseLedger(input.ledger)) {
+  for (const event of input.events) {
     if (input.bookmark !== undefined && event.bookmark !== input.bookmark) continue
     const by = byOf(event)
     if (by !== null) queuedBy.set(event.bookmark, by)
@@ -325,7 +325,7 @@ const entryOf = (input: { readonly ledger: string; readonly n: number }): Landin
   const verdict =
     settled === undefined
       ? null
-      : (historyRows({ ledger: input.ledger, limit: Number.MAX_SAFE_INTEGER, bookmark: named.bookmark }).rows.find(row => row.n === settled.n) ?? null)
+      : (historyRows({ events, limit: Number.MAX_SAFE_INTEGER, bookmark: named.bookmark }).rows.find(row => row.n === settled.n) ?? null)
   return {
     n: input.n,
     bookmark: named.bookmark,

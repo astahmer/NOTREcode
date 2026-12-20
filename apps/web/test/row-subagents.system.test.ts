@@ -100,6 +100,9 @@ describe('web: a working thread lists its subagents under its row', () => {
                 ],
               }),
             ])
+            // Owner 2026-12-17: a row draws its subagents only once its Subagents chevron is open.
+            const chevron = page.locator(`[data-row-children="${threadId}"][aria-expanded="false"]`)
+            yield* Effect.promise(() => chevron.click())
             yield* seeVisible(page, `[data-row-subagent="cli-${viewport.name}"]`, 30_000)
             // The row mounts again once the subagent's thread is linked under the lead's: read it once it settled.
             const listed = (texts: ReadonlyArray<string>) =>
@@ -107,7 +110,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             const names = yield* Effect.promise(() => page.locator('[data-row-subagent]').allInnerTexts()).pipe(
               Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: listed }),
               Effect.timeout('20 seconds'),
-              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+              Effect.catch(() => Effect.promise(() => page.locator('[data-row-subagent]').allInnerTexts())),
             )
             assert.isTrue(
               names.some(text => text.includes('gated child')) && names.some(text => text.includes('Map the plugin') && text.includes('haiku')),
@@ -117,6 +120,8 @@ describe('web: a working thread lists its subagents under its row', () => {
             // Owner 2026-12-13: the context column lists them too (desktop: the column shows beside the thread).
             if (viewport.touch !== true) {
               yield* seeVisible(page, '[data-context-card="delegation.subagents"]', 30_000)
+              const folded = page.locator('[data-context-card="delegation.subagents"] [data-part="context-card-head"][aria-expanded="false"]')
+              if ((yield* Effect.promise(() => folded.count())) > 0) yield* Effect.promise(() => folded.click())
               yield* seeText(page, '[data-context-card="delegation.subagents"]', 'Map the plugin')
               yield* paths.shoot(page, `row-subagents/${viewport.name}-02-context-card.png`)
             }

@@ -226,11 +226,13 @@ const summaryFields = {
   timeout_millis: RunRow.fields.timeout_millis,
 }
 
-/** What a summary shows of a run's input, read in SQL: a turn's agent and model, and the fleet worker it is bound to. */
+/** What a summary shows of a run's input, read in SQL: a turn's agent, model and account, and the fleet worker it is bound to. */
 const inputFacts = {
   agent_id: `CASE WHEN json_type(input, '$.agent') = 'text' THEN json_extract(input, '$.agent') END`,
   agent_model: `CASE WHEN json_type(input, '$.model') = 'text' THEN json_extract(input, '$.model')
     WHEN json_type(input, '$.selectedModel') = 'text' THEN json_extract(input, '$.selectedModel') END`,
+  agent_account: `CASE WHEN json_type(input, '$.account') = 'text' THEN json_extract(input, '$.account')
+    WHEN json_type(input, '$.sessionAccount') = 'text' THEN json_extract(input, '$.sessionAccount') END`,
   host: `CASE WHEN json_type(input, '$.execution.workerId') = 'text' THEN json_extract(input, '$.execution.workerId') END`,
 }
 
@@ -238,6 +240,7 @@ const RunSummaryRow = Schema.Struct({
   ...summaryFields,
   agent_id: Schema.NullOr(Schema.String),
   agent_model: Schema.NullOr(Schema.String),
+  agent_account: Schema.NullOr(Schema.String),
   host: Schema.NullOr(Schema.String),
 })
 export type RunSummaryRow = typeof RunSummaryRow.Type

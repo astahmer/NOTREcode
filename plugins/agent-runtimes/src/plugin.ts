@@ -388,9 +388,23 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
           const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
-          yield* kernel
+          // A refused start means this process starts no run now (a handed-off `notre serve` while its successor is on
+          // probation): the wake stays on disk for the server that does, re-armed by its recovery pass or by this one's
+          // after a rollback, instead of being followed here into a wake run that is refused too.
+          const leftPending = (denied: { readonly by: string }) =>
+            Effect.logDebug('a pending wake of a warm Claude Code session is left to the server that starts runs', {
+              keeperId: wake.keeperId,
+              after: wake.after,
+              by: denied.by,
+            }).pipe(Effect.as(false))
+          const startedHere = yield* kernel
             .invoke(runsStart, { kind: backgroundKind, runId: backgroundRunIdOf(work), input: work, threadId: work.threadId })
-            .pipe(Effect.catchCause(backgroundStepFailed({ step: 'start', kind: backgroundKind, work })))
+            .pipe(
+              Effect.as(true),
+              Effect.catchTag('OperationDenied', leftPending),
+              Effect.catchCause(cause => Effect.as(backgroundStepFailed({ step: 'start', kind: backgroundKind, work })(cause), true)),
+            )
+          if (!startedHere) return
           const settled = kernel
             .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work) })
             .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
@@ -425,12 +439,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 ...wake.turn,
                 wake: armedBy === undefined ? { keeperId: wake.keeperId, after: wake.after } : { keeperId: wake.keeperId, after: wake.after, armedBy },
               }
-              yield* kernel.invoke(runsStart, {
-                kind,
-                runId: WarmSpool.wakeRunIdOf(wake),
-                input: wakeInput,
-                threadId: wake.turn.threadId,
-              })
+              const woken = yield* kernel
+                .invoke(runsStart, {
+                  kind,
+                  runId: WarmSpool.wakeRunIdOf(wake),
+                  input: wakeInput,
+                  threadId: wake.turn.threadId,
+                })
+                .pipe(Effect.as(true), Effect.catchTag('OperationDenied', leftPending))
+              if (!woken) return
               yield* followUp({ threadId: wake.turn.threadId, through: wake.turn.through })
             }
           }
@@ -790,7 +807,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             threadId: latest.threadId,
             enough: read => ExternalThreadHistory.reachesFrontier(read, { agent: definition.id }),
           })
-          const after = Math.max(ExternalThreadHistory.lastOwnSeq(messages, definition.id), turn.value.through)
+          // Input another agent answered since was read there: restarting this one on it replayed a thread that moved on (2026-12-20).
+          const after = Math.max(
+            ExternalThreadHistory.lastOwnSeq(messages, definition.id),
+            ExternalThreadHistory.lastOtherAnswerSeq(messages, definition.id),
+            turn.value.through,
+          )
           if (ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id }) === null) return false
           const run = yield* kernel.invoke(agentRun, { threadId: latest.threadId, agent: definition.id })
 
@@ -1010,6 +1032,19 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ),
           )
           if (input.wait !== true) {
+            // The run row is written before the answer: a caller that does not wait reads `started` as a journaled turn,
+            // so a refusal fails this call instead of a forked start that only logs it.
+            yield* kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, deferDrive: true }).pipe(
+              Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
+              Effect.onExit(exit =>
+                exit._tag === 'Success'
+                  ? Effect.void
+                  : Effect.sync(() => {
+                      releaseClaim(thread.id, claimed.runId)
+                      stopOnRegister.delete(claimed.runId)
+                    }),
+              ),
+            )
             yield* Effect.forkIn(
               startRun.pipe(Effect.catchCause(cause => Effect.logWarning('external agent turn failed outside its run; inspect it with runs.get', cause))),
               forkScope,

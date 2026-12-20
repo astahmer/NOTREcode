@@ -892,25 +892,39 @@ class LoadReplayPage extends Command.Service<LoadReplayPage>()('LoadReplayPage',
 }
 
 /**
- * A thread's message events (`messages.watch`) landed: its `messages.list` pages are from before them. Dropped by the
- * thread alone, so another thread's pages keep being read from the client.
+ * A thread's message events (`messages.watch`) landed: the pages that could hold them are stale. Messages are only ever
+ * appended, so a `desc` page whose cursor is at or below `from` (the lowest seq the event carries) holds none of them and
+ * stays kept: scrolling back through a busy thread reads the client, not a server that may be stalled. The newest page
+ * (no cursor), the pages above `from`, every `asc` page and the watch's own snapshot are dropped. Dropped by the thread
+ * alone, so another thread's pages keep being read from the client.
  */
 class InvalidateMessages extends Command.Service<InvalidateMessages>()('InvalidateMessages', {
-  args: { threadId: Schema.String },
+  args: { threadId: Schema.String, from: Schema.Number },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId }) =>
-        (client.invalidate?.({ operations: [messagesList.id, messagesWatch.id], where: { thread: threadId } }) ?? Effect.void).pipe(
+      return ({ threadId, from }) =>
+        (client.invalidate === undefined
+          ? Effect.void
+          : Effect.all([
+              client.invalidate({ operations: [messagesWatch.id], where: { thread: threadId } }),
+              client.invalidate({ operations: [messagesList.id], where: { thread: threadId, order: 'asc' } }),
+              client.invalidate({ operations: [messagesList.id], where: { thread: threadId, cursor: { above: from } } }),
+            ])
+        ).pipe(
           Effect.orElseSucceed(() => undefined),
           Effect.as(ThreadViewMessage.InvalidatedMessages({ threadId })),
         )
     }),
   )
 }
+
+/** The lowest seq a `messages.watch` event carries: the pages that end at or below it cannot hold any of its messages. */
+const lowestSeq = (event: MessagesEvent): number =>
+  event._tag === 'Delta' ? event.message.seq : Math.min(event.cursor, ...event.messages.map(message => message.seq))
 
 /** The playhead in the address bar (`?at=`), so a link opens the replay where its sender was; `null` clears it. */
 const WriteReplayUrl = Command.make('WriteReplayUrl', { args: { at: Schema.NullOr(Schema.String) } }, ({ at }) =>
@@ -2781,7 +2795,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (model.replay) return settled
       // The thread changed: the pages this tab (or another view of it) holds are from before this event, so the next read
       // of any of them asks the server. Nothing else drops them, which is why a render or a seek never reads them again.
-      return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId })] }
+      return { ...settled, commands: [...settled.commands, InvalidateMessages.make({ threadId: model.threadId, from: lowestSeq(message.event) })] }
     },
     ReceivedNames: (message): ThreadViewStep => {
       // Each picture is read once per view, whatever the number of its author's messages: a hash is the picture's content.

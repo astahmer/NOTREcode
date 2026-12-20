@@ -70,6 +70,24 @@ describe('local trace store', () => {
     }).pipe(Effect.provide(services())),
   )
 
+  it.effect('hourly totals keep the error each failed call ended with after its spans are gone', () =>
+    Effect.gen(function* () {
+      yield* traced({ maxSpans: 1 }, kernel =>
+        Effect.andThen(
+          kernel.invoke(chatInvoke, { prompt: 'ok', costMicros: 1 }),
+          Effect.forEach(['fail', 'fail'], prompt => Effect.ignore(kernel.invoke(chatInvoke, { prompt, costMicros: 0 }))),
+        ),
+      )
+      const sql = yield* SqlClient.SqlClient
+      const rows = yield* sql`SELECT error_tag AS "errorTag", SUM(calls) AS calls, SUM(failures) AS failures FROM trace_hourly
+        WHERE operation_id = 'chat.invoke' GROUP BY error_tag ORDER BY error_tag`
+      assert.deepStrictEqual(rows, [
+        { errorTag: '', calls: 1, failures: 0 },
+        { errorTag: 'ChatFailed', calls: 2, failures: 2 },
+      ])
+    }).pipe(Effect.provide(services())),
+  )
+
   it.effect('retention keeps at most maxSpans spans, the newest', () =>
     Effect.gen(function* () {
       yield* traced({ maxSpans: 3 }, kernel =>

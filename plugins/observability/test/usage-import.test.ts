@@ -30,13 +30,13 @@ const dshFixture = (filename: string) =>
     yield* sql`INSERT INTO route_rates (provider, model, band, input, output, cache_read, cache_write)
       VALUES ('codex-alex2', 'gpt-6.3-astra', 0, 1, 5, 0.1, 1.25)`
     // An answered agent call with cache reads and writes, an aborted subagent call, a priced failed call, and one failed
-    // call with no tokens recorded.
+    // call with no tokens recorded. DSH's `input` is the uncached part of the prompt, except Vibe's, which DSH recorded whole.
     yield* sql`INSERT INTO requests (id, session_id, purpose, source, provider, model, started_at, ended_at, ttft_ms, input, cache_read, cache_write, output, reasoning, band, status, stop_reason, error_code, settled)
       VALUES ('req-1', 'session-1', 'agent', 'log', 'claude_work', 'claude-opus-5-5', 2000, 2600, 150, 100, 40, 10, 20, 5, 0, 'ok', 'toolUse', NULL, 1)`
     yield* sql`INSERT INTO requests (id, session_id, purpose, source, provider, model, started_at, ended_at, ttft_ms, input, cache_read, cache_write, output, reasoning, band, status, stop_reason, error_code, settled)
       VALUES ('req-2', 'session-1', 'subagent', 'log', 'codex-alex2', 'gpt-6.3-astra', 3000, NULL, NULL, 50, 0, 0, 10, 0, 0, 'aborted', NULL, NULL, 1)`
     yield* sql`INSERT INTO requests (id, session_id, purpose, source, provider, model, started_at, ended_at, ttft_ms, input, cache_read, cache_write, output, reasoning, band, status, stop_reason, error_code, settled)
-      VALUES ('req-3', 'session-1', 'memory', 'live', 'vibe_work', 'deepseek-v4-1-flash-1017', 5000, 5100, 20, 10, 0, 0, 5, 0, 0, 'failed', NULL, 'overloaded', 1)`
+      VALUES ('req-3', 'session-1', 'memory', 'live', 'vibe_work', 'deepseek-v4-1-flash-1017', 5000, 5100, 20, 10, 8, 0, 5, 0, 0, 'failed', NULL, 'overloaded', 1)`
     yield* sql`INSERT INTO requests (id, session_id, purpose, source, provider, model, started_at, ended_at, ttft_ms, input, cache_read, cache_write, output, reasoning, band, status, stop_reason, error_code, settled)
       VALUES ('req-4', 'session-1', 'compaction', 'log', 'claude_work', 'claude-opus-5-5', 4000, 4100, NULL, NULL, NULL, NULL, NULL, NULL, 0, 'failed', NULL, 'rate-limited', 1)`
   }).pipe(Effect.provide(SqlitePlatform.open({ filename, readonly: false })), Effect.orDie)
@@ -72,7 +72,8 @@ describe.each(stores)('usage.import on the %s store', (_, store) => {
         assert.deepInclude(first, { imported: 3, skipped: 0, total: 3, excluded: 1 })
         // claude: 100×4 + 20×20 + 40×0.2 + 10×5 = 858 micros; codex: 50×1 + 10×5 = 100; the unpriced call is 0.
         assert.strictEqual(first.costMicros, 958)
-        assert.deepInclude(first, { inputTokens: 160, outputTokens: 35, cachedTokens: 40, cacheWriteTokens: 10, reasoningTokens: 5 })
+        // A prompt here counts its cache reads and writes: claude's 100 + 40 + 10, codex's 50 and Vibe's whole 10.
+        assert.deepInclude(first, { inputTokens: 210, outputTokens: 35, cachedTokens: 48, cacheWriteTokens: 10, reasoningTokens: 5 })
 
         const page = yield* kernel.invoke(usageRequests, { limit: 10 }).pipe(withInvocation(human('local')))
         assert.strictEqual(page.total, 3)
@@ -84,7 +85,7 @@ describe.each(stores)('usage.import on the %s store', (_, store) => {
           thread: 'dsh:session-1',
           account: 'claude_work',
           project: '/src/app',
-          inputTokens: 100,
+          inputTokens: 150,
           outputTokens: 20,
           cachedTokens: 40,
           cacheWriteTokens: 10,
@@ -114,6 +115,8 @@ describe.each(stores)('usage.import on the %s store', (_, store) => {
           outcome: 'failed',
           measured: false,
           reason: 'overloaded',
+          inputTokens: 10,
+          cachedTokens: 8,
         })
 
         const again = yield* kernel.invoke(usageImport, { source: 'dsh', path: filename }).pipe(withInvocation(human('local')))
@@ -141,5 +144,40 @@ describe.each(stores)('usage.import on the %s store', (_, store) => {
         assert.include(error.hint, 'DSH_HOME')
       }),
     ).pipe(Effect.provide(store()), Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('usage entries imported from DSH before prompts counted their cache', () => {
+  it.effect('count each cache read and write in the prompt once the store opens, except Vibe rows and live ones', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const filename = yield* tempFile('notre-usage-dsh-prompt-', 'notrecode.sqlite')
+        const withStore = <A, E>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E>) =>
+          Effect.gen(function* () {
+            yield* UsageStore
+            return yield* use(yield* SqlClient.SqlClient)
+          }).pipe(Effect.provide(sqlUsageStore.pipe(Layer.provideMerge(SqliteClient.layer({ filename })))))
+        yield* withStore(sql =>
+          Effect.gen(function* () {
+            yield* sql`INSERT INTO usage_entries (provider, model, participant, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured, at, source, source_id)
+              VALUES ('claude-code', 'claude-code/claude-opus-5-5', 'agent:dsh', 100, 20, 40, 10, 0, 1, 1, 'dsh', 'req-1'),
+                     ('vibe-cli', 'vibe-cli/deepseek-v4-1-flash-1017', 'agent:dsh', 10, 5, 8, 0, 0, 1, 2, 'dsh', 'req-2'),
+                     ('claude-code', 'claude-opus-5-5', 'agent:main', 150, 20, 40, 10, 0, 1, 3, NULL, NULL)`
+            yield* sql`DELETE FROM _migrations WHERE plugin = 'observability' AND id = '012_usage_dsh_prompt_tokens'`
+          }),
+        )
+        const rows = yield* withStore(
+          sql => sql<{ readonly at: number; readonly inputTokens: number }>`SELECT at, input_tokens AS "inputTokens" FROM usage_entries ORDER BY at`,
+        )
+        assert.deepStrictEqual(
+          rows.map(row => [row.at, row.inputTokens]),
+          [
+            [1, 150],
+            [2, 10],
+            [3, 150],
+          ],
+        )
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   )
 })

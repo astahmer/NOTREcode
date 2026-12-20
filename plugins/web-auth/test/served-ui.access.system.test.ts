@@ -95,6 +95,8 @@ const decideFromTheBell = (browser: Browser, url: string, match: string, viewpor
     // The bell opens the inbox in place (owner round 11); the decisions live on the full panel it opens in a tab.
     yield* Effect.promise(() => page.locator('#open-notifications:visible').click({ timeout: 15_000 }))
     yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click({ timeout: 15_000 }))
+    // The panel opens on For you, as the bell does; a sign-in request waits under Needs action.
+    yield* Effect.promise(() => page.locator('#notification-inbox [data-inbox-view="needs-action"]').click({ timeout: 15_000 }))
     const row = page.locator('#notification-inbox li', { hasText: match })
     const decision = row.getByRole('button', { name: action, exact: true })
     yield* Effect.promise(() => decision.waitFor({ timeout: 5000 }))

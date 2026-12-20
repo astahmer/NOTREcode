@@ -71,6 +71,12 @@ describe('a core-only build', () => {
 
         const missing = yield* notre(['budgets', 'status'])
         assert.include(missing.stderr, 'the budgets plugin is not installed in this build of notre (@notrecode/budgets is missing)')
+
+        assert.match(plugins.stdout, /triggers\s+builtin\s+\S+\s+not installed/u)
+        const generated = yield* notre(['goals', 'list'])
+        assert.notStrictEqual(generated.exitCode, 0, generated.all)
+        assert.include(generated.stderr, 'the goals plugin is not installed in this build of notre')
+        assert.notInclude(generated.all, 'plugins enable goals')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )

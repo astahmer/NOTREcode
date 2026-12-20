@@ -13,7 +13,7 @@ export const ThreadFeedState = Schema.Struct({
   /** Per thread, the revision of the newest change applied and whether it removed the row. */
   seen: Schema.Record(Schema.String, Schema.Struct({ revision: Schema.Number, removed: Schema.Boolean })),
 })
-type ThreadFeedState = typeof ThreadFeedState.Type
+export type ThreadFeedState = typeof ThreadFeedState.Type
 
 const parse = (cursor: string | undefined) => {
   if (cursor === undefined) return undefined

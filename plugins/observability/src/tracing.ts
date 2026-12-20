@@ -27,12 +27,15 @@ const RunInput = Schema.Struct({ runId: Schema.String })
 const decodeRunInput = Schema.decodeUnknownOption(RunInput)
 const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
 
-/** Marks the span when the call ends with an error its operation names as an outcome, which the exporter keeps ok. */
+/**
+ * Names the error a call ended with: `exit.outcome` when its operation names it as an outcome, which the exporter keeps
+ * ok, else `exit.error`, which the hourly totals keep after the span is gone.
+ */
 const markOutcome = (outcomes: ReadonlyArray<string>) => (error: unknown) =>
-  Option.match(
-    Option.filter(decodeTagged(error), tagged => outcomes.includes(tagged._tag)),
-    { onNone: () => Effect.void, onSome: tagged => Effect.annotateCurrentSpan('exit.outcome', tagged._tag) },
-  )
+  Option.match(decodeTagged(error), {
+    onNone: () => Effect.void,
+    onSome: tagged => Effect.annotateCurrentSpan(outcomes.includes(tagged._tag) ? 'exit.outcome' : 'exit.error', tagged._tag),
+  })
 
 /** One context read gives the caller and, for a durable run, the pinned plan identity that served it. */
 const attributesOf = (operation: { readonly id: string; readonly kind: string }, context: Context.Context<never>, runId: Option.Option<string>) => {

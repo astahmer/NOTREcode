@@ -529,6 +529,7 @@ export const makeHttpApp = Effect.fn('mcp http app')(function* (options: McpServ
   const scope = yield* Effect.scope
   const build = (filters: Pick<McpServeOptions, 'include' | 'exclude' | 'core'>) =>
     HttpRouter.toHttpEffect(
+      // Sessions live until a DELETE or a serve restart (~0.2 MB each): add an idle sweep if serve uptime grows past deploy cadence.
       McpServer.layerHttp({
         ...serverInfo,
         path: options.path,

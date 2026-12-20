@@ -21,17 +21,17 @@
         },
         {
           "kind": "system",
-          "file": "apps/web/test/spaces-panel.system.test.ts",
+          "file": "plugins/spaces/test/spaces-panel.system.test.ts",
           "test": "draws the tree, reads a page, saves an edit, names a stale revision and rewinds one, at 1280 and 390"
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-spaces-01-tree.png",
-          "phone": "apps/web/artifacts/phone-spaces-01-tree.png"
+          "desktop": "plugins/spaces/artifacts/desktop-spaces-01-tree.png",
+          "phone": "plugins/spaces/artifacts/phone-spaces-01-tree.png"
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/spaces-session.txt"
+          "recording": "plugins/spaces/artifacts/spaces-session.txt"
         }
       ]
     },
@@ -59,7 +59,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/spaces-session.txt"
+          "recording": "plugins/spaces/artifacts/spaces-session.txt"
         }
       ]
     },
@@ -83,7 +83,7 @@
         },
         {
           "kind": "cli",
-          "recording": "apps/cli/artifacts/spaces-session.txt"
+          "recording": "plugins/spaces/artifacts/spaces-session.txt"
         }
       ]
     },

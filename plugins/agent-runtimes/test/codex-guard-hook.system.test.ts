@@ -24,7 +24,7 @@ const gateway = {
 
 describe('codex guard hook', () => {
   live(
-    'trust, then revoke, through Codex itself; a launch into a home notrecode did not make writes nothing',
+    'trust, then revoke, through Codex itself; set to notrecode homes, a launch into a home notrecode did not make writes nothing',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -39,7 +39,7 @@ describe('codex guard hook', () => {
           spawner,
           binary: 'codex',
           extraArgs: [],
-          gateway,
+          gateway: { ...gateway, shellHookTrust: 'notrecodeHomes' },
           cwd: codexHome,
           environment: { CODEX_HOME: codexHome },
           extendEnv: true,

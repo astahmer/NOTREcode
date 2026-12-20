@@ -6,7 +6,7 @@ import { runsPlugin } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { toolsCorePlugin } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
-import { workspacesGet } from '@notrecode/workspace/contracts'
+import { workspacesCreate, workspacesGet } from '@notrecode/workspace/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { checkpointsCreate, checkpointsDiff, checkpointsList, checkpointsRewind } from '../src/contracts.ts'
 import { checkpointsPlugin, type CheckpointsOptions } from '../src/plugin.ts'
@@ -42,6 +42,13 @@ const withRepo = <A, E>(options: CheckpointsOptions, use: (repo: Repo) => Effect
 
 const list = (kernel: KernelShape, threadId: string) => kernel.invoke(checkpointsList, { threadId })
 
+/**
+ * A thread with its workspace, as `agent.run`'s auto-workspace around provisions it before a first turn. These tests start
+ * the `agent.turn` run kind directly, so nothing runs that around: the workspace is created here instead.
+ */
+const threadWithWorkspace = (kernel: KernelShape, title: string, project: string) =>
+  Effect.tap(createThread(kernel, title, project), thread => kernel.invoke(workspacesCreate, { thread: thread.id, project }))
+
 describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
   it.live(
     'turn 1 edits the workspace, turn 2 edits again; a file rewind restores the checkpoint content and a conversation rewind forks the thread',
@@ -49,7 +56,7 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
       withRepo({}, repo =>
         Effect.gen(function* () {
           const { kernel, fs, path } = repo
-          const thread = yield* createThread(kernel, 'jj turns', repo.root)
+          const thread = yield* threadWithWorkspace(kernel, 'jj turns', repo.root)
           const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
           const file = path.join(workspace.path, 'work.txt')
           const read = () => fs.readFileString(file)
@@ -120,7 +127,7 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
       withRepo({}, repo =>
         Effect.gen(function* () {
           const { kernel, fs, path } = repo
-          const thread = yield* createThread(kernel, 'diff since', repo.root)
+          const thread = yield* threadWithWorkspace(kernel, 'diff since', repo.root)
           const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
           const file = path.join(workspace.path, 'work.txt')
 
@@ -195,7 +202,7 @@ describe.concurrent('per-turn checkpoints and rewind (JJ workspace)', () => {
     () =>
       withRepo({ jj: { command: 'jj-that-does-not-exist' } }, repo =>
         Effect.gen(function* () {
-          const thread = yield* createThread(repo.kernel, 'broken jj', repo.root)
+          const thread = yield* threadWithWorkspace(repo.kernel, 'broken jj', repo.root)
           yield* send(repo.kernel, thread.id, 'write anyway')
           const run = yield* runTurn(repo.kernel, { threadId: thread.id, path: 'work.txt', content: 'still written\n' })
           assert.strictEqual(run.state, 'completed')
@@ -251,9 +258,9 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
   it.live(
     'a workspace that spans repositories records one commit per repository, diffs both, and rewinds both in one action',
     () =>
-      withFolder({}, ({ kernel, fs, path }) =>
+      withFolder({}, ({ project, kernel, fs, path }) =>
         Effect.gen(function* () {
-          const thread = yield* createThread(kernel, 'multi checkpoints')
+          const thread = yield* threadWithWorkspace(kernel, 'multi checkpoints', project)
           yield* send(kernel, thread.id, 'write in both repositories')
           const workspace = yield* kernel.invoke(workspacesGet, { thread: thread.id })
           assert.strictEqual(workspace.vcs, 'multi')

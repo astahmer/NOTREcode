@@ -64,6 +64,7 @@ const scratchRepository = Effect.gen(function* () {
   yield* jj('commit', '-m', 'feat: half of edit\n\nWork-Item: aaaa0002', ...at('2026-12-19T10:00:00Z'))
   yield* jj('commit', '-m', 'chore: tidy', ...at('2026-12-20T10:00:00Z'))
   yield* jj('bookmark', 'create', 'main', '-r', '@-')
+  yield* jj('config', 'set', '--repo', 'revset-aliases."trunk()"', 'main')
   const linked = yield* jj('log', '--no-graph', '-r', 'main-', '-T', 'commit_id')
   const tidy = yield* jj('log', '--no-graph', '-r', 'main', '-T', 'commit_id')
   const highlight = yield* jj('log', '--no-graph', '-r', 'main--', '-T', 'commit_id')
@@ -126,30 +127,43 @@ describe('workstream recap and changelog over jj', () => {
   )
 
   it.effect(
-    'starts a window at a date, on the line of `to`, and names a date after every commit',
+    'names by a date the last commit of the line landed before it, for either tip',
     () =>
       Effect.gen(function* () {
         const scratch = yield* scratchRepository
         yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
-          // A date names no revision: it picks the tip at the first commit at or after it, on `to`'s line. A date-time
-          // whose text holds `:` reaches jj as a string, not as an operator.
+          // A date names no revision: it picks the last commit before it on `to`'s line, so every commit landed after it is
+          // in the window. A date-time whose text holds `:` reaches jj as a string, not as an operator.
           const byDatetime = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-19T00:00:00Z', to: 'main' })
-          assert.strictEqual(byDatetime.from, scratch.linked, 'the day starts at the first commit at or after it')
-          assert.deepStrictEqual(byDatetime.unattributed, [scratch.tidy], 'the window is that tip..`to`')
+          assert.strictEqual(byDatetime.from, scratch.highlight, 'the day starts after the last commit before it')
+          assert.deepStrictEqual(
+            byDatetime.items.map(item => [item.id, item.state, item.revisions]),
+            [['aaaa0002', 'partial', [scratch.linked]]],
+            'the first commit after the date is in the window',
+          )
+          assert.deepStrictEqual(byDatetime.unattributed, [scratch.tidy])
+          // `linked` was committed at exactly 2026-12-19T10:00:00Z: a window since that instant holds it.
+          const atInstant = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-19T10:00:00Z', to: 'main' })
+          assert.strictEqual(atInstant.from, scratch.highlight, 'a commit made exactly at the date is not before it')
+          assert.deepStrictEqual(
+            atInstant.items.map(item => item.revisions),
+            [[scratch.linked]],
+            'so it is in the window',
+          )
           const byDay = yield* kernel.invoke(workstreamChangelog, { root: scratch.root, from: '2026-12-19', to: 'main' })
-          assert.strictEqual(byDay.from, scratch.linked, 'the same window as the date-time')
-          assert.deepStrictEqual(byDay.missing, [scratch.tidy], 'a `chore` decides no line')
-          // The oldest commit at or after this date is the one off `main` (2026-12-17T09:00), so an unanchored `after:` set
-          // starts the window there and `history` answers "is not an ancestor"; the window's own line starts at `base`.
-          const offLine = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-17', to: 'main' })
-          assert.strictEqual(offLine.from, scratch.base, 'the window starts on the line of `to`, not at an older head')
-          const byDate = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-18T08:00:00Z', to: 'main' })
+          assert.strictEqual(byDay.from, scratch.highlight, 'the same window as the date-time')
+          assert.deepStrictEqual(byDay.missing, [scratch.linked, scratch.tidy])
+          const byDate = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-18T09:30:00Z', to: 'main' })
           const byRevision = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: 'main' })
-          assert.strictEqual(byDate.from, scratch.base, 'a date before every commit starts where `base` does')
+          assert.strictEqual(byDate.from, scratch.base)
           assert.deepStrictEqual(byDate, byRevision, 'so the recap is the same bytes')
-          const refused = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-21', to: 'main' }).pipe(Effect.flip)
-          assert.strictEqual(refused.message, 'no commit at or after 2026-12-21 on the line of main', 'the date is text, not revset code')
+          const toDate = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: 'base', to: '2026-12-19T12:00:00Z' })
+          assert.strictEqual(toDate.to, scratch.linked, 'a date as `to` ends the window at the last main commit before it')
+          assert.deepStrictEqual(toDate.unattributed, [], '`tidy`, landed after it, is outside')
+          // The side note (2026-12-17T09:00) is older than this date but on no line to `main`: the window never starts there.
+          const refused = yield* kernel.invoke(workstreamRecap, { root: scratch.root, from: '2026-12-18', to: 'main' }).pipe(Effect.flip)
+          assert.strictEqual(refused.message, 'no commit of main landed before 2026-12-18', 'the date is text, not revset code')
         }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // One `git init`, five commits and ten `jj log` reads per test: a loaded machine takes more than the 10 s default.

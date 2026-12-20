@@ -139,7 +139,13 @@ const kindDependencies = (kernel: KernelShape, kind: string) =>
 
 /** The agent fields a turn run's input carries; a run of any other kind decodes to none. */
 const decodeTurnAgent = Schema.decodeUnknownOption(
-  Schema.Struct({ agent: Schema.String, model: Schema.optionalKey(Schema.String), selectedModel: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({
+    agent: Schema.String,
+    model: Schema.optionalKey(Schema.String),
+    selectedModel: Schema.optionalKey(Schema.String),
+    account: Schema.optionalKey(Schema.String),
+    sessionAccount: Schema.optionalKey(Schema.String),
+  }),
 )
 
 /** The fleet worker a run's input was bound to (`execution.workerId`); a run bound nowhere decodes to none. */
@@ -162,7 +168,9 @@ const summaryOf = (row: Omit<RunSummaryRow, 'snapshot'>, view: LifecycleView): R
   if (row.compensation !== null) base.compensation = { state: row.compensation, error: row.compensation_error }
   if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
   if (view.stoppedBy !== null) base.stoppedBy = view.stoppedBy
-  if (row.agent_id !== null) base.agent = { id: row.agent_id, model: row.agent_model }
+  if (row.agent_id !== null)
+    base.agent =
+      row.agent_account === null ? { id: row.agent_id, model: row.agent_model } : { id: row.agent_id, model: row.agent_model, account: row.agent_account }
   if (row.host !== null) base.host = row.host
   return base
 }
@@ -184,6 +192,7 @@ const summary = (row: RunRow): RunSummary => {
       timeout_millis: row.timeout_millis,
       agent_id: Option.isSome(turn) ? turn.value.agent : null,
       agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
+      agent_account: Option.isSome(turn) ? (turn.value.account ?? turn.value.sessionAccount ?? null) : null,
       host: Option.isSome(bound) ? (bound.value.execution?.workerId ?? null) : null,
     },
     RunLifecycle.read(row.snapshot),

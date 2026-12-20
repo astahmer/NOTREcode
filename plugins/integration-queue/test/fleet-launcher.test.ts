@@ -132,6 +132,11 @@ describe('fleet launcher config', () => {
     assert.deepStrictEqual([MainCheckRules.due(0, 1000, 300), MainCheckRules.due(1000, 1299, 300), MainCheckRules.due(1000, 1300, 300)], [true, false, true])
   })
 
+  it('runs the versioned deploy-lander.ts beside this checkout unless LANDQ_DEPLOY_LANDER names another', () => {
+    assert.strictEqual(configOf(conf).deployLander, `${import.meta.dirname.split('/').slice(0, -3).join('/')}/tooling/land-queue/deploy-lander.ts`)
+    assert.strictEqual(configOf(conf, { LANDQ_DEPLOY_LANDER: '/x/deploy-lander.ts' }).deployLander, '/x/deploy-lander.ts')
+  })
+
   it('names the setup step when the fleet folder or every candidate is missing', () => {
     const noFleet = decode('host m1,config=/c,cmd=bash /l.sh')
     assert.isTrue(QueueConfigRules.problem(noFleet) && noFleet.message.includes('setup-lander.ts --queue'))
