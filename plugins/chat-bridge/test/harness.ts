@@ -18,6 +18,7 @@ import {
   type ChatPressAnswer,
   type ChatCommand,
   type ChatCommandAnswer,
+  type ChatHandlers,
   type ChatInbound,
   chatBridgePlugin,
   chatBridgeServe,
@@ -42,6 +43,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
     let failedPosts = 0
     let remainingFailures = failPosts
     let listenedGuilds: ReadonlyArray<string> = []
+    let watched: ChatHandlers['places'] = Effect.succeed([])
     const posts: Array<Post> = []
     const history: Array<ChatInbound> = []
     const historyReads: Array<string> = []
@@ -98,6 +100,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         Effect.gen(function* () {
           listeners++
           listenedGuilds = handlers.guilds
+          watched = handlers.places
           yield* handlers.ready()
           yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
           yield* Queue.take(commands).pipe(
@@ -132,6 +135,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
       listeners: () => listeners,
       takeovers: () => takeovers,
       listenedGuilds: () => listenedGuilds,
+      /** The watch list the bridge hands a listener that polls history (the relay), read now. */
+      places: Effect.suspend(() => watched),
       nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
       /** The next `count` posts fail, as a rate-limited platform answers. */
       failNextPosts: (count: number) =>

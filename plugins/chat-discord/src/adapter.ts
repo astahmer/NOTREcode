@@ -274,15 +274,20 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
 
         const places = new Map<string, WatchedPlace>()
-        // A routed server tells the object which place is its own conversation and which takes new posts for anyone.
-        const kindOf = (place: string) => (relay.routed === undefined ? {} : { kind: place === options.channelId ? ('channel' as const) : ('mirror' as const) })
+        // A routed server tells the object which place is its own conversation and which takes new posts for anyone:
+        // every channel the bridge lists (not only the configured one) is a channel, or the first server to list a shared
+        // channel would own all its new posts, even while it is offline and another is up.
+        const kindOf = (each: (typeof wanted)[number]) =>
+          relay.routed === undefined
+            ? {}
+            : { kind: each.place === options.channelId ? ('channel' as const) : 'kind' in each && each.kind !== undefined ? each.kind : ('mirror' as const) }
         for (const each of wanted)
           if (!places.has(each.place))
             places.set(
               each.place,
               each.after === undefined
-                ? { place: each.place, guild: each.guild, ...kindOf(each.place) }
-                : { place: each.place, guild: each.guild, after: each.after, ...kindOf(each.place) },
+                ? { place: each.place, guild: each.guild, ...kindOf(each) }
+                : { place: each.place, guild: each.guild, after: each.after, ...kindOf(each) },
             )
         const watch = { _tag: 'Watch' as const, bot: me.id, places: [...places.values()] }
         return relay.routed === undefined ? watch : { ...watch, server: relay.routed.id, priority: relay.routed.priority }

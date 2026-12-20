@@ -120,8 +120,12 @@ export interface ChatHandlers {
   /**
    * Where people's messages matter, read again whenever a listener that polls history (the Cloudflare relay) republishes
    * its watch list: each mirror, after its last seen message, and each channel a top-level post opens a mirror in.
+   * `kind` says which (M45, D117): a routed relay owns a mirror for the server that holds it, but hands a channel's new
+   * posts to whichever server is available.
    */
-  readonly places: Effect.Effect<ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string | undefined }>>
+  readonly places: Effect.Effect<
+    ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string | undefined; readonly kind?: 'mirror' | 'channel' }>
+  >
   /** Called on every connection before live messages are handed over. */
   readonly ready: () => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>

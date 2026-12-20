@@ -713,8 +713,13 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           place: binding.place,
           guild: binding.guild,
           after: binding.lastSeen ?? binding.place,
+          kind: 'mirror' as const,
         }))
-        const channels = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => ({ place: channel.channel, guild: channel.guild }))
+        const channels = (yield* store.channels.pipe(Effect.orElseSucceed(() => []))).map(channel => ({
+          place: channel.channel,
+          guild: channel.guild,
+          kind: 'channel' as const,
+        }))
 
         return [...mirrors, ...channels]
       })

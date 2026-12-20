@@ -18,6 +18,8 @@ const server = (options: {
   readonly home: string
   readonly scope: Scope.Scope
   readonly routed?: { readonly id: string; readonly priority: number }
+  /** The bridge's places; defaults to one mirror. */
+  readonly places?: ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string; readonly kind?: 'mirror' | 'channel' }>
 }) =>
   Effect.gen(function* () {
     const relay = yield* fakeRelay
@@ -36,7 +38,7 @@ const server = (options: {
     yield* adapter
       .listen({
         guilds: [],
-        places: Effect.succeed([{ place: 'thread-1', guild: 'guild-1', after: '500' }]),
+        places: Effect.succeed(options.places ?? [{ place: 'thread-1', guild: 'guild-1', after: '500' }]),
         ready: () => Effect.void,
         message: message => Queue.offer(inbound, message).pipe(Effect.andThen(Deferred.await(release))),
         command: command =>
@@ -150,7 +152,12 @@ describe('discord adapter over the Cloudflare relay', () => {
     Effect.scoped(
       Effect.gen(function* () {
         const channel = fakeChannel()
-        const first = yield* server({ channel, home: '/scratch/a', scope: yield* Effect.scope, routed: { id: 'host:/scratch/a', priority: 2 } })
+        // A second channel the bridge lists (`chatBridge.channels.set`) takes new posts for anyone, like the configured one.
+        const places = [
+          { place: 'thread-1', guild: 'guild-1', after: '500', kind: 'mirror' as const },
+          { place: 'channel-2', guild: 'guild-1', kind: 'channel' as const },
+        ]
+        const first = yield* server({ channel, home: '/scratch/a', scope: yield* Effect.scope, routed: { id: 'host:/scratch/a', priority: 2 }, places })
         const second = yield* server({ channel, home: '/scratch/b', scope: yield* Effect.scope, routed: { id: 'host:/scratch/b', priority: 0 } })
         assert.deepStrictEqual(yield* first.relay.next, { _tag: 'Hello', token: 'relay-secret', server: 'host:/scratch/a', priority: 2 })
         assert.deepStrictEqual(yield* second.relay.next, { _tag: 'Hello', token: 'relay-secret', server: 'host:/scratch/b', priority: 0 })
@@ -161,6 +168,7 @@ describe('discord adapter over the Cloudflare relay', () => {
           places: [
             { place: 'channel-1', guild: 'guild-1', kind: 'channel' },
             { place: 'thread-1', guild: 'guild-1', after: '500', kind: 'mirror' },
+            { place: 'channel-2', guild: 'guild-1', kind: 'channel' },
           ],
           server: 'host:/scratch/a',
           priority: 2,
