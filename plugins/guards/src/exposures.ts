@@ -34,6 +34,23 @@ export const guardExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
+  {
+    _tag: 'Tool',
+    operation: 'guards.review',
+    cli: { positional: ['id'], capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'guard {guardId} r{revision}: {objective|firstLine}',
+        { each: 'words', lines: ['  {.}'] },
+        { each: 'openFields', lines: ['open: {.}'] },
+        'now {verdict.status} at {verdict.evaluatedAt|time}',
+        { each: 'hits', lines: ['{holds} hold, {fails} fail, {unknown} unknown: {clause}'] },
+        { each: 'passing', lines: ['passes: {.}'] },
+        '[[boundary: {boundary}]]',
+      ],
+    },
+  },
   { _tag: 'Tool', operation: 'guards.create', render: { _tag: 'Text', lines: guardDetail } },
   {
     _tag: 'Tool',

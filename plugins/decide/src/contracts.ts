@@ -67,6 +67,12 @@ export const decideAsk = defineOperation({
     question: Statement(2_000).annotate({ description: 'What must be decided, in one question a yes or no answers.' }),
     criteria: Statement(4_000).annotate({ description: 'The conditions a pass requires, each concrete and checkable.' }),
     evidence: Schema.optionalKey(Statement(20_000)).annotate({ description: 'What to judge: commands and their output, a diff, a receipt id.' }),
+    guardId: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          'A stored guard (guards.eval) to answer from first, with no model: met passes, unmet fails with its residual, unknown falls through to the judge. A guard that cannot be read is refused.',
+      }),
+    ),
     model: Schema.optionalKey(ModelId).annotate({
       description: 'The model this call judges with; defaults to the installation’s configured or cheapest model.',
     }),

@@ -829,6 +829,7 @@
     "branch-map": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "guards eval": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "guards get": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
+    "guards review": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "guards list": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "repl": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",

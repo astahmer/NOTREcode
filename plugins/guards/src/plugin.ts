@@ -24,11 +24,13 @@ import {
   guardsEval,
   guardsGet,
   guardsList,
+  guardsReview,
   guardsRevise,
 } from './contracts.ts'
 import { Coverage, type OutputSchemas } from './coverage.ts'
-import { decide, type ReadResult } from './evaluate.ts'
+import { decide, itemReview, type ReadResult } from './evaluate.ts'
 import { guardExposures } from './exposures.ts'
+import { Review } from './review.ts'
 import { makeStore, migrations } from './store.ts'
 
 type Json = typeof Schema.Json.Type
@@ -79,6 +81,12 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
   const names = spec.reads.map(read => read.as)
   const repeated = names.find((name, index) => names.indexOf(name) !== index)
   if (repeated !== undefined) return yield* refused(`two reads are named ${repeated}`, 'Give every read its own `as`.')
+  const unfinished = Review.hygiene(spec)
+  if (unfinished.length > 0)
+    return yield* refused(
+      unfinished.join('; '),
+      'Fill every `<PLACEHOLDER>` with the value the objective names, and start each clause path with a read name, or `item` under a scope.',
+    )
   const listed = listedReads(spec)
   const dependent = spec.reads.flatMap((read, index) => dependencyProblem({ reads: spec.reads, read, index }) ?? [])
   if (dependent.length > 0)
@@ -319,7 +327,7 @@ export const guardsPlugin = () =>
   definePlugin({
     id: 'guards',
     version: '0.1.0',
-    operations: [guardsCreate, guardsRevise, guardsGet, guardsList, guardsEval, guardsApprove],
+    operations: [guardsCreate, guardsRevise, guardsGet, guardsList, guardsEval, guardsReview, guardsApprove],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
@@ -339,6 +347,25 @@ export const guardsPlugin = () =>
             onSome: (guard: Guard) => Effect.succeed(guard),
           }),
         )
+
+      const evaluate = Effect.fn('guard evaluate')(function* (guard: Guard) {
+        const kernel = yield* Kernel
+        const commands = commandsOf(guard.reads)
+        const approved = commands.length > 0 && (yield* store.approved({ id: guard.id, hash: Command.fingerprint(commands) }))
+        const runner = { spawner, approved }
+        const earlier = yield* Effect.forEach(
+          guard.reads.filter(read => !isDependent(read)),
+          read => runRead({ kernel, read, runner, earlier: [] }),
+          { concurrency: 4 },
+        )
+        const dependent = yield* Effect.forEach(guard.reads.filter(isDependent), read => runRead({ kernel, read, runner, earlier }), { concurrency: 4 })
+        const reads = [...earlier, ...dependent]
+        const schemas = yield* outputSchemas(kernel, guard.reads)
+        const drift = Coverage.problems({ spec: guard, schemas })
+        const now = yield* Clock.currentTimeMillis
+
+        return { reads, schemas, verdict: decide({ guard, reads, drift, now }) }
+      })
 
       return [
         whenLoaded(exposeTools({ name: 'guards-catalog', defaults: true, entries: guardExposures })),
@@ -374,22 +401,28 @@ export const guardsPlugin = () =>
           name: 'sqlite',
           strength: 'default',
           run: Effect.fn('guard eval')(function* (input) {
-            const guard = yield* found({ id: input.id })
-            const kernel = yield* Kernel
-            const commands = commandsOf(guard.reads)
-            const approved = commands.length > 0 && (yield* store.approved({ id: guard.id, hash: Command.fingerprint(commands) }))
-            const runner = { spawner, approved }
-            const earlier = yield* Effect.forEach(
-              guard.reads.filter(read => !isDependent(read)),
-              read => runRead({ kernel, read, runner, earlier: [] }),
-              { concurrency: 4 },
-            )
-            const dependent = yield* Effect.forEach(guard.reads.filter(isDependent), read => runRead({ kernel, read, runner, earlier }), { concurrency: 4 })
-            const reads = [...earlier, ...dependent]
-            const drift = Coverage.problems({ spec: guard, schemas: yield* outputSchemas(kernel, guard.reads) })
-            const now = yield* Clock.currentTimeMillis
+            const evaluated = yield* evaluate(yield* found({ id: input.id }))
 
-            return decide({ guard, reads, drift, now })
+            return evaluated.verdict
+          }),
+        }),
+        contribute(guardsReview).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard review')(function* (input) {
+            const guard = yield* found(input)
+            const evaluated = yield* evaluate(guard)
+            const clauseWords = guard.clauses.map(Review.clauseWords)
+
+            return {
+              guardId: guard.id,
+              revision: guard.revision,
+              objective: guard.objective,
+              words: Review.words(guard),
+              openFields: Coverage.openFields({ spec: guard, schemas: evaluated.schemas }),
+              verdict: evaluated.verdict,
+              ...itemReview({ guard, reads: evaluated.reads, now: evaluated.verdict.evaluatedAt, clauseWords }),
+            }
           }),
         }),
         contribute(guardsApprove).impl({

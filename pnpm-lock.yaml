@@ -4577,9 +4577,15 @@ importers:
       '@notrecode/decide':
         specifier: workspace:*
         version: link:..
+      '@notrecode/guards':
+        specifier: workspace:*
+        version: link:../../guards
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
@@ -9342,6 +9348,9 @@ importers:
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
+      '@notrecode/guards':
+        specifier: workspace:*
+        version: link:../../guards
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test

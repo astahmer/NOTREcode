@@ -31,12 +31,15 @@ const valueText = (value: Json) => (typeof value === 'string' ? value : JSON.str
 
 /** Every condition path a clause list reads, with the values its `equals` and `in` name. */
 interface Use {
+  /** The path as the clause wrote it. */
+  readonly path: string
   readonly segments: ReadonlyArray<string>
   readonly values: ReadonlyArray<Json>
 }
 
 const usesOf = (clauses: ReadonlyArray<Clause>, scope: string | undefined): ReadonlyArray<Use> => {
   const condition = (entry: typeof Clauses.Condition.Type, base?: ReadonlyArray<string>): Use => ({
+    path: entry.path,
     segments: segmentsOf({ path: entry.path, scope, ...(base === undefined ? {} : { base }) }),
     values: [...(entry.equals === undefined ? [] : [entry.equals]), ...(entry.in ?? [])],
   })
@@ -53,14 +56,21 @@ const usesOf = (clauses: ReadonlyArray<Clause>, scope: string | undefined): Read
   })
 }
 
-/** What a JSON Schema says the value at a path can be: a closed set, anything (`open`), or nothing declared there. */
-type Shape = { readonly _tag: 'Enum'; readonly values: ReadonlyArray<Json> } | { readonly _tag: 'Open' } | { readonly _tag: 'Absent' }
+/**
+ * What a JSON Schema says the value at a path can be: a closed set, an open value (`type` when the schema names one), or
+ * nothing declared there.
+ */
+type Shape =
+  | { readonly _tag: 'Enum'; readonly values: ReadonlyArray<Json> }
+  | { readonly _tag: 'Open'; readonly type: string | undefined }
+  | { readonly _tag: 'Absent' }
 
-const open: Shape = { _tag: 'Open' }
+const open: Shape = { _tag: 'Open', type: undefined }
 const absent: Shape = { _tag: 'Absent' }
 
 const union = (shapes: ReadonlyArray<Shape>): Shape => {
-  if (shapes.some(shape => shape._tag === 'Open')) return open
+  const types = new Set(shapes.flatMap(shape => (shape._tag === 'Open' ? [shape.type] : [])))
+  if (types.size > 0) return { _tag: 'Open', type: types.size === 1 ? [...types][0] : undefined }
   const values = shapes.flatMap(shape => (shape._tag === 'Enum' ? shape.values : []))
 
   return shapes.some(shape => shape._tag === 'Enum')
@@ -72,7 +82,9 @@ const leaf = (node: JsonObject): Shape => {
   if (Array.isArray(node.enum)) return { _tag: 'Enum', values: node.enum }
   if ('const' in node) return { _tag: 'Enum', values: [node.const ?? null] }
 
-  return node.type === 'null' ? { _tag: 'Enum', values: [null] } : open
+  if (node.type === 'null') return { _tag: 'Enum', values: [null] }
+
+  return { _tag: 'Open', type: typeof node.type === 'string' ? node.type : undefined }
 }
 
 /** Walks a JSON Schema document (`$ref` to `#/$defs/…`, `anyOf`, `oneOf`, `properties`, `items`) down `segments`. */
@@ -174,6 +186,29 @@ const problems = (input: { readonly spec: GuardSpec; readonly schemas: OutputSch
   return [...clauseProblems, ...sortingProblems]
 }
 
+/** The words for an open value: a boolean or a number is closed enough that its clause says all there is to say. */
+const openWords = (type: string | undefined) => {
+  if (type === undefined) return 'any JSON value'
+  return type === 'string' ? 'free text' : null
+}
+
+/**
+ * Plan 32 W4: every field a clause tests by value that the operation's contract leaves open (any JSON, free text) or does
+ * not declare at all. No enum coverage can guard it, so the review names it and the person reading decides.
+ */
+const openFields = (input: { readonly spec: GuardSpec; readonly schemas: OutputSchemas }): ReadonlyArray<string> => {
+  const lines = usesOf(input.spec.clauses, input.spec.scope).flatMap(use => {
+    const found = enumAt(input.schemas, use.segments)
+    if (found.op === undefined) return []
+    if (found.shape._tag === 'Absent') return [`${use.path}: ${found.op} does not declare ${shown(use.segments)}, so it may be missing`]
+    const words = found.shape._tag === 'Open' ? openWords(found.shape.type) : null
+
+    return words === null ? [] : [`${use.path}: ${found.op} leaves ${shown(use.segments)} open (${words}), so only this clause decides it`]
+  })
+
+  return [...new Set(lines)]
+}
+
 /** Every value at `segments`, `[]` expanding a list. */
 const valuesAt = (value: Json | undefined, segments: ReadonlyArray<string>): ReadonlyArray<Json> => {
   if (value === undefined) return []
@@ -210,6 +245,7 @@ export class Coverage {
   static readonly isObject = isObject
   static readonly outputDocument = outputDocument
   static readonly problems = problems
+  static readonly openFields = openFields
   static readonly violatingValues = violatingValues
   static readonly scopeSegments = scopeSegments
 }

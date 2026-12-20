@@ -50,6 +50,7 @@ import { defaultMaxDepth, makePipeline } from './pipeline.ts'
 import { triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
 import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
+import { guardSource } from './sources/guard.ts'
 import { armLanding, landingSource } from './sources/landing.ts'
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
@@ -701,6 +702,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         ...cronSource,
         ...runSource,
         ...landingSource,
+        ...guardSource,
         ...threadSource,
         ...eventSource,
         ...pluginSource,

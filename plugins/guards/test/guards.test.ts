@@ -4,7 +4,7 @@ import { runChild } from '@notrecode/kernel-test/child'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, FileSystem, Ref, type Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type GuardSpec, type QueryRead, guardsApprove, guardsCreate, guardsEval, guardsGet, guardsList, guardsRevise } from '../src/contracts.ts'
+import { type GuardSpec, type QueryRead, guardsApprove, guardsCreate, guardsEval, guardsGet, guardsList, guardsReview, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
 import { type Conformance, conformanceFixture, database, fixture, queueFixture, type Receipt, receiptFixture } from './harness.ts'
 
@@ -536,6 +536,62 @@ describe('guards read additions', () => {
         'GuardRefused',
         'rows of another dependent read',
       )
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+/**
+ * Plan 32 G6 and W4, W10: what a person approves is rendered by a program, not a second model, and a spec that kept a
+ * placeholder or reads a path from nowhere is refused before anyone reviews it.
+ */
+describe('guards review', () => {
+  it.effect('refuses a placeholder the objective never supplied and a clause path that reads neither item nor a read', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* boot([])
+      const refusals = [
+        { ...noDrafts, reads: [{ as: 'prs', op: 'fixture.prs', input: { repo: '<OWNER>/app' }, complete: { _tag: 'Cursor', path: 'next' } }] },
+        { ...noDrafts, clauses: [{ path: 'draft', equals: false }] },
+        { ...noDrafts, clauses: [{ count: 'labels', equals: 0 }] },
+        { objective: 'no item without a scope', reads: [{ as: 'prs', op: 'fixture.prs' }], clauses: [{ path: 'item.draft', equals: false }] },
+        { ...noDrafts, clauses: [{ path: 'item.title', equals: '<REV_1>' }] },
+      ] satisfies ReadonlyArray<GuardSpec>
+      const messages = yield* Effect.forEach(refusals, spec => Effect.map(Effect.flip(kernel.invoke(guardsCreate, spec)), error => error))
+      assert.deepStrictEqual(
+        messages.map(error => error._tag),
+        ['GuardRefused', 'GuardRefused', 'GuardRefused', 'GuardRefused', 'GuardRefused'],
+      )
+      assert.match(messages[0]?.message ?? '', /prs: .*<OWNER> is a placeholder/)
+      assert.match(messages[1]?.message ?? '', /draft reads neither `item` nor a read \(prs\)/)
+      assert.match(messages[2]?.message ?? '', /labels reads neither `item` nor a read \(prs\)/)
+      assert.match(messages[3]?.message ?? '', /item\.draft reads `item`, which only a scope names/)
+      assert.match(messages[4]?.message ?? '', /item\.title: <REV_1> is a placeholder/)
+      const named = yield* kernel.invoke(guardsCreate, { ...noDrafts, clauses: [{ path: 'item.title', matches: '^(?<KIND>feat|fix):' }] })
+      assert.strictEqual(named.revision, 1, 'a named group in a pattern is not a placeholder')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('renders the clauses in words, the open fields, per-clause hits, two passing items and the one that flips the verdict', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* boot([
+        { title: 'a', state: 'open', draft: false },
+        { title: 'b', state: 'closed', draft: true },
+        { title: 'c', state: 'open', draft: true },
+        { title: 'd', state: 'open', draft: false },
+      ])
+      const guard = yield* kernel.invoke(guardsCreate, noDrafts)
+      const review = yield* kernel.invoke(guardsReview, { id: guard.id })
+      assert.deepStrictEqual(review.words, [
+        'every item of prs.items, named by title, meets:',
+        'one of: item.draft equals false; or item.state equals "closed"',
+      ])
+      assert.deepStrictEqual(review.openFields, [
+        'item.draft: fixture.prs leaves prs.items[].draft open (any JSON value), so only this clause decides it',
+        'item.state: fixture.prs leaves prs.items[].state open (any JSON value), so only this clause decides it',
+      ])
+      assert.strictEqual(review.verdict.status, 'unmet')
+      assert.deepStrictEqual(review.hits, [{ clause: 'one of: item.draft equals false; or item.state equals "closed"', holds: 3, fails: 1, unknown: 0 }])
+      assert.deepStrictEqual(review.passing, ['a', 'b'])
+      assert.strictEqual(review.boundary, 'c: alone it makes the guard unmet; passing, the guard is met')
     }).pipe(Effect.provide(database)),
   )
 })

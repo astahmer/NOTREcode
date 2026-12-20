@@ -130,6 +130,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "guards.eval",
   "guards.get",
   "guards.list",
+  "guards.review",
   "guards.revise",
   "handoff.brief",
   "handoff.list",
@@ -635,6 +636,8 @@ export type ClausesItem3 = { readonly each: string; readonly where: readonly [Cl
 export type ClausesItem4 = { readonly count: string; readonly where?: ReadonlyArray<ClausesItem | ClausesItem2>; readonly equals?: number; readonly lt?: number; readonly gt?: number }
 export type EnumCoverageItem = { readonly path: string; readonly fine: ReadonlyArray<unknown>; readonly violating: ReadonlyArray<unknown> }
 export type GuardsCreateOutput = { readonly objective: string; readonly reads: readonly [ReadsItem | Checks2 | Command, ...ReadonlyArray<ReadsItem | Checks2 | Command>]; readonly scope?: string; readonly label?: string; readonly satisfies?: "all" | "none" | "any" | Satisfies; readonly clauses: readonly [ClausesItem | ClausesItem2 | ClausesItem3 | ClausesItem4, ...ReadonlyArray<ClausesItem | ClausesItem2 | ClausesItem3 | ClausesItem4>]; readonly enumCoverage?: ReadonlyArray<EnumCoverageItem>; readonly id: string; readonly revision: number; readonly createdAt: number }
+export type GuardVerdict = { readonly guardId: string; readonly revision: number; readonly status: "met" | "unmet" | "unknown"; readonly residual: ReadonlyArray<string>; readonly unresolved: ReadonlyArray<string>; readonly evidenceHash: string; readonly evaluatedAt: number }
+export type GuardsGetInput = { readonly id: string; readonly revision?: number }
 export type To = { readonly agent?: string; readonly model?: string }
 export type Owner = { readonly agent: string | null; readonly model: string | null }
 export type HandoffsItem = { readonly id: string; readonly mode: "continue" | "summarize"; readonly sourceThreadId: string; readonly threadId: string; readonly from: Owner | null; readonly to: Owner; readonly throughSeq: number; readonly by: string; readonly at: number }
@@ -1033,9 +1036,10 @@ export interface ExposedOperations {
   readonly "goals.update": { readonly kind: "mutation"; readonly input: { readonly id?: string; readonly threadId?: string; readonly objective?: string; readonly maxRounds?: number; readonly doneWhen?: ReadonlyArray<Checks | Guard | Judge> | null; readonly node?: string | null; readonly revision?: number }; readonly output: Goal }
   readonly "guards.approve": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly revision: number }; readonly output: { readonly id: string; readonly revision: number; readonly commands: ReadonlyArray<string>; readonly hash: string } }
   readonly "guards.create": { readonly kind: "mutation"; readonly input: { readonly objective: string; readonly reads: readonly [ReadsItem | Checks2 | Command, ...ReadonlyArray<ReadsItem | Checks2 | Command>]; readonly scope?: string; readonly label?: string; readonly satisfies?: "all" | "none" | "any" | Satisfies; readonly clauses: readonly [ClausesItem | ClausesItem2 | ClausesItem3 | ClausesItem4, ...ReadonlyArray<ClausesItem | ClausesItem2 | ClausesItem3 | ClausesItem4>]; readonly enumCoverage?: ReadonlyArray<EnumCoverageItem> }; readonly output: GuardsCreateOutput }
-  readonly "guards.eval": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: { readonly guardId: string; readonly revision: number; readonly status: "met" | "unmet" | "unknown"; readonly residual: ReadonlyArray<string>; readonly unresolved: ReadonlyArray<string>; readonly evidenceHash: string; readonly evaluatedAt: number } }
-  readonly "guards.get": { readonly kind: "query"; readonly input: { readonly id: string; readonly revision?: number }; readonly output: GuardsCreateOutput }
+  readonly "guards.eval": { readonly kind: "query"; readonly input: { readonly id: string }; readonly output: GuardVerdict }
+  readonly "guards.get": { readonly kind: "query"; readonly input: GuardsGetInput; readonly output: GuardsCreateOutput }
   readonly "guards.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly guards: ReadonlyArray<GuardsCreateOutput> } }
+  readonly "guards.review": { readonly kind: "query"; readonly input: GuardsGetInput; readonly output: { readonly guardId: string; readonly revision: number; readonly objective: string; readonly words: ReadonlyArray<string>; readonly openFields: ReadonlyArray<string>; readonly verdict: GuardVerdict; readonly hits: ReadonlyArray<{ readonly clause: string; readonly holds: number; readonly fails: number; readonly unknown: number }>; readonly passing: ReadonlyArray<string>; readonly boundary: string | null } }
   readonly "guards.revise": { readonly kind: "mutation"; readonly input: { readonly objective: string; readonly reads: readonly [ReadsItem | Checks2 | Command, ...ReadonlyArray<ReadsItem | Checks2 | Command>]; readonly scope?: string; readonly label?: string; readonly satisfies?: "all" | "none" | "any" | Satisfies; readonly clauses: readonly [ClausesItem | ClausesItem2 | ClausesItem3 | ClausesItem4, ...ReadonlyArray<ClausesItem | ClausesItem2 | ClausesItem3 | ClausesItem4>]; readonly enumCoverage?: ReadonlyArray<EnumCoverageItem>; readonly id: string; readonly expectedRevision: number }; readonly output: GuardsCreateOutput }
   readonly "handoff.brief": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly to?: To; readonly note?: string; readonly maxBriefBytes?: number }; readonly output: { readonly brief: string; readonly bytes: number; readonly throughSeq: number; readonly recent: number; readonly omitted: number } }
   readonly "handoff.list": { readonly kind: "query"; readonly input: { readonly threadId: string }; readonly output: { readonly owner: Owner | null; readonly handoffs: ReadonlyArray<HandoffsItem> } }

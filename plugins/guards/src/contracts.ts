@@ -238,6 +238,38 @@ export const guardsEval = defineOperation({
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
 })
 
+const ClauseHits = Schema.Struct({
+  clause: Schema.String.annotate({ description: 'A top-level clause, in words.' }),
+  holds: Schema.Int,
+  fails: Schema.Int,
+  unknown: Schema.Int,
+})
+
+export const guardsReview = defineOperation({
+  id: 'guards.review',
+  kind: 'query',
+  description:
+    'Show what a guard means before trusting it: its clauses in words, every tested field its read leaves open, the verdict now, how many items each clause holds on, two items that pass and the item whose outcome alone flips the verdict. No model.',
+  input: Schema.Struct({ id: guardId, revision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))) }),
+  output: Schema.Struct({
+    guardId: Schema.String,
+    revision: Schema.Int,
+    objective: Schema.String,
+    /** The scope line, then one line per top-level clause. */
+    words: Schema.Array(Schema.String),
+    /** Fields a clause tests by value that the read's contract leaves open or does not declare: only the clause decides them. */
+    openFields: Schema.Array(Schema.String),
+    verdict: GuardVerdict,
+    /** Per top-level clause, over the scope's items (or the one read result without a scope). */
+    hits: Schema.Array(ClauseHits),
+    /** Up to two items the guard accepts, by label. */
+    passing: Schema.Array(Schema.String),
+    /** The first item whose outcome alone decides the verdict; null when no single item does. */
+    boundary: Schema.NullOr(Schema.String),
+  }),
+  error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
 export const guardsApprove = defineOperation({
   id: 'guards.approve',
   kind: 'mutation',

@@ -92,6 +92,75 @@ const overCount = (input: {
   return { status: 'unknown', residual: [], unresolved: input.unknown, sure: false }
 }
 
+const contextOf = (reads: ReadonlyArray<ReadResult>): Record<string, Json> =>
+  Object.fromEntries(reads.flatMap(read => (read._tag === 'Read' ? [[read.as, read.output]] : [])))
+
+const labelOf = (input: { readonly guard: Guard; readonly item: Json; readonly index: number }) => {
+  const named = input.guard.label === undefined ? undefined : Clauses.readPath(input.item, input.guard.label)
+
+  return named === undefined ? `#${input.index} ${preview(input.item)}` : preview(named)
+}
+
+const flipped = (outcome: ClauseOutcome): ClauseOutcome => {
+  if (outcome.status === 'unknown') return outcome
+
+  return outcome.status === 'holds' ? { status: 'fails', reason: 'flipped' } : { status: 'holds', reason: null }
+}
+
+/** The first item whose outcome, turned over, changes the verdict over the items: the one a reviewer should look at. */
+const boundaryOf = (guard: Guard, outcomes: ReadonlyArray<{ readonly label: string; readonly outcome: ClauseOutcome }>) => {
+  const status = overItems(guard, outcomes).status
+  const found = outcomes
+    .map((entry, index) => ({ entry, turned: overItems(guard, outcomes.with(index, { ...entry, outcome: flipped(entry.outcome) })).status }))
+    .find(candidate => candidate.turned !== status)
+  if (found === undefined) return null
+  if (accepts(guard, found.entry.outcome)) return `${found.entry.label}: passing, it keeps the guard ${status}; failing, the guard is ${found.turned}`
+
+  return `${found.entry.label}: alone it makes the guard ${status}; passing, the guard is ${found.turned}`
+}
+
+/**
+ * How the clauses met the evidence (plan 32 C3 review): per top-level clause, how many items it held, failed or could
+ * not decide on; two items the guard accepts; and the one item that alone decides the verdict. Without a scope the one
+ * read result is the only item.
+ */
+export const itemReview = (input: {
+  readonly guard: Guard
+  readonly reads: ReadonlyArray<ReadResult>
+  readonly now: number
+  readonly clauseWords: ReadonlyArray<string>
+}) => {
+  const { guard, now } = input
+  const context = contextOf(input.reads)
+  const listed = guard.scope === undefined ? undefined : Clauses.readPath(context, guard.scope)
+  const items: ReadonlyArray<Json> = Array.isArray(listed) ? listed : []
+  const values = guard.scope === undefined ? [context] : items.map(item => ({ ...context, item }))
+  const hits = guard.clauses.map((clause, index) => {
+    const statuses = values.map(value => Clauses.check({ clauses: [clause], value, now, missing: 'unknown' }).status)
+
+    return {
+      clause: input.clauseWords[index] ?? '',
+      holds: statuses.filter(status => status === 'holds').length,
+      fails: statuses.filter(status => status === 'fails').length,
+      unknown: statuses.filter(status => status === 'unknown').length,
+    }
+  })
+  if (guard.scope === undefined || !Array.isArray(listed)) return { hits, passing: [], boundary: null }
+  const outcomes = listed.map((item: Json, index) => ({
+    label: labelOf({ guard, item, index }),
+    outcome: Clauses.check({ clauses: guard.clauses, value: { ...context, item }, now, missing: 'unknown' }),
+  }))
+
+  return {
+    hits,
+    passing: outcomes
+      .filter(entry => accepts(guard, entry.outcome))
+      .slice(0, 2)
+      .map(entry => entry.label),
+    boundary: boundaryOf(guard, outcomes),
+  }
+}
+
 /**
  * The verdict over what the reads returned, at `now` (what `olderThan` measures from). An unfinished read can still
  * show a violation, so it turns only `met` into `unknown` — except under `any`, where one witness is enough.
@@ -104,7 +173,7 @@ export const decide = (input: {
   readonly now: number
 }) => {
   const { guard, reads, now } = input
-  const context: Record<string, Json> = Object.fromEntries(reads.flatMap(read => (read._tag === 'Read' ? [[read.as, read.output]] : [])))
+  const context = contextOf(reads)
   const incomplete = reads.flatMap(read => {
     if (read._tag === 'Failed') return [`${read.as}: ${read.op} failed: ${read.reason}`]
     return read.partial === null ? [] : [`${read.as}: ${read.op} ${read.partial}`]
@@ -133,11 +202,7 @@ export const decide = (input: {
         sure: false,
         contradictions: [],
       }
-    const outcomes = items.map((item: Json, index) => {
-      const named = guard.label === undefined ? undefined : Clauses.readPath(item, guard.label)
-
-      return { item, label: named === undefined ? `#${index} ${preview(item)}` : preview(named), outcome: check({ ...context, item }) }
-    })
+    const outcomes = items.map((item: Json, index) => ({ item, label: labelOf({ guard, item, index }), outcome: check({ ...context, item }) }))
     const contradictions = outcomes
       .filter(entry => accepts(guard, entry.outcome))
       .flatMap(entry => Coverage.violatingValues({ spec: guard, root: entry.item, relativeTo: scope }).map(hit => contradiction(entry.label, hit)))

@@ -15,6 +15,7 @@ import { DecideNotConfigured, DecideRefused, DecideUndecided, decideAsk, type De
 import { decideExposures } from './exposures.ts'
 import { makeJevClassifier, type JevClassifier, type ResolveSecret } from './jev.ts'
 import { readRules } from './evidence-rules.ts'
+import { guardContribution } from './guard-rule.ts'
 import { judgePrompt, judgeSystem, readVerdict } from './rules.ts'
 
 /** The decision plugin's settings (`decide.model`, `decide.rules`, `decide.jev`, `decide.gates`); every field is optional. */
@@ -222,6 +223,7 @@ const decideEntriesOf = (options: DecideOptions) => {
     }).pipe(Effect.withSpan('decide ask'))
 
   return [
+    guardContribution({ rules: options.rules?.enabled === true }),
     ...(options.rules?.enabled === true ? [ruleContribution()] : []),
     options.rules?.enabled === true && options.rules.modelFallback !== true
       ? contribute(decideAsk).impl({ name: 'undecided', strength: 'default', run: undecidedRule })

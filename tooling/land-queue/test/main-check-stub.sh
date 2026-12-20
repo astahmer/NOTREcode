@@ -138,7 +138,7 @@ REAL_NODE=$(command -v node)
 cat >"$L/bin/node" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
-  -e) exec $REAL_NODE "\$@" ;;
+  -e | tooling/land-shard/shard-unit.ts | tooling/land-queue/static-steps.ts) exec $REAL_NODE "\$@" ;;
   tooling/land-queue/static-diff-main.ts)
     step=""; prev=""
     for a in "\$@"; do [ "\$prev" = --step ] && step=\$a; prev=\$a; done
