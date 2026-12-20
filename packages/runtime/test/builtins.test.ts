@@ -141,7 +141,7 @@ describe('built-in plugins', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const ids = (yield* kernel.invoke(runtimeInfo, {})).plugins.builtin
-            // A fresh home is solo (multiplayer M34): members, invitations, comments and drafts wait for the first Share.
+            // A fresh home is solo (multiplayer M34): members, invitations and comments wait for the first Share; drafts stays.
             assert.deepStrictEqual(ids, [
               'threads',
               'runs',
@@ -174,6 +174,7 @@ describe('built-in plugins', () => {
               'skills',
               'launcher',
               'web-tools',
+              'drafts',
               'backup',
               'doctor',
               'secrets',

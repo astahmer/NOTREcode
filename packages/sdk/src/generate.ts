@@ -37,7 +37,7 @@ export const firstPartyOptions = (home: string): LocalOptions => ({ home, projec
 
 /**
  * The installation file of that fresh home: sharing on. A fresh home is solo (multiplayer M34) and leaves members,
- * invitations, comments and shared drafts off, but a script may talk to an installation that shares, so the SDK types
+ * invitations and comments off, but a script may talk to an installation that shares, so the SDK types
  * their operations too.
  */
 export const firstPartyInstallation = { sharing: true } as const
