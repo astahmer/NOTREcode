@@ -83,20 +83,28 @@ const defaultInviteTtlMs = 7 * 24 * 60 * 60 * 1_000
 const orgsTeamsRecordId = 'orgs.teams.record'
 const orgsTeamsForgetId = 'orgs.teams.forget'
 
-/**
- * The organization id a team is recorded as: `team-` and the team's own id, the last segment of
- * `notre://<owner>/team/<id>`, in the characters an organization id allows. Every installation on the team reads the same.
- */
-export const orgIdOf = (team: string) =>
-  `team-${(
-    team
-      .slice(team.lastIndexOf('/') + 1)
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9._-]/gu, '-') || 'team'
-  ).slice(0, 58)}`
-
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 const hashCode = (code: string) => Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))).pipe(Effect.map(toHex))
+
+/**
+ * The organization id a new team is recorded as (M43): `team-`, the team's own id (the last segment of
+ * `notre://<owner>/team/<id>`) in the characters an organization id allows, and 12 hex of a SHA-256 of the whole team id.
+ * The segment is a uuid its owner picks, so another owner could reuse it; the digest names the owner too, and every
+ * installation on the team still reads the same id. A team recorded before M43 under `team-<segment>` keeps that id: the
+ * members plugin answers the id a team already holds.
+ */
+export const orgIdOf = (team: string) =>
+  Effect.map(
+    hashCode(team),
+    digest =>
+      `team-${(
+        team
+          .slice(team.lastIndexOf('/') + 1)
+          .toLowerCase()
+          .replaceAll(/[^a-z0-9._-]/gu, '-') || 'team'
+      ).slice(0, 45)}-${digest.slice(0, 12)}`,
+  )
+
 const newCode = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(18))
   return `mt_${btoa(String.fromCharCode(...bytes))
@@ -306,8 +314,8 @@ export const teamPlugin = definePlugin({
      * of this installation is named as they joined; any other installation by its did. The installation that signs the
      * roster owns the organization. Written by operation id, so an installation without the members plugin just skips it.
      */
-    /** The roster version last written per team, and whether the organization took it (`held`). */
-    const recordedVersions = new Map<string, { readonly version: number; readonly held: boolean }>()
+    /** The roster version last written per team, and the organization id it is recorded under (`org`), if any. */
+    const recordedVersions = new Map<string, { readonly version: number; readonly org: string | undefined }>()
     const recordOrg = (row: TeamRow) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -321,18 +329,22 @@ export const teamPlugin = definePlugin({
           const role = member.installation === row.owner ? 'owner' : member.role === 'admin' ? 'admin' : 'member'
           return [{ participant, name: member.name, role, source: member.installation === local.identity.did ? 'local' : 'peer' }]
         })
-        const answer = yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: orgIdOf(row.team), team: row.team, name: row.name, members: rows })
+        const proposed = yield* orgIdOf(row.team)
+        const answer = yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: proposed, team: row.team, name: row.name, members: rows })
         // Refused when the id is held by an organization people made or by another team: this team then names no org.
-        const held = Schema.is(Schema.Struct({ recorded: Schema.Literal(true) }))(answer)
-        if (!held) yield* Effect.logWarning(`team ${row.team} is not recorded: ${orgIdOf(row.team)} already names another organization`)
-        recordedVersions.set(row.team, { version: row.version, held })
+        // A team recorded before M43 answers the id it already holds, which is the one shown.
+        const held = Schema.is(Schema.Struct({ org: Schema.String, recorded: Schema.Literal(true) }))(answer) ? answer.org : undefined
+        if (held === undefined) yield* Effect.logWarning(`team ${row.team} is not recorded: ${proposed} already names another organization`)
+        recordedVersions.set(row.team, { version: row.version, org: held })
       }).pipe(Effect.catchCause(cause => Effect.logWarning(`team ${row.team} could not be recorded as an organization; the next team list retries`, { cause })))
     const forgetOrg = (team: string) =>
       Effect.gen(function* () {
+        const recorded = recordedVersions.get(team)?.org
         recordedVersions.delete(team)
         const kernel = yield* Kernel
         if (Option.isNone(yield* Effect.option(kernel.operation(orgsTeamsForgetId)))) return
-        yield* kernel.invokeEncoded(orgsTeamsForgetId, { org: orgIdOf(team), team })
+        // Named by team, the organization goes under whichever id it holds, a pre-M43 one included.
+        yield* kernel.invokeEncoded(orgsTeamsForgetId, { org: recorded ?? (yield* orgIdOf(team)), team })
       }).pipe(Effect.catchCause(cause => Effect.logWarning(`the organization of team ${team} could not be removed`, { cause })))
 
     const create = (input: typeof teamCreate.input.Type) =>
@@ -588,6 +600,7 @@ export const teamPlugin = definePlugin({
             const roster = yield* rosterFrom(row)
             // A team stored before M39, or a version a feed or a peer's join brought, is written to its organization here.
             if (recordedVersions.get(row.team)?.version !== row.version) yield* recordOrg(row)
+            const org = recordedVersions.get(row.team)?.org
 
             const signed = { roster, signature: row.signature }
             return {
@@ -599,7 +612,7 @@ export const teamPlugin = definePlugin({
               people: Roster.people(roster.members),
               self: local.identity.did,
               ...(row.team === picked ? { picked: true } : {}),
-              ...(recordedVersions.get(row.team)?.held === true ? { org: orgIdOf(row.team) } : {}),
+              ...(org === undefined ? {} : { org }),
             }
           }),
         )

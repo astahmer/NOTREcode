@@ -57,6 +57,7 @@ const participantsResolve = defineOperation({
   input: Schema.Struct({ ids: Schema.Array(Schema.String) }),
   output: Schema.Json,
 })
+const runsGet = defineOperation({ id: 'runs.get', kind: 'query', input: Schema.Struct({ runId: Schema.String }), output: Schema.Json })
 const threadsGet = defineOperation({ id: 'threads.get', kind: 'query', input: Schema.Struct({ thread: Schema.String }), output: Schema.Json })
 
 /** One live run of an agent, as `runs.list` summarises it (its `agent.id`, M17's summary field). */
@@ -68,20 +69,23 @@ type Run = { readonly runId: string; readonly threadId: string; readonly agent: 
  */
 const world = Effect.gen(function* () {
   const runs: Array<Run> = []
+  // How many times a follow re-read the runs list: what a run step it has no part in must not cost (M43).
+  let listed = 0
   // Both replay what came just before a subscription: a follower subscribes as the test acts, and must not miss it.
   const steps = yield* PubSub.unbounded<string>({ replay: 16 })
   const calls = yield* PubSub.unbounded<{ readonly runId: string; readonly threadId: string; readonly callId: string }>({ replay: 16 })
   const fixture = definePlugin({
     id: 'agent-follow-fixture',
     version: '1.0.0',
-    operations: [runsList, runsWatch, agentEvents, participantsResolve, threadsGet],
+    operations: [runsList, runsGet, runsWatch, agentEvents, participantsResolve, threadsGet],
     setup: Effect.succeed([
       contribute(runsList).impl({
         name: 'fixture',
         strength: 'default',
         run: input =>
-          Effect.sync(() =>
-            runs
+          Effect.sync(() => {
+            listed += 1
+            return runs
               .filter(run => (input.threadId === undefined || run.threadId === input.threadId) && (input.states ?? []).includes(run.state))
               .map(run => ({
                 runId: run.runId,
@@ -91,8 +95,17 @@ const world = Effect.gen(function* () {
                 createdAt: run.createdAt,
                 updatedAt: run.createdAt,
                 agent: { id: run.agent, model: null },
-              })),
-          ),
+              }))
+          }),
+      }),
+      contribute(runsGet).impl({
+        name: 'fixture',
+        strength: 'default',
+        run: input =>
+          Effect.sync(() => {
+            const run = runs.find(each => each.runId === input.runId)
+            return run === undefined ? null : { runId: run.runId, threadId: run.threadId, state: run.state, agent: { id: run.agent, model: null } }
+          }),
       }),
       contribute(runsWatch).impl({
         name: 'fixture',
@@ -161,7 +174,7 @@ const world = Effect.gen(function* () {
     kernel
       .invoke(presenceWatch, { thread, focus: { panel: 'thread', anchor } })
       .pipe(withInvocation({ participant: { id: 'agent:didi', kind: 'agent' }, scope: { thread }, correlationId: 'corr-didi' }))
-  return { start, end, call, follow, announce }
+  return { start, end, call, follow, announce, listed: () => listed }
 })
 
 describe('following an agent by its identity (M38, D102)', () => {
@@ -244,6 +257,25 @@ describe('following an agent by its identity (M38, D102)', () => {
       assert.deepStrictEqual(yield* Queue.take(seen), { participant: identity, thread: 't3', anchor: 'msg-3' }, 'each move it announces')
       const bare = yield* follow({ participant: 'agent:didi' })
       assert.deepStrictEqual(yield* Queue.take(bare), { participant: 'agent:didi', thread: 't3', anchor: 'msg-3' }, 'an old client’s bare id too')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.effect('another agent’s run steps do not re-read where the followed agent is (M43)', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(10_000)
+      const { start, end, follow, listed } = yield* world
+      yield* start({ runId: 'r1', threadId: 't1', agent: 'didi', createdAt: 1_000 })
+      const seen = yield* follow({ participant: identity })
+      assert.deepStrictEqual(yield* Queue.take(seen), { participant: identity, thread: 't1', anchor: null })
+      const before = listed()
+      for (let index = 0; index < 10; index += 1) {
+        yield* start({ runId: `scout-${index}`, threadId: 't1', agent: 'scout', createdAt: 2_000 + index })
+        yield* end(`scout-${index}`)
+      }
+      yield* end('r1')
+      yield* start({ runId: 'r2', threadId: 't2', agent: 'didi', createdAt: 3_000 })
+      assert.deepStrictEqual(yield* Queue.take(seen), { participant: identity, thread: 't2', anchor: null }, 'its own steps still move it')
+      assert.strictEqual(listed() - before, 2, 'one re-read for each of its own two steps, none for the twenty of another agent')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })

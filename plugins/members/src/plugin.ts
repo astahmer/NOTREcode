@@ -627,7 +627,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                     addedAt: at,
                   })),
                 })
-                return { org: input.org, recorded }
+                // A team keeps the id it was first recorded under (M43): the team plugin shows the one answered here.
+                return recorded === undefined ? { org: input.org, recorded: false } : { org: recorded, recorded: true }
               }),
             ),
         }),
@@ -637,7 +638,8 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           run: input =>
             write(
               Effect.gen(function* () {
-                return { org: input.org, removed: yield* store.forgetTeamOrg(input.org, input.team) }
+                const removed = yield* store.forgetTeamOrg(input.org, input.team)
+                return { org: removed ?? input.org, removed: removed !== undefined }
               }),
             ),
         }),

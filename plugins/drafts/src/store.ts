@@ -329,6 +329,27 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       return [...people.values()]
     }).pipe(Effect.orElseSucceed((): ReadonlyArray<DraftCoauthor> => []))
 
+  /**
+   * Refuses an update that writes under a Yjs client another person is recorded for (M43). The client id is the
+   * sender's to pick, and the words of a client are credited to whoever first wrote under it (M41), so without this a
+   * crafted update could file its words under someone else's client and send them "with" that person. Runs before the
+   * update is applied, inside its transaction, so a refused one changes nothing.
+   */
+  const requireOwnClients = (options: { readonly id: string; readonly writer: DraftCoauthor; readonly clients: ReadonlyArray<number> }) =>
+    Effect.gen(function* () {
+      if (options.clients.length === 0) return
+      const writers = yield* sql`SELECT client, participant, kind, installation FROM draft_writers
+          WHERE draft_id = ${options.id} AND ${sql.in('client', options.clients)}`.pipe(Effect.flatMap(decodeWriters), Effect.mapError(storageFailure))
+      const other = writers.find(row => row.participant !== options.writer.id || (row.installation ?? null) !== (options.writer.installation ?? null))
+      if (other === undefined) return
+      return yield* Effect.fail(
+        new DraftInputInvalid({
+          message: `the update writes under Yjs client ${other.client}, which another participant writes under in this draft`,
+          hint: 'send only the deltas your own document produces (`doc.on("update")` with a local origin); reload the draft to get a fresh client id',
+        }),
+      )
+    })
+
   const forget = (id: string) => {
     const cached = cache.get(id)
     if (cached === undefined) return
@@ -513,6 +534,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           const row = yield* readRow(input.id)
           if (row === undefined) return yield* Effect.fail(notFound(input.id))
           const doc = yield* documentAt({ ...row, seq: next.seq - 1 }, crdt)
+          if (input.writer !== undefined) yield* requireOwnClients({ id: input.id, writer: input.writer, clients: crdt.extendedClients(doc, input.update) })
           const fresh = input.writer === undefined ? [] : crdt.newClients(doc, input.update)
           const applied = crdt.apply(doc, input.update)
           if (Result.isFailure(applied)) {

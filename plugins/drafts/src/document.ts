@@ -45,6 +45,12 @@ export interface DraftCrdt {
    */
   readonly newClients: (doc: Doc, update: string) => ReadonlyArray<number>
   /**
+   * The Yjs client ids `update` writes new content for: a struct past what `doc` holds of that client (M43). A writer
+   * only ever extends its own clients, so an update extending a client another person writes under is forged; a delta
+   * re-sending content the document already holds extends nothing. None for bytes that are not an update.
+   */
+  readonly extendedClients: (doc: Doc, update: string) => ReadonlyArray<number>
+  /**
    * The body's characters still standing, by the client id that typed them, as the runs they read in: each run is one
    * stretch of the text one client typed. A writer whose words were all deleted has none.
    */
@@ -104,6 +110,16 @@ const crdtOf = (Y: Yjs): DraftCrdt => ({
     try {
       const clients = new Set(Y.decodeUpdate(decoded.success).structs.map(struct => struct.id.client))
       return [...clients].filter(client => Y.getState(doc.store, client) === 0)
+    } catch {
+      return []
+    }
+  },
+  extendedClients: (doc, update) => {
+    const decoded = Base64.decode(update)
+    if (Result.isFailure(decoded)) return []
+    try {
+      const structs = Y.decodeUpdate(decoded.success).structs
+      return [...new Set(structs.filter(struct => struct.id.clock + struct.length > Y.getState(doc.store, struct.id.client)).map(struct => struct.id.client))]
     } catch {
       return []
     }

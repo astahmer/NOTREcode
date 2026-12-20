@@ -315,58 +315,71 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
         }),
       ),
     /**
-     * Records a team as an organization with exactly the members its roster lists (M39, D104), in one transaction. An
-     * id an organization people made holds is left alone and answers `false`, so a mirror never takes one over.
+     * Records a team as an organization with exactly the members its roster lists (M39, D104), in one transaction, and
+     * answers the id it is recorded under, or `undefined` when it is not. A team already recorded keeps its id (M43): one
+     * recorded before M43 under its bare segment is never renumbered. A new team takes the proposed id unless an
+     * organization people made, or another team, holds it, so a mirror never takes one over.
      */
     recordTeamOrg: (options: { readonly org: Org; readonly members: ReadonlyArray<Membership> }) =>
       run(
         'record the team as an organization',
         Effect.gen(function* () {
-          const held = yield* sql`SELECT team FROM members_orgs WHERE id = ${options.org.id}`.pipe(
-            Effect.flatMap(rowsOf(Schema.Struct({ team: Schema.NullOr(Schema.String) }))),
+          const team = options.org.team ?? ''
+          const own = yield* sql`SELECT id FROM members_orgs WHERE team = ${team} ORDER BY created_at, id LIMIT 1`.pipe(
+            Effect.flatMap(rowsOf(Schema.Struct({ id: Schema.String }))),
           )
-          // The org id comes from the team id's last segment, which the team's owner picks: a held id is written only for the
-          // team that holds it, so one team's owner can never rewrite another team's members, nor an organization people made.
-          if (held[0] !== undefined && held[0].team !== (options.org.team ?? '')) return false
-          if (held[0] === undefined)
+          const id = own[0]?.id ?? options.org.id
+          if (own[0] === undefined) {
+            const held = yield* sql`SELECT team FROM members_orgs WHERE id = ${id}`.pipe(
+              Effect.flatMap(rowsOf(Schema.Struct({ team: Schema.NullOr(Schema.String) }))),
+            )
+            // A held id is written only for the team that holds it: one team's owner can never rewrite another team's
+            // members, nor an organization people made.
+            if (held[0] !== undefined) return undefined
             yield* sql`INSERT INTO members_orgs (id, name, is_default, created_by, created_at, team)
-                VALUES (${options.org.id}, ${options.org.name}, 0, ${options.org.createdBy}, ${options.org.createdAt}, ${options.org.team ?? ''})`
-          else yield* sql`UPDATE members_orgs SET name = ${options.org.name} WHERE id = ${options.org.id}`
-          yield* sql`DELETE FROM members_memberships WHERE org = ${options.org.id}`
+                VALUES (${id}, ${options.org.name}, 0, ${options.org.createdBy}, ${options.org.createdAt}, ${team})`
+          } else yield* sql`UPDATE members_orgs SET name = ${options.org.name} WHERE id = ${id}`
+          yield* sql`DELETE FROM members_memberships WHERE org = ${id}`
           yield* Effect.forEach(
             options.members,
             member =>
               sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
-                  VALUES (${member.org}, ${member.participant}, '', ${member.name}, ${member.source}, ${member.role}, ${member.addedBy}, ${member.addedAt}, NULL)
+                  VALUES (${id}, ${member.participant}, '', ${member.name}, ${member.source}, ${member.role}, ${member.addedBy}, ${member.addedAt}, NULL)
                   ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = excluded.name`,
             { discard: true },
           )
-          return true
+          return id
         }),
       ),
     /**
-     * Removes a team's organization and its memberships; one people made is never touched, nor, when `team` is named,
-     * the organization another team holds under the same id.
+     * Removes a team's organization and its memberships, and answers the id it removed. Naming `team` removes that team's
+     * organization under whichever id it holds (M43), and never the one another team holds; one people made is never
+     * touched.
      */
     forgetTeamOrg: (org: string, team?: string) =>
       run(
         'forget the team organization',
         Effect.gen(function* () {
-          const gone =
+          const gone = yield* (
             team === undefined
-              ? yield* sql`DELETE FROM members_orgs WHERE id = ${org} AND team IS NOT NULL RETURNING id`
-              : yield* sql`DELETE FROM members_orgs WHERE id = ${org} AND team = ${team} RETURNING id`
-          if (gone.length === 0) return false
-          yield* Effect.all(
-            [
-              sql`DELETE FROM members_memberships WHERE org = ${org}`,
-              sql`DELETE FROM members_project_rules WHERE org = ${org} OR project IN (SELECT project FROM members_projects WHERE org = ${org})`,
-              sql`DELETE FROM members_projects WHERE org = ${org}`,
-              sql`DELETE FROM members_roles WHERE org = ${org}`,
-            ],
+              ? sql`DELETE FROM members_orgs WHERE id = ${org} AND team IS NOT NULL RETURNING id`
+              : sql`DELETE FROM members_orgs WHERE team = ${team} RETURNING id`
+          ).pipe(Effect.flatMap(rowsOf(Schema.Struct({ id: Schema.String }))))
+          yield* Effect.forEach(
+            gone,
+            ({ id }) =>
+              Effect.all(
+                [
+                  sql`DELETE FROM members_memberships WHERE org = ${id}`,
+                  sql`DELETE FROM members_project_rules WHERE org = ${id} OR project IN (SELECT project FROM members_projects WHERE org = ${id})`,
+                  sql`DELETE FROM members_projects WHERE org = ${id}`,
+                  sql`DELETE FROM members_roles WHERE org = ${id}`,
+                ],
+                { discard: true },
+              ),
             { discard: true },
           )
-          return true
+          return gone[0]?.id
         }),
       ),
     putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),

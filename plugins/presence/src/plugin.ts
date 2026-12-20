@@ -105,6 +105,9 @@ const decodeAgentIdentity = Schema.decodeUnknownOption(
 /** How many of an agent's live runs one follow step weighs: a page of the runs list, not the server's history. */
 const agentRunsPage = 100
 
+/** The field of a `runs.get` answer following an agent reads (M43): the agent a run works as, absent for a run of none. */
+const decodeRunAgent = Schema.decodeUnknownOption(Schema.Struct({ agent: Schema.optionalKey(Schema.Struct({ id: Schema.String })) }))
+
 /** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
 const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
 
@@ -1114,18 +1117,41 @@ const makePresence = (options: {
       return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
     })
 
-  /** Each lifecycle step of any run the caller may watch: an agent's next turn starting is where a follow moves on. */
-  const anyRunSteps = Stream.unwrap(
-    Effect.map(Effect.service(Kernel), kernel =>
-      kernel.streamEncoded('runs.watch', { fromNow: true }).pipe(
-        Stream.filter(element => Option.isSome(decodeLifecycle(element))),
-        Stream.catch(() => Stream.empty),
-      ),
-    ),
-  )
+  /**
+   * Each lifecycle step of a run the caller may watch that concerns the agent followed: a step of the run it holds, or
+   * of any run that agent runs as, is where a follow moves on. Another agent's steps are dropped here (M43), so a busy
+   * server does not re-read the runs list for every turn of every agent; a run never changes agent, so each run is asked
+   * once (`runs.get`), and a run that cannot be asked counts as concerned, a re-read rather than a missed move.
+   */
+  const agentRunSteps = (handle: string, held: () => string | null) =>
+    Stream.unwrap(
+      Effect.map(Effect.service(Kernel), kernel => {
+        const agents = new Map<string, string | null>()
+        const concerns = (runId: string) => {
+          if (runId === held()) return Effect.succeed(true)
+          const known = agents.get(runId)
+          if (known !== undefined) return Effect.succeed(known === handle)
+          return kernel.invokeEncoded('runs.get', { runId }).pipe(
+            Effect.map(answer => Option.getOrNull(Option.flatMap(decodeRunAgent(answer), run => Option.fromNullishOr(run.agent?.id)))),
+            Effect.tap(agent =>
+              Effect.sync(() => {
+                if (agents.size >= rememberedRuns) agents.clear()
+                agents.set(runId, agent)
+              }),
+            ),
+            Effect.map(agent => agent === handle),
+            Effect.catch(() => Effect.succeed(true)),
+          )
+        }
+        return kernel.streamEncoded('runs.watch', { fromNow: true }).pipe(
+          Stream.filterEffect(element => Option.match(decodeLifecycle(element), { onNone: () => Effect.succeed(false), onSome: step => concerns(step.runId) })),
+          Stream.catch(() => Stream.empty),
+        )
+      }),
+    )
 
   /**
-   * Follow an agent by its identity (M38, D102): re-located on every presence notice and every run step, its tool calls
+   * Follow an agent by its identity (M38, D102): re-located on every presence notice and every step of its runs, its tool calls
    * read from whichever run it is in now. The run is held while it lives, so a newer run of the agent elsewhere never
    * pulls a follower out of the work they are watching; another installation's agent is nowhere.
    */
@@ -1144,7 +1170,10 @@ const makePresence = (options: {
             }),
           ),
         )
-        const triggers = Stream.merge(notices, anyRunSteps)
+        const triggers = Stream.merge(
+          notices,
+          agentRunSteps(agent.handle, () => held),
+        )
         return Stream.concat(Stream.fromEffect(step), triggers.pipe(Stream.mapEffect(() => step))).pipe(
           Stream.changesWith((left, right) => left.run === right.run && sameWhere(left.where, right.where)),
           Stream.switchMap(found =>

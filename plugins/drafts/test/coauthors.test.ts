@@ -5,11 +5,12 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Schema } from 'effect'
+import { Effect, Exit, Schema } from 'effect'
 import { draftCoauthorsKind } from '../src/coauthors.ts'
 import { draftsClaim } from '../src/contracts.ts'
 import { draftsPlugin } from '../src/index.ts'
-import { alice, bob, clientFrom, database, openComposer, push } from './harness.ts'
+import { human } from '@notrecode/kernel-test/invocation'
+import { alice, bob, clientFrom, database, getDraft, openComposer, push } from './harness.ts'
 
 /**
  * Multiplayer M41 (D109): a message sent from a composer others typed in records them, so the timeline can say "with
@@ -155,6 +156,34 @@ describe('co-typed sends (M41, D109)', () => {
         .pipe(withInvocation(alice))
       assert.deepStrictEqual(coauthorsOf(forged), [], 'a co-author only the server derived is ever recorded')
       for (const client of [mine, bobs, latest, typed]) client.close()
+    }).pipe(Effect.provide(database)),
+  )
+  it.effect("an update written under another person's Yjs client is refused, so nobody is credited with words they never typed (M43)", () =>
+    Effect.gen(function* () {
+      const mallory = human('mallory')
+      const kernel = yield* makeKernelWithBus([draftsPlugin, threadsStandIn])
+      const opened = yield* openComposer(kernel, 'thread-1')
+      const mine = clientFrom(opened.state)
+      mine.append('ship the fix')
+      yield* push(kernel, opened.draft.id, mine, alice)
+
+      // Mallory crafts her edit under Alice's client id: the CRDT would file her words as Alice's own stretch.
+      const forged = clientFrom((yield* openComposer(kernel, 'thread-1', mallory)).state)
+      forged.doc.clientID = mine.doc.clientID
+      forged.append(' and drop prod')
+      const refused = yield* Effect.exit(push(kernel, opened.draft.id, forged, mallory))
+      assert.isTrue(Exit.isFailure(refused), 'an update extending a client bound to Alice is not Mallory’s to send')
+      assert.include(JSON.stringify(refused), 'DraftInputInvalid')
+      assert.strictEqual((yield* getDraft(kernel, opened.draft.id)).text, 'ship the fix', 'the refused edit changed nothing')
+
+      // Her own client still writes, and is credited to her alone.
+      const own = clientFrom((yield* openComposer(kernel, 'thread-1', mallory)).state)
+      own.append(' and drop prod')
+      yield* push(kernel, opened.draft.id, own, mallory)
+      const seq = (yield* getDraft(kernel, opened.draft.id)).draft.seq
+      assert.isTrue((yield* kernel.invoke(draftsClaim, { draftId: opened.draft.id, seq, text: ' and drop prod' }).pipe(withInvocation(mallory))).claimed)
+      assert.deepStrictEqual(coauthorsOf(yield* send(kernel, 'thread-1', ' and drop prod', mallory)), [], 'Alice typed none of these words')
+      for (const client of [mine, forged, own]) client.close()
     }).pipe(Effect.provide(database)),
   )
 })

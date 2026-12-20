@@ -775,7 +775,7 @@ export const orgsTeamsRecord = defineOperation({
   id: 'orgs.teams.record',
   kind: 'mutation',
   description:
-    "Internal: records a team this installation belongs to as an organization whose members follow the team's signed roster. The team plugin calls it on create, join and list; it never turns membership on.",
+    "Internal: records a team this installation belongs to as an organization whose members follow the team's signed roster. The team plugin calls it on create, join and list; it never turns membership on. A team already recorded keeps its id, and `org` answers the id it is recorded under.",
   input: Schema.Struct({ org: OrgId, team: Schema.String, name: Schema.String, members: Schema.Array(TeamOrgMember) }),
   output: Schema.Struct({ org: OrgId, recorded: Schema.Boolean }),
   error: MembersFailure,
@@ -790,7 +790,10 @@ export const orgsTeamsForget = defineOperation({
   input: Schema.Struct({
     org: OrgId,
     team: Schema.optionalKey(
-      Schema.String.annotate({ description: 'The team id the organization was recorded for; another team holding the same id is left alone.' }),
+      Schema.String.annotate({
+        description:
+          "The team id the organization was recorded for: that team's organization goes under whichever id it holds, and another team's is left alone.",
+      }),
     ),
   }),
   output: Schema.Struct({ org: OrgId, removed: Schema.Boolean }),
