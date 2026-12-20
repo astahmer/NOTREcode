@@ -381,6 +381,27 @@ describe('a people command on a solo home (M36)', () => {
   )
 
   live(
+    'names notre sharing start for an operation run by its id too',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        // `notre ops run invites.list` boots and asks the kernel, whose UnknownOperation names the plugin's own switch:
+        // the same wrong hint the command line had before M36, on the generic spelling of the same call.
+        for (const [args, plugin] of [
+          [['ops', 'run', 'invites.list', '{}'], 'invites'],
+          [['ops', 'watch', 'comments.watch', '{"thread":"t1"}'], 'comments'],
+        ] as const) {
+          const refused = yield* notre(dirs, args)
+          assert.isFalse(refused.success, refused.output)
+          assert.include(refused.failure?.hint ?? '', 'notre sharing start', `${args.join(' ')}: ${refused.output}`)
+          assert.include(refused.failure?.hint ?? '', `The ${plugin} plugin`, args.join(' '))
+          assert.notInclude(refused.failure?.hint ?? '', 'notre plugins enable', args.join(' '))
+        }
+      }),
+    120_000,
+  )
+
+  live(
     'on a home that shares, the same command is served',
     () =>
       Effect.gen(function* () {

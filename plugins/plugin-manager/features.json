@@ -803,6 +803,11 @@
         },
         {
           "kind": "unit",
+          "file": "apps/cli/test/plugins-command-state.test.ts",
+          "test": "names notre sharing start for an operation run by its id too"
+        },
+        {
+          "kind": "unit",
           "file": "apps/cli/test/status.test.ts",
           "test": "opens with the verdict and the one command a fresh installation needs, then one aligned key block per section"
         },

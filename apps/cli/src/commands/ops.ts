@@ -104,6 +104,10 @@ const offOwnerOf = (id: string) =>
     return yield* exposedManifest.offOwnerOf(id.split('.').map(kebab))
   }).pipe(Effect.orElseSucceed(() => undefined))
 
+/** The hint for an operation a solo home leaves out (multiplayer M34): sharing brings its plugin back, not a switch of its own. */
+const soloOffHint = (plugin: string, id: string) =>
+  `The ${plugin} plugin serves ${id} and is off while only you use this installation: turn on sharing with \`notre sharing start\`. \`notre ops list\` shows every operation this installation provides.`
+
 const findOperation = Effect.fn('operation find')(function* (id: string) {
   const operations = yield* registry
   const found = operations.find(operation => operation.id === id)
@@ -114,7 +118,7 @@ const findOperation = Effect.fn('operation find')(function* (id: string) {
     return yield* cliErrors.failure(
       `no operation named ${id}`,
       off.state === 'solo-off'
-        ? `The ${off.plugin} plugin serves ${id} and is off while only you use this installation: turn on sharing with \`notre sharing start\`. \`notre ops list\` shows every operation this installation provides.`
+        ? soloOffHint(off.plugin, id)
         : `The ${off.plugin} plugin serves ${id} and is disabled: turn it on with \`notre plugins enable ${off.plugin}\`. \`notre ops list\` shows every operation this installation provides.`,
       'not_found',
     )
@@ -229,6 +233,23 @@ const suggestOperation = Effect.fn('suggest operation')(function* (wanted: strin
 })
 
 /**
+ * An operation this home leaves out because only one person uses it (members, invitations, comments) is no typo, and no
+ * plugin to switch on alone: the kernel's UnknownOperation hint names `notre plugins enable <plugin>`, while the first
+ * Share loads the three together (M36, as the command guard and `ops describe` answer). Asked only of a call without an
+ * explicit target: a server, or a solo client reaching one with `--server`, answers for its own plugins. A daemon this
+ * home routes a query to is this home, so its answer is judged here too.
+ */
+const soloOffOperation = Effect.fn('solo off operation')(function* (options: {
+  readonly target: RemoteTarget
+  readonly wanted: string
+  readonly error: CliFailure
+}) {
+  const off = options.target._tag === 'Local' ? yield* offOwnerOf(options.wanted) : undefined
+  if (off?.state !== 'solo-off') return yield* Effect.fail(options.error)
+  return yield* Effect.fail(cliErrors.failure(options.error.message, soloOffHint(off.plugin, options.wanted), options.error.code))
+})
+
+/**
  * The kernel refuses a streaming operation on `invokeEncoded` with `UnknownOperation` (`<id> is a subscription; use
  * streamEncoded`), but a typo is not what happened: the id exists and answers many elements. `run` takes one value, so the
  * recovery path is `watch`, which takes the same arguments, and nothing switches over on its own — a stream never ends
@@ -336,6 +357,7 @@ const run = (options: OpsCallOptions & { readonly target: RemoteTarget; readonly
       const out = yield* Output
       const input = yield* withTurnThread(options.operation, yield* parseInput(options))
       const output = yield* invokeOn(caller, options.operation, input).pipe(
+        Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
         Effect.catchIf(unknownOperation, error => suggestStreaming(options.operation, error)),
       )
       yield* out.line(yield* formats.prettyJson(output))
@@ -348,9 +370,10 @@ const watch = (options: OpsCallOptions & { readonly target: RemoteTarget; readon
     Effect.gen(function* () {
       const out = yield* Output
       const input = yield* withTurnThread(options.operation, yield* parseInput(options))
-      yield* caller
-        .streamEncoded(options.operation, input)
-        .pipe(Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))))
+      yield* caller.streamEncoded(options.operation, input).pipe(
+        Stream.runForEach(element => Effect.flatMap(formats.compactJson(element), text => out.line(text))),
+        Effect.catchIf(unknownOperation, error => soloOffOperation({ target: options.target, wanted: options.operation, error })),
+      )
     }),
   )
 
