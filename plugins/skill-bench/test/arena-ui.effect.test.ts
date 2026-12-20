@@ -150,6 +150,18 @@ describe('Skill arena on Effect UI', () => {
         .toHaveText(/1029 ±556/)
         .expect(Locator.attr('data-arena-provisional', ''))
         .toHaveText(/fewer than 3 matches/)
+        .expect(Locator.attr('data-arena-banner', 'victory'))
+        .toHaveText('Victory')
+        .expect(Locator.attr('data-arena-confidence', 'settled'))
+        .toHaveText(/^Settled2 judged pairs$/)
+        .expect(Locator.attr('data-arena-rank', 'Placement 1/3'))
+        .toHaveCount(4)
+        .expect(Locator.attr('data-arena-badge', 'debut'))
+        .toHaveCount(4)
+        .expect(Locator.attr('data-arena-badge', 'flawless'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-fold', 'math'))
+        .toHaveText(/^Show the math.*Score difference.*Setup: skill installed/)
     }),
   )
 
@@ -168,12 +180,36 @@ describe('Skill arena on Effect UI', () => {
         .toHaveText('Recheck after about 14 more judged pairs; it may still be open')
         .expect(Locator.attr('data-arena-belt-slot', ''))
         .toHaveText('Title open')
+        .expect(Locator.attr('data-arena-banner', 'leading'))
+        .toHaveText('Leading')
+        .expect(Locator.attr('data-arena-confidence', 'open'))
+        .toHaveText('2 of about 16 judged pairsneeds ~14 more')
         .expect(Locator.attr('data-arena-rematch'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-metric', 'specificity'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-same', ''))
         .toHaveText(/^(?!.*wins).*trigger recall 100 %, trigger specificity 50 %.*cost \$0\.01/)
+    }),
+  )
+
+  it.effect('scene: past placement a version climbs tiers by its rating, and badges name only facts the card can show', () =>
+    Effect.gen(function* () {
+      const flawless: Match = { ...won, pairs: won.pairs.map(pair => ({ ...pair, winner: 'a' as const, firstOrder: 'a' as const, secondOrder: 'a' as const })) }
+      const board: typeof skillbenchLeaderboard.output.Type = [
+        { player: 'release-notes@aaaaaaaa', skill: 'release-notes', rating: 1120, wins: 4, losses: 0, ties: 1, matches: 5 },
+        { player: 'none', skill: null, rating: 930, wins: 0, losses: 4, ties: 1, matches: 5 },
+      ]
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: flawless, standings: board }))
+        .expect(Locator.attr('data-arena-side', 'A'))
+        .toHaveText(/Gold1120 ±508 ?30 to PlatinumPairs overall: 4 W · 0 L · 1 T.*Flawless.*Unbeaten 4–0/)
+        .expect(Locator.attr('data-arena-side', 'B'))
+        .toHaveText(/Bronze930 ±508 ?20 to Silver/)
+        .expect(Locator.attr('data-arena-standing', 'none'))
+        .toHaveText(/^2no skillBronze20 to Silver/)
+        .expect(Locator.attr('data-arena-badge', 'debut'))
+        .toBeAbsent()
     }),
   )
 

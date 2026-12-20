@@ -421,6 +421,8 @@ export const notrecodePreset = define.preset(
       /** Overlays enter with a short fade and a few pixels of rise; never from scale(0). */
       enter: { from: { opacity: 0, transform: 'translateY(4px) scale(0.98)' } },
       fade: { from: { opacity: 0 } },
+      /** A bar's fill on first show: it grows from its start to its value once (set transform-origin on the fill). */
+      grow: { from: { transform: 'scaleX(0)' } },
       /** A decision just recorded (an answered question): a success tint that fades back to the row's own ground. */
       settled: { from: { backgroundColor: 'success-subtle' } },
       /** The composer's send progress, the context ring beside Send, the one spinner DESIGN.md allows: one turn, linear, repeated. */

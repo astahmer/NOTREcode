@@ -160,7 +160,18 @@ const cornerBase = {
 } as const
 
 const playerBase = { display: 'inline-flex', alignItems: 'baseline', gap: 0.5, minWidth: 0, maxWidth: '100%', fontWeight: 'semibold' } as const
-const dotBase = { width: '12px', height: '12px', borderRadius: 'full', borderWidth: '2px', borderStyle: 'solid', flexShrink: 0 } as const
+const rankLineBase = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 } as const
+/** A bar's fill grows from its start once, as the card opens. */
+const fillBase = { display: 'block', height: '100%', transformOrigin: 'left center', animation: 'grow 300ms cubic-bezier(0.23, 1, 0.32, 1)' } as const
+const dotBase = {
+  width: '12px',
+  height: '12px',
+  borderRadius: 'full',
+  borderWidth: '2px',
+  borderStyle: 'solid',
+  flexShrink: 0,
+  animation: 'fade 300ms ease-out',
+} as const
 
 const styles = {
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
@@ -427,6 +438,90 @@ const styles = {
   quoteLine: css.class({ fontSize: 'sm', fontWeight: 'medium', color: 'fg', fontVariantNumeric: 'tabular-nums' }),
   refusals: css.class({ margin: 0, paddingInlineStart: '1.25rem', color: 'danger-ink', fontSize: 'sm' }),
   matchPlayers: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 0.75, minWidth: 0 }),
+  // The ranked ladder: a tier badge, the bar to the next tier, and facts as badges. Motion is one short entrance each;
+  // base.css cuts it to nothing for people who ask for reduced motion.
+  banner: css.class({
+    alignSelf: 'center',
+    paddingBlock: 0.5,
+    paddingInline: 2.5,
+    borderRadius: 'md',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    fontSize: 'xl',
+    fontWeight: 'bold',
+    letterSpacing: 'open',
+    textTransform: 'uppercase',
+    lineHeight: 'none',
+    animation: 'enter 300ms cubic-bezier(0.23, 1, 0.32, 1)',
+  }),
+  rankBlock: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, width: '100%', maxWidth: '16rem', minWidth: 0 }),
+  rankLine: css.class({ ...rankLineBase, justifyContent: 'flex-start' }),
+  rankLineEnd: css.class({ ...rankLineBase, justifyContent: 'flex-end' }),
+  rankRating: css.class({ fontSize: 'sm', fontWeight: 'semibold', fontVariantNumeric: 'tabular-nums', color: 'fg' }),
+  tierBadge: css.class({
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    borderRadius: 'full',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    fontSize: 'xs',
+    fontWeight: 'bold',
+    letterSpacing: 'open',
+    textTransform: 'uppercase',
+    whiteSpace: 'nowrap',
+  }),
+  xp: css.class({ display: 'block', width: '100%', height: '6px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  xpFill: css.class({ ...fillBase, borderRadius: 'full' }),
+  xpText: css.class({ fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', textAlign: 'start' }),
+  xpTextEnd: css.class({ fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums', textAlign: 'end' }),
+  badges: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5 }),
+  badge: css.class({
+    paddingBlock: 0.25,
+    paddingInline: 0.75,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    fontSize: 'xs',
+    fontWeight: 'semibold',
+    whiteSpace: 'nowrap',
+  }),
+  record: css.class({ fontSize: 'xs', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  confidence: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, width: '100%', maxWidth: '24rem' }),
+  confidenceTrack: css.class({ display: 'block', height: '8px', borderRadius: 'full', backgroundColor: 'bg-muted', overflow: 'hidden' }),
+  confidenceFill: css.class({ ...fillBase }),
+  confidenceText: css.class({
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 1,
+    fontSize: 'xs',
+    color: 'fg-muted',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  fold: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    paddingTop: 1,
+    '&[open] > summary::before': { transform: 'rotate(90deg)' },
+  }),
+  foldSummary: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: '36px',
+    fontSize: 'sm',
+    fontWeight: 'semibold',
+    color: 'fg-muted',
+    gap: 0.75,
+    cursor: 'pointer',
+    touch: { minHeight: '44px' },
+    '&:hover': { color: 'fg' },
+    // A flex summary loses its marker: draw one, turned down while the section is open.
+    '&::before': { content: '"▸"', transition: 'transform 160ms ease-out' },
+  }),
+  rankTop: css.class({ color: 'warning-ink', fontSize: 'md', fontWeight: 'bold', fontVariantNumeric: 'tabular-nums' }),
 }
 
 const ArenaModel = Schema.Struct({
@@ -482,6 +577,101 @@ const playerView = ArenaDef.fragment((h, model: ArenaModel, player: string, inpu
     .attr('title', player)
     .children(label === '' ? [] : h.span.class(styles.playerName).children(label), at_ < 0 ? [] : h.span.class(styles.playerHash).children(player.slice(at_)))
 })
+
+/** Under 3 matches a rating can still move a lot; said once when every row is that young, else per row. */
+const provisionalUnder = 3
+
+type StandingValue = ArenaModel['standings'][number]
+
+/**
+ * Rating bands 100 Elo wide around the 1000 every version starts at, named as a ranked ladder names them. Only a label
+ * over the rating: the tier says where a version sits, never more than the rating and its margin already say.
+ */
+const tiers = [
+  { name: 'Bronze', low: 850, ink: 'var(--notre-color-warning-ink)' },
+  { name: 'Silver', low: 950, ink: 'var(--notre-color-fg-muted)' },
+  { name: 'Gold', low: 1050, ink: 'var(--notre-color-warning)' },
+  { name: 'Platinum', low: 1150, ink: 'var(--notre-color-success)' },
+  { name: 'Diamond', low: 1250, ink: 'var(--notre-color-accent-ink)' },
+] as const
+
+/** A version's tier and how far it has climbed through it; under 3 matches it is still placing, and the bar counts matches. */
+const tierOf = (row: StandingValue | undefined) => {
+  const matches = row?.matches ?? 0
+  if (row === undefined || matches < provisionalUnder) {
+    return {
+      name: `Placement ${matches}/${provisionalUnder}`,
+      ink: 'var(--notre-color-fg-subtle)',
+      progress: matches / provisionalUnder,
+      next: `${TextKit.plural({ count: provisionalUnder - matches, one: 'match', many: 'matches' })} to a rank`,
+    }
+  }
+  const index = Math.max(
+    0,
+    tiers.reduce((found, tier, at_) => (row.rating >= tier.low ? at_ : found), -1),
+  )
+  const tier = tiers[index] ?? tiers[0]
+  const next = tiers[index + 1]
+  return {
+    name: tier.name,
+    ink: tier.ink,
+    progress: Math.min(1, Math.max(0, (row.rating - tier.low) / 100)),
+    next: next === undefined ? 'Top tier' : `${Math.ceil(next.low - row.rating)} to ${next.name}`,
+  }
+}
+
+/** Facts worth a badge, each one checkable on the card: nothing earned by a rating alone. */
+const badgesOf = (row: StandingValue | undefined, match: MatchValue | null, id: 'a' | 'b' | null) => [
+  ...(match !== null && id !== null && match.pairs.length >= 2 && match.pairs.every(pair => pair.winner === id)
+    ? [{ id: 'flawless', text: 'Flawless', title: 'Won every judged pair of this match' }]
+    : []),
+  ...(row !== undefined && row.matches === 1 ? [{ id: 'debut', text: 'Debut', title: 'This version’s first match' }] : []),
+  ...(row !== undefined && row.losses === 0 && row.wins >= 2
+    ? [{ id: 'unbeaten', text: `Unbeaten ${row.wins}–0`, title: `Won ${row.wins} judged pairs across its matches and lost none` }]
+    : []),
+]
+
+/** A version's rank: its tier badge, the rating with its margin, and the bar to the next tier. */
+const rankView = ArenaDef.fragment(
+  (h, _model: ArenaModel, input: { readonly row: StandingValue | undefined; readonly end?: boolean; readonly rating?: boolean }) => {
+    const tier = tierOf(input.row)
+    const margin = input.row === undefined ? null : Stats.eloMargin(input.row)
+    const share = Math.round(tier.progress * 100)
+    return h.span
+      .attr('data-arena-rank', tier.name)
+      .class(styles.rankBlock)
+      .children(
+        h.span.class(input.end === true ? styles.rankLineEnd : styles.rankLine).children(
+          h.span.class(styles.tierBadge).style({ color: tier.ink, borderColor: tier.ink }).children(tier.name),
+          input.row === undefined || input.rating === false
+            ? []
+            : h.span
+                .class(styles.rankRating)
+                .attr('title', `Elo rating; about 95 % sure it sits within ±${margin ?? 0}`)
+                .children(`${input.row.rating.toFixed(0)}${margin === null ? '' : ` ±${margin}`}`),
+        ),
+        h.span
+          .class(styles.xp)
+          .attr('role', 'progressbar')
+          .attr('aria-label', `${tier.name}: ${tier.next}`)
+          .attr('aria-valuemin', '0')
+          .attr('aria-valuemax', '100')
+          .attr('aria-valuenow', String(share))
+          .children(h.span.class(styles.xpFill).style({ width: `${share}%`, backgroundColor: tier.ink })),
+        h.span.class(input.end === true ? styles.xpTextEnd : styles.xpText).children(tier.next),
+      )
+  },
+)
+
+const badgeRow = ArenaDef.fragment((h, _model: ArenaModel, badges: ReturnType<typeof badgesOf>) =>
+  badges.length === 0
+    ? []
+    : h.span
+        .class(styles.badges)
+        .children(
+          ...badges.map(badge => h.span.key(badge.id).attr('data-arena-badge', badge.id).attr('title', badge.title).class(styles.badge).children(badge.text)),
+        ),
+)
 
 /** Two versions of one skill: the name once, then their version numbers (or hashes) tell the sides apart. */
 const sharedSkill = (match: MatchValue) => (match.a.skill !== null && match.a.skill === match.b.skill ? match.a.skill : null)
@@ -602,9 +792,17 @@ const corner = ArenaDef.fragment(
   (
     h,
     model: ArenaModel,
-    input: { readonly id: 'a' | 'b'; readonly side: SideValue; readonly hashOnly: boolean; readonly ahead: boolean; readonly belt: boolean },
+    input: {
+      readonly id: 'a' | 'b'
+      readonly side: SideValue
+      readonly match: MatchValue
+      readonly hashOnly: boolean
+      readonly ahead: boolean
+      readonly belt: boolean
+    },
   ) => {
     const paint = corners[input.id]
+    const row = model.standings.find(standing => standing.player === input.side.player)
     return (
       h.div
         .attr('data-arena-side', input.id.toUpperCase())
@@ -623,6 +821,14 @@ const corner = ArenaDef.fragment(
             .style({ fontSize: 'clamp(28px, 8vw, 40px)', color: paint.ink })
             .children(input.side.score.toFixed(2)),
           h.span.class(styles.label).children('score, 0–1'),
+          rankView(h, model, { row, end: input.id === 'b' }),
+          row === undefined
+            ? []
+            : h.span
+                .class(styles.record)
+                .attr('data-arena-record', input.id.toUpperCase())
+                .children(`Pairs overall: ${row.wins} W · ${row.losses} L · ${row.ties} T`),
+          badgeRow(h, model, badgesOf(row, input.match, input.id)),
         )
     )
   },
@@ -925,6 +1131,54 @@ const scorecard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =>
   )
 })
 
+/** The result screen's one word: a settled win, a lead still open, a result within chance, or a dry run that spent nothing. */
+const bannerOf = (match: MatchValue) => {
+  const belt = beltOf(match)
+  if (match.dry) return { id: 'practice', word: 'Practice', ink: 'var(--notre-color-fg-muted)' }
+  if (belt !== null) return { id: 'victory', word: 'Victory', ink: corners[belt].ink }
+  if (match.verdict !== 'unclear') return { id: 'leading', word: 'Leading', ink: corners[match.verdict].ink }
+  return { id: 'no-contest', word: 'No contest', ink: 'var(--notre-color-warning-ink)' }
+}
+
+/**
+ * How near the result is to settled, as a bar: the pairs judged so far against those plus the ones the settle line asks
+ * for. Full once both checks hold; `null` when no number of pairs would settle it, so no bar promises an end.
+ */
+const confidenceOf = (match: MatchValue) => {
+  const unit = match.verdict === 'unclear' ? { one: 'round' } : { one: 'judged pair' }
+  const done = Math.max(1, match.pairs.length || match.a.runs)
+  if (beltOf(match) !== null) return { share: 1, settled: true, left: 'Settled', right: TextKit.plural({ count: done, ...unit }) }
+  const more = roundsToSettle(match)
+  if (more === null || more > 99 || match.dry) return null
+  return {
+    share: done / (done + more),
+    settled: false,
+    left: `${done} of about ${TextKit.plural({ count: done + more, ...unit })}`,
+    right: `needs ~${more} more`,
+  }
+}
+
+const confidenceBar = ArenaDef.fragment((h, _model: ArenaModel, match: MatchValue) => {
+  const confidence = confidenceOf(match)
+  if (confidence === null) return []
+  const share = Math.round(confidence.share * 100)
+  const ink = confidence.settled ? 'var(--notre-color-success)' : 'var(--notre-color-warning)'
+  return h.span
+    .attr('data-arena-confidence', confidence.settled ? 'settled' : 'open')
+    .class(styles.confidence)
+    .children(
+      h.span
+        .class(styles.confidenceTrack)
+        .attr('role', 'progressbar')
+        .attr('aria-label', `Confidence: ${confidence.left}`)
+        .attr('aria-valuemin', '0')
+        .attr('aria-valuemax', '100')
+        .attr('aria-valuenow', String(share))
+        .children(h.span.class(styles.confidenceFill).style({ width: `${share}%`, backgroundColor: ink })),
+      h.span.class(styles.confidenceText).children(h.span.children(confidence.left), h.span.children(confidence.right)),
+    )
+})
+
 const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) => {
   const checks = checksOf(match)
   const lead = match.verdict === 'b' ? -match.scoreDelta : match.scoreDelta
@@ -938,14 +1192,19 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
     .attr('data-arena-match', match.id)
     .class(styles.card)
     .children(
+      h.span
+        .attr('data-arena-banner', bannerOf(match).id)
+        .class(styles.banner)
+        .style({ color: bannerOf(match).ink, borderColor: bannerOf(match).ink })
+        .children(bannerOf(match).word),
       hashOnly ? h.span.class(`${styles.label} ${styles.centred}`).children(`Two versions of ${sharedSkill(match)}`) : [],
       h.div
         .attr('data-arena-bout', '')
         .class(styles.bout)
         .children(
-          corner(h, model, { id: 'a', side: match.a, hashOnly, ahead: match.verdict === 'a', belt: beltOf(match) === 'a' }),
+          corner(h, model, { id: 'a', side: match.a, match, hashOnly, ahead: match.verdict === 'a', belt: beltOf(match) === 'a' }),
           h.span.class(styles.vs).attr('aria-label', 'versus').children('VS'),
-          corner(h, model, { id: 'b', side: match.b, hashOnly, ahead: match.verdict === 'b', belt: beltOf(match) === 'b' }),
+          corner(h, model, { id: 'b', side: match.b, match, hashOnly, ahead: match.verdict === 'b', belt: beltOf(match) === 'b' }),
         ),
       h.div.class(styles.hero).children(
         h.span.class(styles.headline).children(
@@ -990,6 +1249,7 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
                 ),
             ),
           ),
+        confidenceBar(h, model, match),
         beltOf(match) !== null || match.dry
           ? []
           : h.div.class(styles.settleRow).children(
@@ -1012,49 +1272,55 @@ const versusCard = ArenaDef.fragment((h, model: ArenaModel, match: MatchValue) =
                     .children(`Rematch: ${TextKit.plural({ count: rematch.pairs, one: 'judged pair' })}`),
             ),
       ),
-      tape(h, model, match),
-      h.div.class(styles.section).children(
-        h.h3.class(styles.ribbon).children('The evidence'),
-        h.div.class(styles.gauges).children(
-          gauge(h, model, {
-            id: 'delta',
-            title: 'Score difference, A − B (95 % bootstrap)',
-            value: `${signed(match.scoreDelta)} [${signed(match.scoreDeltaLow)}, ${signed(match.scoreDeltaHigh)}]`,
-            low: match.scoreDeltaLow,
-            high: match.scoreDeltaHigh,
-            mean: match.scoreDelta,
-            range: [-reach, reach],
-            ends: [`${signed(-reach)} B better`, '0', `A better ${signed(reach)}`],
-          }),
-          match.winRate === null
-            ? h.span.class(styles.facts).children('Win rate: no pair was judged (a match without a judge scores only).')
-            : gauge(h, model, {
-                id: 'win',
-                title: 'A’s win rate by the judge, a tie counts half (95 % Wilson)',
-                value: `${percent(match.winRate)} [${percent(match.winRateLow ?? 0)}, ${percent(match.winRateHigh ?? 1)}]`,
-                low: match.winRateLow ?? 0,
-                high: match.winRateHigh ?? 1,
-                mean: match.winRate,
-                range: [0, 1],
-                ends: ['0 %', '50 % chance', '100 %'],
-              }),
-        ),
-      ),
       match.pairs.length === 0 ? [] : scorecard(h, model, match),
-      h.span
-        .attr('data-arena-setup', '')
-        .class(styles.facts)
+      h.details
+        .attr('data-arena-fold', 'details')
+        .class(styles.fold)
+        .children(h.summary.class(styles.foldSummary).children('Match details: side by side'), tape(h, model, match)),
+      h.details
+        .attr('data-arena-fold', 'math')
+        .class(styles.fold)
         .children(
-          [
-            match.mode === 'installed' ? 'Setup: skill installed, found by its description' : 'Setup: skill inlined in the prompt',
-            `Agent: ${match.model ?? 'default model'}${match.account === undefined ? '' : ` on ${match.account} (subscription)`}`,
-            ...(match.judgeModel === null
-              ? []
-              : match.judgeAccount === undefined
-                ? [`Judge: ${match.judgeModel}`, `Judge cost: ${dollars(match.judgeCostMicros)}`]
-                : [`Judge: ${match.judgeModel} (subscription)`]),
-            ...(match.dry ? ['dry'] : []),
-          ].join(' · '),
+          h.summary.class(styles.foldSummary).children('Show the math'),
+          h.div.class(styles.gauges).children(
+            gauge(h, model, {
+              id: 'delta',
+              title: 'Score difference, A − B (95 % bootstrap)',
+              value: `${signed(match.scoreDelta)} [${signed(match.scoreDeltaLow)}, ${signed(match.scoreDeltaHigh)}]`,
+              low: match.scoreDeltaLow,
+              high: match.scoreDeltaHigh,
+              mean: match.scoreDelta,
+              range: [-reach, reach],
+              ends: [`${signed(-reach)} B better`, '0', `A better ${signed(reach)}`],
+            }),
+            match.winRate === null
+              ? h.span.class(styles.facts).children('Win rate: no pair was judged (a match without a judge scores only).')
+              : gauge(h, model, {
+                  id: 'win',
+                  title: 'A’s win rate by the judge, a tie counts half (95 % Wilson)',
+                  value: `${percent(match.winRate)} [${percent(match.winRateLow ?? 0)}, ${percent(match.winRateHigh ?? 1)}]`,
+                  low: match.winRateLow ?? 0,
+                  high: match.winRateHigh ?? 1,
+                  mean: match.winRate,
+                  range: [0, 1],
+                  ends: ['0 %', '50 % chance', '100 %'],
+                }),
+          ),
+          h.span
+            .attr('data-arena-setup', '')
+            .class(styles.facts)
+            .children(
+              [
+                match.mode === 'installed' ? 'Setup: skill installed, found by its description' : 'Setup: skill inlined in the prompt',
+                `Agent: ${match.model ?? 'default model'}${match.account === undefined ? '' : ` on ${match.account} (subscription)`}`,
+                ...(match.judgeModel === null
+                  ? []
+                  : match.judgeAccount === undefined
+                    ? [`Judge: ${match.judgeModel}`, `Judge cost: ${dollars(match.judgeCostMicros)}`]
+                    : [`Judge: ${match.judgeModel} (subscription)`]),
+                ...(match.dry ? ['dry'] : []),
+              ].join(' · '),
+            ),
         ),
     )
 })
@@ -1390,13 +1656,10 @@ const newMatch = ArenaDef.fragment((h, model: ArenaModel) => {
     )
 })
 
-/** Under 3 matches a rating can still move a lot; said once when every row is that young, else per row. */
-const provisionalUnder = 3
-
 const leaderboard = ArenaDef.fragment((h, model: ArenaModel) => {
   const allProvisional = model.standings.every(row => row.matches < provisionalUnder)
   return h.div.class(styles.section).children(
-    h.h2.class(styles.sectionHeading).children('Leaderboard (Elo, from 1000)'),
+    h.h2.class(styles.sectionHeading).children('Ladder (Elo, from 1000)'),
     allProvisional
       ? h.span.attr('data-arena-provisional', '').class(styles.facts).children(`Provisional: every player has fewer than ${provisionalUnder} matches.`)
       : [],
@@ -1410,14 +1673,18 @@ const leaderboard = ArenaDef.fragment((h, model: ArenaModel) => {
             .attr('data-arena-standing', row.player)
             .class(styles.standing)
             .children(
-              h.span.class(styles.rank).children(`${index + 1}`),
+              h.span.class(index === 0 ? styles.rankTop : styles.rank).children(`${index + 1}`),
               h.span
                 .class(styles.standingBody)
                 .children(
                   playerView(h, model, row.player),
+                  rankView(h, model, { row, rating: false }),
                   h.span
                     .class(styles.facts)
-                    .children(`${row.wins} W · ${row.losses} L · ${row.ties} T · ${TextKit.plural({ count: row.matches, one: 'match', many: 'matches' })}`),
+                    .children(
+                      `Pairs ${row.wins} W · ${row.losses} L · ${row.ties} T · ${TextKit.plural({ count: row.matches, one: 'match', many: 'matches' })}`,
+                    ),
+                  badgeRow(h, model, badgesOf(row, null, null)),
                 ),
               h.span
                 .class(row.matches < provisionalUnder ? styles.ratingYoung : styles.rating)
