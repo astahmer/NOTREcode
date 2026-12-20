@@ -118,7 +118,7 @@ describe('members', () => {
       assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsGet, { thread: thread.id }).pipe(withInvocation(carol)))))
 
       const list = yield* open(kernel.stream(threadsWatch, {}), carol)
-      assert.deepStrictEqual(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
       // Activity on a thread carol cannot read must not reach her list; the next event she sees is the one she was granted.
       yield* send(kernel, thread.id, alice, 'more secrets')
       const granted = yield* createThread(kernel, alice, 'For carol')
@@ -149,7 +149,7 @@ describe('members', () => {
       assert.isTrue(first._tag === 'Snapshot' && first.threads.length === 1)
       const access = yield* kernel.invoke(threadsUnshare, { thread: thread.id }).pipe(withInvocation(alice))
       assert.strictEqual(access.visibility, 'private')
-      assert.deepStrictEqual(yield* list.take, { _tag: 'Removed', thread: thread.id })
+      assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
       assert.include(reasonOf(yield* Effect.exit(kernel.invoke(messagesList, { thread: thread.id }).pipe(withInvocation(bob)))), 'is private')
       // An explicit grant reopens it to bob alone, with exactly the rights given.
       yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'bob', rights: ['read', 'queue'] }).pipe(withInvocation(alice))

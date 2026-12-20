@@ -12,7 +12,15 @@ import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/au
 import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'
 import { migrate } from '@notrecode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@notrecode/threads/contracts'
-import { baseBookmarkName, workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace/contracts'
+import {
+  baseBookmarkName,
+  workspacesGet,
+  workspacesIntegrate,
+  workspacesPaths,
+  workspacesStack,
+  workspacesStackDrop,
+  workspacesStackLand,
+} from '@notrecode/workspace/contracts'
 import { Cause, Clock, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -45,6 +53,7 @@ import { failureLine } from './failure-line.ts'
 import { withHostLock } from './host-lock.ts'
 import { landingContributions } from './landing.ts'
 import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
+import { RefusalAdvice } from './refusal-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
 import { queueUi } from './ui-metadata.ts'
@@ -321,6 +330,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const batchSize = settings.batchSize ?? 4
       // Whether an accepted flake is put to a judge: off by default, since the advice spends tokens per flake.
       const flakeAdvice = settings.flakeAdvice ?? 'off'
+      // Whether a refused entry is put to a judge: off by default, since the advice spends tokens per refusal.
+      const refusalAdvice = settings.refusalAdvice ?? 'off'
       // The path every participating installation on this host holds while it lands: off by default, which serializes
       // one host's targets on nothing.
       const hostLockPath = settings.hostLockPath
@@ -1088,6 +1099,12 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               setting: 'integration-queue.flakeAdvice',
               active: flakeAdvice === 'decide',
             },
+            {
+              id: 'refusal',
+              question: 'Did the refused change cause its failing check, or is the failure unrelated?',
+              setting: 'integration-queue.refusalAdvice',
+              active: refusalAdvice === 'decide',
+            },
           ],
         }),
         contribute(integrationsEnqueue).impl({ name: 'sqlite', strength: 'default', run: enqueue }),
@@ -1515,6 +1532,33 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                 return `${failing} failed ${where}${detail === '' ? '' : `: ${detail}`}`
               }
 
+              /** Records a refused entry: the rule's note, then a judge's attribution when `refusalAdvice` asks for one. */
+              const refuse = (input: { readonly entry: IntegrationEntry; readonly thread: string; readonly gateResult: ChecksOutput; readonly size: number }) =>
+                Effect.gen(function* () {
+                  const note = refusalNote(input.gateResult, input.size)
+                  const advice = RefusalAdvice.due({ advice: refusalAdvice, failed: input.gateResult.failed })
+                    ? yield* Effect.gen(function* () {
+                        const changed = yield* kernel.invoke(workspacesPaths, { thread: input.thread }).pipe(
+                          Effect.map(answer => answer.paths.map(change => change.path)),
+                          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+                        )
+
+                        return yield* RefusalAdvice.ask(kernel, {
+                          checks: input.gateResult.failed,
+                          size: input.size,
+                          detail: input.gateResult.firstLine !== '' ? input.gateResult.firstLine : input.gateResult.reason,
+                          paths: changed,
+                        })
+                      })
+                    : Option.none()
+                  yield* record(input.entry, {
+                    status: 'refused',
+                    note: Option.match(advice, { onNone: () => note, onSome: verdict => `${note} ${RefusalAdvice.text(verdict)}` }),
+                    checkRunId: input.gateResult.checkRunId,
+                    failedChecks: input.gateResult.failed,
+                  })
+                })
+
               /** A base that moved under a landing is a lost race: the entries it stranded go back in line while attempts last. */
               const stall = (stranded: ReadonlyArray<Stacked>, note: string | null) =>
                 Effect.gen(function* () {
@@ -1604,12 +1648,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                     }
                     const gateResult = yield* gate([alone], alone, depth)
                     if (gateResult.verdict === 'refused') {
-                      yield* record(unit.entry, {
-                        status: 'refused',
-                        note: refusalNote(gateResult, 1),
-                        checkRunId: gateResult.checkRunId,
-                        failedChecks: gateResult.failed,
-                      })
+                      yield* refuse({ entry: unit.entry, thread: unit.thread, gateResult, size: 1 })
                       continue
                     }
                     const landed = yield* landAlone(unit, rebase.baseCommits, depth)
@@ -1645,12 +1684,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                     return
                   }
                   if (stacked.length === 1) {
-                    yield* record(last.entry, {
-                      status: 'refused',
-                      note: refusalNote(gateResult, 1),
-                      checkRunId: gateResult.checkRunId,
-                      failedChecks: gateResult.failed,
-                    })
+                    yield* refuse({ entry: last.entry, thread: last.thread, gateResult, size: 1 })
                     return
                   }
                   // Prefix bisection: [0, lo) is known good and landed, prefix `hi` is known red.
@@ -1671,13 +1705,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                     lo = mid
                   }
                   const culprit = stacked[hi - 1]
-                  if (culprit !== undefined)
-                    yield* record(culprit.entry, {
-                      status: 'refused',
-                      note: refusalNote(failing, hi),
-                      checkRunId: failing.checkRunId,
-                      failedChecks: failing.failed,
-                    })
+                  if (culprit !== undefined) yield* refuse({ entry: culprit.entry, thread: culprit.thread, gateResult: failing, size: hi })
                   const rest = stacked.slice(hi)
                   if (rest.length === 0) return
                   // The entries after the culprit are stacked on it: restack them on what landed and gate them again.

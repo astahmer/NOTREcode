@@ -549,5 +549,174 @@
         "receivedBytes": 3072
       }
     }
+  },
+  "idle-2min": {
+    "recorder": "node verification/src/scratch/main.ts record --dir <scratch> --minutes 2 --thread-tabs 0 --no-host-panel",
+    "totals": {
+      "calls": 93,
+      "receivedBytes": 346112
+    },
+    "unlisted": {
+      "calls": 2,
+      "receivedBytes": 16384
+    },
+    "operations": {
+      "accounts.list": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "accounts.refresh": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "accounts.watch": {
+        "calls": 3,
+        "receivedBytes": 2048
+      },
+      "accounts.working": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "agent.events": {
+        "calls": 3,
+        "receivedBytes": 2048
+      },
+      "agents.list": {
+        "calls": 3,
+        "receivedBytes": 54272
+      },
+      "budgets.list": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "budgets.status": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "config.changes": {
+        "calls": 3,
+        "receivedBytes": 2048
+      },
+      "config.get": {
+        "calls": 5,
+        "receivedBytes": 13312
+      },
+      "docklayout.get": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "docklayout.set": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "fork.status": {
+        "calls": 2,
+        "receivedBytes": 4096
+      },
+      "inbox.counts": {
+        "calls": 8,
+        "receivedBytes": 4096
+      },
+      "inbox.list": {
+        "calls": 5,
+        "receivedBytes": 3072
+      },
+      "inbox.watch": {
+        "calls": 5,
+        "receivedBytes": 3072
+      },
+      "installation.updates": {
+        "calls": 4,
+        "receivedBytes": 5120
+      },
+      "installation.watch": {
+        "calls": 3,
+        "receivedBytes": 2048
+      },
+      "keepAwake.status": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "onboarding.status": {
+        "calls": 2,
+        "receivedBytes": 11264
+      },
+      "plugins.list": {
+        "calls": 2,
+        "receivedBytes": 97280
+      },
+      "processes.count": {
+        "calls": 5,
+        "receivedBytes": 3072
+      },
+      "processes.watch": {
+        "calls": 3,
+        "receivedBytes": 3072
+      },
+      "projects.browse": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "projects.list": {
+        "calls": 3,
+        "receivedBytes": 3072
+      },
+      "runs.watch": {
+        "calls": 3,
+        "receivedBytes": 2048
+      },
+      "runtime.info": {
+        "calls": 2,
+        "receivedBytes": 4096
+      },
+      "server.activity": {
+        "calls": 3,
+        "receivedBytes": 5120
+      },
+      "threads.counts": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "threads.list": {
+        "calls": 3,
+        "receivedBytes": 3072
+      },
+      "threads.watch": {
+        "calls": 5,
+        "receivedBytes": 3072
+      },
+      "ui.contributions": {
+        "calls": 2,
+        "receivedBytes": 139264
+      },
+      "ui.operations": {
+        "calls": 2,
+        "receivedBytes": 19456
+      },
+      "watchtower.diff": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "watchtower.watch": {
+        "calls": 3,
+        "receivedBytes": 2048
+      },
+      "web.accessRequests": {
+        "calls": 5,
+        "receivedBytes": 3072
+      },
+      "web.serverTurns": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "web.servers": {
+        "calls": 2,
+        "receivedBytes": 3072
+      },
+      "webmcp.page": {
+        "calls": 2,
+        "receivedBytes": 3072
+      }
+    }
   }
 }

@@ -22,6 +22,7 @@ const newestFirst = (left: Listed, right: Listed) =>
 const applied = (listed: ReadonlyArray<Listed>, event: ThreadsEvent): ReadonlyArray<Listed> => {
   if (event._tag === 'Snapshot') return event.threads.map(thread => ({ threadId: thread.id, title: thread.title, updatedAt: thread.updatedAt }))
   if (event._tag === 'Removed') return listed.filter(each => each.threadId !== event.thread)
+  if (event._tag === 'Gone' || event._tag === 'Bookmark') return listed
   const thread = event.thread
   return [...listed.filter(each => each.threadId !== thread.id), { threadId: thread.id, title: thread.title, updatedAt: thread.updatedAt }]
 }

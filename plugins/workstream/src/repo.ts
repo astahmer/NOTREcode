@@ -51,6 +51,52 @@ const jj = (input: { readonly root: string; readonly args: ReadonlyArray<string>
 
 const hintFor = (root: string) => `Check that \`jj\` is installed and that ${root} is inside a jj repository (\`jj root\`), or pass --root <repository>.`
 
+/**
+ * A bare date or date-time (`2026-12-19`, `2026-12-20T00:50:00Z`, `2026-12-20 00:50:00`), which `jj` does not take as a
+ * revision: a recap asked for a day works, and the same text is what `committer_date`'s `after:` takes.
+ */
+const datePattern = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u
+
+/** A revset string, quotes and backslashes escaped: `:` or `..` inside it stays text and is never an operator. */
+const quoteRevset = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+
+/** `trunk()`, the default tip's own name: an alias, which quoting would turn into a revision nobody has. */
+const trunk = 'trunk()'
+
+/**
+ * A name a bookmark, tag, commit or change id can have, and `..` left out because it is an operator, not a name. jj
+ * looks one up as a symbol: `main`, `cli-v0.1.0`, `docs/notes`, `main@origin`, `main@` (that workspace's working copy).
+ */
+const namePattern = /^[A-Za-z0-9_][A-Za-z0-9_./-]*$/u
+const isName = (text: string) => namePattern.test(text) && !text.includes('..')
+
+/**
+ * One tip as revset text. A bare date becomes the commits at or after it (`committer_date(after:"…")`), since jj has no
+ * revision by that name. `@` and the `trunk()` alias go through as they are, because quoting erases them. `name@remote`
+ * and `name@` quote only the name: jj resolves `"main"@origin` and refuses `"main@origin"`, whose `@origin` it then reads
+ * as text. Anything else is a symbol quoted whole, so its text is a name and never an expression.
+ */
+const revsetOf = (input: { readonly revision: string }): string | WorkstreamFailure => {
+  const revision = input.revision.trim()
+  const refusal = (message: string) =>
+    new WorkstreamFailure({
+      message,
+      hint: 'Pass a revision, a tag or an ISO date (`notre workstream recap --from 2026-12-19`).',
+    })
+  if (revision === '') return refusal('the window start is empty')
+  if (revision.includes('\n')) return refusal('the window start holds a line break')
+  if (datePattern.test(revision)) return `committer_date(after:${quoteRevset(revision)})`
+  if (revision === '@' || revision === trunk) return revision
+  const at = revision.indexOf('@')
+  if (at > 0) {
+    const name = revision.slice(0, at)
+    const tail = revision.slice(at + 1)
+    if (isName(name) && (tail === '' || isName(tail))) return `${quoteRevset(name)}@${tail}`
+  }
+
+  return quoteRevset(revision)
+}
+
 const isMarkdownUnder = (roots: ReadonlyArray<string>) => (path: string) =>
   path.endsWith('.md') && roots.some(root => path === root || path.startsWith(`${root}/`))
 
@@ -105,18 +151,23 @@ const template = `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ description ++
 
 /**
  * The revisions a recap folds, oldest first: every revision reachable from `to` that carries a link or a revert line,
- * plus every revision in `from..to` (the window, where an unlinked one is reported unattributed).
+ * plus every revision in `from..to` (the window, where an unlinked one is reported unattributed). Both tips are commits
+ * `tipsOf` resolved; each is still quoted, so no text reaches the revset as an expression.
  */
 const history = Effect.fn('workstream history read')(function* (input: { readonly root: string; readonly from: string; readonly to: string }) {
-  const ancestor = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', `(${input.from}) & ::(${input.to})`, '-T', 'commit_id ++ "\\n"'] })
+  const from = revsetOf({ revision: input.from })
+  const to = revsetOf({ revision: input.to })
+  if (from instanceof WorkstreamFailure) return yield* from
+  if (to instanceof WorkstreamFailure) return yield* to
+  const ancestor = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', `${from} & ::(${to})`, '-T', 'commit_id ++ "\\n"'] })
   if (ancestor.trim().length === 0)
     return yield* new WorkstreamFailure({
       message: `${input.from} is not an ancestor of ${input.to}`,
-      hint: 'Pass a `from` revision on the line of `to` (an older tag or main commit).',
+      hint: 'Pass a `from` revision on the line of `to` (an older tag, main commit or ISO date).',
     })
-  const windowed = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', `(${input.from})..(${input.to})`, '-T', 'commit_id ++ "\\n"'] })
+  const windowed = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', `(${from})..(${to})`, '-T', 'commit_id ++ "\\n"'] })
   const window = new Set(windowed.split('\n').filter(line => line.length > 0))
-  const linked = `(::(${input.to}) & (description(substring:"Work-") | description(substring:"This reverts commit"))) | ((${input.from})..(${input.to}))`
+  const linked = `(::(${to}) & (description(substring:"Work-") | description(substring:"This reverts commit"))) | ((${from})..(${to}))`
   const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '--reversed', '-r', linked, '-T', template] })
 
   return revisionsOf(output, window)
@@ -128,9 +179,69 @@ const pending = (input: { readonly root: string; readonly revset: string }) =>
     revisionsOf(output, new Set()).map(each => ({ commit: each.commit, description: each.description })),
   )
 
-/** The commit a revision names, so a stored recap says exactly which tips it read. */
-const commitOf = (input: { readonly root: string; readonly revision: string }) =>
-  Effect.map(jj({ root: input.root, args: ['log', '--no-graph', '-r', input.revision, '-T', 'commit_id'] }), output => output.trim())
+/**
+ * The commits a revset names, with their committer time: a tip is then picked by time rather than by jj's own log order,
+ * which is not a promise about a set of roots.
+ */
+const namedCommits = (input: { readonly root: string; readonly revset: string }) =>
+  Effect.map(
+    jj({
+      root: input.root,
+      args: ['log', '--no-graph', '-r', input.revset, '-T', `commit_id ++ "${fieldSeparator}" ++ committer.timestamp().format("%s") ++ "${recordSeparator}"`],
+    }),
+    output =>
+      output
+        .split(recordSeparator)
+        .map(record => record.replace(/^\n/u, '').trim())
+        .filter(record => record.length > 0)
+        .map(record => {
+          const [commit = '', seconds = '0'] = record.split(fieldSeparator)
+          return { commit, seconds: Number(seconds) }
+        }),
+  )
+
+interface NamedCommit {
+  readonly commit: string
+  readonly seconds: number
+}
+
+/** The commit with the greatest or the least committer time, so which tip a set answers does not rest on log order. */
+const newestOf = (commits: ReadonlyArray<NamedCommit>) =>
+  commits.reduce<NamedCommit | undefined>((best, each) => (best === undefined || each.seconds > best.seconds ? each : best), undefined)
+const oldestOf = (commits: ReadonlyArray<NamedCommit>) =>
+  commits.reduce<NamedCommit | undefined>((best, each) => (best === undefined || each.seconds < best.seconds ? each : best), undefined)
+
+/**
+ * The two tips as commits: what a recap or a sync reads its window between, so a stored recap says exactly which tips it
+ * read. `to` is one commit, the newest a date names. `from` is resolved inside `::to`, so a date starts the window at
+ * the oldest commit at or after it *on that line* (`roots`), not at the working copy nor at a commit of another head,
+ * which is what the bare `after:` set answers first.
+ */
+const tipsOf = Effect.fn('workstream tips read')(function* (input: { readonly root: string; readonly from: string; readonly to: string }) {
+  const from = revsetOf({ revision: input.from })
+  const to = revsetOf({ revision: input.to })
+  if (from instanceof WorkstreamFailure) return yield* from
+  if (to instanceof WorkstreamFailure) return yield* to
+  const head = newestOf(yield* namedCommits({ root: input.root, revset: to }))
+  if (head === undefined)
+    return yield* new WorkstreamFailure({
+      message: `nothing matches ${input.to.trim()}`,
+      hint: 'Pass a revision, a tag or an ISO date (`notre workstream recap --from 2026-12-19`).',
+    })
+  const start = oldestOf(
+    yield* namedCommits({
+      root: input.root,
+      revset: datePattern.test(input.from.trim()) ? `roots(${from} & ::${quoteRevset(head.commit)})` : from,
+    }),
+  )
+  if (start === undefined)
+    return yield* new WorkstreamFailure({
+      message: `no commit at or after ${input.from.trim()} on the line of ${input.to.trim()}`,
+      hint: 'Pass an earlier ISO date, or a revision on the line of `to` (an older tag or main commit).',
+    })
+
+  return { from: start.commit, to: head.commit }
+})
 
 /**
  * Which of these revisions are ancestors of `trunk()`: the proof a `landed` ask claims. A rebased or reverted commit
@@ -371,7 +482,7 @@ export const WorkstreamRepo = {
   workingFiles,
   history,
   pending,
-  commitOf,
+  tipsOf,
   ancestors,
   commitTimes,
   canonicalRoot,
@@ -382,4 +493,5 @@ export const WorkstreamRepo = {
   lineTimes,
   workCommits,
   workDiffs,
+  revsetOf,
 }

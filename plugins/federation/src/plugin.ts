@@ -557,6 +557,8 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
         local: Stream.Stream<ThreadsEvent, ThreadsStorageFailure | InvokeError, Kernel>,
         participant: Participant,
         includeArchived: boolean,
+        /** The local side resumed from a cursor and sends no snapshot: no shared row was in this watch's list yet. */
+        resumed: boolean,
       ): Stream.Stream<ThreadsEvent, ThreadsStorageFailure | InvokeError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -571,7 +573,11 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 const remote = yield* held
                 yield* remember(remote)
                 // Offer before signalling: a poll can never publish an event ahead of the snapshot it refines.
-                yield* Queue.offer(out, { _tag: 'Snapshot' as const, threads: SharedThread.snapshot({ local: event.threads, remote, includeArchived }) })
+                yield* Queue.offer(out, {
+                  _tag: 'Snapshot' as const,
+                  threads: SharedThread.snapshot({ local: event.threads, remote, includeArchived }),
+                  ...(event.cursor === undefined ? {} : { cursor: event.cursor }),
+                })
                 yield* Deferred.succeed(started, void 0)
               })
             const reread = Effect.gen(function* () {
@@ -583,6 +589,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
               yield* Effect.forEach(changes.upserted, thread => Queue.offer(out, { _tag: 'Upserted' as const, thread }), { discard: true })
               yield* Effect.forEach(changes.removed, id => Queue.offer(out, { _tag: 'Removed' as const, thread: id }), { discard: true })
             })
+            if (resumed) yield* Deferred.succeed(started, void 0)
             yield* Effect.gen(function* () {
               yield* Stream.fromSchedule(Schedule.spaced(pollMs)).pipe(
                 Stream.runForEach(() =>
@@ -1228,8 +1235,15 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
                 if (options.remoteThreads?.enabled === false || input.project !== undefined || input.localOnly === true) return next(input)
                 if (Option.isSome(yield* Effect.serviceOption(FederatedRequest))) return next(input)
                 const invocation = yield* CurrentInvocation
+                const includeArchived = input.includeArchived === true
+                if (input.since === undefined) return watchSharedThreads(next(input), invocation.participant, includeArchived, false)
+                // The shared rows this watch sent before the reconnect are not known here: with any, start over from a snapshot.
+                const shared = yield* remoteThreadsFor(invocation.participant)
+                const { since: _since, ...fresh } = input
 
-                return watchSharedThreads(next(input), invocation.participant, input.includeArchived === true)
+                return shared.length === 0
+                  ? watchSharedThreads(next(input), invocation.participant, includeArchived, true)
+                  : watchSharedThreads(next(fresh), invocation.participant, includeArchived, false)
               }),
             ),
         }),

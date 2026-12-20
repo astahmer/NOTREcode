@@ -185,7 +185,7 @@ interface DelegateBatch {
   readonly threads: Array<string>
   readonly workspaces: Array<string>
   readonly started: Array<Child>
-  trigger: string | undefined
+  trigger: { readonly id: string; readonly parentId: string; readonly each: boolean } | undefined
 }
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
 
@@ -413,7 +413,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const startedThreads = new Set(made.started.map(child => child.threadId))
           const threads = keepStarted ? made.threads.filter(thread => !startedThreads.has(thread)) : made.threads
           const workspaces = keepStarted ? made.workspaces.filter(thread => !startedThreads.has(thread)) : made.workspaces
-          if (!keepStarted && made.trigger !== undefined) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: made.trigger }))
+          const trigger = made.trigger
+          if (trigger !== undefined && keepStarted && made.started.length > 0)
+            yield* Effect.ignore(
+              kernel.invoke(triggersUpdate, {
+                id: trigger.id,
+                ...reportTrigger({ parentId: trigger.parentId, watched: made.started.map(child => child.runId), each: trigger.each }),
+              }),
+            )
+          if (trigger !== undefined && (!keepStarted || made.started.length === 0)) yield* Effect.ignore(kernel.invoke(triggersDisable, { id: trigger.id }))
           if (threads.length > 0) yield* Effect.ignore(sql`DELETE FROM delegations WHERE ${sql.in('child_thread', threads)}`)
           yield* Effect.forEach(
             keepStarted ? [] : made.started,
@@ -571,7 +579,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // The trigger exists (and its rows name it) before any child starts: a child that finishes at once still wakes
           // the coordinator, and its report can disable the trigger once every sibling reported.
           const trigger = yield* kernel.invoke(triggersCreate, triggerSpec(runIds)).pipe(Effect.mapError(failure('triggers.create')))
-          made.trigger = trigger.id
+          made.trigger = { id: trigger.id, parentId, each }
           yield* sql`UPDATE delegations SET trigger_id = ${trigger.id} WHERE ${sql.in('run_id', runIds)}`.pipe(Effect.mapError(storage('record delegation')))
           const starts = Effect.gen(function* () {
             // The child whose first model response the batch is waiting for before it starts the next one.

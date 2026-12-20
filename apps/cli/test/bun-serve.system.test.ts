@@ -127,7 +127,7 @@ describe('bun dist/notre.mjs serve', () => {
 
           const authenticated = yield* invoke('token')
           assert.strictEqual(authenticated.status, 200, authenticated.body)
-          assert.strictEqual(authenticated.body, '{"threads":[],"next":null,"empty":[]}')
+          assert.match(authenticated.body, /^\{"threads":\[\],"next":null,"empty":\[\],"since":"[^"]+:\d+"\}$/)
           const refused = yield* invoke('not-the-token')
           assert.strictEqual(refused.status, 401, refused.body)
           assert.include(refused.body, 'Unauthenticated')
@@ -142,6 +142,7 @@ describe('bun dist/notre.mjs serve', () => {
                 Effect.gen(function* () {
                   if (event._tag === 'Snapshot') return yield* Queue.offer(events, `Snapshot ${event.threads.length} threads`)
                   if (event._tag === 'Removed') return yield* Queue.offer(events, `Removed ${event.thread}`)
+                  if (event._tag !== 'Upserted') return
                   yield* Queue.offer(updates, event.thread.updatedAt)
                   return yield* Queue.offer(events, `Upserted ${event.thread.id}`)
                 }),

@@ -255,6 +255,12 @@ export const threadsList = defineOperation({
      * rows it carries, because a list that learns it a moment later from `threads.facts` has to move the row it drew.
      */
     empty: Schema.Array(Schema.String),
+    /**
+     * The `threads.watch` cursor this page was read at: a change the watch delivers with a later cursor is newer than
+     * the page's copy of that thread, so a page that answers after an archive cannot draw the archived row again. Pass
+     * it as the watch's `since` to follow the list from this page on.
+     */
+    since: Schema.optionalKey(Schema.String),
   }),
   error: Schema.Union([ThreadsStorageFailure, ThreadsInvalidCursor]),
 })
@@ -283,11 +289,21 @@ export const threadsSearch = defineOperation({
   error: ThreadsStorageFailure,
 })
 
+/**
+ * Where a change sits in the thread collection's history: opaque to a client, which passes the last one back as `since`.
+ * A change that comes from another scope (a paired server, a share) carries none.
+ */
+const revisionCursor = Schema.optionalKey(Schema.String)
+
 export const ThreadsEvent = Schema.Union([
-  Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread) }),
-  Schema.TaggedStruct('Upserted', { thread: Thread }),
+  Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread), cursor: revisionCursor }),
+  Schema.TaggedStruct('Upserted', { thread: Thread, cursor: revisionCursor }),
   /** The thread left the watched set (archived while `includeArchived` is false). */
-  Schema.TaggedStruct('Removed', { thread: Schema.String }),
+  Schema.TaggedStruct('Removed', { thread: Schema.String, cursor: revisionCursor }),
+  /** `since` is older than the history the server keeps: what the client holds is stale, and a fresh `Snapshot` follows. */
+  Schema.TaggedStruct('Gone', {}),
+  /** Changes outside the watched set moved the history on: the cursor to resume from, so a quiet scope never falls out of it. */
+  Schema.TaggedStruct('Bookmark', { cursor: Schema.String }),
 ])
 export type ThreadsEvent = typeof ThreadsEvent.Type
 
@@ -295,7 +311,8 @@ export const threadsWatch = defineOperation({
   id: 'threads.watch',
   kind: 'subscription',
   exposure: ['default', 'guest'],
-  description: 'Live thread list: one snapshot (as `threads.list`), then an `Upserted` or `Removed` per change. Apply in order.',
+  description:
+    'Live thread list: one snapshot (as `threads.list`), then an `Upserted` or `Removed` per change, each with the `cursor` it moved the history to. Apply in order. Pass the last `cursor` as `since` to resume without the snapshot; a `since` older than the kept history answers `Gone`, then a fresh snapshot.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String),
     includeArchived: Schema.optionalKey(Schema.Boolean),
@@ -305,11 +322,19 @@ export const threadsWatch = defineOperation({
     localOnly: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Only this installation's own threads, without the ones paired servers or shares add; omitted adds them.",
     }),
+    since: Schema.optionalKey(Schema.String).annotate({
+      description: 'The last `cursor` this client applied: the changes after it, without a snapshot.',
+    }),
   }),
   output: ThreadsEvent,
   error: ThreadsStorageFailure,
-  // A restart re-sends a full snapshot, which replaces the client's list, so picking up new contributions is safe.
+  // A restart resumes from the last cursor, or answers `Gone` and a full snapshot, so picking up new contributions is safe.
   onGenerationChange: 'restart',
+  // A reconnect sends the last applied cursor back: the changes missed while away, not the list again.
+  resume: {
+    cursor: event => (event._tag === 'Gone' ? undefined : event.cursor),
+    from: (input, cursor) => ({ ...input, since: cursor }),
+  },
 })
 
 /** The versioned document `threads.export` writes and `threads.import` accepts. Additive fields never change version 1. */

@@ -125,8 +125,8 @@ describe('threads.list pagination', () => {
       const page = yield* kernel.invoke(threadsList, {})
       assert.deepStrictEqual(
         Object.keys(page).sort(),
-        ['empty', 'next', 'threads'],
-        'the old fields plus the next cursor and the page’s drafts, nothing renamed',
+        ['empty', 'next', 'since', 'threads'],
+        'the old fields plus the next cursor, the page’s drafts and the watch cursor, nothing renamed',
       )
       assert.deepStrictEqual(Object.keys(page.threads[0] ?? {}).sort(), [
         'archivedAt',

@@ -150,6 +150,28 @@ describe('warm Claude Code sessions', () => {
     }),
   )
 
+  // The keeper appended the CLI's end and removed its files after the Exit frame reap waited on, so a teardown deleting
+  // the home right after raced those writes (ENOTEMPTY on keepers/).
+  live('a reaped warm session leaves no keeper writing into its home', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const claude = yield* shim(dirs, 'warm', {})
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'reaped' })
+          assert.strictEqual((yield* turn(thread.id, 'first message')).state, 'completed')
+        }),
+      )
+      const record = yield* sessionKeeper(dirs.home)
+      yield* KeeperClient.reap(record)
+      // The keeper writes into keepers/ until it removes its record: after that it only deletes and exits.
+      assert.isTrue(Option.isNone(yield* KeeperClient.find({ home: dirs.home, runId: record.runId })), 'the keeper left before reap returned')
+    }),
+  )
+
   // QA 2026-12-11 row 11: with the MCP gateway on, every turn started a new keeper: the gateway's per-turn run id made
   // `--mcp-config` differ, and the keeper id hashes the launch arguments.
   live('with the MCP gateway, two turns on one thread still share one claude and one keeper', () =>

@@ -119,7 +119,7 @@ checks. Slice 1 closes exactly that, and nothing more.
 | S3  | `plans`: graph edges — `Step.needs`, `DagLayers` validation, layers at `PlanDefinition.concurrency`                                                                                                  | `✓` this change                                                                                    |
 | S4  | `workstream`: a plan row shows its phase and current step from `plans.get` (read-only, no new state)                                                                                                 | `OPEN`                                                                                             |
 | S5  | a token meter for plans: per-step `roundTokens`/`decidedBy` from `usage.report` grouped by `run` (each round's turn run id), so a saving is read, not claimed                                        | `DONE` (§7.4 P5): `plans.get` steps carry both; a probe-held step journals `held-<n>`              |
-| S6  | the PoC below, run before S2–S3 claim numbers                                                                                                                                                        | `OPEN`                                                                                             |
+| S6  | the PoC below, run before S2–S3 claim numbers                                                                                                                                                        | `DONE` 2026-12-20, §5.4: C passes, B misses the token bar                                          |
 
 ### 5.1 Slice 1 as built
 
@@ -169,8 +169,41 @@ from). A plan-level probe saves _rounds_; it must never be read as "we are at Ha
 
 ### 5.4 PoC numbers
 
-Not run yet (`OPEN`, S6). The three arms above are the script; when it runs, add a table here with calls, tokens and cost
-per arm and the verdict against the pass bar.
+Run 2026-12-20 on a scratch home (`.tmp/guards/2026-12-19/p1-home`, its own port 7461, stopped after), cheapest model,
+the fixture `.tmp/guards/2026-12-19/p1-fixture` (one-line bug in `src/cart.js`, `typecheck` + `tests` declared). Driver
+`p1/arm.sh`, raw rows `p1/<arm><n>.usage.json` (thread `usage` totals). Every run ended green with the same one-line
+diff; order alternated A/B/C.
+
+| Run | Turns | Tokens  | Cached in | Cache write | Output | Cost (µ$) |
+| --- | ----- | ------- | --------- | ----------- | ------ | --------- |
+| A1  | 1     | 122,629 | 89,514    | 31,403      | 1,704  | 8,029     |
+| A2  | 1     | 122,706 | 118,992   | 1,930       | 1,776  | 2,465     |
+| A3  | 1     | 185,375 | 181,166   | 2,397       | 1,800  | 3,192     |
+| B1  | 1     | 121,873 | 119,097   | 1,557       | 1,211  | 2,109     |
+| B2  | 1     | 151,072 | 148,441   | 1,362       | 1,259  | 2,387     |
+| B3  | 1     | 151,748 | 148,903   | 1,456       | 1,379  | 2,471     |
+| C1  | 0     | 0       | 0         | 0           | 0      | 0         |
+| C2  | 0     | 0       | 0         | 0           | 0      | 0         |
+| C3  | 0     | 0       | 0         | 0           | 0      | 0         |
+
+Verdict against the bar:
+
+1. **C passes**: 0 model calls and 0 tokens in 3/3. A guard that is already true costs nothing.
+2. **B misses the 50 % token bar**: mean 141,564 tokens against A's 143,570 (98.6 %). Cost is 2,322 µ$ against 4,562
+   (51 %), but A1 paid a cold cache; against the warm A2–A3 (2,829) B is 82 %. Output is ~27 % smaller in B.
+3. Why B saves so little here: the task is one turn in both arms. Probe-first saves _rounds_, and A never needed a second
+   round on a one-line bug, so the only saving left is the shorter prompt. The bar needs a task where A loops (a red that
+   takes two or more fixes); that is the next PoC, not a tuning of slice 1.
+
+Found while running it:
+
+1. The first C1 (before `l-guards-scoped-checks`) spent 3 rounds on a tree that was already green: a probe that ran the
+   wrong scope read red. Fixed and queued; the C runs above are after the fix.
+2. Cancelling a plan step's turn (`runs cancel <plan>-step-<id>-round-1-turn`) started round 2 instead of stopping, and
+   `runs cancel <plan>` printed "cancelled running" while the plan kept running. Cancel the plan first, then the turn.
+   Not fixed yet.
+3. A project's `approvals.mode: full-access` cannot loosen the installation default `ask` (the strictest layer wins), so
+   an unattended plan step waits on an approval nobody answers. The scratch home sets it at installation scope.
 
 ## 6. Compiled guards: a deterministic check for a prose objective
 
@@ -519,8 +552,8 @@ step on a pass. A caller whose wrong pass destroys something may only use the ju
 
 | #   | Place                                               | Decision                                                       | Evidence                                                          | Cost                      | Wrong call costs                                                                  | Status                                  |
 | --- | --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
-| 1   | integration-queue: a refused fleet land             | Did the change cause the red, or is it unrelated?              | The refusal note, the failed gate's log tail, the change's files  | 1 call per refusal        | "unrelated" on a real red: one wasted requeue; the gate still blocks it           | building                                |
-| 2   | agent-mail: mail received by an agent               | Does this mail need an answer or an action, or is it FYI?      | The mail body, its sender, whether it is a reply                  | 1 call per mail           | An ask read as FYI waits until the next turn; it is posted unread, never dropped  | building                                |
+| 1   | integration-queue: a refused fleet land             | Did the change cause the red, or is it unrelated?              | The refusal note, the failed gate's log tail, the change's files  | 1 call per refusal        | "unrelated" on a real red: one wasted requeue; the gate still blocks it           | `DONE`: `refusalAdvice`, advisory note  |
+| 2   | agent-mail: mail received by an agent               | Does this mail need an answer or an action, or is it FYI?      | The mail body, its sender, whether it is a reply                  | 1 call per mail           | An ask read as FYI waits until the next turn; it is posted unread, never dropped  | `DONE`: `wakeAdvice`, FYI posts unwoken |
 | 3   | delegation: a child's turn on wake or completion    | Is the child done, or did it hand the task back?               | The child's last answer                                           | 1 call per unclear answer | A done child resumed once: one turn                                               | built (`handback`), off by default      |
 | 4   | delegation/runs: a child run that failed            | Is the failure transient (rate limit, network, host lost)?     | The run's reason and last error, the host's state                 | 1 call per failed child   | A permanent failure restarted once (cap 1); a transient one waits for a person    | candidate                               |
 | 5   | questions: an open question whose answer went stale | Was the question answered, or made moot, by what followed?     | The question, the thread's messages since                         | 1 call per stale question | A live question closed: the asker asks again                                      | another child builds it on `decide.ask` |

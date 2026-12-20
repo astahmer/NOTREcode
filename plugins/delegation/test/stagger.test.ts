@@ -9,7 +9,7 @@ import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/mode
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { triggersPlugin } from '@notrecode/triggers'
+import { triggersList, triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -320,6 +320,12 @@ describe('a batch of children is staggered on their model responses', () => {
             assert.lengthOf(yield* Ref.get(starts), 1, 'no sibling started after the cancel')
             const children = yield* kernel.invoke(agentChildren, { threadId: parent }).pipe(Effect.provideService(CurrentInvocation, alice))
             assert.lengthOf(children, 1, 'only the started child is still recorded against the coordinator')
+            const triggers = yield* kernel.invoke(triggersList, {})
+            assert.deepStrictEqual(
+              triggers.map(trigger => trigger.source.config),
+              [{ runIds: children.map(child => child.runId), all: true }],
+              'the report waits only on the started child, never on the sibling the cancel kept from starting',
+            )
           }),
         )
       }).pipe(virtualEffect),

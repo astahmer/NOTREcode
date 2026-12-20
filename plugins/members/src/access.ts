@@ -820,15 +820,18 @@ export const makeAccess = (options: AccessOptions) => {
                 Effect.map(current, snapshot => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })).pipe(
                   Effect.orElseSucceed(() => false),
                 )
-              const filtered = next(input).pipe(
+              // What this caller was sent lives in this stream only, so a resume starts over from a snapshot it can filter.
+              const { since: _resumed, ...fresh } = input
+              const filtered = next(fresh).pipe(
                 Stream.mapEffect((event): Effect.Effect<ReadonlyArray<ThreadsEvent>> =>
                   Effect.gen(function* () {
                     if (event._tag === 'Snapshot') {
                       const threads = yield* Effect.filter(event.threads, readable)
                       delivered.clear()
                       for (const thread of threads) delivered.add(thread.id)
-                      return [{ _tag: 'Snapshot' as const, threads }]
+                      return [{ ...event, threads }]
                     }
+                    if (event._tag === 'Gone' || event._tag === 'Bookmark') return [event]
                     if (event._tag === 'Removed') {
                       delivered.delete(event.thread)
                       return [event]
@@ -839,7 +842,7 @@ export const makeAccess = (options: AccessOptions) => {
                     }
 
                     if (!delivered.delete(event.thread.id)) return []
-                    return [{ _tag: 'Removed' as const, thread: event.thread.id }]
+                    return [{ _tag: 'Removed' as const, thread: event.thread.id, ...(event.cursor === undefined ? {} : { cursor: event.cursor }) }]
                   }),
                 ),
                 Stream.flatMap(events => Stream.fromIterable(events)),

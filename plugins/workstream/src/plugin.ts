@@ -575,13 +575,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
         Effect.gen(function* () {
           const root = yield* rootOf(input.root)
-          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
-          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
-          const history = yield* WorkstreamRepo.history({ root, from, to })
-          const before = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: from, roots }))
-          const after = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: to, roots }))
+          const tips = yield* WorkstreamRepo.tipsOf({ root, from: input.from, to: input.to ?? 'trunk()' })
+          const history = yield* WorkstreamRepo.history({ root, from: tips.from, to: tips.to })
+          const before = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: tips.from, roots }))
+          const after = workFiles(yield* WorkstreamRepo.filesAt({ root, revision: tips.to, roots }))
 
-          return { from, to, before, after, ...WorkstreamRecap.compute({ history, before, after }) }
+          return { from: tips.from, to: tips.to, before, after, ...WorkstreamRecap.compute({ history, before, after }) }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream recap'))
 
       /** Every failure a sync can raise, as the one typed failure the operation declares. */
@@ -640,8 +639,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const scope = yield* RunScope
           const guard = fenceOf(kernel, { runId: scope.runId, epoch: scope.epoch })
           const root = yield* rootOf(input.root)
-          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
-          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
+          const { from, to } = yield* WorkstreamRepo.tipsOf({ root, from: input.from, to: input.to ?? 'trunk()' })
           const pass = yield* passOf({ root, backend: { id: input.backend, kind: input.kind }, from, to })
           const now = yield* Clock.currentTimeMillis
           yield* pass.state.record({
@@ -702,8 +700,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               message: `no tracker backend \`${input.backend}\`: ${Array.isReadonlyArrayEmpty(registered) ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
               hint: 'Run `notre workstream backends` to list them, and `notre plugins list` to see which backend plugin is on.',
             })
-          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
-          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
+          const { from, to } = yield* WorkstreamRepo.tipsOf({ root, from: input.from, to: input.to ?? 'trunk()' })
           const window = yield* readWindow({ root, from, to })
           const internal = internalNodesOf(window.after)
           const changed = projectionsOf({ from: window.before, to: window.after, changed: window.items })

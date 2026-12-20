@@ -4,7 +4,7 @@
     {
       "id": "recap",
       "title": "Recap and changelog computed from what landed",
-      "summary": "workstream.recap folds the Work-Item, Work-Done and Work-Revert trailers of landed revisions against the work files at both tips: done, partial, claimed, reverted, removed and moved items, and revisions that name no item, the same bytes for the same tips. workstream.changelog is the same data filtered to items whose audience is the user. Run `notre workstream recap --from <rev>` or `notre workstream changelog --from <tag>`.",
+      "summary": "workstream.recap folds the Work-Item, Work-Done and Work-Revert trailers of landed revisions against the work files at both tips: done, partial, claimed, reverted, removed and moved items, and revisions that name no item, the same bytes for the same tips. workstream.changelog is the same data filtered to items whose audience is the user. `from` is a revision, a tag or an ISO date, and a date starts the window at the first commit at or after it. Run `notre workstream recap --from <rev>` or `notre workstream changelog --from <tag>`, and `--from 2026-12-19` for a day.",
       "surfaces": ["cli", "agent"],
       "evidence": {
         "cli": {
@@ -25,6 +25,11 @@
           "kind": "system",
           "file": "plugins/workstream/test/recap.system.test.ts",
           "test": "computes the recap and the changelog of a window from trailers, and the check names an unknown id about to land"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream/test/recap.system.test.ts",
+          "test": "starts a window at a date, on the line of `to`, and names a date after every commit"
         },
         {
           "kind": "unit",
