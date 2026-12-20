@@ -239,6 +239,31 @@ describe('Discord guests on a bridged thread', () => {
   )
 
   it.live(
+    'with an organization, only who may share the thread turns guests on or off: never a viewer, never a member on another’s thread',
+    () =>
+      session({ sharing: true }, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* bound(kernel, chat)
+          const as = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: id })
+          yield* kernel.invokeEncoded('orgs.create', { id: 'acme' }).pipe(as('local'))
+          yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'lee', role: 'viewer' }).pipe(as('local'))
+          yield* kernel.invokeEncoded('members.add', { org: 'acme', participant: 'sam', role: 'member' }).pipe(as('local'))
+          const state = Effect.map(kernel.invoke(chatBridgeThread, { thread }).pipe(as('local')), each => each.guests)
+          for (const person of ['lee', 'sam']) {
+            const refused = yield* Effect.flip(kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' }).pipe(as(person)))
+            assert.strictEqual(refused._tag, 'OperationDenied', `${person} may not share this thread`)
+          }
+          assert.strictEqual(yield* state, 'off', 'nobody without manage let guests in')
+          assert.strictEqual((yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' }).pipe(as('local'))).rights, 'queue')
+          const closed = yield* Effect.flip(kernel.invoke(chatBridgeGuests, { thread, rights: 'off' }).pipe(as('lee')))
+          assert.strictEqual(closed._tag, 'OperationDenied', 'a viewer cannot turn them off either, behind the card’s button')
+          assert.strictEqual(yield* state, 'queue')
+        }),
+      ),
+    timeout,
+  )
+
+  it.live(
     'only a person turns guests on, only on a mirrored thread, and only where sharing is on',
     () =>
       Effect.gen(function* () {

@@ -173,6 +173,9 @@ export const defaultOperationRights = {
   'portals.ticket': 'read',
   'portals.link': 'read',
   'portals.connect': 'read',
+  // Letting a bridged chat thread's posters in (multiplayer M45, D116) shares the thread with each of them, so it is
+  // decided like sharing: `manage`, and the creator rule below. Turning it off is the same switch.
+  'chatBridge.guests': 'manage',
 } satisfies Readonly<Record<string, Right>>
 
 /**
@@ -192,6 +195,7 @@ const sharingOperations = new Set([
   'shareLinks.create',
   'shareLinks.summarize',
   'shareLinks.download',
+  'chatBridge.guests',
 ])
 
 const builtinPatterns = {
