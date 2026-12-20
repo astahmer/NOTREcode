@@ -309,6 +309,11 @@
           "test": "Needs action reaches the people who may approve, never a reader, and clears for everyone once the owner answers"
         },
         {
+          "kind": "unit",
+          "file": "plugins/inbox/test/bell.effect.test.ts",
+          "test": "a mention or a reply leads with its writer’s picture once read, while the list is open, on the rail and the phone"
+        },
+        {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/multiplayer-inbox-desktop-01-needs-action.png",
           "phone": "apps/web/artifacts/multiplayer-inbox-phone-01-needs-action.png"
