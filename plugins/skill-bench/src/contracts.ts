@@ -222,7 +222,11 @@ export const Match = Schema.Struct({
   dry: Schema.Boolean,
   mode: Schema.Literals(['inline', 'installed']),
   model: Schema.NullOr(Schema.String),
+  /** The subscription account both sides ran on, when they did: their cost is quota, not dollars. */
+  account: Schema.optionalKey(Schema.String),
   judgeModel: Schema.NullOr(Schema.String),
+  /** The subscription account the judge ran on, when it did. */
+  judgeAccount: Schema.optionalKey(Schema.String),
   a: SideSummary,
   b: SideSummary,
   triggers: Schema.Struct({ a: TriggerSummary, b: TriggerSummary }),

@@ -112,7 +112,13 @@ describe('Skill arena on Effect UI', () => {
         .expect(Locator.attr('data-arena-pair', 'notes#1'))
         .toHaveText(/R1 notes #1.*0\.90.*Judge: A.*0\.40.*lists each change/)
         .expect(Locator.attr('data-arena-pair', 'notes#2'))
-        .toHaveText(/tie/)
+        .toHaveText(/Split decision/)
+        .expect(Locator.attr('data-arena-tally', ''))
+        .toHaveText('Judge picked A 1 · B 0 · tie 1 (1 split)')
+        .expect(Locator.attr('data-arena-belt', 'A'))
+        .toHaveText('Title belt')
+        .expect(Locator.attr('data-arena-settle', ''))
+        .toBeAbsent()
         .expect(Locator.attr('data-arena-standing', 'release-notes@aaaaaaaa'))
         .toHaveText(/1029/)
         .expect(Locator.attr('data-arena-provisional', ''))
@@ -129,10 +135,28 @@ describe('Skill arena on Effect UI', () => {
         .toHaveText('A leads')
         .expect(Locator.attr('data-arena-note', 'caution'))
         .toHaveText(/Judge: not settled yet/)
+        .expect(Locator.attr('data-arena-belt', 'A'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-settle', ''))
+        .toHaveText('No belt yet: about 1 more round would settle it, if the gap holds')
         .expect(Locator.attr('data-arena-metric', 'specificity'))
         .toBeAbsent()
         .expect(Locator.attr('data-arena-same', ''))
         .toHaveText(/trigger recall 100 %, trigger specificity 50 %/)
+    }),
+  )
+
+  it.effect('scene: a match played on subscriptions says quota instead of a dollar cost, for the sides and the judge', () =>
+    Effect.gen(function* () {
+      const sub: Match = { ...won, account: 'claude-main', judgeAccount: 'codex-main', judgeModel: 'gpt-6.3-astra on codex-main', judgeCostMicros: 0 }
+      const s = yield* HtmlScene.make(ArenaNoDeps, {})
+      s.resolve(LoadArena, ArenaMessage.Loaded({ matches: rows, match: sub, standings }))
+        .expect(Locator.attr('data-arena-metric', 'cost'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-arena-same', ''))
+        .toHaveText(/cost subscription quota/)
+        .expect(Locator.attr('data-arena-setup', ''))
+        .toHaveText(/on claude-main \(subscription\).*Judge: gpt-6\.3-astra on codex-main \(subscription\)$/)
     }),
   )
 

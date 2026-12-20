@@ -18,7 +18,7 @@ import {
   type skillbenchRun,
 } from './contracts.ts'
 import { lintSkill } from './lint.ts'
-import { makePairwise, type PairwisePick, pairwiseGuessMicros } from './pairwise.ts'
+import { makePairwise, type PairwisePick, pairwiseGuessMicros, JudgeReason } from './pairwise.ts'
 import { Stats } from './stats.ts'
 import type { makeStore } from './store.ts'
 
@@ -327,10 +327,13 @@ export const makeBench = (services: BenchServices) => {
         const firstOrder = toSide(one, first)
         const secondOrder = toSide(two, second)
         const winner = firstOrder === null || secondOrder === null ? null : firstOrder === secondOrder ? firstOrder : 'tie'
+        // The judge names what it was shown ("Submission 1"); a reader knows the sides as A and B.
+        const oneReason = JudgeReason.sideNamed(one.reason, first)
+        const twoReason = JudgeReason.sideNamed(two.reason, second)
         const reason =
           firstOrder !== null && secondOrder !== null && firstOrder !== secondOrder
-            ? `Tie: the judge flipped its pick when the order was swapped (${one.reason} / ${two.reason}).`
-            : (firstOrder === null ? one.reason : two.reason) || one.reason
+            ? `Tie: the judge flipped its pick when the order was swapped (${oneReason} / ${twoReason}).`
+            : (firstOrder === null ? oneReason : twoReason) || oneReason
 
         return { ...base, firstOrder: aFirst ? firstOrder : secondOrder, secondOrder: aFirst ? secondOrder : firstOrder, winner, reason } satisfies PairVerdict
       }),
@@ -392,6 +395,8 @@ export const makeBench = (services: BenchServices) => {
       dry: input.dry === true,
       mode: prepared.mode,
       model: input.model ?? null,
+      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(input.judge?.account === undefined ? {} : { judgeAccount: input.judge.account }),
       judgeModel: input.judge === undefined ? null : input.judge.account === undefined ? input.judge.model : `${input.judge.model} on ${input.judge.account}`,
       a: aSummary,
       b: bSummary,

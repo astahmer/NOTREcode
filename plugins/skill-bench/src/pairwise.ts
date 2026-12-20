@@ -97,3 +97,10 @@ export const makePairwise = (input: {
 
     return { compare, spent: Ref.get(spent) }
   })
+
+/** What a reader is shown of a judge's answer. */
+export class JudgeReason {
+  /** The reason with the order the judge was shown ("Submission 1", "submission 2") read back as the sides A and B. */
+  static readonly sideNamed = (reason: string, first: 'a' | 'b') =>
+    reason.replace(/\bsubmission ([12])\b/gi, (_, place: string) => ((place === '1') === (first === 'a') ? 'A' : 'B'))
+}

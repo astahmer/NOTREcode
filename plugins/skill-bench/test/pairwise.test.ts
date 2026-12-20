@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { type Ask, makePairwise } from '../src/pairwise.ts'
+import { type Ask, makePairwise, JudgeReason } from '../src/pairwise.ts'
 
 /** A judge turn that keeps what the judge was shown and picks submission 1. */
 const recording = () => {
@@ -36,4 +36,10 @@ describe('the pairwise judge', () => {
       assert.notInclude(seen[1]?.content, 'What the task requires', 'a task with no rubric shows no empty section')
     }),
   )
+
+  it('names the sides in its reason as A and B, whichever was shown first', () => {
+    assert.strictEqual(JudgeReason.sideNamed('Submission 1 lists each change; submission 2 skips the date.', 'a'), 'A lists each change; B skips the date.')
+    assert.strictEqual(JudgeReason.sideNamed('Submission 1 lists each change; submission 2 skips the date.', 'b'), 'B lists each change; A skips the date.')
+    assert.strictEqual(JudgeReason.sideNamed('Both are close; neither cites Submission 12.', 'a'), 'Both are close; neither cites Submission 12.')
+  })
 })
