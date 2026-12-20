@@ -7,6 +7,9 @@ import { Effect, FileSystem, Path } from 'effect'
  * decision: prefer an Effect platform service.
  */
 const adapters = [
+  // The Worker router's test: the Durable Object's `storage.sql` is synchronous SQLite, which no Effect service offers,
+  // so the router's own statements run on `node:sqlite` as the stand-in store (multiplayer M45).
+  "apps/chat-bridge-worker/test/router.test.ts: from 'node:sqlite",
   // The probe the heap-cap test writes stands in for the web watch child and prints the heap limit V8 gave it: a plain
   // child script with no Effect runtime, and no Effect service reads V8's heap statistics.
   "apps/cli/test/hot-web-heap.test.ts: from 'node:v8",
