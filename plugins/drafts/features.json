@@ -132,6 +132,16 @@
           "kind": "screenshot",
           "desktop": "plugins/drafts/artifacts/desktop-01-guard.png",
           "phone": "plugins/drafts/artifacts/phone-01-queue-for.png"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/drafts/test/phone-keyboard.system.test.ts",
+          "test": "key presses, autocorrect and an input-method word on a phone converge with desktop typing, each caret kept"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/drafts/artifacts/phone-keyboard-desktop-02-carets.webp",
+          "phone": "plugins/drafts/artifacts/phone-keyboard-phone-03-converged.webp"
         }
       ]
     },

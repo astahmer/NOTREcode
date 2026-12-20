@@ -11,7 +11,7 @@ import { Effect, Path, Schema } from 'effect'
  * She adds a project, creates an invitation (its code shown once, then listed without it) and revokes the older one.
  * On a phone the same section neither scrolls sideways nor offers a control under 44 px.
  * `NOTRECODE_SCREENSHOTS=1` writes `plugins/members/artifacts/settings-walk-{desktop-01-sections,desktop-02-edited,
- * phone-03-sections,phone-04-roles}.png`.
+ * phone-03-sections,phone-04-roles}.webp`.
  */
 
 const Invitations = Schema.fromJsonString(Schema.Array(Schema.Struct({ acceptedBy: Schema.NullOr(Schema.String), revokedAt: Schema.NullOr(Schema.Number) })))
