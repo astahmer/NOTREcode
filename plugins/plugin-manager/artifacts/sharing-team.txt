@@ -1,0 +1,23 @@
+$ notre sharing status
+Solo: only you use this installation
+  + Members (members)
+  + Invites (invites)
+  + Comments (comments)
+`notre sharing start` turns them on, `notre sharing start --team` with presence and multiplayer
+(exit 0)
+
+$ notre sharing start --team
+wrote <home>/config.json: sharing = true
+wrote <home>/config.json: profile.default = team
+Shared: the team profile is on for this installation
+(exit 0)
+
+$ notre sharing status
+Shared: the team profile is on for this installation
+(exit 0)
+
+$ notre sharing start --team
+Sharing was already on: nothing written
+Shared: the team profile is on for this installation
+(exit 0)
+
