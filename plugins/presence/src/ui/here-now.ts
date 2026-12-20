@@ -56,7 +56,7 @@ const Intent = Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split']
 
 export const HereNowMessage = UiSchema.TaggedEnum({
   /** The island's params: the thread header passes a `threadId`, the sidebar none. */
-  Placed: { header: Schema.Boolean },
+  Placed: { header: Schema.Boolean, thread: Schema.optionalKey(Schema.String) },
   /** The page's overview changed. */
   Received: { overview: PresenceOverview },
   /** `participants.resolve` named the faces' colours (cobalt, green, ink) and their pictures' hashes (M20). */
@@ -100,6 +100,8 @@ const Model = Schema.Struct({
   /** This island's number on the page: its ids are its own, the sidebar's and the header's both drawn. */
   instance: Schema.Number,
   header: Schema.Boolean,
+  /** The thread whose header draws the chip (`''` in the sidebar): its own people are the watching stack's. */
+  thread: Schema.String,
   overview: Schema.NullOr(PresenceOverview),
   colors: Schema.Record(Schema.String, Schema.String),
   asked: Schema.Array(Schema.String),
@@ -138,7 +140,8 @@ export class Configure extends Command.Service<Configure>()('presence-here-now/C
     Effect.gen(function* () {
       const params = yield* IslandParams
 
-      return () => Effect.succeed(HereNowMessage.Placed({ header: (params.threadId ?? '') !== '' }))
+      const thread = params.threadId ?? ''
+      return () => Effect.succeed(HereNowMessage.Placed({ header: thread !== '', thread }))
     }),
   )
 }
@@ -775,6 +778,7 @@ export const HereNowNoDeps = Def.make({
     $.set({
       instance: ++instances,
       header: false,
+      thread: '',
       overview: null,
       colors: {},
       asked: [],
@@ -793,7 +797,7 @@ export const HereNowNoDeps = Def.make({
       now: 0,
     }).run(Configure.make()),
   update: {
-    Placed: ($, { header }) => $.evolve({ header }),
+    Placed: ($, { header, thread }) => $.evolve({ header, thread: thread ?? '' }),
     Received: ($, { overview }) => {
       const colors = unasked($.model, overview)
       return $.evolve({ overview, asked: colors.asked, agents: overview.agents ?? $.model.agents }).run(
@@ -861,7 +865,12 @@ export const HereNowNoDeps = Def.make({
     const people = rowsOf(model).length
     // The overview caps each thread's faces: the count says everyone here, the "+N more" ones included.
     const total = cappedOf(model).reduce((sum, row) => sum + row.extra, people)
-    if (model.header) return people === 0 || !model.narrow ? h.span.attr('hidden', '').attr('data-here-now', 'chip-empty') : chipView(h, model, total)
+    if (model.header) {
+      // The watching stack beside the chip already draws this thread's own people: on a 390 px bar a second stack of the
+      // same faces took Share's room. The chip is for who is elsewhere, so it waits for someone on another thread.
+      const away = rowsOf(model).some(row => row.thread !== model.thread) || cappedOf(model).some(row => row.thread !== model.thread)
+      return !away || !model.narrow ? h.span.attr('hidden', '').attr('data-here-now', 'chip-empty') : chipView(h, model, total)
+    }
     // Who left lately keeps the section (M22), though never the count.
     if (people === 0 && leftOf(model).length === 0) return h.section.attr('hidden', '').attr('data-here-now', 'empty')
     const { head, rows } = ids(model)

@@ -97,8 +97,20 @@ export const headerChip = {
   /**
    * The words of a chip a phone keeps in its one-line bar (a pinned item): the icon is drawn alone there, as Docs' and
    * Linear's phone bars draw Share, so the title keeps its room. The chip's `aria-label` names it.
+   * A chip that did not fit folds into the thread's ⋯ (`data-tab-menu-chips`), which has the room: its words come back
+   * there, or Share and the reach chip read as two identical people icons.
    */
-  label: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' } }),
+  label: css.class({
+    phone: {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      overflow: 'hidden',
+      clipPath: 'inset(50%)',
+      whiteSpace: 'nowrap',
+      '[data-tab-menu-chips] &': { position: 'static', width: 'auto', height: 'auto', overflow: 'visible', clipPath: 'none' },
+    },
+  }),
   /** The words that carry the chip's state, a step brighter than the rest. */
   strong: css.class({ color: 'fg' }),
   muted: css.class({ color: 'fg-muted' }),

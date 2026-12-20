@@ -47,7 +47,7 @@ export const hereNow = {
  * "Here now" on a phone (M17): the thread header is the phone's one top bar (no shell slot holds a global one), so a 44 px
  * chip there (the stack and the count) opens the same list in a bottom sheet. The same island as the sidebar's: the
  * header's `threadId` tells it apart. It draws nothing on a wider page, where the sidebar lists everyone, and nothing
- * while nobody else is here; pinned, after the watching chip, so a phone keeps it while the bar has room.
+ * while nobody is on another thread (this thread's own people are the watching chip's faces); pinned, after the watching chip, so a phone keeps it while the bar has room.
  */
 export const hereNowChip = {
   _tag: 'SlotItem',

@@ -298,6 +298,24 @@ describe('the presence "Here now" list', () => {
     }),
   )
 
+  it.effect('on a phone the chip waits for someone on another thread: this one’s people are the watching stack', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HereNowNoDeps, {})
+      s.resolve(Configure, HereNowMessage.Placed({ header: true, thread: 't1' }))
+      s.mediaQuery(narrowQuery, true)
+      s.subscription(
+        'presence-here',
+        HereNowMessage.Received({ overview: overviewOf([{ thread: 't1', title: 'Release notes', watching: 2, watchers: [coder, ada] }]) }),
+      )
+      s.resolve(ResolveColors, HereNowMessage.Colored({ colors: {} }))
+      s.expect(chip).toBeAbsent()
+      // Bea opens another thread: the chip comes back and counts everyone.
+      s.subscription('presence-here', HereNowMessage.Received({ overview: twoThreads }))
+      s.resolve(ResolveColors, HereNowMessage.Colored({ colors: {} }))
+      s.expect(chip).toHaveAttribute('aria-label', 'Here now: 3 others')
+    }),
+  )
+
   describe('the reader’s "Agents" choice (M21)', () => {
     const busy = overviewOf([
       { thread: 't1', title: 'Release notes', watching: 3, watchers: [coder, agent('rev', 'reviewer', 'r2'), ada] },

@@ -550,6 +550,14 @@ const styles = {
   }),
   name: css.class({ flex: '1', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   meta: css.class({ color: 'fg-muted', fontSize: '2xs', whiteSpace: 'nowrap' }),
+  /**
+   * The name and its facts: one line on a wide page; two on a phone, where "anthony · message 12", "human · web" and
+   * Follow on one 320 px line cut the name to a few letters.
+   */
+  text: css.class({
+    display: 'contents',
+    phone: { display: 'flex', flex: '1', flexDirection: 'column', gap: 0.25, minWidth: 0, '& > *': { flex: 'none', maxWidth: '100%' } },
+  }),
   verbOn: css.class({ color: 'fg' }),
   visibility: css.class({ borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', marginTop: 0.5 }),
   followedBy: css.class({
@@ -974,8 +982,7 @@ export const WatchingNoDeps = WatchingDef.make({
             .on('click', WatchingMessage.PressedFollow({ participant: followIdOf(watcher), name: named(watcher) }))
             .children(
               tile(watcher, { stacked: false, ring: false, fade: false }).attr('aria-hidden', 'true'),
-              h.span.class(styles.name).children(placed(watcher)),
-              h.span.class(styles.meta).children(metaOf(watcher)),
+              h.span.class(styles.text).children(h.span.class(styles.name).children(placed(watcher)), h.span.class(styles.meta).children(metaOf(watcher))),
               // The row's own verb (Linear's and Figma's people lists): what a press does, at its end.
               h.span
                 .attr('data-part', 'follow-verb')
