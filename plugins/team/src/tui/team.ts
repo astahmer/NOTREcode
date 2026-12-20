@@ -1,12 +1,12 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
-import { TeamFeed, TeamView, teamFeed, teamList } from '../contracts.ts'
+import { TeamFeed, TeamView, teamFeed, teamList, teamPick } from '../contracts.ts'
 import { Schema } from 'effect'
 
 /**
  * The team space in the TUI (`plans/04-federation-multiplayer.md`, chunk F): `team.list` gives the roster of every team this
  * installation is in and `team.feed` the threads of every teammate it may see (never a private one, never a transcript).
- * Two readings, two sections (one pair per team when the installation is in several), and Enter on a feed row opens that
- * thread. The `/team` name is on a local install from the first frame (it runs the same plugins as `notre team`, so the
+ * Two readings, two sections, and Enter on a feed row opens that thread. An installation in several teams lists them first,
+ * numbered, and shows one: the one this person picked with Enter there or with `/team <number|name>` (M39, D105). The `/team` name is on a local install from the first frame (it runs the same plugins as `notre team`, so the
  * screen says how to turn the built-in on), and on a remote connection only while it exposes `team.feed`, so a remote
  * shows no dead screen.
  *
@@ -21,64 +21,85 @@ const RowKey = Schema.Struct({ thread: Schema.String })
 const openOf = (row: ScreenRow): string | null => (row.key.startsWith('thread:') ? ScreenSpecs.decode(RowKey, row.data).thread : null)
 
 /**
- * One section per team when the installation is in several: a row naming only `roster` or `feed` cannot say which team it
- * belongs to, so Tab could not reach one team and the frame never names it. One team keeps the two flat sections.
+ * The team the screen shows when the installation is in several (M39, D105): the one this person picked last (`team.list`
+ * marks it), else the first. One team at a time, as in the web panel, so the frame is that team's people and threads.
  */
-const sectionsOf = (teams: ReadonlyArray<typeof TeamView.Type>) => {
-  const names = new Map(teams.map(team => [team.signed.roster.team, team.signed.roster.name]))
-  const grouped = names.size > 1
+const shownOf = (teams: ReadonlyArray<typeof TeamView.Type>) => teams.find(team => team.picked === true) ?? teams[0]
+
+/**
+ * The sections a row lands in. With several teams the roster and feed are named after the shown team, so the frame says
+ * which one it is; one team keeps the two flat sections.
+ */
+const sectionsOf = (teams: ReadonlyArray<typeof TeamView.Type>, shown: typeof TeamView.Type | undefined) => {
+  const grouped = teams.length > 1 && shown !== undefined
+  const name = shown?.signed.roster.name ?? ''
   return {
     grouped,
-    roster: (team: typeof TeamView.Type) => (grouped ? `${team.signed.roster.name} · roster` : 'roster'),
-    feed: (team: string) => (grouped ? `${names.get(team) ?? team} · feed` : 'feed'),
+    roster: grouped ? `${name} · roster` : 'roster',
+    feed: grouped ? `${name} · feed` : 'feed',
     // A problem carries no team, so it gets one trailing section rather than a guess at which team failed.
     problems: grouped ? 'unanswered' : 'feed',
-    /** The position `team.list` gives a team; one it no longer names comes last. */
-    order: (team: string) => {
-      const index = teams.findIndex(each => each.signed.roster.team === team)
-      return index === -1 ? teams.length : index
-    },
   }
 }
 
-/** One row per member of every team: who it is, its role, and where the team's repository lives. */
-const rosterRows = (teams: ReadonlyArray<typeof TeamView.Type>, sections: ReturnType<typeof sectionsOf>): ReadonlyArray<ScreenRow> =>
-  teams.flatMap(team =>
-    team.signed.roster.members.map(member => ({
-      key: `member:${team.signed.roster.team}:${member.installation}`,
-      label: `${member.role === 'admin' ? '★' : '·'} ${member.name}`,
-      detail: `${member.role} · ${team.signed.roster.repoKey} · ${member.url}`,
-      section: sections.roster(team),
-      data: {},
-    })),
-  )
+const TeamRowKey = Schema.Struct({ team: Schema.String })
 
-/** One row per visible thread, then one per teammate that did not answer: a feed never hides a problem. */
-const feedRows = (feed: typeof TeamFeed.Type, sections: ReturnType<typeof sectionsOf>): ReadonlyArray<ScreenRow> => {
-  // Grouped, every team's threads share one section, in `team.list` order; the sort is stable, so feed order survives.
-  const ordered = sections.grouped ? [...feed.rows].sort((left, right) => sections.order(left.team) - sections.order(right.team)) : feed.rows
-  return [
-    ...ordered.map(row => ({
+/**
+ * One row per team, numbered as `/team <number>` and `team.pick` count them, the shown one marked: Enter on a row picks
+ * it, so the next frame, the next `/team` and the web panel open on it.
+ */
+const teamRows = (teams: ReadonlyArray<typeof TeamView.Type>, shown: typeof TeamView.Type | undefined): ReadonlyArray<ScreenRow> =>
+  teams.length < 2
+    ? []
+    : teams.map((team, index) => ({
+        key: `team:${team.signed.roster.team}`,
+        label: `${team === shown ? '▸' : ' '} ${index + 1} ${team.signed.roster.name}`,
+        detail: `${team.signed.roster.repoKey} · ${team.signed.roster.members.length} members${team === shown ? ' · shown' : ''}`,
+        section: 'teams',
+        data: { team: team.signed.roster.team },
+      }))
+
+/** One row per member of the shown team: who it is, its role, and where the team's repository lives. */
+const rosterRows = (team: typeof TeamView.Type | undefined, sections: ReturnType<typeof sectionsOf>): ReadonlyArray<ScreenRow> =>
+  team === undefined
+    ? []
+    : team.signed.roster.members.map(member => ({
+        key: `member:${team.signed.roster.team}:${member.installation}`,
+        label: `${member.role === 'admin' ? '★' : '·'} ${member.name}`,
+        detail: `${member.role} · ${team.signed.roster.repoKey} · ${member.url}`,
+        section: sections.roster,
+        data: {},
+      }))
+
+/** One row per visible thread of the shown team, then one per teammate that did not answer: a feed never hides a problem. */
+const feedRows = (feed: typeof TeamFeed.Type, team: typeof TeamView.Type | undefined, sections: ReturnType<typeof sectionsOf>): ReadonlyArray<ScreenRow> => [
+  ...feed.rows
+    .filter(row => !sections.grouped || row.team === team?.signed.roster.team)
+    .map(row => ({
       key: `thread:${row.thread}`,
       label: row.title,
       detail: `${row.owner} · ${row.level} · ${row.run === null ? 'idle' : row.run.status}`,
-      section: sections.feed(row.team),
+      section: sections.feed,
       data: { thread: row.thread },
     })),
-    ...feed.problems.map(problem => ({
-      key: `problem:${problem.member}`,
-      label: `! ${problem.member} did not answer`,
-      detail: `${problem.problem} — ${problem.hint}`,
-      section: sections.problems,
-      data: {},
-    })),
-  ]
-}
+  ...feed.problems.map(problem => ({
+    key: `problem:${problem.member}`,
+    label: `! ${problem.member} did not answer`,
+    detail: `${problem.problem} — ${problem.hint}`,
+    section: sections.problems,
+    data: {},
+  })),
+]
 
 const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
   const teams = ScreenSpecs.decode(Schema.Array(TeamView), output)
-  const sections = sectionsOf(teams)
-  const listed = [...rosterRows(teams, sections), ...(also === undefined ? [] : feedRows(ScreenSpecs.decode(TeamFeed, also), sections))]
+  const shown = shownOf(teams)
+  const sections = sectionsOf(teams, shown)
+  const listed = [
+    ...teamRows(teams, shown),
+    ...rosterRows(shown, sections),
+    ...(also === undefined ? [] : feedRows(ScreenSpecs.decode(TeamFeed, also), shown, sections)),
+  ]
   if (listed.length > 0) return listed
   // No team: one row says the one command that makes one, instead of an empty screen.
   return [{ key: 'empty', label: 'No team yet', detail: 'notre team create <project>', section: 'roster', data: {} }]
@@ -93,8 +114,20 @@ const teamScreen: ScreenSpec = {
   // The feed needs a team; with none it is skipped rather than failed, and the roster row says what to do.
   also: { operation: teamFeed.id, input: () => ({}), when: primary => Array.isArray(primary) && primary.length > 0 },
   when: model => model.channel === 'local' || (model.tools ?? []).some(tool => tool.operation === teamFeed.id),
+  // `/team 2` or `/team beta`: the same pick Enter makes on a team row, before the screen reads its rows.
+  argument: { operation: teamPick.id, input: argument => ({ team: argument }) },
   rows,
-  actions: [],
+  actions: [
+    {
+      key: 'return',
+      label: 'Show',
+      operation: teamPick.id,
+      input: row => ({ team: ScreenSpecs.decode(TeamRowKey, row.data).team }),
+      confirm: false,
+      appliesTo: row => row.key.startsWith('team:'),
+      after: 'reload',
+    },
+  ],
   open: openOf,
 }
 

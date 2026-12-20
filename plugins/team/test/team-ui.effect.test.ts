@@ -15,6 +15,7 @@ import {
   LoadComments,
   LoadTeam,
   memberPerson,
+  PickTeam,
   RemoveMember,
   SetLevel,
   SetRole,
@@ -486,6 +487,7 @@ describe('Team on Effect UI', () => {
       const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread, title: 'Port the inbox' })] }))
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', betaId))
         .toExist()
@@ -496,6 +498,7 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', thread))
         .toBeAbsent()
         .click(Locator.attr('data-team-choice', teamId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', teamId))
         .toExist()
@@ -513,6 +516,7 @@ describe('Team on Effect UI', () => {
       first
         .resolve(LoadTeam, loaded({ teams: [team(), beta()], rows: [row(), row({ team: betaId, thread: betaThread })] }))
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', teamId))
         .toBeAbsent()
@@ -537,6 +541,7 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', thread))
         .toExist()
         .click(Locator.attr('data-team-choice', betaId))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         // The filter belonged to the team that was open: the new team's rows are all shown, not "nothing from Ada".
         .expect(Locator.attr('data-feed-row', betaThread))
@@ -660,8 +665,9 @@ describe('Team on Effect UI', () => {
         .expect(Locator.attr('data-feed-row', otherThread))
         .toBeAbsent()
         .click(picker)
-        // The picked team is a link, so a reload and a share land on it.
-        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        // The picked team is a link, so a reload and a share land on it, and this person's next visit opens on it too.
+        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }), PickTeam.make({ team: otherTeamId }))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
         .expect(Locator.attr('data-team', otherTeamId))
         .toExist()
@@ -705,13 +711,14 @@ describe('Team on Effect UI', () => {
       second.resolve(LoadTeam, both)
       first
         .click(Locator.attr('data-team-choice', otherTeamId))
-        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .expectHas(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
       first.expect(Locator.attr('data-team', otherTeamId)).toExist()
       second.expect(Locator.attr('data-team', teamId)).toExist().expect(Locator.attr('data-team', otherTeamId)).toBeAbsent()
       // The choice is this panel's own URL state, never the page's: the second panel keeps its model and the page
       // carries no name both panels would have to agree on.
-      second.click(Locator.attr('data-team-choice', teamId)).resolve(teamUrl.writing, undefined)
+      second.click(Locator.attr('data-team-choice', teamId)).resolve(teamUrl.writing, undefined).resolve(PickTeam, TeamMessage.Picked())
       second.expect(Locator.attr('data-team', teamId)).toExist()
       first.expect(Locator.attr('data-team', otherTeamId)).toExist()
     }),
@@ -737,7 +744,8 @@ describe('Team on Effect UI', () => {
       const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
       s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [] }))
       s.send(TeamMessage.ClickedTeam({ team: otherTeamId }))
-        .expectExact(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .expectHas(teamUrl.save({ picked: otherTeamId, owner: '' }))
+        .resolve(PickTeam, TeamMessage.Picked())
         .resolve(teamUrl.writing, undefined)
       assert.strictEqual(s.model.selected, otherTeamId)
       // Back: the address bar names no team, so the panel follows it to the first one.
@@ -745,4 +753,73 @@ describe('Team on Effect UI', () => {
       assert.strictEqual(s.model.selected, '')
     }),
   )
+  describe('one person on several teams (M39, D105)', () => {
+    it.effect('scene: a pick is remembered for this person with team.pick, and the panel opens on it next time', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [row()] }))
+          .click(Locator.attr('data-team-choice', otherTeamId))
+          .expectHas(PickTeam.make({ team: otherTeamId }))
+          .resolve(PickTeam, TeamMessage.Picked())
+          .resolve(teamUrl.writing, undefined)
+          .expect(Locator.attr('data-team', otherTeamId))
+          .toExist()
+        // Another visit, with no team in the address: `team.list` marks the remembered one, and the panel opens on it.
+        const next = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        next
+          .resolve(LoadTeam, loaded({ teams: [team(), { ...globex(), picked: true }], rows: [row(), row({ team: otherTeamId, thread: otherThread })] }))
+          .expect(Locator.attr('data-team', otherTeamId))
+          .toExist()
+          .expect(Locator.inside(Locator.attr('data-team-picker'), Locator.attr('aria-pressed', 'true')))
+          .toHaveText('globex')
+          .expect(Locator.attr('data-feed-row', otherThread))
+          .toExist()
+          .expect(Locator.attr('data-feed-row', thread))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('scene: a link naming a team wins over the remembered pick', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(TeamNoDeps, {})
+        s.resolve(teamUrl.reading, { picked: teamId, owner: '' })
+          .resolve(LoadTeam, loaded({ teams: [team(), { ...globex(), picked: true }], rows: [row()] }))
+          .expect(Locator.attr('data-team', teamId))
+          .toExist()
+          .expect(Locator.attr('data-team', otherTeamId))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('scene: switching team closes the comments of the team left behind', () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [row()] }))
+          .click(inRow(button('Comments')))
+          .resolve(LoadComments, TeamMessage.CommentsLoaded({ thread, comments: [comment('c1', 'The race is in the ready line.')] }))
+          .expect(Locator.attr('data-comments', thread))
+          .toExist()
+          .click(Locator.attr('data-team-choice', otherTeamId))
+          .resolve(PickTeam, TeamMessage.Picked())
+          .resolve(teamUrl.writing, undefined)
+          .click(Locator.attr('data-team-choice', teamId))
+          .resolve(PickTeam, TeamMessage.Picked())
+          .resolve(teamUrl.writing, undefined)
+          .expect(Locator.attr('data-comments', thread))
+          .toBeAbsent()
+      }),
+    )
+
+    it.effect('story: a pick that could not be remembered says why, and the panel stays on the picked team', () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+        s.resolve(LoadTeam, loaded({ teams: [team(), globex()], rows: [] }))
+        s.send(TeamMessage.ClickedTeam({ team: otherTeamId }))
+          .resolve(teamUrl.writing, undefined)
+          .resolve(PickTeam, TeamMessage.Failed({ message: 'TeamFailure: no' }))
+        assert.strictEqual(s.model.selected, otherTeamId)
+        assert.strictEqual(s.model.error, 'TeamFailure: no')
+      }),
+    )
+  })
 })

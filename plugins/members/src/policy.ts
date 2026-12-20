@@ -252,12 +252,26 @@ const grantHolds = (snapshot: Snapshot, grant: string, subject: string) => {
 const subjectOf = (participant: Participant): Participant =>
   participant.onBehalfOf === undefined || participant.installation !== undefined ? participant : subjectOf(participant.onBehalfOf)
 
-const enforced = (snapshot: Snapshot) => snapshot.orgs.length > 0
+/**
+ * Membership is on once people made an organization. A team's organization (M39, D104) never turns it on: joining a team
+ * must not start refusing this installation's threads to the people who used them before.
+ */
+const enforced = (snapshot: Snapshot) => snapshot.orgs.some(org => org.team === undefined)
 
-/** The organization a project's threads belong to: the one that claimed the project, else the default one. */
+/** The organizations that mirror a team: their members follow a signed roster, never an edit here. */
+const teamOrgs = (snapshot: Snapshot): ReadonlySet<string> => new Set(snapshot.orgs.flatMap(org => (org.team === undefined ? [] : [org.id])))
+
+/**
+ * The organization a project's threads belong to: the one that claimed the project, else the default one. A team's
+ * organization holds a project only when someone claimed it there; it is never the fallback.
+ */
 const orgOf = (snapshot: Snapshot, project: string | null): Org | undefined => {
   const claimed = project === null ? undefined : snapshot.projects.find(entry => entry.project === project)
-  return snapshot.orgs.find(org => org.id === claimed?.org) ?? snapshot.orgs.find(org => org.isDefault) ?? snapshot.orgs[0]
+  return (
+    snapshot.orgs.find(org => org.id === claimed?.org) ??
+    snapshot.orgs.find(org => org.isDefault && org.team === undefined) ??
+    snapshot.orgs.find(org => org.team === undefined)
+  )
 }
 
 /** A project role overrides the organization role in that project. */
@@ -392,6 +406,7 @@ const reportingChain = (options: {
 export const Policy = {
   subjectOf,
   enforced,
+  teamOrgs,
   orgOf,
   membershipOf,
   reportingChain,

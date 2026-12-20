@@ -817,6 +817,53 @@
           "test": "leaves out an item while an operation in its unlessServed is served, without loading its body"
         }
       ]
+    },
+    {
+      "id": "join-with-a-code",
+      "title": "Join a team from the palette, on a solo home too",
+      "summary": "The command palette's \"Join with a code\" opens one form that takes the invite link a teammate sent. On an installation only you use, Join turns sharing on (`sharing.start`) and loads the Team plugin (with the federation it needs) when it is off, then runs `team.join` and opens the Team panel on the team joined. Nothing is written before Join; a line that is not an invite link says what to paste.",
+      "surfaces": ["web"],
+      "operations": ["sharing.status", "sharing.start", "plugins.enable"],
+      "vision": ["6.27"],
+      "evidence": {
+        "web": {
+          "scenes": ["plugin-manager-join-team-populated", "plugin-manager-join-team-phone"],
+          "screenshots": [
+            "plugins/plugin-manager/artifacts/join-team-desktop-01-form.png",
+            "plugins/plugin-manager/artifacts/join-team-phone-01-form.png",
+            "plugins/plugin-manager/artifacts/join-team-desktop-02-hint.png",
+            "plugins/plugin-manager/artifacts/join-team-phone-02-hint.png"
+          ],
+          "recordings": []
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
+          "test": "a solo home turns sharing on, loads federation and the team plugin, joins, then shows the team it joined"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
+          "test": "a home that already shares and has the team plugin only joins: no config is written"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
+          "test": "is a panel the palette opens as \"Join with a code\""
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/join-team-ui.effect.test.ts",
+          "test": "Join runs one command with what the link carries, then offers the Team panel"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/plugin-manager/artifacts/join-team-desktop-01-form.png",
+          "phone": "plugins/plugin-manager/artifacts/join-team-phone-01-form.png"
+        }
+      ]
     }
   ]
 }

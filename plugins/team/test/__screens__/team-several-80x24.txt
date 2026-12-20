@@ -1,0 +1,24 @@
+┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
+│/ search              ││                                                      │
+│ no threads yet       ││                                                      │
+│                      ││                                                      │
+│ ┌─ Team · teams · 5 ───────────────────────────────────────────────────────┐ │
+│ │ ›   1 acme                     github.com/acme/app · 3 members           │ │
+│ │   ▸ 2 globex                   github.com/globex/site · 2 members · sho… │ │
+│ │   ★ Lin                        admin · github.com/globex/site · https:/… │ │
+│ │   · Pat                        member · github.com/globex/site · https:… │ │
+│ │   Move the site to the new CDN Lin · team · idle                         │ │
+│ │                                                                          │ │
+│ │ [⏎] Show  [esc] close                                                    │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      ││                                                      │
+│                      │└──────────────────────────────────────────────────────┘
+│                      │┌─ new thread · enter sends ───────────────────────────┐
+│                      ││                                                      │
+└──────────────────────┘└──────────────────────────────────────────────────────┘
+ local  ● idle  default  pair <lease>        esc close · ↑↓ move · tab section

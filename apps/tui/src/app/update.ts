@@ -384,8 +384,17 @@ const narrowScreen = (model: Model, overlay: Extract<Overlay, { _tag: 'Screen' }
   return spec === undefined ? stay(narrowed) : run(narrowed, screenLoad(spec, narrowed))
 }
 
+/**
+ * The screen's first read: the operation the words after its slash name run when it declares one (`/team 2` picks the
+ * team), whose answer then reads the rows (`ScreenActionDone`, `after: 'reload'`); else the rows at once.
+ */
+const firstLoad = (spec: ScreenSpec, model: Model, argument: string): Command =>
+  spec.argument === undefined || argument === ''
+    ? screenLoad(spec, model)
+    : { _tag: 'ScreenAction', id: spec.id, operation: spec.argument.operation, input: spec.argument.input(argument), after: 'reload' }
+
 /** Opens a screen and loads the one operation it names, with the open thread when it takes one. */
-const openScreen = (model: Model, id: string, at?: { readonly index: number; readonly section: number }): Next => {
+const openScreen = (model: Model, id: string, at?: { readonly index: number; readonly section: number }, argument = ''): Next => {
   const spec = ScreenRegistry.of(id)
   const refused =
     spec !== undefined && spec.when !== undefined && !spec.when({ channel: model.channel, selected: model.selected, tools: model.tools })
@@ -403,13 +412,14 @@ const openScreen = (model: Model, id: string, at?: { readonly index: number; rea
     loading: refused === '',
     query: emptyField,
     filtering: false,
+    ...(argument === '' ? {} : { argument }),
   }
   // A plugin's screen opens on its declaration and loads its module first; the overlay is up, empty, meanwhile.
   if (spec === undefined)
     return ScreenRegistry.loader(id) === undefined
       ? stay({ ...model, notice: `unknown screen ${id}` })
       : run({ ...model, notice: '', overlay }, { _tag: 'LoadScreenSpec', id })
-  return run({ ...model, notice: '', overlay }, screenLoad(spec, model))
+  return run({ ...model, notice: '', overlay }, refused === '' ? firstLoad(spec, model, argument) : screenLoad(spec, model))
 }
 
 /** Searching names the threads list, so the width shows it: the split when it fits, the list alone otherwise. */
@@ -561,7 +571,7 @@ const openOperation = (model: Model, tool: ToolDescriptor): Next => {
 const runSlash = (model: Model, row: SlashRow, argument: string): Next => {
   const action = row.action
   if (action._tag === 'Operation') return openOperation(model, action.tool)
-  if (action._tag === 'Screen') return openScreen(model, action.id)
+  if (action._tag === 'Screen') return openScreen(model, action.id, undefined, argument.trim())
   if (action._tag === 'Contributed') {
     const command = action.command
     const input = ComposerCommands.input(command, model.selected)
@@ -1892,7 +1902,9 @@ const update = (model: Model, msg: Msg): Next => {
       const overlay = model.overlay
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
       const spec = ScreenRegistry.of(msg.id)
-      return spec === undefined ? stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } }) : run(model, screenLoad(spec, model))
+      return spec === undefined
+        ? stay({ ...model, overlay: { ...overlay, error: `unknown screen ${msg.id}` } })
+        : run(model, firstLoad(spec, model, overlay.argument ?? ''))
     },
     ScreenLoaded: (msg): Next => {
       const overlay = model.overlay
@@ -1948,14 +1960,18 @@ const update = (model: Model, msg: Msg): Next => {
         })
       }
       if (overlay._tag !== 'Screen' || overlay.id !== msg.id) return stay(model)
-      if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       const spec = ScreenRegistry.of(msg.id)
+      // The words after the slash name were refused (`/team 9`): the status line says why, and the screen reads its rows
+      // anyway, so it never stays an empty overlay waiting on nothing.
+      if (msg.isError && overlay.argument !== undefined && spec !== undefined && spec.argument?.operation === msg.operation)
+        return run({ ...model, notice: msg.text, overlay: { ...overlay, argument: undefined, confirming: null } }, screenLoad(spec, model))
+      if (msg.isError) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       if (spec === undefined) return stay({ ...model, overlay: { ...overlay, confirming: null, error: msg.text } })
       // A reload key that formats its answer has something to say beyond the rows (a disable's follow-ups): it stays in
       // the status bar. Without a format the answer is the reloaded rows themselves.
       const formatted = spec.actions.some(entry => entry.operation === msg.operation && entry.after === 'reload' && entry.format !== undefined)
       const notice = formatted && msg.text !== '' ? msg.text : model.notice
-      return run({ ...model, notice, overlay: { ...overlay, confirming: null, error: '' } }, screenLoad(spec, model))
+      return run({ ...model, notice, overlay: { ...overlay, argument: undefined, confirming: null, error: '' } }, screenLoad(spec, model))
     },
     Invoked: (msg): Next => {
       const next: Model = {

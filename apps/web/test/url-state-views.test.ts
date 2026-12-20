@@ -11,7 +11,7 @@ import { LoadDashboard, ReadInstance, UsageMessage, UsageNoDeps, UsageUrl, usage
 import { LoadPluginDetail, LoadPlugins, managerUrl, PluginManagerMessage, PluginManagerNoDeps } from '@notrecode/plugin-manager/ui/manager'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps, tracesUrl } from '@notrecode/observability/ui/traces'
-import { LoadTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
+import { LoadTeam, PickTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode/team/ui/team'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -226,6 +226,8 @@ describe('a view writes the choice it owns to the URL', () => {
         .resolve(LoadTeam, TeamMessage.Loaded({ teams: [], rows: [], problems: [] }))
         .send(TeamMessage.ClickedTeam({ team: other }))
         .expectHas(teamUrl.save({ picked: other, owner: '' }))
+        // The pick is also remembered for the person (M39, D105); the address bar is this view's own.
+        .resolve(PickTeam, TeamMessage.Picked())
       Effect.runSync(teamUrl.write({ picked: other, owner: '' }))
       feed.resolve(teamUrl.writing, undefined)
       assert.include(search(), `p.team.picked=${encodeURIComponent(other)}`)

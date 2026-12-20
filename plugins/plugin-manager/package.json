@@ -25,6 +25,7 @@
     "./ui/plugin": "./src/ui/plugin.ts",
     "./ui/update": "./src/ui/update.ts",
     "./ui/update-chip": "./src/ui/update-chip.ts",
+    "./ui/join-team": "./src/ui/join-team.ts",
     "./ui/share-entry": "./src/ui/share-entry.ts",
     "./ui/sharing-settings": "./src/ui/sharing-settings.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",

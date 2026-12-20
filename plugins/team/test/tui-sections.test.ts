@@ -5,8 +5,8 @@ import { TeamFeed, TeamView } from '../src/contracts.ts'
 import teamScreen from '../src/tui/team.ts'
 
 /**
- * The team space in the TUI: an installation in several teams gets one section per team, on the roster and on the feed,
- * because a flat `roster`/`feed` pair cannot say which team a row belongs to and Tab cannot reach one team.
+ * The team space in the TUI: an installation in several teams lists them by number and shows one of them (M39, D105), the
+ * one this person picked, with its roster and feed sections named after it so the frame says which team they are.
  * `/team` keeps its two sections, byte for byte, when the installation is in one team (the frames in
  * `plugins/team/test/screen-team.test.ts` are that case).
  */
@@ -73,17 +73,49 @@ const rowsOf = (teams: ReadonlyArray<typeof TeamView.Type>, feedOutput: typeof T
   teamScreen.rows(Schema.encodeSync(Schema.Array(TeamView))(teams), Schema.encodeSync(TeamFeed)(feedOutput))
 
 describe('the team screen sections', () => {
-  it('/team gives each team its own roster and feed sections when this installation is in several', () => {
+  it('/team in several teams lists them by number, and shows one team: the picked one, else the first (M39, D105)', () => {
     const alpha = view({ team: 't1', name: 'Alpha' })
     const beta = view({ team: 't2', name: 'Beta' })
-    const rows = rowsOf([alpha, beta], feed([feedRow({ team: 't2', name: 'Beta' }), feedRow({ team: 't1', name: 'Alpha' })]))
+    const both = feed([feedRow({ team: 't2', name: 'Beta' }), feedRow({ team: 't1', name: 'Alpha' })])
+    const first = rowsOf([alpha, beta], both)
 
-    assert.deepStrictEqual(ScreenSpecs.sections(rows), ['Alpha · roster', 'Beta · roster', 'Alpha · feed', 'Beta · feed', 'unanswered'])
-    // A member row says which team it belongs to, so Tab reaches Beta and the frame names it.
-    const grace = rows.find(row => row.label.includes('Grace'))
-    assert.strictEqual(grace?.section, 'Beta · roster')
-    const ada = rows.find(row => row.label.includes('Ada'))
-    assert.strictEqual(ada?.section, 'Alpha · roster')
+    // A number and a name per team, so `/team 2` and `/team beta` say which; the shown one is marked.
+    assert.deepStrictEqual(ScreenSpecs.sections(first), ['teams', 'Alpha · roster', 'Alpha · feed', 'unanswered'])
+    assert.deepStrictEqual(
+      first.filter(row => row.section === 'teams').map(row => row.label),
+      ['▸ 1 Alpha', '  2 Beta'],
+    )
+    // Only the shown team's people and threads: Beta's Grace and Beta's thread wait for Beta to be picked.
+    assert.isUndefined(first.find(row => row.label.includes('Grace')))
+    assert.deepStrictEqual(
+      first.filter(row => row.key.startsWith('thread:')).map(row => row.label),
+      ['Alpha thread'],
+    )
+
+    const picked = rowsOf([alpha, { ...beta, picked: true }], both)
+    assert.deepStrictEqual(ScreenSpecs.sections(picked), ['teams', 'Beta · roster', 'Beta · feed', 'unanswered'])
+    assert.deepStrictEqual(
+      picked.filter(row => row.section === 'teams').map(row => row.label),
+      ['  1 Alpha', '▸ 2 Beta'],
+    )
+    assert.strictEqual(picked.find(row => row.label.includes('Grace'))?.section, 'Beta · roster')
+  })
+
+  it('Enter on a team row picks it with team.pick and reads the screen again; /team <name|number> runs the same pick', () => {
+    const rows = rowsOf([view({ team: 't1', name: 'Alpha' }), view({ team: 't2', name: 'Beta' })], feed([]))
+    const beta = rows.find(row => row.label.endsWith('2 Beta'))
+    if (beta === undefined) return assert.fail('a row per team')
+    const action = teamScreen.actions.find(entry => entry.key === 'return')
+    assert.strictEqual(action?.operation, 'team.pick')
+    assert.strictEqual(action?.after, 'reload')
+    assert.isTrue(action?.appliesTo?.(beta))
+    assert.deepStrictEqual(action?.input(beta), { team: 'notre://z6Mkowner/team/t2' })
+    // A member row is not a team: Enter there does nothing it did not do before.
+    const member = rows.find(row => row.key.startsWith('member:'))
+    if (member === undefined) return assert.fail('the shown team has members')
+    assert.isFalse(action?.appliesTo?.(member))
+    assert.deepStrictEqual(teamScreen.argument?.input('beta'), { team: 'beta' })
+    assert.strictEqual(teamScreen.argument?.operation, 'team.pick')
   })
 
   it('/team keeps the roster and feed sections of an installation in one team', () => {

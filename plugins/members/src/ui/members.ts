@@ -350,21 +350,35 @@ const emptyView = MembersDef.fragment((h, model: MembersModel) =>
     .children(
       h.p.class(settingsNote).children('No organization yet: membership is off, so everyone may do everything.'),
       h.p.class(settingsNote).children('Create one to share threads with people, devices and peers, and to give each a role.'),
-      h.div.class(styles.form).children(
-        h.input
-          .attr('type', 'text')
-          .attr('aria-label', 'New organization id')
-          .attr('placeholder', 'New organization id')
-          .value(model.newOrg)
-          .on('input', ({ value }) => MembersMessage.TypedNewOrg({ value }))
-          .class(styles.field),
-        Button(h, { props: { type: 'button', disabled: model.busy || model.newOrg.trim() === '' }, onPress: MembersMessage.ClickedCreate() })
-          .attr('data-members-action', 'create-organization')
-          .class(buttonClasses.primarySm)
-          .children('Create organization'),
-      ),
+      createForm(h, model),
     ),
 )
+
+/**
+ * The first organization's form. A team's organization (M39) never turns membership on, so a home that only joined
+ * teams still offers it below them.
+ */
+const createForm = MembersDef.fragment((h, model: MembersModel) =>
+  h.div.class(styles.form).children(
+    h.input
+      .attr('type', 'text')
+      .attr('aria-label', 'New organization id')
+      .attr('placeholder', 'New organization id')
+      .value(model.newOrg)
+      .on('input', ({ value }) => MembersMessage.TypedNewOrg({ value }))
+      .class(styles.field),
+    Button(h, { props: { type: 'button', disabled: model.busy || model.newOrg.trim() === '' }, onPress: MembersMessage.ClickedCreate() })
+      .attr('data-members-action', 'create-organization')
+      .class(buttonClasses.primarySm)
+      .children('Create organization'),
+  ),
+)
+
+/** A team's organization (M39, D104): its members follow the signed roster, so the section shows them and edits nothing. */
+const isTeam = (model: MembersModel) => model.orgs.some(org => org.id === model.org && org.team !== undefined)
+
+/** How an organization reads in the picker: a team says so, since its members are the roster's, not this section's. */
+export const orgLabel = (org: Org) => (org.team === undefined ? org.id : `${org.name === '' ? org.id : org.name} · team`)
 
 /** A read that never answered: nothing here can say whether membership is on, so the one action asks it again. */
 const checkAgain = MembersDef.fragment(h =>
@@ -382,19 +396,23 @@ const memberRow = MembersDef.fragment((h, model: MembersModel, member: Membershi
     .children(
       h.td.class(styles.td).children(member.name === null ? member.participant : `${member.name} (${member.participant})`),
       h.td.class(styles.td).children(
-        SelectField(h, {
-          key: `role-${member.participant}`,
-          props: { id: `member-role-${member.participant}`, label: `Role of ${member.participant}`, value: member.role, options: roleOptions(model.roles) },
-          onEmit: ({ value }) => MembersMessage.UpdateRole({ org: model.org, participant: member.participant, role: value }),
-        }),
+        isTeam(model)
+          ? member.role
+          : SelectField(h, {
+              key: `role-${member.participant}`,
+              props: { id: `member-role-${member.participant}`, label: `Role of ${member.participant}`, value: member.role, options: roleOptions(model.roles) },
+              onEmit: ({ value }) => MembersMessage.UpdateRole({ org: model.org, participant: member.participant, role: value }),
+            }),
       ),
       h.td.class(styles.td).children(member.source),
       h.td.class(styles.td).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedRemove({ participant: member.participant }) })
-          .attr('data-members-action', 'remove')
-          .attr('aria-label', `Remove ${member.participant}`)
-          .class(buttonClasses.danger)
-          .children('Remove'),
+        isTeam(model)
+          ? []
+          : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedRemove({ participant: member.participant }) })
+              .attr('data-members-action', 'remove')
+              .attr('aria-label', `Remove ${member.participant}`)
+              .class(buttonClasses.danger)
+              .children('Remove'),
       ),
     ),
 )
@@ -492,7 +510,7 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
         h.span.class(settingsNote).children('Organization'),
         SelectField(h, {
           key: 'org',
-          props: { id: 'members-org', label: 'Organization', value: model.org, options: model.orgs.map(org => ({ value: org.id, label: org.id })) },
+          props: { id: 'members-org', label: 'Organization', value: model.org, options: model.orgs.map(org => ({ value: org.id, label: orgLabel(org) })) },
           onEmit: ({ value }) => MembersMessage.SelectedOrg({ org: value }),
         }),
       ),
@@ -509,39 +527,50 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
           ),
           h.tbody.children(...model.members.map(member => memberRow(h, model, member))),
         ),
-      h.div.class(styles.form).children(
-        h.input
-          .attr('type', 'text')
-          .attr('aria-label', 'Participant id')
-          .attr('placeholder', 'Participant id')
-          .value(model.participant)
-          .on('input', ({ value }) => MembersMessage.TypedParticipant({ value }))
-          .class(styles.field),
-        SelectField(h, {
-          key: 'role',
-          props: { id: 'members-role', label: 'Role', value: chosenRole(model.roles, model.role), options: roleOptions(model.roles) },
-          onEmit: ({ value }) => MembersMessage.TypedRole({ value }),
-        }),
-        Button(h, { props: { type: 'button', disabled: model.busy || model.participant.trim() === '' }, onPress: MembersMessage.ClickedAdd() })
-          .attr('data-members-action', 'add')
-          .class(buttonClasses.primarySm)
-          .children('Add'),
-      ),
-      h.div.class(styles.form).children(
-        SelectField(h, {
-          key: 'invite-role',
-          props: { id: 'members-invite-role', label: 'Invited role', value: chosenRole(model.roles, model.inviteRole), options: roleOptions(model.roles) },
-          onEmit: ({ value }) => MembersMessage.TypedInviteRole({ value }),
-        }),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedInvite() })
-          .attr('data-members-action', 'invite')
-          .class(buttonClasses.secondarySm)
-          .children('Create invitation'),
-      ),
+      isTeam(model)
+        ? h.p
+            .attr('data-members-team-note', '')
+            .class(settingsNote)
+            .children("A team: its members follow the team's signed roster. Invite, promote or remove them in the Team panel or with notre team.")
+        : orgForms(h, model),
       model.code === '' ? [] : h.p.attr('data-members-code', model.code).class(styles.code).children(`Shown once: ${model.code}`),
       rulesView(h, model),
+      model.enforced ? [] : createForm(h, model),
     ),
 )
+
+/** Add a participant and create an invitation: an organization people made, never a team's. */
+const orgForms = MembersDef.fragment((h, model: MembersModel) => [
+  h.div.class(styles.form).children(
+    h.input
+      .attr('type', 'text')
+      .attr('aria-label', 'Participant id')
+      .attr('placeholder', 'Participant id')
+      .value(model.participant)
+      .on('input', ({ value }) => MembersMessage.TypedParticipant({ value }))
+      .class(styles.field),
+    SelectField(h, {
+      key: 'role',
+      props: { id: 'members-role', label: 'Role', value: chosenRole(model.roles, model.role), options: roleOptions(model.roles) },
+      onEmit: ({ value }) => MembersMessage.TypedRole({ value }),
+    }),
+    Button(h, { props: { type: 'button', disabled: model.busy || model.participant.trim() === '' }, onPress: MembersMessage.ClickedAdd() })
+      .attr('data-members-action', 'add')
+      .class(buttonClasses.primarySm)
+      .children('Add'),
+  ),
+  h.div.class(styles.form).children(
+    SelectField(h, {
+      key: 'invite-role',
+      props: { id: 'members-invite-role', label: 'Invited role', value: chosenRole(model.roles, model.inviteRole), options: roleOptions(model.roles) },
+      onEmit: ({ value }) => MembersMessage.TypedInviteRole({ value }),
+    }),
+    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedInvite() })
+      .attr('data-members-action', 'invite')
+      .class(buttonClasses.secondarySm)
+      .children('Create invitation'),
+  ),
+])
 
 export const MembersNoDeps = MembersDef.make({
   init: $ =>

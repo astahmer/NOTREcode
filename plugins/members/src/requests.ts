@@ -278,18 +278,34 @@ export const requestsContributions = Effect.fn('requests contributions')(functio
     options.installationOwners.has(subject) || Policy.isAdminRole(Policy.roleIn({ snapshot: known, org, subject }))
   const isOwner = (known: Snapshot, org: string, subject: string) =>
     options.installationOwners.has(subject) || Policy.roleIn({ snapshot: known, org, subject }) === 'owner'
-  const requireAdmin = (known: Snapshot, org: string, subject: string, fromPeer: boolean) =>
-    isAdmin(known, org, subject)
-      ? Effect.void
-      : Effect.fail(
+  /**
+   * Who joins a team's organization (M39, D104) follows the team's signed roster, so a request to join it, or a
+   * decision on one, would wait for an answer nobody here can give: both are refused with the team's own join path.
+   */
+  const requireNotTeam = (known: Snapshot, org: string) =>
+    Policy.teamOrgs(known).has(org)
+      ? Effect.fail(
           failure(
             'forbidden',
-            `${subject} is not an owner or admin of ${org}`,
-            fromPeer
-              ? `Only an owner or admin of ${org} answers this request, also when it reaches them from another installation: ask one to run it there (notre members requests ${org}).`
-              : `Ask an owner or admin of ${org} to decide it; \`notre members requests ${org}\` lists what waits.`,
+            `${org} is a team: who joins it follows the team's signed roster`,
+            'Ask for the team link or code (`notre team link <team>`) and join with `notre team join`; the organization follows.',
           ),
         )
+      : Effect.void
+  const requireAdmin = (known: Snapshot, org: string, subject: string, fromPeer: boolean) =>
+    Policy.teamOrgs(known).has(org)
+      ? requireNotTeam(known, org)
+      : isAdmin(known, org, subject)
+        ? Effect.void
+        : Effect.fail(
+            failure(
+              'forbidden',
+              `${subject} is not an owner or admin of ${org}`,
+              fromPeer
+                ? `Only an owner or admin of ${org} answers this request, also when it reaches them from another installation: ask one to run it there (notre members requests ${org}).`
+                : `Ask an owner or admin of ${org} to decide it; \`notre members requests ${org}\` lists what waits.`,
+            ),
+          )
   const requireMember = (known: Snapshot, org: string, subject: string) =>
     options.installationOwners.has(subject) || known.memberships.some(row => row.org === org && row.participant === subject)
       ? Effect.void
@@ -369,6 +385,7 @@ export const requestsContributions = Effect.fn('requests contributions')(functio
             const subject = who.subject.id
             const known = yield* snapshot
             const org = yield* orgOf(known, input.org)
+            yield* requireNotTeam(known, org.id)
             const membership = known.memberships.find(row => row.org === org.id && row.participant === subject && row.project === null)
             if (membership !== undefined)
               return yield* failure(

@@ -43,6 +43,8 @@ import {
   orgsRolesList,
   orgsRolesRemove,
   orgsRolesSet,
+  orgsTeamsForget,
+  orgsTeamsRecord,
   type Right,
   type Role,
   type ThreadAccess,
@@ -200,20 +202,39 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const isMember = (snapshot: Snapshot, org: string, subject: string) =>
         installationOwners.has(subject) || snapshot.memberships.some(row => row.org === org && row.participant === subject)
 
-      const requireAdmin = (snapshot: Snapshot, org: string, subject: string) =>
-        isAdmin(snapshot, org, subject)
-          ? Effect.void
-          : Effect.fail(
+      /**
+       * A team's organization (M39, D104) follows the team's signed roster: an edit here would be undone by the next roster
+       * read, so it is refused with the team command that changes it.
+       */
+      const requireNotTeam = (snapshot: Snapshot, org: string) =>
+        Policy.teamOrgs(snapshot).has(org)
+          ? Effect.fail(
               failure(
                 'forbidden',
-                `${subject} is not an owner or admin of ${org}`,
-                `Ask an owner of ${org} to run this, or to make you an admin (notre members update ${org} ${subject} --role admin).`,
+                `${org} is a team: its members follow the team's signed roster`,
+                'Change it with `notre team invite|promote|remove|leave <team>`, or in the Team panel; the organization follows.',
               ),
             )
+          : Effect.void
+
+      const requireAdmin = (snapshot: Snapshot, org: string, subject: string) =>
+        Policy.teamOrgs(snapshot).has(org)
+          ? requireNotTeam(snapshot, org)
+          : isAdmin(snapshot, org, subject)
+            ? Effect.void
+            : Effect.fail(
+                failure(
+                  'forbidden',
+                  `${subject} is not an owner or admin of ${org}`,
+                  `Ask an owner of ${org} to run this, or to make you an admin (notre members update ${org} ${subject} --role admin).`,
+                ),
+              )
       const requireOwner = (snapshot: Snapshot, org: string, subject: string) =>
-        isOwner(snapshot, org, subject)
-          ? Effect.void
-          : Effect.fail(failure('forbidden', `only an owner of ${org} may do this; ${subject} is not one`, `Ask an owner of ${org} to run it.`))
+        Policy.teamOrgs(snapshot).has(org)
+          ? requireNotTeam(snapshot, org)
+          : isOwner(snapshot, org, subject)
+            ? Effect.void
+            : Effect.fail(failure('forbidden', `only an owner of ${org} may do this; ${subject} is not one`, `Ask an owner of ${org} to run it.`))
       const requireMember = (snapshot: Snapshot, org: string, subject: string) =>
         isMember(snapshot, org, subject)
           ? Effect.void
@@ -545,7 +566,12 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const who = yield* caller
                 const snapshot = yield* fresh
                 const subject = who.subject.id
-                if (!installationOwners.has(subject) && !snapshot.memberships.some(row => row.participant === subject && row.role === 'owner'))
+                // Owning a team's organization (M39) is the roster's word, not a right to make organizations here.
+                const teams = Policy.teamOrgs(snapshot)
+                if (
+                  !installationOwners.has(subject) &&
+                  !snapshot.memberships.some(row => row.participant === subject && row.role === 'owner' && !teams.has(row.org))
+                )
                   return yield* failure(
                     'forbidden',
                     `${subject} may not create organizations`,
@@ -554,7 +580,13 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 if (snapshot.orgs.some(org => org.id === input.id))
                   return yield* failure('conflict', `organization ${input.id} exists already`, `Pick another id, or see it with notre orgs get ${input.id}.`)
                 const at = yield* now
-                const org: Org = { id: input.id, name: input.name ?? input.id, isDefault: snapshot.orgs.length === 0, createdBy: subject, createdAt: at }
+                const org: Org = {
+                  id: input.id,
+                  name: input.name ?? input.id,
+                  isDefault: !snapshot.orgs.some(known => known.team === undefined),
+                  createdBy: subject,
+                  createdAt: at,
+                }
                 const candidates = yield* knownCandidates
                 yield* store.createOrg(org, {
                   org: org.id,
@@ -569,6 +601,43 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 })
 
                 return org
+              }),
+            ),
+        }),
+        contribute(orgsTeamsRecord).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                // No exposure and no peer entry: only a plugin of this kernel (the team plugin) reaches this.
+                const who = yield* caller
+                const at = yield* now
+                const recorded = yield* store.recordTeamOrg({
+                  org: { id: input.org, name: input.name, isDefault: false, createdBy: who.subject.id, createdAt: at, team: input.team },
+                  members: input.members.map((member): Membership => ({
+                    org: input.org,
+                    participant: member.participant,
+                    name: member.name,
+                    source: member.source,
+                    role: member.role,
+                    project: null,
+                    reportsTo: null,
+                    addedBy: who.subject.id,
+                    addedAt: at,
+                  })),
+                })
+                return { org: input.org, recorded }
+              }),
+            ),
+        }),
+        contribute(orgsTeamsForget).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            write(
+              Effect.gen(function* () {
+                return { org: input.org, removed: yield* store.forgetTeamOrg(input.org, input.team) }
               }),
             ),
         }),
@@ -618,7 +687,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 yield* requireOwner(snapshot, org.id, who.subject.id)
                 yield* store.removeOrg(org.id)
 
-                return { org: org.id, removed: true, enforced: snapshot.orgs.length > 1 }
+                return { org: org.id, removed: true, enforced: snapshot.orgs.some(known => known.id !== org.id && known.team === undefined) }
               }),
             ),
         }),
@@ -846,6 +915,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const who = yield* caller
                 const snapshot = yield* fresh
                 const org = yield* orgOf(snapshot, input.org)
+                yield* requireNotTeam(snapshot, org.id)
                 if (who.subject.id !== input.participant) {
                   yield* requireHuman({
                     participant: who.participant,
