@@ -75,6 +75,8 @@ const runs: Record<string, { readonly agent: string; readonly parentRunId?: stri
   'r-lead': { agent: 'didi' },
   'r-scout': { agent: 'scout', parentRunId: 'r-lead' },
   'r-self': { agent: 'didi', parentRunId: 'r-lead' },
+  // Delegated by r-lead's `agent.delegate` (M38): its own top-level run, whose coordinator only the delegation knows.
+  'r-delegated': { agent: 'scout' },
 }
 const directory: Record<string, { readonly name: string; readonly glyph: string; readonly tone: number | null }> = {
   didi: { name: 'Didi', glyph: 'flask', tone: 2 },
@@ -151,11 +153,42 @@ const profiles = (asked: { readonly count: number }) =>
     ]),
   })
 
-const watchersOf = (ids: ReadonlyArray<string>, withProfiles: boolean) =>
+const delegationLineage = defineOperation({
+  id: 'delegation.lineage',
+  kind: 'query',
+  input: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
+  output: Schema.Json,
+})
+
+/** The delegation plugin's record (M38): `r-delegated` was started by r-lead's turn, every other run by nobody. */
+const delegations = (asked: { readonly count: number }) =>
+  definePlugin({
+    id: 'delegation-fixture',
+    version: '1.0.0',
+    operations: [delegationLineage],
+    setup: Effect.succeed([
+      contribute(delegationLineage).impl({
+        name: 'fixture',
+        strength: 'default',
+        run: input =>
+          Effect.sync(() => {
+            ;(asked as { count: number }).count += 1
+            return { lineage: input.runIds.flatMap(runId => (runId === 'r-delegated' ? [{ runId, parentRunId: 'r-lead' }] : [])) }
+          }),
+      }),
+    ]),
+  })
+
+const watchersOf = (ids: ReadonlyArray<string>, withProfiles: boolean, lineage?: { readonly count: number }) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(5_000)
     const asked = { count: 0 }
-    const kernel = yield* makeKernelWithBus([runsFixture(ids), ...(withProfiles ? [profiles(asked)] : []), makePresencePlugin()])
+    const kernel = yield* makeKernelWithBus([
+      runsFixture(ids),
+      ...(withProfiles ? [profiles(asked)] : []),
+      ...(lineage === undefined ? [] : [delegations(lineage)]),
+      makePresencePlugin(),
+    ])
     const { watchers } = yield* kernel.invoke(presenceList, { thread: 't1' }).pipe(withInvocation(alice))
     return { watchers: new Map(watchers.map(watcher => [watcher.participant, watcher] as const)), asked }
   })
@@ -218,11 +251,52 @@ describe('an agent in presence wears its identity (M35)', () => {
   )
 })
 
+describe('a delegated subagent reads as its coordinator’s agent (M38, D103)', () => {
+  it.effect('a run `agent.delegate` started wears its coordinator’s face and says via whom, from one lineage read', () =>
+    Effect.gen(function* () {
+      const lineage = { count: 0 }
+      const { watchers } = yield* watchersOf(['r-lead', 'r-delegated'], true, lineage)
+      assert.deepStrictEqual(watchers.get('run:r-delegated')?.agent, {
+        id: 'scout',
+        name: 'Scout',
+        glyph: 'flask',
+        tone: 2,
+        identity: `agent:didi@${did}`,
+        via: { id: 'didi', name: 'Didi' },
+      })
+      assert.strictEqual(watchers.get('run:r-lead')?.agent?.via, undefined, 'the coordinator is nobody’s subagent')
+      assert.strictEqual(lineage.count, 1, 'every run of a read is asked in one call')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('without a delegation plugin the run is its own agent, as before', () =>
+    Effect.gen(function* () {
+      const { watchers } = yield* watchersOf(['r-lead', 'r-delegated'], true)
+      assert.deepStrictEqual(watchers.get('run:r-delegated')?.agent, { id: 'scout', name: 'Scout', glyph: 'search', tone: 5, identity: `agent:scout@${did}` })
+    }).pipe(Effect.provide(database)),
+  )
+})
+
 describe('Here now names a subagent by whose it is (M35)', () => {
   it('"Scout via Didi" for a subagent, the agent’s own name otherwise', () => {
     const face = { id: 'scout', name: 'Scout', glyph: '', tone: null }
     assert.strictEqual(Here.nameOf({ participant: 'run:r-scout', name: 'Scout', agent: { ...face, via: { id: 'didi', name: 'Didi' } } }), 'Scout via Didi')
     assert.strictEqual(Here.nameOf({ participant: 'run:r-scout', name: 'Scout', agent: face }), 'Scout')
     assert.strictEqual(Here.nameOf({ participant: 'ada', name: null, agent: null }), 'ada')
+  })
+
+  it('a press follows an agent by its identity (M38), a subagent and an unnamed agent by its run, a person as itself', () => {
+    const identity = `agent:didi@${did}`
+    const didi = { id: 'didi', name: 'Didi', glyph: '', tone: null, identity }
+    assert.strictEqual(Here.followOf({ participant: 'run:r-lead', kind: 'agent', runId: 'r-lead', agent: didi }), identity)
+    assert.strictEqual(
+      Here.followOf({ participant: 'run:r-scout', kind: 'agent', runId: 'r-scout', agent: { ...didi, id: 'scout', via: { id: 'didi', name: 'Didi' } } }),
+      'run:r-scout',
+      'a via face carries its lead’s identity, which is not who runs',
+    )
+    assert.strictEqual(Here.followOf({ participant: 'run:r1', kind: 'agent', runId: 'r1', agent: { id: 'x', name: 'X', glyph: '', tone: null } }), 'run:r1')
+    assert.strictEqual(Here.followOf({ participant: 'ada', kind: 'human', runId: null, agent: null }), 'ada')
+    assert.isTrue(Here.followsAgent(identity))
+    assert.isFalse(Here.followsAgent('run:r1'))
   })
 })

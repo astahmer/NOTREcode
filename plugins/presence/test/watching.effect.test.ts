@@ -307,4 +307,22 @@ describe('an agent’s face in the header stack', () => {
     s.expect(scoutTile).toHaveAttribute('data-tone', String(Identity.tone('didi')))
     s.expect(chip).toHaveAttribute('aria-label', /Scout via Didi/u)
   })
+
+  // M38 (D102): following an agent binds to the agent, not one of its runs, from the thread it is followed in.
+  it('a press follows the agent by its identity from this thread; a subagent, wearing its lead’s identity, by its own run', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, lead, scout]))
+    s.resolve(ResolveColors, WatchingMessage.Colored({ colors: {} }))
+    s.childEmit(Popover, 'presence-list', opened)
+    s.resolve(ReadVisibility, WatchingMessage.VisibilityRead({ shareWhere: true }))
+    s.click(Locator.attr('data-follow', identity))
+    s.emitted(IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: identity, name: 'Didi', thread: 't1' } }))
+    s.subscription('following', WatchingMessage.FollowingChanged({ participant: identity }))
+    s.expect(Locator.attr('data-watcher', 'run:r-lead')).toHaveAttribute('data-followed', 'true')
+    s.childEmit(Popover, 'presence-list', opened)
+    s.expect(Locator.attr('data-follow', identity)).toHaveAttribute('aria-pressed', 'true')
+    s.expect(Locator.attr('data-follow', 'run:r-scout')).toHaveAttribute('aria-pressed', 'false')
+    s.click(Locator.attr('data-follow', 'run:r-scout'))
+    s.emitted(IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: 'run:r-scout', name: 'Scout via Didi' } }))
+  })
 })

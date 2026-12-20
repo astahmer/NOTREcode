@@ -192,6 +192,31 @@ describe('the presence "Here now" list', () => {
     }),
   )
 
+  // M38 (D102): an agent with an identity is followed as itself, from the thread its row names, so its next run is too.
+  it.effect('the eye follows an agent by its identity from its row’s thread; a subagent wearing its lead’s identity, by its run', () =>
+    Effect.gen(function* () {
+      const identity = 'agent:coder@did:key:z6Mkinstall'
+      const named: RowWatcher = { ...coder, agent: { id: 'coder', name: 'notrecode', glyph: '', tone: 2, identity } }
+      const scout: RowWatcher = {
+        ...agent('scout', 'Scout', 'r2'),
+        participant: 'run:r2',
+        agent: { id: 'scout', name: 'Scout', glyph: '', tone: 2, identity, via: { id: 'coder', name: 'notrecode' } },
+      }
+      const s = yield* sidebar(overviewOf([{ thread: 't1', title: 'Release notes', watching: 2, watchers: [named, scout, ada] }]), { 'agent:coder': 'ink' })
+      s.click(Locator.attr('data-part', 'here-agents'))
+      s.click(eye(identity))
+      s.emitted(
+        opens('t1', 'Release notes'),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: identity, name: 'notrecode', thread: 't1', color: 'ink' } }),
+      )
+      s.click(eye('run:r2'))
+      s.emitted(
+        opens('t1', 'Release notes'),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: { participant: 'run:r2', name: 'Scout via notrecode' } }),
+      )
+    }),
+  )
+
   it.effect('folds the agents into one row that opens on a press', () =>
     Effect.gen(function* () {
       const s = yield* sidebar(

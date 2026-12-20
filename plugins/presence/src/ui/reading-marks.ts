@@ -8,6 +8,7 @@ import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Record, Schema, Stream } from 'effect'
 import { presenceChanged, PresenceView, presenceWhereabouts, Watcher, Whereabouts } from '../contracts.ts'
+import { Here } from '../here.ts'
 import { Avatar } from './avatar.ts'
 import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
@@ -141,8 +142,8 @@ const agentPlace = (participant: string) =>
 
 const ticks = Stream.tick(tickEvery).pipe(Stream.mapEffect(() => Clock.currentTimeMillis.pipe(Effect.map(now => ReadingMarksMessage.Ticked({ now })))))
 
-/** Who a press follows: an agent by its run (`run:<id>`), a person by its participant, as the header chip does. */
-const followIdOf = (watcher: Watcher) => (Avatar.isAgent(watcher) && watcher.runId !== null ? `run:${watcher.runId}` : watcher.participant)
+/** One mark, by its run for an agent (`run:<id>`): the run whose tool calls the row reads, a person by its participant. */
+const keyOf = (watcher: Watcher) => (Avatar.isAgent(watcher) && watcher.runId !== null ? `run:${watcher.runId}` : watcher.participant)
 
 /** One tab of one person: two tabs are two places. */
 const sessionOf = (watcher: Watcher) => `${watcher.participant}\n${watcher.session}`
@@ -184,14 +185,14 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 
-type Mark = { readonly watcher: Watcher; readonly follow: string; readonly dim: boolean }
+/** `key`: the mark (an agent's run); `follow`: who a press follows, an agent by its identity (M38), as the header chip. */
+type Mark = { readonly watcher: Watcher; readonly key: string; readonly follow: string; readonly dim: boolean }
 
 /** How long a person's tab has been on its place, by this page's clock. */
 const stillFor = (model: Pick<Model, 'seen' | 'now'>, watcher: Watcher) => model.now - (model.seen[sessionOf(watcher)]?.since ?? model.now)
 
 /** An agent's place on a tool row: the call it runs now (its latest), else its own `tool` focus. */
-const callOf = (model: Pick<Model, 'calls'>, watcher: Watcher) =>
-  model.calls[followIdOf(watcher)] ?? (watcher.focus?.panel === 'tool' ? watcher.focus.anchor : null)
+const callOf = (model: Pick<Model, 'calls'>, watcher: Watcher) => model.calls[keyOf(watcher)] ?? (watcher.focus?.panel === 'tool' ? watcher.focus.anchor : null)
 
 /**
  * The marks on this row, once each: a person whose `thread` focus is this message, or (a tool row) any person whose own
@@ -200,7 +201,7 @@ const callOf = (model: Pick<Model, 'calls'>, watcher: Watcher) =>
  */
 const marksOf = (model: Model): ReadonlyArray<Mark> => {
   const here = model.watchers.filter(watcher => {
-    if (followIdOf(watcher) === model.following) return false
+    if (Here.followOf(watcher) === model.following || keyOf(watcher) === model.following) return false
     if (Avatar.isAgent(watcher))
       return model.place === 'tool' && model.status === 'running' && watcher.activity === 'running' && callOf(model, watcher) === model.anchor
     if (stillFor(model, watcher) >= dropAfterMillis) return false
@@ -209,19 +210,19 @@ const marksOf = (model: Model): ReadonlyArray<Mark> => {
   })
   const byFollow = new Map<string, Watcher>()
   for (const watcher of here) {
-    const known = byFollow.get(followIdOf(watcher))
-    if (known === undefined || (known.stale && !watcher.stale)) byFollow.set(followIdOf(watcher), watcher)
+    const known = byFollow.get(keyOf(watcher))
+    if (known === undefined || (known.stale && !watcher.stale)) byFollow.set(keyOf(watcher), watcher)
   }
   return [...byFollow.values()].map(watcher => ({
     watcher,
-    follow: followIdOf(watcher),
+    key: keyOf(watcher),
+    follow: Here.followOf(watcher),
     dim: !Avatar.isAgent(watcher) && (watcher.stale || stillFor(model, watcher) >= dimAfterMillis),
   }))
 }
 
 /** The agents a tool row follows to their calls, by follow id. */
-const agentsOf = (model: Pick<Model, 'place' | 'watchers'>) =>
-  model.place === 'tool' ? [...new Set(model.watchers.filter(Avatar.isAgent).map(followIdOf))] : []
+const agentsOf = (model: Pick<Model, 'place' | 'watchers'>) => (model.place === 'tool' ? [...new Set(model.watchers.filter(Avatar.isAgent).map(keyOf))] : [])
 
 /** How many people a row stacks before "+N"; agents are drawn beside them and never counted. */
 const shown = 3
@@ -418,12 +419,12 @@ export const ReadingMarksNoDeps = Def.make({
       const agents = new Set(agentsOf({ place: $.model.place, watchers }))
       // An agent that left takes its call with it.
       const calls = Record.filter($.model.calls, (_, participant) => agents.has(participant))
-      const before = new Set(marksOf($.model).map(mark => mark.follow))
+      const before = new Set(marksOf($.model).map(mark => mark.key))
       const next = { ...$.model, watchers, calls, seen: seenOf($.model.seen, watchers, at), now: Math.max($.model.now, at) }
       const marks = marksOf(next)
       // The first view is where everyone already was; a later one moved someone here. A page scrolling moves its rows
       // under the reader's eyes already: a mark landing then appears still.
-      const arrived = $.model.primed && !scrolling ? marks.map(mark => mark.follow).filter(follow => !before.has(follow)) : []
+      const arrived = $.model.primed && !scrolling ? marks.map(mark => mark.key).filter(key => !before.has(key)) : []
       const colors = Avatar.unasked(
         marks.map(mark => mark.watcher).filter(watcher => !Avatar.isAgent(watcher)),
         $.model.asked,
@@ -459,11 +460,11 @@ export const ReadingMarksNoDeps = Def.make({
     Hidden: $ => $.evolve({ hidden: true, open: false }),
     Shown: $ => $.evolve({ hidden: false }),
     // A press follows them, in their colour for the frame (the header chip's follow).
+    // An agent's identity is followed from this row's thread (M38): its runs there, the next one included.
     Pressed: ($, { participant, name }) => {
       const color = $.model.colors[participant]
-      return $.evolve({ open: false }).emit(
-        IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? { participant, name } : { participant, name, color } }),
-      )
+      const placed = Here.followsAgent(participant) ? { participant, name, thread: $.model.threadId } : { participant, name }
+      return $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? placed : { ...placed, color } }))
     },
     ListOpened: $ => $.evolve({ open: true }),
     ListClosed: $ => $.evolve({ open: false }),
@@ -497,7 +498,7 @@ export const ReadingMarksNoDeps = Def.make({
             Avatar.styles.size.mark,
             Avatar.isAgent(mark.watcher) && Avatar.styles.agentShape,
             mark.dim && styles.dim,
-            model.arrived.includes(mark.follow) && styles.arrived,
+            model.arrived.includes(mark.key) && styles.arrived,
             Avatar.fillOf(mark.watcher, model.colors[mark.watcher.participant]),
           ),
         )
@@ -506,15 +507,15 @@ export const ReadingMarksNoDeps = Def.make({
     const pressOf = (mark: Mark) => ReadingMarksMessage.Pressed({ participant: mark.follow, name: Avatar.labelOf(mark.watcher) })
     const button = (mark: Mark, index: number) =>
       h.button
-        .key(mark.follow)
+        .key(mark.key)
         .attr('type', 'button')
-        .attr('data-mark', mark.follow)
+        .attr('data-mark', mark.key)
         // A follow control: pressing it is not an own input that ends a follow (`web/follow.ts`).
         .attr('data-follow-control', '')
         .attr('data-color', model.colors[mark.watcher.participant] ?? '')
         .attr('data-shape', Avatar.isAgent(mark.watcher) ? 'square' : 'circle')
         .attr('data-stale', mark.dim ? 'true' : 'false')
-        .attr('data-arrived', model.arrived.includes(mark.follow) ? '' : undefined)
+        .attr('data-arrived', model.arrived.includes(mark.key) ? '' : undefined)
         .attr('data-stacked', index > 0 ? '' : undefined)
         .attr('data-tip', tipOf(mark))
         .attr('aria-label', `Follow ${Avatar.labelOf(mark.watcher)}: ${tipOf(mark)}`)
@@ -527,7 +528,7 @@ export const ReadingMarksNoDeps = Def.make({
       .class(styles.rows)
       .children(
         ...marks.map(mark =>
-          h.li.key(mark.follow).children(
+          h.li.key(mark.key).children(
             h.button
               .attr('type', 'button')
               .attr('data-follow', mark.follow)
@@ -591,7 +592,7 @@ export const ReadingMarksNoDeps = Def.make({
                       ...(edge
                         ? people.slice(0, shown).map(mark =>
                             h.span
-                              .key(mark.follow)
+                              .key(mark.key)
                               .attr('data-part', 'presence-edge')
                               .attr('aria-hidden', 'true')
                               .class(classes(styles.segment, mark.dim && styles.dim, Avatar.fillOf(mark.watcher, model.colors[mark.watcher.participant]))),

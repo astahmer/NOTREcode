@@ -54,4 +54,10 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'delegation.childCounts',
     reason: 'Internal to `threads.facts`: how many subagents each of these threads delegated to, in one grouped read; not a tool of its own',
   },
+
+  {
+    _tag: 'Internal',
+    operation: 'delegation.lineage',
+    reason: 'Internal to presence: whose subagent each delegated run is, so it reads as its coordinator’s agent; not a tool of its own',
+  },
 ]

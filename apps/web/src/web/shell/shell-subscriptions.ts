@@ -541,10 +541,15 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // The rail's Undo toast stays six seconds, then goes; a newer hide starts its own.
       // Follow mode (M2) loads with the first follow.
-      Subscription.make('follow', model.follow?.participant ?? '', participant =>
+      // An agent is followed from a thread (M38): its runs there, so following it from another thread is another follow.
+      Subscription.make('follow', [model.follow?.participant ?? '', model.follow?.thread ?? ''] as const, ([participant, thread]) =>
         participant === ''
           ? Stream.empty
-          : Stream.unwrap(Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(Effect.map(follow => follow.Follow.track(participant)))).pipe(
+          : Stream.unwrap(
+              Effect.promise(() => import('@notrecode/presence/web/follow')).pipe(
+                Effect.map(follow => follow.Follow.track(participant, thread === '' ? undefined : thread)),
+              ),
+            ).pipe(
               Stream.map(heard =>
                 heard._tag === 'Moved'
                   ? ShellMessage.FollowMoved({ thread: heard.thread, panel: heard.panel, anchor: heard.anchor })

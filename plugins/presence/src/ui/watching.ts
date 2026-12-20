@@ -18,6 +18,7 @@ import {
   WatchAnswer,
   type Watcher,
 } from '../contracts.ts'
+import { Here } from '../here.ts'
 import { Avatar } from './avatar.ts'
 import { AvatarPictures } from './avatar-pictures.ts'
 import { PageReads } from './page-reads.ts'
@@ -313,8 +314,10 @@ const WatchingModel = Schema.Struct({
 })
 type WatchingModel = typeof WatchingModel.Type
 
-/** Who a press follows: an agent by its run (`run:<id>`, Zed's follow), a person by its participant. */
-const followIdOf = (watcher: Watcher) => (isAgent(watcher) && watcher.runId !== null ? `run:${watcher.runId}` : watcher.participant)
+/** Who a press follows: an agent by its identity (M38), else by its run (`run:<id>`, Zed's follow), a person by itself. */
+const followIdOf = (watcher: Watcher) => Here.followOf(watcher)
+/** One face of the stack, by its run for an agent: two runs of one agent are two faces, though a press follows the agent. */
+const watcherIdOf = (watcher: Watcher) => (isAgent(watcher) && watcher.runId !== null ? `run:${watcher.runId}` : watcher.participant)
 const activityWords = { running: 'running', 'waiting-approval': 'waiting for approval' } as const
 const activityOf = (watcher: Watcher) => (isAgent(watcher) ? watcher.activity : null)
 const withActivity = (text: string, watcher: Watcher) => {
@@ -427,9 +430,14 @@ const barOf = (model: WatchingModel): PresentBarState | null => {
   return spot === null || (spot.key !== 'ask' && model.collapsed === spot.key) ? null : spot.bar
 }
 
-/** `presence.follow`'s input: the follow frame wears the followed one's colour when it has one. */
-const followInput = (participant: string, name: string, color: string | undefined) =>
-  color === undefined ? { participant, name } : { participant, name, color }
+/**
+ * `presence.follow`'s input: the follow frame wears the followed one's colour when it has one; an agent followed by its
+ * identity is followed from this thread (M38), whose runs of it the follow watches.
+ */
+const followInput = (participant: string, name: string, color: string | undefined, thread: string) => {
+  const placed = Here.followsAgent(participant) && thread !== '' ? { participant, name, thread } : { participant, name }
+  return color === undefined ? placed : { ...placed, color }
+}
 
 /** "N following", the presenter's count. */
 const followingOf = (bar: PresentBarState) => `${String(bar.following)} following`
@@ -765,7 +773,10 @@ export const WatchingNoDeps = WatchingDef.make({
           return spot === null || spot.bar.role !== 'viewer'
             ? $
             : $.emit(
-                IslandEvents.RunCommand({ command: 'presence.follow', input: followInput(spot.participant, spot.bar.who, $.model.colors[spot.participant]) }),
+                IslandEvents.RunCommand({
+                  command: 'presence.follow',
+                  input: followInput(spot.participant, spot.bar.who, $.model.colors[spot.participant], $.model.view?.thread ?? ''),
+                }),
               )
         case 'ignore':
           return spot === null || spot.bar.role !== 'viewer' ? $ : $.evolve({ ignored: [...$.model.ignored, spot.participant] })
@@ -783,7 +794,9 @@ export const WatchingNoDeps = WatchingDef.make({
     PressedFollow: ($, { participant, name }) => {
       const closed = $.evolve({ open: false })
       if ($.model.following === participant) return closed.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
-      return closed.emit(IslandEvents.RunCommand({ command: 'presence.follow', input: followInput(participant, name, $.model.colors[participant]) }))
+      return closed.emit(
+        IslandEvents.RunCommand({ command: 'presence.follow', input: followInput(participant, name, $.model.colors[participant], $.model.view?.thread ?? '') }),
+      )
     },
     // The reading marks (M19) move with the reader about 700 ms after a scroll rests; a hidden tab tells nothing.
     PlaceSettled: $ => ($.model.hidden ? $ : $.run(Announce.make({ session: $.model.session, following: $.model.following }))),
@@ -933,7 +946,7 @@ export const WatchingNoDeps = WatchingDef.make({
       const url = AvatarPictures.urlOf(model, watcher)
       return h.span
         .key(watcher.participant)
-        .attr('data-watcher', followIdOf(watcher))
+        .attr('data-watcher', watcherIdOf(watcher))
         .attr('data-color', model.colors[watcher.participant] ?? '')
         .attr('data-photo', url === '' ? undefined : 'on')
         .attr('data-shape', isAgent(watcher) ? 'square' : 'circle')

@@ -30,9 +30,20 @@ export class Here {
     return focus.panel
   }
 
-  /** Who a press follows: an agent by its run (`run:<id>`, D46), a person by its participant. */
-  static readonly followOf = (watcher: Pick<RowWatcher, 'participant' | 'kind' | 'runId'>): string =>
-    watcher.kind === 'agent' && (watcher.runId ?? null) !== null ? `run:${String(watcher.runId)}` : watcher.participant
+  /**
+   * Who a press follows: an agent by its identity (M38, D102), so the follow reaches whichever of its runs is live; a
+   * subagent, which wears its lead's identity ("via"), and an agent no participants plugin names, by its run (`run:<id>`,
+   * D46); a person by its participant.
+   */
+  static readonly followOf = (watcher: Pick<RowWatcher, 'participant' | 'kind' | 'runId'> & { readonly agent?: RowWatcher['agent'] }): string => {
+    if (watcher.kind !== 'agent') return watcher.participant
+    const identity = watcher.agent?.via === undefined ? watcher.agent?.identity : undefined
+    if (identity !== undefined) return identity
+    return (watcher.runId ?? null) !== null ? `run:${String(watcher.runId)}` : watcher.participant
+  }
+
+  /** Whether a follow names an agent's identity (M38): it is followed from a thread, the one its runs are watched in. */
+  static readonly followsAgent = (follow: string): boolean => follow.startsWith('agent:')
 
   /** The name a list shows: the agent's, the profile's, else the id. */
   static readonly nameOf = (watcher: Pick<RowWatcher, 'participant' | 'name' | 'agent'>): string =>

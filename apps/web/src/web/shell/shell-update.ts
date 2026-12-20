@@ -933,8 +933,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(ran.model, [...lifted(reopened.commands, toPanels), ...ran.commands])
       },
       SettledRailUndo: (message): ShellStep => step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model),
-      Followed: (message): ShellStep =>
-        step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } }),
+      Followed: (message): ShellStep => {
+        const follow = { participant: message.participant, name: message.name, color: message.color ?? null, folded: false }
+        return step({ ...model, follow: message.thread === undefined ? follow : { ...follow, thread: message.thread } })
+      },
       // A tucked tag still follows: only the frame's tag goes, into the status bar's chip.
       FoldedFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: true } }),
       RestoredFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: false } }),

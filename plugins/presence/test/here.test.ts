@@ -81,7 +81,9 @@ const activeRuns = definePlugin({
   ]),
 })
 
-const linesOf = (here: ReadonlyArray<HereEntry>) => here.map(entry => [entry.participant, entry.kind, entry.name, entry.title, entry.place, entry.follow])
+/** Each entry as a line; an agent is followed by its identity (M38), whose installation did each kernel makes anew. */
+const linesOf = (here: ReadonlyArray<HereEntry>) =>
+  here.map(entry => [entry.participant, entry.kind, entry.name, entry.title, entry.place, entry.follow.replace(/@did:\S+$/u, '@<did>')])
 
 describe('presence.here: who else is where, for the sidebar and the terminal (M17)', () => {
   it.effect('names only readable threads, never a hidden person nor the caller, people before agents', () =>
@@ -110,7 +112,7 @@ describe('presence.here: who else is where, for the sidebar and the terminal (M1
         yield* hereFor(bob),
         [
           ['alice', 'human', 'alice', 'Open', 'reading', 'alice'],
-          ['agent:coder', 'agent', 'coder', 'Open', 'running a tool', 'run:r1'],
+          ['agent:coder', 'agent', 'coder', 'Open', 'running a tool', 'agent:coder@<did>'],
         ],
         'bob reads neither alice’s secret thread nor hidden carol, and not himself',
       )
@@ -118,7 +120,7 @@ describe('presence.here: who else is where, for the sidebar and the terminal (M1
         yield* hereFor(alice),
         [
           ['bob', 'human', 'bob', 'Open', 'replaying', 'bob'],
-          ['agent:coder', 'agent', 'coder', 'Open', 'running a tool', 'run:r1'],
+          ['agent:coder', 'agent', 'coder', 'Open', 'running a tool', 'agent:coder@<did>'],
         ],
         'alice alone on her secret thread names it to nobody, herself included',
       )

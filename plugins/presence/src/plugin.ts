@@ -73,6 +73,38 @@ const activeStates = ['running', 'waitingApproval', 'waiting']
 /** One row of a `runs.list` answer. */
 type ActiveRun = (typeof ActiveRuns.Type)[number]
 
+/**
+ * The fields of a `runs.list` row following an agent reads (M38): the agent its turn runs as (`RunSummary.agent`) and
+ * its thread, so the agent's live runs are found in one list rather than one `runs.get` each.
+ */
+const decodeAgentRuns = Schema.decodeUnknownOption(
+  Schema.Array(
+    Schema.Struct({
+      runId: Schema.String,
+      threadId: Schema.NullOr(Schema.String),
+      createdAt: Schema.Number,
+      agent: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+    }),
+  ),
+)
+
+/**
+ * An agent's identity as one follows or mentions it (M33's `agent:<handle>@<installation did>`), or the bare
+ * `agent:<handle>` an older chip carries. A handle is one word, so a person's id is never mistaken for it.
+ */
+const agentIdentityOf = (participant: string) => {
+  const match = /^agent:([A-Za-z0-9][\w.-]*)(?:@(did:[^\s@]+))?$/u.exec(participant)
+  return match === null ? null : { handle: match[1] ?? '', did: match[2] ?? null }
+}
+
+/** The field of a `participants.resolve` answer that says which identity this installation gives a handle. */
+const decodeAgentIdentity = Schema.decodeUnknownOption(
+  Schema.Struct({ profiles: Schema.Array(Schema.Struct({ agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ identity: Schema.String }))) })) }),
+)
+
+/** How many of an agent's live runs one follow step weighs: a page of the runs list, not the server's history. */
+const agentRunsPage = 100
+
 /** The field of a `runs.get` answer this plugin reads: the thread an agent run works in. */
 const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Schema.NullOr(Schema.String) }))
 
@@ -131,6 +163,12 @@ const decodeAgentProfiles = Schema.decodeUnknownOption(
     ),
   }),
 )
+
+/** The field of a `delegation.lineage` answer this plugin reads: which coordinator turn delegated each run (M38). */
+const decodeLineage = Schema.decodeUnknownOption(Schema.Struct({ lineage: Schema.Array(Schema.Struct({ runId: Schema.String, parentRunId: Schema.String })) }))
+
+/** How many runs one `delegation.lineage` takes (its page). */
+const lineagePage = 100
 
 /** How many ids one `participants.resolve` takes (its page). */
 const profilePage = 200
@@ -564,14 +602,46 @@ const makePresence = (options: {
       )
     })
 
+  /** The coordinator turn each delegated run came from, once known: a run is delegated once, by one turn. */
+  const delegatedBy = new Map<string, string>()
+
   /**
-   * The agent whose run started this one (M35): a subagent's lead, by its run's `parentRunId`. Only a lead running as a
+   * Learns which coordinator turn delegated each of these runs (M38, D103), in one `delegation.lineage` per page: a
+   * subagent `agent.delegate` started is a top-level run with no `parentRunId`, and only the delegation records whose
+   * it is. A run found delegated by nobody is asked again on the next read (its row may not be written yet); no
+   * delegation plugin, or a caller it refuses, leaves every run its own face.
+   */
+  const learnLineage = (runIds: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const unknown = [...new Set(runIds.filter(runId => !delegatedBy.has(runId)))]
+      if (unknown.length === 0) return
+      const kernel = yield* Effect.service(Kernel)
+      const pages = Array.from({ length: Math.ceil(unknown.length / lineagePage) }, (_, index) => unknown.slice(index * lineagePage, (index + 1) * lineagePage))
+      yield* Effect.forEach(
+        pages,
+        page =>
+          kernel.invokeEncoded('delegation.lineage', { runIds: page }).pipe(
+            Effect.map(answer => {
+              const found = decodeLineage(answer)
+              if (Option.isNone(found)) return
+              if (delegatedBy.size >= rememberedRuns) delegatedBy.clear()
+              for (const entry of found.value.lineage) delegatedBy.set(entry.runId, entry.parentRunId)
+            }),
+            Effect.catch(() => Effect.void),
+          ),
+        { discard: true },
+      )
+    })
+
+  /**
+   * The agent whose run started this one (M35): a subagent's lead, by its run's `parentRunId`, else the coordinator turn
+   * that delegated it (M38, `learnLineage` first). Only a lead running as a
    * different agent counts — a child that runs as its parent is just its parent — and a parent whose record cannot be
    * read leaves the run its own face.
    */
   const leadOf = (runId: string, agent: string) =>
     Effect.gen(function* () {
-      const parent = (yield* runFacts(runId))?.parent ?? null
+      const parent = (yield* runFacts(runId))?.parent ?? delegatedBy.get(runId) ?? null
       if (parent === null) return null
       const lead = yield* runAgent(parent)
       return lead === null || lead === agent ? null : lead
@@ -593,6 +663,16 @@ const makePresence = (options: {
         },
         { concurrency: 'unbounded' },
       )
+      // A run its own record gives no parent may still be a delegated subagent (M38): asked for every such run at once.
+      const orphans = yield* Effect.forEach(
+        watchers,
+        (watcher, index) =>
+          watcher.runId === null || ids[index] === null || ids[index] === undefined
+            ? Effect.succeed([])
+            : Effect.map(runFacts(watcher.runId), facts => (facts !== null && facts.parent === null ? [watcher.runId ?? ''] : [])),
+        { concurrency: 'unbounded' },
+      )
+      yield* learnLineage(orphans.flat())
       const leads = yield* Effect.forEach(
         watchers,
         (watcher, index) => {
@@ -947,11 +1027,134 @@ const makePresence = (options: {
       : Stream.empty
 
   /**
-   * Re-read on every presence notice (any thread: a move elsewhere is still a move), and yield only what changed; an
-   * agent run's tool calls are moves too.
+   * Whether an agent identity names an agent of this installation: the identity `participants.resolve` gives its handle
+   * here must be the one asked for. Another installation's agent works on that installation, never in a run this one
+   * holds, so it is nowhere here; a bare handle, or a server with no participants plugin to ask, is this installation's.
    */
-  const whereabouts = (participant: string) =>
+  const isLocalAgent = (participant: string, handle: string, did: string | null) =>
+    did === null
+      ? Effect.succeed(true)
+      : Effect.flatMap(Effect.service(Kernel), kernel =>
+          kernel.invokeEncoded('participants.resolve', { ids: [`${agentPrefix}${handle}`] }).pipe(
+            Effect.map(answer =>
+              Option.match(decodeAgentIdentity(answer), {
+                onNone: () => true,
+                onSome: found => {
+                  const identity = found.profiles[0]?.agent?.identity
+                  return identity === undefined || identity === participant
+                },
+              }),
+            ),
+            Effect.catch(() => Effect.succeed(true)),
+          ),
+        )
+
+  /** An agent's live runs, newest first, in `thread` when it is given, each with the thread it works in. */
+  const liveRunsOf = (handle: string, thread: string | undefined) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel.invokeEncoded('runs.list', { ...(thread === undefined ? {} : { threadId: thread }), states: activeStates, limit: agentRunsPage }).pipe(
+        Effect.map(answer =>
+          Option.match(decodeAgentRuns(answer), {
+            onNone: () => [],
+            onSome: rows =>
+              rows
+                .flatMap(row =>
+                  row.agent?.id === handle && row.threadId !== null ? [{ runId: row.runId, thread: row.threadId, createdAt: row.createdAt }] : [],
+                )
+                .toSorted((left, right) => right.createdAt - left.createdAt),
+          }),
+        ),
+        // No runs plugin, or a list this caller may not read: the agent is followed to no run, never a broken follow.
+        Effect.catch(() => Effect.succeed([])),
+      ),
+    )
+
+  /**
+   * Where an agent is for the caller (M38, D102), followed by identity rather than one run: the run it follows (`held`)
+   * while that run lives, else its newest live run in a thread the caller can read (in `scope` when one is given), and
+   * within that run its latest announced move. With no live run it stays where it last worked, else in the thread it was
+   * followed from, so the follower waits there for its next turn.
+   */
+  const whereIsAgent = (input: {
+    readonly participant: string
+    readonly handle: string
+    readonly scope: string | undefined
+    readonly held: string | null
+    readonly last: string | null
+  }) =>
+    Effect.gen(function* () {
+      const resting = input.last ?? input.scope ?? null
+      const at = (thread: string | null, run: string | null) => ({ where: { participant: input.participant, thread, focus: null } as Whereabouts, run })
+      if (!(yield* store.sharesWhere(`${agentPrefix}${input.handle}`))) return at(null, null)
+      const runs = yield* liveRunsOf(input.handle, input.scope)
+      const ordered = [...runs.filter(run => run.runId === input.held), ...runs.filter(run => run.runId !== input.held)]
+      for (const run of ordered) {
+        if (!(yield* readable(run.thread))) continue
+        const now = yield* Clock.currentTimeMillis
+        // Only this run's own leases: the participant `run:<id>` never heartbeats, so the run id alone selects them.
+        const moves = yield* store.moves({ participant: `run:${run.runId}`, runId: run.runId, now, limit: settings.maxWatchers })
+        for (const move of moves) {
+          if (!(yield* readable(move.thread))) continue
+          const focus = move.focus_panel === null ? null : { panel: move.focus_panel, anchor: move.focus_anchor }
+          return { where: { participant: input.participant, thread: move.thread, focus }, run: run.runId }
+        }
+        return at(run.thread, run.runId)
+      }
+      return at(resting !== null && (yield* readable(resting)) ? resting : null, null)
+    })
+
+  /** Each lifecycle step of any run the caller may watch: an agent's next turn starting is where a follow moves on. */
+  const anyRunSteps = Stream.unwrap(
+    Effect.map(Effect.service(Kernel), kernel =>
+      kernel.streamEncoded('runs.watch', { fromNow: true }).pipe(
+        Stream.filter(element => Option.isSome(decodeLifecycle(element))),
+        Stream.catch(() => Stream.empty),
+      ),
+    ),
+  )
+
+  /**
+   * Follow an agent by its identity (M38, D102): re-located on every presence notice and every run step, its tool calls
+   * read from whichever run it is in now. The run is held while it lives, so a newer run of the agent elsewhere never
+   * pulls a follower out of the work they are watching; another installation's agent is nowhere.
+   */
+  const agentWhereabouts = (participant: string, agent: { readonly handle: string; readonly did: string | null }, scope: string | undefined) =>
     Stream.unwrap(
+      Effect.gen(function* () {
+        if (!(yield* isLocalAgent(participant, agent.handle, agent.did))) return Stream.succeed<Whereabouts>({ participant, thread: null, focus: null })
+        const notices = yield* bus.subscribe(presenceTopic)
+        let held: string | null = null
+        let last: string | null = null
+        const step = Effect.suspend(() => whereIsAgent({ participant, handle: agent.handle, scope, held, last })).pipe(
+          Effect.tap(found =>
+            Effect.sync(() => {
+              held = found.run
+              if (found.where.thread !== null) last = found.where.thread
+            }),
+          ),
+        )
+        const triggers = Stream.merge(notices, anyRunSteps)
+        return Stream.concat(Stream.fromEffect(step), triggers.pipe(Stream.mapEffect(() => step))).pipe(
+          Stream.changesWith((left, right) => left.run === right.run && sameWhere(left.where, right.where)),
+          Stream.switchMap(found =>
+            Stream.concat(
+              Stream.succeed(found.where),
+              found.run === null ? Stream.empty : toolCalls(`run:${found.run}`).pipe(Stream.map(called => ({ ...called, participant }))),
+            ),
+          ),
+          Stream.changesWith(sameWhere),
+        )
+      }),
+    )
+
+  /**
+   * Re-read on every presence notice (any thread: a move elsewhere is still a move), and yield only what changed; an
+   * agent run's tool calls are moves too. An agent's identity is followed across its runs instead (M38).
+   */
+  const whereabouts = (participant: string, scope?: string) => {
+    const agent = agentIdentityOf(participant)
+    if (agent !== null) return agentWhereabouts(participant, agent, scope)
+    return Stream.unwrap(
       Effect.gen(function* () {
         const notices = yield* bus.subscribe(presenceTopic)
 
@@ -959,6 +1162,7 @@ const makePresence = (options: {
         return Stream.merge(moves, toolCalls(participant)).pipe(Stream.changesWith(sameWhere))
       }),
     )
+  }
 
   /**
    * Whether a thread may stand on the caller's rows: only one `threads.get` answers for the caller. Stricter than
@@ -1154,7 +1358,7 @@ export const makePresencePlugin = (options: PresenceOptions = {}) =>
         contribute(presenceChanged).impl({ name: 'sqlite', strength: 'default', run: input => presence.changed(input.thread) }),
         contribute(presenceVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.visibility }),
         contribute(presenceSetVisibility).impl({ name: 'sqlite', strength: 'default', run: presence.setVisibility }),
-        contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant) }),
+        contribute(presenceWhereabouts).impl({ name: 'sqlite', strength: 'default', run: input => presence.whereabouts(input.participant, input.thread) }),
         contribute(presenceOverview).impl({ name: 'sqlite', strength: 'default', run: () => presence.overview() }),
         contribute(presenceHere).impl({ name: 'sqlite', strength: 'default', run: () => presence.here() }),
         contribute(presenceTyping).impl({ name: 'sqlite', strength: 'default', run: presence.typing }),

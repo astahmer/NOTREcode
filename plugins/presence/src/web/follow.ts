@@ -95,13 +95,16 @@ const interrupted = Stream.callback<FollowHeard>(queue =>
   ),
 ).pipe(Stream.take(1))
 
-/** Where `participant` goes, as the shell's messages, and the follower's first own input, which ends it. */
-const followStream = (participant: string) =>
+/**
+ * Where `participant` goes, as the shell's messages, and the follower's first own input, which ends it. An agent
+ * followed from a thread (M38) names it, so the server follows that agent's runs there.
+ */
+const followStream = (participant: string, thread?: string) =>
   Stream.unwrap(
     KernelClient.use(client =>
       Effect.succeed(
         Stream.merge(
-          client.stream(presenceWhereabouts, { participant }).pipe(
+          client.stream(presenceWhereabouts, thread === undefined ? { participant } : { participant, thread }).pipe(
             Stream.map((where): FollowHeard => ({
               _tag: 'Moved',
               thread: where.thread,

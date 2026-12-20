@@ -2484,15 +2484,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Follow someone',
     description:
-      'The focused thread tab follows where `participant` is (a person, or `run:<id>` for an agent run, read-only): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
+      'The focused thread tab follows where `participant` is (a person; an agent by its identity `agent:<handle>@<did>`, whichever of its runs is live; or `run:<id>` for one agent run, read-only): it shows the thread they are on and scrolls to the message they read, as pressing their avatar in the thread header does, and the page wears a frame in their colour with Stop. Only threads you can read; your layout never changes; Escape, Stop or your own key, wheel or press stops it.',
     input: Schema.Struct({
       participant: Schema.String.check(Schema.isNonEmpty()),
       name: Schema.optionalKey(Schema.String),
       color: Schema.optionalKey(Schema.String.annotate({ description: 'Their avatar colour (`participants.resolve`), for the frame: cobalt, green or ink.' })),
+      thread: Schema.optionalKey(
+        Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'For an agent identity: follow its runs in this thread, its next one included.' }),
+      ),
     }),
     run: call => {
       const who = { participant: call.input.participant, name: call.input.name ?? call.input.participant }
-      return [call.m.Followed(call.input.color === undefined ? who : { ...who, color: call.input.color })]
+      const placed = call.input.thread === undefined ? who : { ...who, thread: call.input.thread }
+      return [call.m.Followed(call.input.color === undefined ? placed : { ...placed, color: call.input.color })]
     },
   }),
   action({

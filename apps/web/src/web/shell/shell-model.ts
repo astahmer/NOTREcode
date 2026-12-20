@@ -110,9 +110,18 @@ export const ShellModel = Schema.Struct({
   /**
    * Who the focused thread panel follows (M2, owner round 40), with the colour of their avatar the frame wears (`null`
    * until a profile names one). Any own input ends it. Transient: never in the URL.
-   * `folded`: the tag is tucked into the status bar's chip; the page still follows.
+   * `folded`: the tag is tucked into the status bar's chip; the page still follows. `thread`: the thread an agent was
+   * followed from (M38), whose runs of it the server follows; absent for a person or one run.
    */
-  follow: Schema.NullOr(Schema.Struct({ participant: Schema.String, name: Schema.String, color: Schema.NullOr(Schema.String), folded: Schema.Boolean })),
+  follow: Schema.NullOr(
+    Schema.Struct({
+      participant: Schema.String,
+      name: Schema.String,
+      color: Schema.NullOr(Schema.String),
+      folded: Schema.Boolean,
+      thread: Schema.optionalKey(Schema.String),
+    }),
+  ),
   webmcpRequested: Schema.Boolean,
   /**
    * Pairing on load (`webmcp.autoPair`): `unchecked` until the page asked `webmcp.page`, `pairing` while the current
@@ -289,8 +298,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
   UndidRailHide: {},
   /** The rail toast's moment for `panel` ended. */
   SettledRailUndo: { panel: Schema.String },
-  /** `page.presence.follow`: the focused thread panel starts tracking where `participant` is; `color` is their avatar's. */
-  Followed: { participant: Schema.String, name: Schema.String, color: Schema.optionalKey(Schema.String) },
+  /**
+   * `page.presence.follow`: the focused thread panel starts tracking where `participant` is; `color` is their avatar's,
+   * `thread` the one an agent was followed from (M38).
+   */
+  Followed: { participant: Schema.String, name: Schema.String, color: Schema.optionalKey(Schema.String), thread: Schema.optionalKey(Schema.String) },
   /** `page.presence.unfollow`, the frame's Stop, Escape, or a second press on the followed avatar. */
   Unfollowed: {},
   /** The frame's minimize control: the tag folds into the status bar's chip, and the follow goes on. */

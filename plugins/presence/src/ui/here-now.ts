@@ -831,17 +831,16 @@ export const HereNowNoDeps = Def.make({
       return closed.emit(opened(thread, title, where))
     },
     // Open their thread at once, then follow them from there in their colour for the frame (read by their participant:
-    // an agent is followed by its run, `run:<id>`, but coloured as itself). The one already followed stops (D42).
+    // an agent is followed by its identity from that thread, M38, or by its run, but coloured as itself). The one
+    // already followed stops (D42).
     PressedFollow: ($, { thread, title, participant, follow, name }) => {
       const closed = $.evolve({ sheetOpen: false })
       if ($.model.following === follow) return closed.emit(IslandEvents.RunCommand({ command: 'presence.unfollow', input: {} }))
       const color = $.model.colors[participant]
+      const placed = Here.followsAgent(follow) ? { participant: follow, name, thread } : { participant: follow, name }
       return closed.emit(
         opened(thread, title, 'current'),
-        IslandEvents.RunCommand({
-          command: 'presence.follow',
-          input: color === undefined ? { participant: follow, name } : { participant: follow, name, color },
-        }),
+        IslandEvents.RunCommand({ command: 'presence.follow', input: color === undefined ? placed : { ...placed, color } }),
       )
     },
     SheetOpened: $ => $.evolve({ sheetOpen: true }),
