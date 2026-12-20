@@ -215,25 +215,4 @@ export const projectsBrowse = defineOperation({
   error: Schema.Union([ProjectUnavailable, ProjectBrowseRefused, ThreadsStorageFailure]),
 })
 
-/** One project's own icon: what the browser tab of the app it builds shows, as a data URL the page draws as it is. */
-export const ProjectIcon = Schema.Struct({
-  path: Schema.String,
-  /** `data:image/…;base64,…`; `null` when the folder has no icon file, is not a known project, or the server has no folders. */
-  icon: Schema.NullOr(Schema.String),
-})
-export type ProjectIcon = typeof ProjectIcon.Type
-
-export const projectsIcons = defineOperation({
-  id: 'projects.icons',
-  kind: 'query',
-  exposure: ['default'],
-  description:
-    "Each known project's own icon, the one its app's browser tab shows: the first favicon or app icon found in the folder (`favicon.svg`, `public/favicon.ico`, `app/icon.png`…), as a data URL. A folder without one, a file over 100 KB or a path that is not a known project answers `null`. Read-only.",
-  input: Schema.Struct({
-    paths: Schema.Array(ProjectPath).check(Schema.isMaxLength(60)).annotate({ description: 'Known project paths (`projects.list`), at most 60.' }),
-  }),
-  output: Schema.Struct({ icons: Schema.Array(ProjectIcon) }),
-  error: ThreadsStorageFailure,
-})
-
-export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsMove, projectsSetImage, projectsBrowse, projectsIcons] as const
+export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsMove, projectsSetImage, projectsBrowse] as const

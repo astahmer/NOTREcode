@@ -17,7 +17,6 @@ import {
   projectsAdd,
   byPlacement,
   projectsBrowse,
-  projectsIcons,
   projectsList,
   projectsMove,
   projectsRemove,
@@ -324,74 +323,6 @@ const move = Effect.fn('projects move')(function* (context: ProjectsContext, pat
 })
 
 /**
- * Where a project keeps the icon its app's browser tab shows, in the order a folder is asked: an SVG first, since it stays
- * sharp at every size, then the conventions of plain sites, Vite and SvelteKit (`public/`, `static/`), Next.js (`app/`,
- * `src/app/`) and a monorepo's web app.
- */
-const iconFiles = [
-  'favicon.svg',
-  'favicon.ico',
-  'favicon.png',
-  'icon.svg',
-  'icon.png',
-  'public/favicon.svg',
-  'public/favicon.ico',
-  'public/favicon.png',
-  'public/icon.svg',
-  'public/icon.png',
-  'static/favicon.svg',
-  'static/favicon.ico',
-  'static/favicon.png',
-  'app/icon.svg',
-  'app/icon.png',
-  'app/favicon.ico',
-  'src/app/icon.svg',
-  'src/app/icon.png',
-  'src/app/favicon.ico',
-  'apps/web/public/favicon.svg',
-  'apps/web/public/favicon.ico',
-  'apps/web/public/favicon.png',
-]
-
-/** An icon past this is a photo or a build artefact, not a favicon: the list would carry it on every read. */
-const maxIconBytes = 100 * 1024
-
-const iconTypes = { svg: 'image/svg+xml', ico: 'image/x-icon', png: 'image/png' } as const
-
-const iconType = (file: string): string => {
-  const extension = file.slice(file.lastIndexOf('.') + 1)
-  return extension === 'svg' || extension === 'ico' || extension === 'png' ? iconTypes[extension] : 'application/octet-stream'
-}
-
-/** The first icon file the folder holds, as a data URL; `null` when none is there or the first is too large. */
-const iconOf = Effect.fn('projects icon read')(function* (files: Files, folder: string) {
-  for (const relative of iconFiles) {
-    const file = files.path.join(folder, relative)
-    const info = yield* files.fs.stat(file).pipe(Effect.option)
-    if (Option.isNone(info) || info.value.type !== 'File') continue
-    if (Number(info.value.size) > maxIconBytes) return null
-    const bytes = yield* files.fs.readFile(file).pipe(Effect.option)
-
-    return Option.isNone(bytes) ? null : `data:${iconType(relative)};base64,${Base64.encode(bytes.value)}`
-  }
-
-  return null
-})
-
-/** Only a known project's folder is read: the paths are the list's own, never any folder a caller names. */
-const icons = Effect.fn('projects icons')(function* (context: ProjectsContext, paths: ReadonlyArray<string>) {
-  const files = yield* filesOf(context.localFolders)
-  const known = new Set((yield* listProjects(context.sql)).map(project => project.path))
-  const answered = yield* Effect.forEach(
-    paths,
-    path => (Option.isNone(files) || !known.has(path) ? Effect.succeed({ path, icon: null }) : Effect.map(iconOf(files.value, path), icon => ({ path, icon }))),
-    { concurrency: 8 },
-  )
-
-  return { icons: answered }
-})
-
-/**
  * Where a project's own picture usually lives, best first: a logo (drawn for this purpose, often large and square) before
  * an icon, before a favicon (small, sometimes a letter). Only these names are read, never written.
  */
@@ -410,6 +341,21 @@ const imageCandidates = [
   { file: 'public/favicon.svg', type: 'image/svg+xml' },
   { file: 'public/favicon.png', type: 'image/png' },
   { file: 'public/favicon.ico', type: 'image/x-icon' },
+  // The app icon conventions of Vite and SvelteKit (`public/`, `static/`), Next.js (`app/`, `src/app/`) and a monorepo's web app.
+  { file: 'public/icon.svg', type: 'image/svg+xml' },
+  { file: 'public/icon.png', type: 'image/png' },
+  { file: 'static/favicon.svg', type: 'image/svg+xml' },
+  { file: 'static/favicon.png', type: 'image/png' },
+  { file: 'static/favicon.ico', type: 'image/x-icon' },
+  { file: 'app/icon.svg', type: 'image/svg+xml' },
+  { file: 'app/icon.png', type: 'image/png' },
+  { file: 'app/favicon.ico', type: 'image/x-icon' },
+  { file: 'src/app/icon.svg', type: 'image/svg+xml' },
+  { file: 'src/app/icon.png', type: 'image/png' },
+  { file: 'src/app/favicon.ico', type: 'image/x-icon' },
+  { file: 'apps/web/public/favicon.svg', type: 'image/svg+xml' },
+  { file: 'apps/web/public/favicon.png', type: 'image/png' },
+  { file: 'apps/web/public/favicon.ico', type: 'image/x-icon' },
 ] as const
 
 const isProjectImage = Schema.is(ProjectImage)
@@ -509,5 +455,4 @@ export const projectContributions = (context: ProjectsContext) => [
   contribute(projectsMove).impl({ name: 'sqlite', strength: 'default', run: input => move(context, input.path, input.before) }),
   contribute(projectsSetImage).impl({ name: 'sqlite', strength: 'default', run: input => setImage(context, input.path, input.image) }),
   contribute(projectsBrowse).impl({ name: 'file-system', strength: 'default', run: input => browse(context, input.path ?? '~') }),
-  contribute(projectsIcons).impl({ name: 'file-system', strength: 'default', run: input => icons(context, input.paths) }),
 ]

@@ -981,8 +981,11 @@ describe('the thread list project mark', () => {
       const s = yield* loadedScene([inProject('a', '/home/me/project'), inProject('b', '/home/me/other')])
       listOption(s, 'group:project')
       s.subscription(
-        Subscription.keyOf('project-icons', '/home/me/other\n/home/me/project'),
-        ThreadListMessage.LoadedIcons({ icons: { '/home/me/project': 'data:image/png;base64,AAAA', '/home/me/other': null } }),
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({
+          paths: ['/home/me/other', '/home/me/project'],
+          icons: { '/home/me/project': 'data:image/png;base64,AAAA', '/home/me/other': null },
+        }),
       )
       s.expect(Locator.inside(Locator.attr('data-project', '/home/me/project'), Locator.attr('data-project-mark', 'icon'))).toExist()
       s.expect(Locator.inside(Locator.attr('data-project', '/home/me/other'), Locator.attr('data-project-mark', 'badge'))).toHaveText('OT')

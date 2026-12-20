@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { BrowsedFolder, KnownProject, projectsAdd, projectsBrowse, projectsIcons, projectsList } from '../projects-contracts.ts'
+import { BrowsedFolder, KnownProject, projectsAdd, projectsBrowse, projectsList } from '../projects-contracts.ts'
 import { threadsGet } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
@@ -80,7 +80,7 @@ export const PickerMessage = UiSchema.TaggedEnum({
     projects: Schema.Array(KnownProject),
     server: Schema.String,
     home: Schema.String,
-    /** Each recent project's own icon (`projects.icons`), by path; a project without one is absent or `null`. */
+    /** Each recent project's picture (`projects.list`'s `image`), by path; a project without one is absent or `null`. */
     icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
   },
   LoadedThread: { project: Schema.NullOr(Schema.String) },
@@ -155,14 +155,9 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
             Effect.map(result => result.home),
             Effect.orElseSucceed(() => ''),
           )
-          // A server without `projects.icons` (an older one, a portable runtime) draws every project's badge.
-          const icons = yield* HostCall.typed(client, host, projectsIcons, { paths: listed.projects.slice(0, 60).map(project => project.path) }).pipe(
-            Effect.map(result => Object.fromEntries(result.icons.map(each => [each.path, each.icon]))),
-            Effect.orElseSucceed(() => ({})),
-          )
 
           return PickerMessage.Loaded({
-            icons,
+            icons: Object.fromEntries(listed.projects.map(project => [project.path, project.image])),
             projects: listed.projects,
             server: server !== undefined && server._tag === 'Some' ? (server.value.project ?? '') : '',
             home,

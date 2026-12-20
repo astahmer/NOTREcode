@@ -17,11 +17,7 @@ const recording = (asked: Map<string, string>, done: Deferred.Deferred<void>): K
   participant: { id: 'local', kind: 'human' },
   invoke: operation =>
     Schema.decodeUnknownEffect(operation.output)(
-      operation.id === 'projects.list'
-        ? { projects: [] }
-        : operation.id === 'projects.icons'
-          ? { icons: [] }
-          : { directory: '/h', parent: '/h', home: '/h', filter: '', folders: [], truncated: false },
+      operation.id === 'projects.list' ? { projects: [] } : { directory: '/h', parent: '/h', home: '/h', filter: '', folders: [], truncated: false },
     ).pipe(Effect.orDie),
   invokeById: (operation, input, options) =>
     Effect.sync(() => asked.set(operation, JSON.stringify(options))).pipe(Effect.andThen(Deferred.succeed(done, undefined)), Effect.as({ project: '/h/srv' })),

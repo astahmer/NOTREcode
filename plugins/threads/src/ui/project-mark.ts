@@ -4,7 +4,7 @@ import { classes } from '@notrecode/web-plugin/design'
 
 /**
  * A project's mark, the same wherever a project is named (the thread list's group header, its Project filter and the
- * Add project picker's recent rows): the project's own favicon (`projects.icons`) when its folder has one, else a
+ * Add project picker's recent rows): the project's picture (`projects.list`'s `image`: set, or a logo or favicon found in its folder) when it has one, else a
  * two-letter badge tinted with a hue its name picks, as Linear tints a team's badge and Discord a server without an
  * icon. The hue is a hash of the name, so a project keeps its colour on every surface and every reload.
  */
@@ -49,7 +49,7 @@ const styles = {
 }
 
 /**
- * The mark for one project: `icon` is its data URL from `projects.icons`, `null` when it has none and `undefined` while
+ * The mark for one project: `icon` is its data URL from `projects.list`'s `image`, `null` when it has none and `undefined` while
  * it is being read (the badge stands in until then, so the header never jumps from nothing to something).
  */
 const draw = <M>(h: Html.H<M>, input: { readonly name: string; readonly icon: string | null | undefined }) =>

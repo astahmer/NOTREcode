@@ -249,23 +249,11 @@ const readKnownProjects = (_version: number) =>
       const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
       const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
 
-      return ThreadListMessage.ReceivedKnownProjects({ paths: result.projects.map(project => project.path) })
+      return ThreadListMessage.ReceivedKnownProjects({
+        paths: result.projects.map(project => project.path),
+        icons: Object.fromEntries(result.projects.map(project => [project.path, project.image])),
+      })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
-  )
-
-/**
- * Each project's own icon (`projects.icons`), read again when the projects the list names change (`paths`, sorted). A
- * server that cannot answer (an older one, a portable runtime) leaves every project on its badge.
- */
-const readProjectIcons = (paths: string) =>
-  Stream.fromEffect(
-    Effect.gen(function* () {
-      if (paths === '') return ThreadListMessage.LoadedIcons({ icons: {} })
-      const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
-      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsIcons, { paths: paths.split('\n').slice(0, 60) }))
-
-      return ThreadListMessage.LoadedIcons({ icons: Object.fromEntries(result.icons.map(each => [each.path, each.icon])) })
-    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedIcons({ icons: {} })))),
   )
 
 /** The rows a `threads.facts` read asks for (sorted ids, comma-joined) and the facts version it serves. */
@@ -333,7 +321,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** A project's `+`: a new thread that runs in that folder. */
   StartedIn: { project: Schema.String },
   /** `projects.list` answered: the folders threads run in, newest use first. */
-  ReceivedKnownProjects: { paths: Schema.Array(Schema.String) },
+  /** `projects.list`: the known paths, and each one's picture (`image`, set or found in its folder), `null` for none. */
+  ReceivedKnownProjects: { paths: Schema.Array(Schema.String), icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) },
   /** The Add project picker added a folder (`projects.add`). */
   AddedProject: { path: Schema.String },
   /** A project's Remove from the list: its threads stay (`projects.remove`). */
@@ -400,7 +389,6 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The Display menu (Sort, Group and the switches, beside the View button) opened or closed. */
   ToggledDisplayMenu: { open: Schema.Boolean },
   ToggledDisplay: { option: DisplayOption },
-  LoadedIcons: { icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)) },
   ChoseProject: { project: Schema.String },
   /**
    * The page's project scope changed (views-and-projects VP7): a project path, `''` for All, `null` once scope is off and
@@ -2746,7 +2734,7 @@ const ThreadListDef = Html.component({
     runningSubagentsOnly: Schema.Boolean,
     /** Who started a row, beside its title, when it was not you or an agent (`mcp:claude-code`, a teammate). */
     creators: Schema.Boolean,
-    /** Each project's own icon by path (`projects.icons`): absent while unread, `null` when it has none. */
+    /** Each project's picture by path (`projects.list`'s `image`): absent while unread, `null` when it has none. */
     icons: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     /**
      * The page's project scope (`ScopedProject`): `null` while it is off and the View menu chooses `project`; else the
@@ -2992,7 +2980,6 @@ const makeThreadList = (compact: boolean) =>
           const limit = childPageLimit($.model, parent)
           return Subscription.make(`children:${parent}`, [parent, limit], () => Stream.fromEffect(readChildPage({ parent, limit })))
         }),
-      Subscription.make('project-icons', [...new Set([...$.model.known, ...$.model.projects])].sort().join('\n'), readProjectIcons),
       ...(missingActive($.model) === '' ? [] : [Subscription.make('active-subagents', missingActive($.model), readActiveSubagents)]),
       // A change while a read runs waits for its answer, then reads once: the server can take seconds to count, and a
       // restart on every turn step cancelled each read before it answered (owner 2026-12-19: 56 of 56 cancelled on :7340).
@@ -3112,7 +3099,8 @@ const makeThreadList = (compact: boolean) =>
       },
       StartedIn: ($, { project }) =>
         $.evolve({ opened: '', menu: '', renaming: null }).emit(IslandEvents.RunCommand({ command: 'thread.new', input: { project } })),
-      ReceivedKnownProjects: ($, { paths }) => $.evolve({ known: paths, projects: [...new Set([...$.model.projects, ...paths])].sort() }),
+      ReceivedKnownProjects: ($, { paths, icons }) =>
+        $.evolve({ known: paths, projects: [...new Set([...$.model.projects, ...paths])].sort(), ...(icons === undefined ? {} : { icons }) }),
       // A folder just added shows under its own header: the list groups by project, as t3code's sidebar does.
       AddedProject: $ => {
         ListUrl.write({ group: 'project' }, 'push')
@@ -3283,7 +3271,6 @@ const makeThreadList = (compact: boolean) =>
           ...(resets ? [RememberListFolds.make({ folds: { collapsed: $.model.collapsed, expandedParents, foldedParents } })] : []),
         )
       },
-      LoadedIcons: ($, { icons }) => $.evolve({ icons }),
       ChoseProject: ($, { project }) => {
         ListUrl.pick({ project })
         ListViews.remember()
