@@ -182,6 +182,12 @@ interface TurnOptions<R> {
   readonly emit: (emitted: Emitted) => Effect.Effect<void, never, R>
   /** Fired once the turn's run id is known (the REPL's Ctrl-C needs it before the run settles). */
   readonly onRun?: (runId: string) => Effect.Effect<void, never, R>
+  /**
+   * What Ctrl-C does to the run. `interrupt` (the default) ends it, since this process may be its only driver. `detach`
+   * only stops watching: the run belongs to a server that keeps driving it (a one-shot command handed it to the home's
+   * `notre serve`), and the person who left meant to stop reading, not to cancel the work.
+   */
+  readonly onInterrupt?: 'interrupt' | 'detach'
 }
 
 export interface TurnOutcome {
@@ -502,7 +508,7 @@ const runTurn = Effect.fn('turn run')(function* <R>(options: TurnOptions<R>): Ef
   // a failing `decide` used to fail straight out of the `join`, skipping these interrupts, and the still-subscribed
   // event fiber wrote its pending `approval` line after the caller had printed its `result` line.
   const outcome = yield* Fiber.join(driver).pipe(
-    Effect.onInterrupt(() => interruptRun(calls, runId, driver)),
+    Effect.onInterrupt(() => (options.onInterrupt === 'detach' ? Fiber.interrupt(driver) : interruptRun(calls, runId, driver))),
     // Interrupting the follower while it still holds journal events dropped their lines: wait (bounded) until it rendered
     // the resting state the run ended in. A follower that ended on its own is not waited for.
     Effect.tap(outcome => drainFollower(outcome.run.state)),

@@ -20,16 +20,18 @@ import {
 import { TuiLoopHost } from '@notrecode/cli-plugin/tui'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
+import { ownerAuthorityOf, Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Option, Redacted, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { type Capability, capabilities } from './capabilities.ts'
 import { callerOf, withCaller } from './caller.ts'
 import { confirm } from './confirm.ts'
+import { diskConfig } from './disk-config.ts'
 import { cliErrors } from './errors.ts'
 import { exposedManifest } from './exposed/manifest.ts'
 import { exposedPlan } from './exposed/plan.ts'
 import { type OffPlugin, offPluginFailure } from './off-plugin.ts'
+import { projectPath } from './project.ts'
 import { serverTarget, thinServerTarget } from './remote.ts'
 import { served } from './served.ts'
 import { invokeServer } from './server-call.ts'
@@ -194,11 +196,17 @@ export const runWhileOff = (options: {
  */
 const liveServe = Effect.fn('live serve')(function* () {
   const target = yield* thinServerTarget({}).pipe(Effect.orElseSucceed(() => Option.none()))
+  const live = Option.filter(target, found => found.addressFrom === 'recorded')
+  if (Option.isNone(live)) return Option.none<ServeConnection>()
+  // The token the target carries is the first of `server.tokens`; it is the owner's when it names the participant the
+  // minted owner credential names, on a bind where that credential holds (`ownerAuthorityOf`).
+  const disk = yield* Effect.option(Effect.flatMap(projectPath, project => diskConfig({ project })))
+  const owner = Option.exists(disk, found => {
+    const authority = ownerAuthorityOf(found.config)
+    return authority !== undefined && found.config.server.tokens[0]?.participant.id === authority.participantId
+  })
 
-  return Option.map(
-    Option.filter(target, found => found.addressFrom === 'recorded'),
-    (found): ServeConnection => ({ url: found.url, token: Redacted.make(found.token) }),
-  )
+  return Option.some<ServeConnection>({ url: live.value.url, token: Redacted.make(live.value.token), owner })
 })
 
 /** Whether a live `notre serve` holds this home's lock, answering yet or not. */
@@ -235,13 +243,15 @@ export const runContribution = (options: {
                 held: heldServe.pipe(Effect.provideContext(context)),
               }),
             )
+      // A hand-off counts only when the user named no server: `--remote`, `--remote-url` and `--server` already say where.
+      const handOff = options.target._tag === 'Local' && options.serverBound !== true ? prepared?.handOff : undefined
       const run = (services: {
         readonly caller: typeof Caller.Service
         readonly server: ServerShape
         readonly kernel: CliKernelShape | undefined
         readonly installation: CliInstallationShape | undefined
       }) => {
-        const command = options.command.run({ ...options.input, prepared: prepared?.value }).pipe(
+        const command = options.command.run({ ...options.input, prepared: handOff === undefined ? prepared?.value : handOff.value }).pipe(
           Effect.mapError(cliErrors.renderError),
           Effect.provideService(Scope.Scope, scope),
           Effect.provideService(Caller, services.caller),
@@ -282,6 +292,9 @@ export const runContribution = (options: {
             'Update the plugin or run `notre plugins info` to inspect its requirements.',
           )
         if (wanted !== undefined) boot.capabilities = wanted
+        // Handed to this home's live serve: its calls go there, with the token `LiveServe` found, and nothing boots here
+        // but the core that resolves that token, so the work outlives this process.
+        if (handOff !== undefined) return yield* withCaller({ _tag: 'Remote', url: handOff.url }, boot, caller => booted(caller, undefined))
         // A server-bound command makes no caller call at all: every call goes through `Server`, whose target the flags
         // already resolved. Booting here keeps the plugin's own hint when that server cannot be reached (`notre fleet
         // enroll` says the fleet is off rather than that a token is missing) and costs no remote caller.

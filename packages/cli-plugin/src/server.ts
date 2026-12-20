@@ -29,6 +29,12 @@ export class Server extends Context.Service<Server, ServerShape>()('notrecode/cl
 export interface ServeConnection {
   readonly url: string
   readonly token: Redacted.Redacted<string>
+  /**
+   * `true`: the token speaks for the installation owner at a bind that grants the owner every operation, so work this
+   * process would do itself (a turn) is served there too. Otherwise `server.expose` limits the token like any other
+   * caller's, and a command that hands it work could be refused what it runs fine here.
+   */
+  readonly owner?: boolean
 }
 
 /**
