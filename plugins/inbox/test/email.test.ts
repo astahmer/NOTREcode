@@ -2,12 +2,13 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { NotificationKinds, notifyPublish, notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { threadsPlugin } from '@notrecode/threads'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Layer, Redacted, Schema, type Scope } from 'effect'
 import { routedDeliveryPolicy } from '../src/delivery-policy.ts'
 import { drainObserversOnClose } from '../src/drain-observers.ts'
@@ -15,7 +16,7 @@ import { EmailText, emailPlugin } from '../src/email/plugin.ts'
 import { nodeSmtpConnect } from '../src/email/node.ts'
 import { Smtp } from '../src/email/smtp.ts'
 import { makeInboxPlugin } from '../src/index.ts'
-import { alice, aliceRef, database } from './harness.ts'
+import { alice, aliceRef, createThread, database } from './harness.ts'
 import { makeSmtpStub } from './smtp-stub.ts'
 
 const testLayer = Layer.mergeAll(database, NodeServices.layer)
@@ -54,7 +55,7 @@ const accessEvent = (eventId: string, title = 'A browser asks to sign in') =>
  * `quiet` (their quiet hours hold it) or `off` (email is opt-in and they never turned it on). Every other channel
  * delivers, so the inbox row lands as usual.
  */
-const fakeRouter = (state: { email: 'deliver' | 'quiet' | 'off'; readonly asked: Array<RouteRequest> }) =>
+const fakeRouter = (state: { email: 'deliver' | 'quiet' | 'off'; readonly asked: Array<RouteRequest>; readonly people: ReadonlyArray<string> }) =>
   definePlugin({
     id: 'fake-router',
     version: '0.0.0',
@@ -69,28 +70,48 @@ const fakeRouter = (state: { email: 'deliver' | 'quiet' | 'off'; readonly asked:
             const channels = request.channels ?? ['in-app', 'email']
             return {
               _tag: 'Routed',
-              recipients: [
-                {
-                  participant: { id: 'alice', kind: 'human', installation: null },
-                  channels: channels.map(channel =>
-                    channel !== 'email' || state.email === 'deliver'
-                      ? { channel, decision: 'deliver', reason: 'preference' }
-                      : { channel, decision: 'suppress', reason: state.email === 'quiet' ? 'quiet-hours' : 'default' },
-                  ),
-                },
-              ],
+              recipients: state.people.map(id => ({
+                participant: { id, kind: 'human', installation: null },
+                channels: channels.map(channel =>
+                  channel !== 'email' || state.email === 'deliver'
+                    ? { channel, decision: 'deliver', reason: 'preference' }
+                    : { channel, decision: 'suppress', reason: state.email === 'quiet' ? 'quiet-hours' : 'default' },
+                ),
+              })),
             }
           }),
       }),
     ]),
   })
 
-const setup = (input: { readonly mode: 'each' | 'digest'; readonly email: 'deliver' | 'quiet' | 'off'; readonly digestMillis?: number }) =>
+const setup = (input: {
+  readonly mode: 'each' | 'digest'
+  readonly email: 'deliver' | 'quiet' | 'off'
+  readonly digestMillis?: number
+  readonly people?: ReadonlyArray<string>
+}) =>
   Effect.gen(function* () {
     const relay = yield* makeSmtpStub
-    const router = { email: input.email, asked: [] as Array<RouteRequest> }
+    const router = { email: input.email, asked: [] as Array<RouteRequest>, people: input.people ?? ['alice'] }
+    /** Who may not read which thread: the membership check the real installation runs on `threads.get`. */
+    const hidden = { from: new Map<string, ReadonlySet<string>>() }
+    const threadAccess = definePlugin({
+      id: 'fixture-thread-access',
+      version: '1',
+      setup: Effect.succeed([
+        contribute(threadsGet).admit({
+          name: 'thread-access',
+          guard: request =>
+            Effect.gen(function* () {
+              const reader = (yield* CurrentInvocation).participant.id
+              return hidden.from.get(request.thread)?.has(reader) === true ? Verdict.deny('not shared with you') : Verdict.allow
+            }),
+        }),
+      ]),
+    })
     const kernel = yield* makeKernelWithBus([
       threadsPlugin,
+      threadAccess,
       runsPlugin(),
       makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }], deliveryPolicy: routedDeliveryPolicy }),
       fakeRouter(router),
@@ -100,7 +121,7 @@ const setup = (input: { readonly mode: 'each' | 'digest'; readonly email: 'deliv
           smtp: { host: '127.0.0.1', port: relay.port, security: 'none', username: 'notrecode' },
           password: Effect.succeed(Redacted.make('relay-password')),
           from: 'notrecode <bot@notrecode.test>',
-          recipients: { alice: 'alice@example.test' },
+          recipients: { alice: 'alice@example.test', bob: 'bob@example.test' },
           mode: input.mode,
           digestMillis: input.digestMillis ?? 0,
           link: 'https://notre.example.test/',
@@ -114,7 +135,7 @@ const setup = (input: { readonly mode: 'each' | 'digest'; readonly email: 'deliv
       Effect.flatMap(kernel.invoke(notifyPublish, event).pipe(withInvocation(alice)), outcome =>
         Effect.sync(() => assert.strictEqual(outcome._tag, 'Accepted')),
       )
-    return { kernel, relay, router, publish }
+    return { kernel, relay, router, publish, hidden }
   })
 
 describe('email delivery (VISION §6.5)', () => {
@@ -166,6 +187,44 @@ describe('email delivery (VISION §6.5)', () => {
         fixture.router.email = 'deliver'
         const mail = yield* fixture.relay.next
         assert.include(mail.data, 'Subject: A browser asks to sign in')
+      }),
+    ),
+  )
+
+  it.live('a mail goes only to a recipient who can read the thread the event is about, as the inbox row does', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver', people: ['alice', 'bob'] })
+        const thread = yield* createThread(fixture.kernel, { title: 'Payroll' })
+        // The router names both, as an audience resolver might; alice cannot read the thread, bob can.
+        fixture.hidden.from.set(thread.id, new Set(['alice']))
+        const event = accessEvent('e1')
+        yield* fixture.publish({ ...event, audience: { _tag: 'Participant', participant: 'bob' }, subject: { ...event.subject, thread: thread.id } })
+        const mail = yield* fixture.relay.next
+        assert.deepStrictEqual(mail.to, ['bob@example.test'])
+        yield* Effect.sleep('250 millis')
+        assert.deepStrictEqual(
+          fixture.relay.received.map(received => received.to),
+          [['bob@example.test']],
+          'alice gets no mail about a thread she cannot open',
+        )
+      }),
+    ),
+  )
+
+  it.live('a mail held through quiet hours is not sent once its thread is no longer readable', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'quiet' })
+        const thread = yield* createThread(fixture.kernel, { title: 'Payroll' })
+        const event = accessEvent('e1')
+        yield* fixture.publish({ ...event, subject: { ...event.subject, thread: thread.id } })
+        yield* Effect.sleep('150 millis')
+        // Unshared while the mail waited: when quiet hours end it is dropped, never sent.
+        fixture.hidden.from.set(thread.id, new Set(['alice']))
+        fixture.router.email = 'deliver'
+        yield* Effect.sleep('300 millis')
+        assert.lengthOf(fixture.relay.received, 0)
       }),
     ),
   )

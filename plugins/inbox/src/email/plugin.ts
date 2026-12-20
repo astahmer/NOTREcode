@@ -1,10 +1,11 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { NotificationRoutes, notifyPublish, type RouteOutcome } from '@notrecode/runtime-contracts/notifications'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { migrate } from '@notrecode/storage'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, type Redacted, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
@@ -64,7 +65,22 @@ export class EmailText {
 }
 
 /** The background reader's identity when it asks the router again: an in-process service, never a caller's grant. */
-const outboxInvocation = { participant: { id: 'email', kind: 'service' as const }, scope: {}, correlationId: 'email-outbox' }
+const outboxInvocation: Invocation = { participant: { id: 'email', kind: 'service' }, scope: {}, correlationId: 'email-outbox' }
+
+/**
+ * Whether one person may read the thread an event is about, asked as that person, the same check the inbox makes before
+ * it records a row for them. The router resolves who an audience names but not who may read the thread, so without it
+ * a mail could carry the title of a thread its recipient cannot open. Any failure answers no: a mail is never the
+ * fallback for a check that could not run.
+ */
+const readable = (input: { readonly participant: string; readonly thread: string | null; readonly invocation: Invocation }) =>
+  input.thread === null
+    ? Effect.succeed(true)
+    : invoke(threadsGet, { thread: input.thread }).pipe(
+        Effect.as(true),
+        withInvocation({ ...input.invocation, participant: { id: input.participant, kind: 'human' } }),
+        Effect.catchCause(() => Effect.succeed(false)),
+      )
 
 /**
  * Email delivery (VISION §6.5): an opt-in channel. A center event the inbox accepted is asked about once more for the
@@ -127,7 +143,15 @@ export const emailPlugin = (options: EmailOptions) =>
               at: now,
             })
           }
-          const queued = yield* outbox.inState('queued')
+          // Read access is checked again as the mail goes out: a thread unshared while its mail was held mails nobody.
+          const queued: Array<OutboxEntry> = []
+          for (const entry of yield* outbox.inState('queued')) {
+            const allowed = yield* readable({ participant: entry.participant, thread: entry.thread, invocation: outboxInvocation }).pipe(
+              Effect.provideService(Kernel, kernel),
+            )
+            if (allowed) queued.push(entry)
+            else yield* outbox.settle({ participant: entry.participant, eventKeys: [entry.eventKey], state: 'dropped', at: now })
+          }
           const byPerson = Map.groupBy(queued, entry => entry.participant)
           for (const [participant, entries] of byPerson) {
             const to = options.recipients[participant]
@@ -173,6 +197,8 @@ export const emailPlugin = (options: EmailOptions) =>
                 channels: [emailChannel],
               }).pipe(Effect.provideService(CallerGrant, undefined))
               if (outcome._tag !== 'Routed') return
+              const invocation = yield* CurrentInvocation
+              const thread = event.subject.thread ?? null
               const at = yield* Clock.currentTimeMillis
               let added = false
               for (const recipient of outcome.recipients) {
@@ -181,6 +207,7 @@ export const emailPlugin = (options: EmailOptions) =>
                 const state =
                   decision?.decision === 'deliver' ? 'queued' : decision?.decision === 'suppress' && decision.reason === 'quiet-hours' ? 'held' : undefined
                 if (state === undefined) continue
+                if (!(yield* readable({ participant: recipient.participant.id, thread, invocation }))) continue
                 added =
                   (yield* outbox.add({
                     participant: recipient.participant.id,
@@ -188,6 +215,7 @@ export const emailPlugin = (options: EmailOptions) =>
                     kind: event.kind,
                     severity: event.severity,
                     subject: { kind: event.subject.kind, id: event.subject.id },
+                    thread,
                     label: event.subject.label ?? null,
                     title: event.title,
                     state,
