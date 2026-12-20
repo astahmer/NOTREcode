@@ -1,6 +1,7 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -181,6 +182,30 @@ describe('email delivery (VISION §6.5)', () => {
         assert.include(mail.data, '- Second request (K7Q2)')
         yield* Effect.sleep('200 millis')
         assert.lengthOf(fixture.relay.received, 1)
+      }),
+    ),
+  )
+})
+
+describe('the SMTP client', () => {
+  it.live('a relay that accepts the connection and never answers fails the send instead of holding it forever', () =>
+    live(
+      Effect.gen(function* () {
+        const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+        yield* Effect.forkScoped(server.run(() => Effect.never))
+        const address = server.address
+        if (address._tag === 'UnixPathAddress') return assert.fail('no TCP port')
+        const sent = yield* Effect.flip(
+          Smtp.send({
+            connect: nodeSmtpConnect,
+            server: { host: '127.0.0.1', port: address.port, security: 'none' },
+            message: { from: 'bot@notrecode.test', to: 'alice@example.test', subject: 'x', text: 'x' },
+            now: new Date(0),
+            messageId: 'm1@notrecode',
+            timeout: '200 millis',
+          }),
+        )
+        assert.strictEqual(sent.step, 'timeout')
       }),
     ),
   )

@@ -1,4 +1,4 @@
-import { Effect, Redacted, Schema, type Scope } from 'effect'
+import { Duration, Effect, Redacted, Schema, type Scope } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { Socket } from 'effect/socket'
 
@@ -80,6 +80,12 @@ export class Smtp {
     ].join('\r\n')
   }
 
+  /**
+   * How long one submission may take, greeting to QUIT. A relay that accepts the connection and then never answers would
+   * otherwise hold the outbox lock forever, and every later mail (and every tap waiting on that lock) with it.
+   */
+  static readonly defaultTimeout = Duration.minutes(2)
+
   /** One message, one connection: greeting, EHLO, STARTTLS and AUTH when configured, the envelope, DATA, QUIT. */
   static readonly send = (input: {
     readonly connect: SmtpConnect
@@ -88,6 +94,7 @@ export class Smtp {
     readonly heloName?: string | undefined
     readonly now: Date
     readonly messageId: string
+    readonly timeout?: Duration.Input | undefined
   }): Effect.Effect<void, SmtpFailure> =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -158,6 +165,12 @@ export class Smtp {
         const rendered = Smtp.render({ ...message, date: input.now, messageId: input.messageId })
         yield* command('data', `${rendered}\r\n.`, [250])
         yield* command('quit', 'QUIT', [221]).pipe(Effect.ignore)
+      }),
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: input.timeout ?? Smtp.defaultTimeout,
+        orElse: () =>
+          Effect.fail(new SmtpFailure({ step: 'timeout', message: `${input.server.host}:${String(input.server.port)} did not finish the submission in time` })),
       }),
     )
 }
