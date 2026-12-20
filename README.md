@@ -69,8 +69,9 @@ Pass `--help` to a command group to see its commands. An unknown command gets a 
 ## Discover plugins
 
 Discover is the in-app store: search, filters by area, a page per plugin with its features and screenshots, and a
-switch to turn it on. `notre plugins add` installs from a folder, git, a tarball, npm or a Claude Code plugin
-marketplace; `notre plugins publish` checks a plugin is ready to share on GitHub.
+switch to turn it on. `notre plugins add` installs from a folder, git, a tarball or npm; a Claude Code plugin or
+marketplace goes through `notre packs install <dir or git URL> [--plugin <name>]`; `notre plugins publish` checks a
+plugin is ready to share on GitHub.
 
 Custom catalog sources can be added next to the built-in catalog (`plugins.catalog.addSource`, from Discover or the CLI),
 and remote marketplace installs are covered by end-to-end tests (`marketplace-remote.system.test.ts`). Not built yet: a

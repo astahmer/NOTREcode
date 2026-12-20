@@ -10,10 +10,11 @@ A fleet is two kinds of machine, and each runs one long-lived process:
 Both outlive the terminal that started them, so both belong to the service manager, as **two separate units with two
 separate homes** — never one unit that starts both, and never one home shared by two units.
 
-`notre serve` only hosts a coordinator when the installation asks for it:
+`notre serve` only hosts a coordinator when the installation asks for it (in its `config.json`; `notre config set
+fleet.listen …` writes the same place):
 
 ```json
-{ "fleet": { "enabled": true, "listen": { "host": "127.0.0.1", "port": 7341 } } }
+{ "plugins": { "builtin": { "fleet": { "enabled": true, "config": { "listen": { "host": "127.0.0.1", "port": 7341 } } } } } }
 ```
 
 Pin `fleet.listen.port`. An ephemeral coordinator port moves on every restart while the worker keeps dialling the address
