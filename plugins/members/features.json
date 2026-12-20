@@ -225,6 +225,11 @@
           "kind": "unit",
           "file": "plugins/members/test/outside-viewer.test.ts",
           "test": "a fork of a team thread shared with her shows the pictures it copied"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/outside-viewer.test.ts",
+          "test": "every short id is refused before the store answers, so no ambiguous answer names the team’s files"
         }
       ]
     },

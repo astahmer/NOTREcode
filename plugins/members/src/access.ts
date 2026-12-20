@@ -212,6 +212,12 @@ const decodeDraftNotFound = Schema.decodeUnknownOption(DraftNotFoundOnTheWire)
  * the id the caller named, the thread an artifact was stored for, and its own not-found or invalid id on the wire.
  */
 const ArtifactNamed = Schema.Struct({ id: Schema.String })
+/**
+ * A whole artifact id, as an `AttachmentRef` carries it. A guest must name one: the store also resolves an 8-character
+ * prefix (`sha256:` and one digit), and its ambiguous answer lists up to ten full ids, which would hand a guest the ids of
+ * files stored with no thread, readable by id alone.
+ */
+const wholeArtifactId = /^sha256:[0-9a-f]{64}$/
 const decodeArtifactNamed = Schema.decodeUnknownOption(ArtifactNamed)
 const ArtifactThread = Schema.Struct({ artifact: Schema.Struct({ uri: Schema.String, thread: Schema.NullOr(Schema.String) }) })
 const decodeArtifactThread = Schema.decodeUnknownOption(ArtifactThread)
@@ -566,7 +572,9 @@ export const makeAccess = (options: AccessOptions) => {
       if (invocation.participant === lookup || !Policy.isGuest(subjectOf(invocation))) return Verdict.allow
       const named = Option.getOrUndefined(decodeArtifactNamed(input))
       if (named === undefined) return Verdict.allow
-      const stored = yield* threadOfArtifact(named.id)
+      if (!wholeArtifactId.test(named.id.trim()))
+        return Verdict.deny(`a guest opens a file by its whole id, as a message of its thread carries it; ${named.id.trim()} is not one`)
+      const stored = yield* threadOfArtifact(named.id.trim())
       if (stored === undefined || stored.thread === null) return Verdict.allow
       const snapshot = yield* current
       const thread = yield* factsOf(stored.thread)

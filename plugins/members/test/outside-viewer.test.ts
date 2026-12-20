@@ -172,3 +172,34 @@ describe('a file her thread carries though it was first stored for another threa
     }).pipe(Effect.provide(database)),
   )
 })
+
+describe('a guest cannot list file ids by prefix (multiplayer M40)', () => {
+  it.effect('every short id is refused before the store answers, so no ambiguous answer names the team’s files', () =>
+    Effect.gen(function* () {
+      const kernel = yield* kernelOf()
+      const { teamFile, invitedFile } = yield* team(kernel)
+      // Loose files, stored with no thread: readable by a full id only a reader of a message carrying it knows.
+      const loose = yield* Effect.forEach(
+        Array.from({ length: 24 }, (_, index) => `loose card ${index}`),
+        text => kernel.invoke(artifactsPut, { text }).pipe(withInvocation(root)),
+      )
+      const named = new Set([teamFile, ...loose.map(artifact => artifact.id)])
+      // `sha256:` and one hex digit is 8 characters, the shortest prefix the store accepts: it matches 1/16 of every file.
+      for (const digit of '0123456789abcdef') {
+        const exit = yield* Effect.exit(kernel.invoke(artifactsGet, { id: `sha256:${digit}`, include: 'text' }).pipe(withInvocation(vi)))
+        const answer = refused(exit)
+        assert.include(answer, 'OperationDenied', `sha256:${digit} is the members guard's refusal`)
+        for (const id of named) assert.notInclude(answer, id.slice('sha256:'.length, 'sha256:'.length + 16), `sha256:${digit} names no file id`)
+      }
+      assert.include(
+        refused(yield* Effect.exit(kernel.invoke(artifactsGet, { id: invitedFile.slice(0, 20), include: 'text' }).pipe(withInvocation(vi)))),
+        'OperationDenied',
+        'even a prefix of her own file: the page always names the full id',
+      )
+      // A member still copies a prefix from a list, as before.
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: teamFile.slice(0, 20), include: 'text' }).pipe(withInvocation(alice))).text, 'the team plan')
+      // Her own file by its full id, padded the way a copied id can be, still opens.
+      assert.strictEqual((yield* kernel.invoke(artifactsGet, { id: ` ${invitedFile} `, include: 'text' }).pipe(withInvocation(vi))).text, 'the review notes')
+    }).pipe(Effect.provide(database)),
+  )
+})
