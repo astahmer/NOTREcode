@@ -2,7 +2,7 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AccountSlug } from './account-slug.ts'
-import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota } from './contracts.ts'
+import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota, type QuotaReadingSpan, QuotaWindow } from './contracts.ts'
 
 /**
  * Whether an id is one the old default derivation made, rather than one a person typed: a DSH import slug
@@ -146,6 +146,21 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '013-ai-accounts-expected-identity',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN expected_identity TEXT`),
   },
+  {
+    // Every quota reading, so a drained account shows when it moved (`accounts.quotaHistory`): equal readings in a row
+    // stretch one span instead of adding a row each minute.
+    id: '014-ai-accounts-quota-readings',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE ai_accounts_quota_readings (
+        account_id TEXT NOT NULL REFERENCES ai_accounts (id) ON DELETE CASCADE,
+        first_at INTEGER NOT NULL,
+        last_at INTEGER NOT NULL,
+        windows TEXT NOT NULL,
+        PRIMARY KEY (account_id, first_at)
+      ) WITHOUT ROWID`,
+    ),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -209,6 +224,10 @@ const decodeAuth = Schema.decodeUnknownEffect(Schema.fromJsonString(AuthStatus))
 const decodeQuota = Schema.decodeUnknownEffect(Schema.fromJsonString(Quota))
 const encodeAuth = Schema.encodeEffect(Schema.fromJsonString(AuthStatus))
 const encodeQuota = Schema.encodeEffect(Schema.fromJsonString(Quota))
+
+const encodeWindows = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(QuotaWindow)))
+
+const decodeWindows = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(QuotaWindow)))
 const decodeLabels = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))
 
 export interface StoredAccount {
@@ -447,10 +466,38 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.asVoid,
     )
 
+  /** Stretches the account's last reading span when the windows read the same, else opens a new one. */
+  const keepReading = (quota: Quota) =>
+    Effect.gen(function* () {
+      if (quota.state !== 'known' || quota.windows.length === 0) return
+      const windows = yield* encodeWindows(quota.windows)
+      const [last] = yield* sql<{ readonly first_at: number; readonly windows: string }>`SELECT first_at, windows FROM ai_accounts_quota_readings
+        WHERE account_id = ${quota.account} ORDER BY first_at DESC LIMIT 1`
+      if (last !== undefined && last.windows === windows && last.first_at <= quota.checkedAt) {
+        yield* sql`UPDATE ai_accounts_quota_readings SET last_at = MAX(last_at, ${quota.checkedAt}) WHERE account_id = ${quota.account} AND first_at = ${last.first_at}`
+        return
+      }
+      yield* sql`INSERT INTO ai_accounts_quota_readings (account_id, first_at, last_at, windows) VALUES (${quota.account}, ${quota.checkedAt}, ${quota.checkedAt}, ${windows})
+        ON CONFLICT (account_id, first_at) DO UPDATE SET last_at = excluded.last_at, windows = excluded.windows`
+    })
+
+  /** The reading in force at `from`, then every span that started inside `[from, to)`, oldest first. */
+  const quotaHistory = (query: { readonly account: string; readonly from: number; readonly to: number }) =>
+    Effect.gen(function* () {
+      const rows = yield* sql<{ readonly first_at: number; readonly last_at: number; readonly windows: string }>`SELECT first_at, last_at, windows
+        FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at < ${query.to}
+          AND first_at >= COALESCE((SELECT MAX(first_at) FROM ai_accounts_quota_readings WHERE account_id = ${query.account} AND first_at <= ${query.from}), 0)
+        ORDER BY first_at ASC`
+      return yield* Effect.forEach(rows, row =>
+        Effect.map(decodeWindows(row.windows), (windows): QuotaReadingSpan => ({ firstAt: row.first_at, lastAt: row.last_at, windows })),
+      )
+    }).pipe(Effect.mapError(storeFailure('read the quota history')))
+
   const saveQuota = (quota: Quota) =>
     Effect.gen(function* () {
       const before = (yield* state(quota.account)).quota
       yield* sql`UPDATE ai_accounts_state SET quota = ${yield* encodeQuota(quota)} WHERE account_id = ${quota.account}`
+      yield* keepReading(quota)
       return yield* readingChange({ before, after: quota, encode: encodeQuota })
     }).pipe(
       Effect.mapError(storeFailure('record the quota')),
@@ -551,6 +598,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     state,
     saveAuth,
     saveQuota,
+    quotaHistory,
     markExhausted,
     touch,
     sticky,

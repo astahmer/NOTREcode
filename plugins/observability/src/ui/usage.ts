@@ -74,6 +74,7 @@ const pending = (tab: UsageTab, filters: UsageFilters, requests: RequestFilters)
   dashboardLoading: tab === 'overview' || tab === 'quota',
   dashboardError: '',
   cache: null,
+  history: null,
   requestsKey: UsageUrl.requestsKey(filters, requests, 0),
   requestsLoading: tab === 'requests',
   requestsError: '',
@@ -237,28 +238,37 @@ export const UsageNoDeps = UsageDef.make({
       skills: null,
       skillsUnavailable: false,
       quota: null,
+      accountNames: [],
       titles: {},
       now: 0,
       ...openingSorts,
-    }).run(
-      ReadInstance.make({}),
-      usageUrl.load(values => UsageMessage.Opened(UsageUrl.viewOf(values))),
-    ),
+    }).run(ReadInstance.make({})),
   update: {
-    Placed: ($, { scope }) => $.evolve({ scope }),
+    // The URL is read once the panel is known: the account it was opened on fills in when the URL names none.
+    Placed: ($, { scope, account }) =>
+      $.evolve({ scope }).run(
+        usageUrl.load(values => {
+          const view = UsageUrl.viewOf(values, account)
+          return values.account === '' && view.filters.account !== '' ? UsageMessage.Opened({ ...view, linked: true }) : UsageMessage.Opened(view)
+        }),
+      ),
     TurnFinished: $ => $.run(...loadsOf($.model.tab, $.model.filters, $.model.requestFilters, !hasTitles($.model))),
     Retried: $ =>
       $.evolve(pending($.model.tab, $.model.filters, $.model.requestFilters)).run(
         ...loadsOf($.model.tab, $.model.filters, $.model.requestFilters, !hasTitles($.model)),
       ),
-    Opened: ($, { tab, filters, requests, sorts }) =>
+    Opened: ($, { tab, filters, requests, sorts, linked }) =>
       $.evolve({
         ...pending(tab, filters, requests),
         requestsSort: sorts.requests,
         toolsSort: sorts.tools,
         skillsSort: sorts.skills,
         quotaSort: sorts.quota,
-      }).run(...loadsOf(tab, filters, requests, !hasTitles($.model))),
+      }).run(
+        // An account the panel was opened on goes in the address bar, so the view on screen is the one a copied link opens.
+        ...(linked === true ? [UsageUrl.save({ tab, filters, requests, sorts, mode: 'replace' })] : []),
+        ...loadsOf(tab, filters, requests, !hasTitles($.model)),
+      ),
     UrlState: ($, { tab, filters, requests, sorts }) => {
       // The orders are drawn from the model, never read: a Back or Forward that only turns a table redraws it.
       const orders = { requestsSort: sorts.requests, toolsSort: sorts.tools, skillsSort: sorts.skills, quotaSort: sorts.quota }
@@ -328,6 +338,10 @@ export const UsageNoDeps = UsageDef.make({
       const change = refilter({ model: $.model, filters: { ...$.model.filters, purpose }, requests: $.model.requestFilters })
       return $.evolve(change.fields).run(...change.loads)
     },
+    ChoseAccount: ($, { account }) => {
+      const change = refilter({ model: $.model, filters: { ...$.model.filters, account }, requests: $.model.requestFilters })
+      return $.evolve(change.fields).run(...change.loads)
+    },
     ChoseOutcome: ($, { outcome }) => {
       const change = refilter({ model: $.model, filters: $.model.filters, requests: { ...$.model.requestFilters, outcome } })
       return $.evolve(change.fields).run(...change.loads)
@@ -351,22 +365,25 @@ export const UsageNoDeps = UsageDef.make({
       $.emit(UsageEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId, title } }, intent ?? 'current'))),
     ClickedStartThread: $ => $.emit(UsageEvents.RunCommand({ command: 'thread.new', input: {} })),
     ClickedOpenAccounts: $ => $.emit(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
-    LoadedDashboard: ($, { key, dashboard, titles, now, cache }) =>
+    LoadedDashboard: ($, { key, dashboard, titles, now, cache, history, accounts }) =>
       key === $.model.dashboardKey
         ? $.evolve({
             dashboard,
             cache: cache ?? $.model.cache,
+            history: history ?? null,
+            accountNames: accounts ?? $.model.accountNames,
             titles: Object.keys(titles).length === 0 ? $.model.titles : titles,
             now,
             dashboardLoading: false,
             dashboardError: '',
           })
         : $,
-    LoadedRequests: ($, { key, requests, total, outcomes, titles, append, now }) =>
+    LoadedRequests: ($, { key, requests, total, outcomes, titles, append, now, accounts }) =>
       key === $.model.requestsKey
         ? $.evolve({
             requests: append ? [...($.model.requests ?? []), ...requests] : requests,
             requestsTotal: total,
+            accountNames: accounts ?? $.model.accountNames,
             outcomes,
             titles: Object.keys(titles).length === 0 ? $.model.titles : titles,
             now,

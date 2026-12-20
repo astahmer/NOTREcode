@@ -11,6 +11,7 @@ import {
   type ThreadUsage,
   usageDashboard,
   usageImport,
+  usageQuotaRises,
   usageRequests,
   usageThread,
   usageThreadRoutes,
@@ -18,6 +19,7 @@ import {
 } from './usage-contracts.ts'
 import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
+import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
@@ -228,7 +230,7 @@ const threadTiming = (
 export const usagePlugin = definePlugin({
   id: 'usage',
   version: '1.0.0',
-  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, usageImport],
+  operations: [usageRecord, usageReport, usageDashboard, usageRequests, usageThread, usageThreadTiming, usageThreadRoutes, usageQuotaRises, usageImport],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
 
@@ -382,6 +384,23 @@ export const usagePlugin = definePlugin({
           )
 
           return { routes: routesOf({ calls, changes, turns }) }
+        }),
+      }),
+      contribute(usageQuotaRises).impl({
+        name: 'store',
+        run: Effect.fn('usage quota rises read')(function* (input) {
+          const kernel = yield* Kernel
+          // The readings are ai-accounts': without it the quota is unknown, never an empty history.
+          const history = yield* kernel.invokeEncoded('accounts.quotaHistory', { account: input.account, from: input.from, to: input.to }).pipe(
+            Effect.flatMap(decodeQuotaHistory),
+            Effect.map(found => found.readings),
+            Effect.orElseSucceed(() => null),
+          )
+          if (history === null) return { readings: null, rises: [] }
+          const rises = yield* quotaRises({ store, account: input.account, readings: history })
+          yield* Effect.annotateCurrentSpan({ 'usage.readings': history.length, 'usage.rises': rises.length })
+
+          return { readings: history, rises }
         }),
       }),
       contribute(usageImport).impl({

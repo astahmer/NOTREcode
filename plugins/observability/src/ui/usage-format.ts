@@ -70,6 +70,12 @@ const bucketLabel = (start: number, grain: UsageGrain, first: boolean): string =
 /** `29 Nov – 5 Dec`: the window, its last day inclusive. */
 const windowLabel = (from: number, to: number): string => `${dayLabel.format(from)} – ${dayLabel.format(Math.max(from, to - 1))}`
 
+/** `19 Dec 14:57 – 15:04`, and both days named when the span crosses midnight. */
+const spanLabel = (from: number, to: number): string =>
+  dayLabel.format(from) === dayLabel.format(to)
+    ? `${dayLabel.format(from)} ${hourLabel.format(from)} – ${hourLabel.format(to)}`
+    : `${dayLabel.format(from)} ${hourLabel.format(from)} – ${dayLabel.format(to)} ${hourLabel.format(to)}`
+
 const weekdayLabel = (at: number): string => weekday.format(at)
 
 const dayTitle = (at: number): string => fullDay.format(at)
@@ -102,6 +108,7 @@ export class UsageFormat {
   static readonly delta = delta
   static readonly bucketLabel = bucketLabel
   static readonly windowLabel = windowLabel
+  static readonly spanLabel = spanLabel
   static readonly weekdayLabel = weekdayLabel
   static readonly dayTitle = dayTitle
   static readonly ago = ago

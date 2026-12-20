@@ -177,6 +177,17 @@ const purposeOptions = [
   { value: 'other', label: 'Other side calls' },
 ] as const
 
+/** The account filter's "every account" choice: no account id is empty, so it never names one. */
+const allAccounts = ''
+
+/** Every account `accounts.list` names, and the one a link chose even when the list does not name it. */
+const accountOptions = (model: UsageModel) => {
+  const named = model.accountNames.map(account => ({ value: account.id, label: account.name }))
+  const chosen = model.filters.account
+  const listed = chosen === '' || named.some(option => option.value === chosen) ? named : [...named, { value: chosen, label: chosen }]
+  return [{ value: allAccounts, label: 'All accounts' }, ...listed]
+}
+
 const pick = <V extends string>(options: ReadonlyArray<{ readonly value: V }>, value: string, fallback: V): V =>
   options.find(option => option.value === value)?.value ?? fallback
 
@@ -291,6 +302,17 @@ const filterBar = (h: Html.H<UsageMsg>, model: UsageModel) =>
             const purpose = pick(purposeOptions, value, 'all')
             return UsageMessage.ChosePurpose({ purpose: purpose === 'all' ? '' : purpose })
           },
+        }),
+      (model.tab === 'overview' || model.tab === 'requests') &&
+        SelectField(h, {
+          key: 'account',
+          props: {
+            id: UsageUrl.scopedId(model.scope, 'usage-account'),
+            label: 'Account',
+            value: model.filters.account === '' ? allAccounts : model.filters.account,
+            options: accountOptions(model),
+          },
+          onEmit: ({ value }) => UsageMessage.ChoseAccount({ account: value === allAccounts ? '' : value }),
         }),
     )
 

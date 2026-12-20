@@ -409,6 +409,25 @@ export const accountsObserveRateLimits = defineOperation({
   error: AccountsError,
 })
 
+/** One quota reading held over a span: equal readings in a row are one span, from the first to the last time it was read. */
+export const QuotaReadingSpan = Schema.Struct({ firstAt: Millis, lastAt: Millis, windows: Schema.Array(QuotaWindow) })
+export type QuotaReadingSpan = typeof QuotaReadingSpan.Type
+
+export const accountsQuotaHistory = defineOperation({
+  id: 'accounts.quotaHistory',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "One account's recorded quota readings over a window, oldest first: each distinct reading with the first and last time it was read, starting with the one in force when the window opens. Only readings with windows are kept. Reads only stored state; no CLI runs.",
+  input: Schema.Struct({
+    account: AccountId,
+    from: Millis.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
+    to: Millis.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+  }),
+  output: Schema.Struct({ readings: Schema.Array(QuotaReadingSpan) }),
+  error: AccountsError,
+})
+
 export const accountsRefresh = defineOperation({
   id: 'accounts.refresh',
   kind: 'query',
@@ -670,6 +689,7 @@ export const accountsWatch = defineOperation({
 export const accountsOperations = [
   accountsList,
   accountsWatch,
+  accountsQuotaHistory,
   accountsWorking,
   accountsThread,
   accountsUseForThread,

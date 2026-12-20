@@ -112,6 +112,7 @@ const released = count =>
   })
 let printed = 0
 let passed = 0
+let code = 0
 for (const record of segment) {
   if (record.dir === 'stdin') await expect(record.data)
   else if (record.dir === 'stdout') {
@@ -122,8 +123,12 @@ for (const record of segment) {
     }
     printed += 1
     process.stdout.write(`${live(JSON.stringify(record.data))}\n`)
-  } else if (record.dir === 'exit') process.exit(record.data.code ?? 1)
+  } else if (record.dir === 'exit') {
+    code = record.data.code ?? 1
+    break
+  }
 }
-// The capture ended with the harness stopping the CLI: wait for stdin to close, as the real one would.
+// The recorder closes the CLI's stdin before every recorded exit (capture.mjs): exiting at the exit record instead
+// raced the keeper's watchers, and a background task's wake found no keeper on a loaded host.
 while ((await nextInput()) !== null);
-process.exit(0)
+process.exit(code)

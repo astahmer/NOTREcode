@@ -113,6 +113,7 @@ const menuEntries = (model: PanelModel): ReadonlyArray<{ readonly value: string;
   return [
     { value: 'rename', label: 'Rename account' },
     { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', disabled: model.checking !== '' },
+    { value: 'usage', label: 'Show usage' },
     ...(target === 'header'
       ? [{ value: 'catalog', label: 'Refresh model catalog' }]
       : [
@@ -200,6 +201,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         return closed
           .evolve({ ...selection(`account:${account}`, true), renaming: true, nameDraft: view.account.displayName })
           .run(LoadSettings.make({ account }))
+      if (value === 'usage') return closed.emit(IslandEvents.OpenPanel({ kind: 'usage', params: { account } }))
       if (value === 'catalog') return closed.run(LoadSettings.make({ account }))
       if (value === 'remove') return closed.run(RemoveAccount.make({ account, name: view.account.displayName }))
       if (value === 'earlier' || value === 'later')

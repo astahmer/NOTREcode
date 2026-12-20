@@ -310,6 +310,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         AND (${query.to ?? null} IS NULL OR at < ${query.to ?? null})
         AND (${query.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${query.purpose ?? null})
         AND (${query.thread ?? null} IS NULL OR thread = ${query.thread ?? null})
+        AND (${query.account ?? null} IS NULL OR account = ${query.account ?? null})
         AND (${search} = '' OR LOWER(model) LIKE ${like} ESCAPE '\\' OR LOWER(provider) LIKE ${like} ESCAPE '\\'
           OR LOWER(COALESCE(account, '')) LIKE ${like} ESCAPE '\\' OR LOWER(COALESCE(project, '')) LIKE ${like} ESCAPE '\\')`
     }
@@ -319,7 +320,9 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ORDER BY at DESC, id DESC LIMIT ${query.limit ?? defaultRequestsLimit} OFFSET ${query.offset ?? 0}`.pipe(Effect.flatMap(decodeRows))
     const countOutcomes = (query: UsageRequestsQuery) =>
       sql`SELECT outcome, COUNT(*) AS "count" FROM usage_entries WHERE ${requestFilter(query)} GROUP BY outcome`.pipe(Effect.flatMap(decodeCounts))
-    const purposeIs = (purpose: UsagePurpose | undefined) => sql`(${purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${purpose ?? null})`
+    const narrowedBy = (read: UsageDashboardRead) =>
+      sql`(${read.purpose ?? null} IS NULL OR COALESCE(purpose, 'other') = ${read.purpose ?? null})
+        AND (${read.account ?? null} IS NULL OR account = ${read.account ?? null})`
     // The slot start on the reader's clock; `%` keeps the dividend's sign, so the remainder is taken twice to floor.
     const findSlots = (read: UsageDashboardRead) => {
       const local = sql`(at + ${read.offset})`
@@ -328,7 +331,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(outcome = 'failed') AS "failures", SUM(1 - measured) AS "estimatedCalls", SUM(input_tokens) AS "inputTokens",
             SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens", SUM(output_tokens) AS "outputTokens",
             SUM(cost_micros) AS "costMicros"
-          FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${purposeIs(read.purpose)}
+          FROM usage_entries WHERE at >= ${read.previousFrom} AND at < ${read.to} AND ${narrowedBy(read)}
           GROUP BY 1, 2, model, provider, account, project, purpose, thread`.pipe(
         Effect.flatMap(decodeSlots),
         Effect.map(rows => rows.map(slotOf)),
@@ -341,7 +344,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ),
           answered AS (
             SELECT bars.start AS start, ttft_ms, duration_ms FROM bars JOIN usage_entries ON at >= bars.lo AND at < bars.hi
-            WHERE outcome = 'succeeded' AND ${purposeIs(read.purpose)}
+            WHERE outcome = 'succeeded' AND ${narrowedBy(read)}
           ),
           ranked AS (
             SELECT start, 'ttft' AS metric, ttft_ms AS value, ROW_NUMBER() OVER (PARTITION BY start ORDER BY ttft_ms) AS rank,

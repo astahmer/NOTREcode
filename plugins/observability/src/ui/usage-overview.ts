@@ -2,10 +2,10 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { Link } from '@notrecode/web-plugin/link'
-import type { UsageDashboard, UsageTotals } from '../usage-contracts.ts'
+import type { QuotaReading, UsageDashboard, UsageTotals } from '../usage-contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'
-import { UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
+import { type QuotaHistory, UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
 import { UsageParts } from './usage-parts.ts'
 
 /** Overview, dshfiles' first tab: totals, usage over time, where it went, the table, the UsageCharts.calendar and the four charts. */
@@ -69,6 +69,7 @@ const styles = {
   threadTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
   failed: css.class({ color: 'danger' }),
   root: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  outside: css.class({ color: 'warning', fontWeight: 'medium' }),
   threadMeta: css.class({ color: 'fg-subtle', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
 }
 
@@ -201,6 +202,78 @@ const overTimeCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDa
       stacks,
       format: UsageParts.metricFormat(model.metric),
     }),
+  )
+}
+
+/** A window's used share at `at`: the last reading before it, or none before the first; a window past its reset reads empty. */
+const usedAt = (readings: ReadonlyArray<QuotaReading>, id: string, at: number): number | null => {
+  const reading = readings.findLast(candidate => candidate.firstAt < at)
+  const window = reading?.windows.find(candidate => candidate.id === id)
+  if (window === undefined) return null
+  return window.resetsAt !== null && window.resetsAt <= at ? 0 : window.usedPercent
+}
+
+/** The rises the card lists, newest first. */
+const shownRises = 10
+
+/** The chosen account's quota windows over the same buckets as usage over time, and each rise with what NOTREcode recorded. */
+const quotaCard = (h: Html.H<UsageMsg>, dashboard: UsageDashboard, history: QuotaHistory) => {
+  const readings = history.readings ?? []
+  const columns = dashboard.buckets.map((bucket, index) => UsageFormat.bucketLabel(bucket.start, dashboard.grain, index === 0))
+  const ends = dashboard.buckets.map((bucket, index) => dashboard.buckets[index + 1]?.start ?? Math.max(bucket.start, dashboard.to))
+  const windows = new Map(readings.flatMap(reading => reading.windows.map(window => [window.id, window.label] as const)))
+  const outside = history.rises.filter(rise => rise.requests === 0).length
+  const rises = history.rises.toReversed().slice(0, shownRises)
+  return UsageParts.card(
+    h,
+    {
+      id: 'usage-quota-history',
+      title: 'Quota',
+      note: `${UsageFormat.count(history.rises.length)} rises · ${UsageFormat.count(outside)} outside NOTREcode`,
+    },
+    ...(readings.length === 0
+      ? [h.p.class(panelClasses.note).children('No quota reading in this window.')]
+      : [
+          UsageCharts.lineChart(h, {
+            id: 'usage-quota-chart',
+            label: 'Quota used over time',
+            columns,
+            max: 100,
+            format: value => `${Math.round(value)}%`,
+            lines: [...windows].map(([id, label], index) => ({
+              key: id,
+              label,
+              tone: UsageCharts.toneOf(index),
+              values: ends.map(end => usedAt(readings, id, end)),
+            })),
+          }),
+          rises.length > 0 &&
+            h.ol
+              .class(styles.threads)
+              .attr('data-list', '')
+              .children(
+                rises.map(rise =>
+                  h.li
+                    .key(`${rise.window}-${rise.to}`)
+                    .attr('data-part', 'usage-quota-rise')
+                    .attr('data-outside', String(rise.requests === 0))
+                    .class(styles.thread)
+                    .children(
+                      h.span
+                        .class(styles.threadName)
+                        .children(
+                          h.span.class(styles.threadTitle).children(`${rise.label} ${Math.round(rise.fromPercent)}% → ${Math.round(rise.toPercent)}%`),
+                          h.span.class(styles.threadMeta).children(UsageFormat.spanLabel(rise.from, rise.to)),
+                        ),
+                      rise.requests === 0
+                        ? h.span.class(UsageParts.partStyles.number, styles.outside).children('Outside NOTREcode')
+                        : h.span
+                            .class(UsageParts.partStyles.number, UsageParts.partStyles.muted)
+                            .children(h.strong.children(UsageFormat.tokens(rise.tokens)), ` · ${UsageFormat.count(rise.requests)} req`),
+                    ),
+                ),
+              ),
+        ]),
   )
 }
 
@@ -531,6 +604,7 @@ export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usag
     .children(
       totalsCard(h, model, dashboard),
       overTimeCard(h, model, dashboard),
+      model.history !== null && model.history.readings !== null && quotaCard(h, dashboard, model.history),
       whereCard(h, model, dashboard),
       tableCard(h, model, dashboard),
       cacheHitCard(h, model),

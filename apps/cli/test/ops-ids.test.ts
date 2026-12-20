@@ -512,6 +512,7 @@ trust.revoke
 trust.status
 usage.dashboard
 usage.import
+usage.quotaRises
 usage.record
 usage.report
 usage.requests

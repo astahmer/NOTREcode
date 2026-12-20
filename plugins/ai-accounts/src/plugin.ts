@@ -61,6 +61,7 @@ import {
   NoAccountAvailable,
   type Skipped,
   accountsWorking,
+  accountsQuotaHistory,
   accountsThread,
   AccountKind,
   accountsUseForThread,
@@ -1104,6 +1105,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
               return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
             }),
+        }),
+        contribute(accountsQuotaHistory).impl({
+          name: 'sqlite',
+          run: input => Effect.map(store.quotaHistory(input), readings => ({ readings })),
         }),
         contribute(accountsWorking).impl({
           name: 'sqlite',

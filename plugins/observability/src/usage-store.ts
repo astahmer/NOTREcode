@@ -69,6 +69,7 @@ const inRequests = (entry: UsageEntry, query: UsageRequestsQuery) => {
     (query.to === undefined || entry.at < query.to) &&
     (query.purpose === undefined || (entry.purpose ?? 'other') === query.purpose) &&
     (query.thread === undefined || entry.thread === query.thread) &&
+    (query.account === undefined || entry.account === query.account) &&
     (search === '' || [entry.model, entry.provider, entry.account ?? '', entry.project ?? ''].some(field => field.toLowerCase().includes(search)))
   )
 }

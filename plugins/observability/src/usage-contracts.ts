@@ -109,6 +109,7 @@ export const UsageRequestsQuery = Schema.Struct({
   outcome: Schema.optionalKey(UsageOutcome.annotate({ description: 'Only calls that ended this way: succeeded, failed or aborted.' })),
   purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary, cache-warm or other.' })),
   thread: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls made in this thread (`notre threads list`).' })),
+  account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls this account paid for (`notre accounts list`).' })),
   search: Schema.optionalKey(
     Schema.String.check(Schema.isMaxLength(200)).annotate({ description: 'Only calls whose model, provider, account or project contains this text.' }),
   ),
@@ -131,7 +132,7 @@ export const usageRequests = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The model-call log, newest first: model, account, project, thread, purpose, tokens, cache reads and writes, cost, duration, time to first token and how each call ended, with the count per outcome. Filter by time range, outcome, purpose, thread or text. Read-only.',
+    'The model-call log, newest first: model, account, project, thread, purpose, tokens, cache reads and writes, cost, duration, time to first token and how each call ended, with the count per outcome. Filter by time range, outcome, purpose, thread, account or text. Read-only.',
   input: UsageRequestsQuery,
   output: UsageRequests,
   error: UsageStoreError,
@@ -153,6 +154,7 @@ export const UsageDashboardQuery = Schema.Struct({
     UsageDimension.annotate({ description: 'What the series and table split by: model (the default), provider, account, project or purpose.' }),
   ),
   purpose: Schema.optionalKey(UsagePurpose.annotate({ description: 'Only calls made for this: agent, compaction, summary, cache-warm or other.' })),
+  account: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls this account paid for (`notre accounts list`).' })),
   utcOffsetMinutes: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: -840, maximum: 840 })).annotate({
       description: 'Minutes the reader’s clock is ahead of UTC, so a day bar starts at their midnight. Default 0 (UTC).',
@@ -241,6 +243,49 @@ export const usageDashboard = defineOperation({
   error: UsageStoreError,
 })
 
+/** One quota window as a recorded reading names it. */
+const QuotaWindowRead = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  usedPercent: Schema.Number,
+  resetsAt: Schema.NullOr(Count),
+})
+
+/** One recorded reading, held from `firstAt` to `lastAt` (ai-accounts' `accounts.quotaHistory`). */
+export const QuotaReading = Schema.Struct({ firstAt: Count, lastAt: Count, windows: Schema.Array(QuotaWindowRead) })
+export type QuotaReading = typeof QuotaReading.Type
+
+/** A quota window that rose between two readings, and what this account's recorded calls in between added up to. */
+export const QuotaRise = Schema.Struct({
+  window: Schema.String,
+  label: Schema.String,
+  /** The last time the lower reading was read, or the reset when the window reset in between. */
+  from: Count,
+  /** The first time the higher reading was read. */
+  to: Count,
+  fromPercent: Schema.Number,
+  toPercent: Schema.Number,
+  /** Calls recorded on the account in `[from, to)`: none means the quota was spent outside NOTREcode. */
+  requests: Count,
+  tokens: Count,
+})
+export type QuotaRise = typeof QuotaRise.Type
+
+export const usageQuotaRises = defineOperation({
+  id: 'usage.quotaRises',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    "One account's quota readings over a window, and each rise of a quota window between two readings with the calls NOTREcode recorded on that account meanwhile: a rise with no recorded call was spent outside NOTREcode (the same login used by another program). `readings` is null when no accounts plugin answers. Read-only.",
+  input: Schema.Struct({
+    account: Schema.String.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
+    from: Count.annotate({ description: 'Start of the window, epoch milliseconds, inclusive.' }),
+    to: Count.annotate({ description: 'End of the window, epoch milliseconds, exclusive.' }),
+  }),
+  output: Schema.Struct({ readings: Schema.NullOr(Schema.Array(QuotaReading)), rises: Schema.Array(QuotaRise) }),
+  error: UsageStoreError,
+})
+
 /** A usage import could not run: the source database is missing, unreadable or not a usage database. */
 export class UsageImportFailure extends Schema.TaggedError<UsageImportFailure>()('UsageImportFailure', {
   message: Schema.String,
@@ -293,5 +338,6 @@ export const usageOperations = [
   usageThread,
   usageThreadTiming,
   usageThreadRoutes,
+  usageQuotaRises,
   usageImport,
 ] as const

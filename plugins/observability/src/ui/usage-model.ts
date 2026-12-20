@@ -1,12 +1,12 @@
 import { Command, UiSchema } from '@effect/ui'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema, Stream, type Types } from 'effect'
-import { IslandInstance } from '@notrecode/web-plugin'
+import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { UsageEntry } from '@notrecode/runtime-contracts/usage'
-import { UsageDashboard, usageDashboard, UsageDimension, UsageGrain, usageRequests } from '../usage-contracts.ts'
+import { QuotaReading, QuotaRise, UsageDashboard, usageDashboard, UsageDimension, UsageGrain, usageQuotaRises, usageRequests } from '../usage-contracts.ts'
 import { TableSort } from './usage-sort.ts'
 
 /**
@@ -51,6 +51,8 @@ export const UsageFilters = Schema.Struct({
   grain: Schema.Literals(['', 'hour', 'day', 'week', 'month']),
   group: UsageDimension,
   purpose: Schema.Literals(['', 'agent', 'compaction', 'summary', 'cache-warm', 'other']),
+  /** The account the calls were billed to (`accounts.list`'s id). */
+  account: Schema.String,
 })
 export type UsageFilters = typeof UsageFilters.Type
 
@@ -66,7 +68,7 @@ export type UsageSortTable = typeof UsageSortTable.Type
 export const UsageSorts = Schema.Struct({ requests: TableSort, tools: TableSort, skills: TableSort, quota: TableSort })
 export type UsageSorts = typeof UsageSorts.Type
 
-export const defaultFilters: UsageFilters = { range: '7d', last: '', from: '', to: '', grain: '', group: 'model', purpose: '' }
+export const defaultFilters: UsageFilters = { range: '7d', last: '', from: '', to: '', grain: '', group: 'model', purpose: '', account: '' }
 
 /** The order each table opens with: the newest call first, the busiest operation first, the accounts A to Z. */
 const defaultSorts: UsageSorts = {
@@ -99,6 +101,7 @@ export const usageUrl = PanelUrl.make({
     grain: UsageFilters.fields.grain,
     group: UsageDimension,
     purpose: UsageFilters.fields.purpose,
+    account: Schema.String,
     outcome: RequestFilters.fields.outcome,
     q: Schema.String,
     requestsSort: TableSort,
@@ -120,10 +123,22 @@ export const usageUrl = PanelUrl.make({
 
 type UsageUrlValues = PanelUrlValues<typeof usageUrl.fields>
 
-/** The tab, filters, request filters and table orders one URL reading names. */
-const viewOf = (values: UsageUrlValues) => ({
+/**
+ * The tab, filters, request filters and table orders one URL reading names; `linked` is the account the panel was
+ * opened on (the AI accounts page's row), read when the URL names none.
+ */
+const viewOf = (values: UsageUrlValues, linked = '') => ({
   tab: values.tab,
-  filters: { range: values.range, last: values.last, from: values.from, to: values.to, grain: values.grain, group: values.group, purpose: values.purpose },
+  filters: {
+    range: values.range,
+    last: values.last,
+    from: values.from,
+    to: values.to,
+    grain: values.grain,
+    group: values.group,
+    purpose: values.purpose,
+    account: values.account === '' ? linked : values.account,
+  },
   requests: { outcome: values.outcome, search: values.q.slice(0, 200) } satisfies RequestFilters,
   sorts: { requests: values.requestsSort, tools: values.toolsSort, skills: values.skillsSort, quota: values.quotaSort } satisfies UsageSorts,
 })
@@ -143,6 +158,7 @@ const valuesOf = (options: {
   grain: options.filters.grain,
   group: options.filters.group,
   purpose: options.filters.purpose,
+  account: options.filters.account,
   outcome: options.requests.outcome,
   q: options.requests.search,
   requestsSort: options.sorts.requests,
@@ -335,14 +351,25 @@ const decodeAccounts = Schema.decodeUnknownEffect(
   ),
 )
 
+/** `usage.quotaRises`' answer: what the account's quota card draws. */
+const QuotaHistory = Schema.Struct({ readings: Schema.NullOr(Schema.Array(QuotaReading)), rises: Schema.Array(QuotaRise) })
+export type QuotaHistory = typeof QuotaHistory.Type
+
+/** An account the account filter offers: its id and the name the AI accounts page shows. */
+const AccountName = Schema.Struct({ id: Schema.String, name: Schema.String })
+type AccountName = typeof AccountName.Type
+
 export const UsageMessage = UiSchema.TaggedEnum({
   TurnFinished: {},
-  /** Which panel this page is drawn in: its control ids carry it, so two Usage panels never share an anchor. */
-  Placed: { scope: Schema.String },
+  /**
+   * Which panel this page is drawn in: its control ids carry it, so two Usage panels never share an anchor. `account`
+   * is the account the panel was opened on (`IslandParams`).
+   */
+  Placed: { scope: Schema.String, account: Schema.optionalKey(Schema.String) },
   /** The address bar moved (Back or Forward): the page follows it. */
   UrlState: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters, sorts: UsageSorts },
-  /** The page opened on the view its URL names. */
-  Opened: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters, sorts: UsageSorts },
+  /** The page opened on the view its URL names; `linked`: its account came from the panel's opening, not the URL. */
+  Opened: { tab: UsageTab, filters: UsageFilters, requests: RequestFilters, sorts: UsageSorts, linked: Schema.optionalKey(Schema.Boolean) },
   ChoseTab: { tab: UsageTab },
   /** A header (or the Quota list's order control) was clicked: that table sorts by that column, or turns the order. */
   ChoseSort: { table: UsageSortTable, column: Schema.String },
@@ -356,6 +383,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ChoseGrain: { grain: UsageFilters.fields.grain },
   ChoseGroup: { group: UsageDimension },
   ChosePurpose: { purpose: UsageFilters.fields.purpose },
+  ChoseAccount: { account: Schema.String },
   ChoseMetric: { metric: UsageMetric },
   ChoseShare: { share: UsageShareBy },
   ToggledMoreNumbers: {},
@@ -374,6 +402,9 @@ export const UsageMessage = UiSchema.TaggedEnum({
     titles: Schema.Record(Schema.String, Schema.String),
     now: Schema.Number,
     cache: Schema.optionalKey(UsageCache),
+    /** The account filter's quota readings and rises in the window: read only while one account is chosen. */
+    history: Schema.optionalKey(QuotaHistory),
+    accounts: Schema.optionalKey(Schema.Array(AccountName)),
   },
   LoadedRequests: {
     key: Schema.String,
@@ -383,6 +414,7 @@ export const UsageMessage = UiSchema.TaggedEnum({
     titles: Schema.Record(Schema.String, Schema.String),
     append: Schema.Boolean,
     now: Schema.Number,
+    accounts: Schema.optionalKey(Schema.Array(AccountName)),
   },
   LoadedTools: { key: Schema.String, operations: Schema.Array(OperationRow) },
   LoadedSkills: { key: Schema.String, skills: Schema.Array(SkillRow), now: Schema.Number },
@@ -409,7 +441,8 @@ export const usageReloads = <A extends { readonly event: { readonly _tag: string
 /** One read's identity: an answer to an older filter set is dropped, never drawn over the newer one. */
 const keyOf = (...parts: ReadonlyArray<string | number>) => parts.join('|')
 
-const dashboardKey = (filters: UsageFilters) => keyOf(filters.range, filters.last, filters.from, filters.to, filters.grain, filters.group, filters.purpose)
+const dashboardKey = (filters: UsageFilters) =>
+  keyOf(filters.range, filters.last, filters.from, filters.to, filters.grain, filters.group, filters.purpose, filters.account)
 const requestsKey = (filters: UsageFilters, requests: RequestFilters, offset: number) => keyOf(dashboardKey(filters), requests.outcome, requests.search, offset)
 const toolsKey = (filters: UsageFilters) => keyOf(filters.range, filters.last, filters.from, filters.to)
 
@@ -421,12 +454,31 @@ const titles = (client: KernelClient['Service']): Effect.Effect<Readonly<Record<
   )
 
 /** One `usage.report` grouping of the window, read by id: the cache hit card splits by model, account and harness. */
-const reportGroup = (client: KernelClient['Service'], groupBy: 'model' | 'account' | 'participant', window: { readonly from: number; readonly to: number }) =>
-  client.invokeById('usage.report', { groupBy, from: window.from, to: window.to }).pipe(
-    Effect.flatMap(decodeReport),
-    Effect.map(report => report.groups),
-    Effect.orElseSucceed((): ReadonlyArray<UsageCacheRow> => []),
+const reportGroup = (
+  client: KernelClient['Service'],
+  groupBy: 'model' | 'account' | 'participant',
+  window: { readonly from: number; readonly to: number },
+  account: string,
+) =>
+  client
+    .invokeById('usage.report', account === '' ? { groupBy, from: window.from, to: window.to } : { groupBy, from: window.from, to: window.to, account })
+    .pipe(
+      Effect.flatMap(decodeReport),
+      Effect.map(report => report.groups),
+      Effect.orElseSucceed((): ReadonlyArray<UsageCacheRow> => []),
+    )
+
+/** The account filter's choices, read with the thread titles; none when no accounts plugin answers. */
+const accountNames = (client: KernelClient['Service']): Effect.Effect<ReadonlyArray<AccountName>> =>
+  client.invokeById('accounts.list', {}).pipe(
+    Effect.flatMap(decodeAccounts),
+    Effect.map(views => views.map(view => ({ id: view.account.id, name: view.account.displayName }))),
+    Effect.orElseSucceed((): ReadonlyArray<AccountName> => []),
   )
+
+/** What a first read adds for the page: thread titles and account names, read once per panel. */
+const names = (client: KernelClient['Service'], withTitles: boolean | undefined) =>
+  withTitles === false ? Effect.succeed({ titles: {} }) : Effect.all({ titles: titles(client), accounts: accountNames(client) }, { concurrency: 2 })
 
 const failed = (part: 'dashboard' | 'requests' | 'tools' | 'skills' | 'quota', key: string) => (error: unknown) =>
   Effect.succeed(UsageMessage.FailedLoad({ part, key, message: describeError(error) }))
@@ -443,6 +495,7 @@ const dashboardQuery = (filters: UsageFilters, now: number) => {
     utcOffsetMinutes: offsetMinutes(now),
   }
   if (filters.purpose !== '') query.purpose = filters.purpose
+  if (filters.account !== '') query.account = filters.account
   return query
 }
 
@@ -450,6 +503,7 @@ const dashboardQuery = (filters: UsageFilters, now: number) => {
 const requestsQuery = (options: { readonly filters: UsageFilters; readonly requests: RequestFilters; readonly offset: number; readonly now: number }) => {
   const query: Types.Mutable<typeof usageRequests.input.Type> = { ...windowOf(options.filters, options.now), limit: requestsPage, offset: options.offset }
   if (options.filters.purpose !== '') query.purpose = options.filters.purpose
+  if (options.filters.account !== '') query.account = options.filters.account
   if (options.requests.outcome !== '') query.outcome = options.requests.outcome
   const search = options.requests.search.trim()
   if (search !== '') query.search = search
@@ -469,23 +523,29 @@ export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadD
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           const window = windowOf(filters, now)
-          const [dashboard, names, cache] = yield* Effect.all(
+          const [dashboard, read, cache] = yield* Effect.all(
             [
               client.invoke(usageDashboard, dashboardQuery(filters, now)),
-              withTitles === false ? Effect.succeed({}) : titles(client),
+              names(client, withTitles),
               Effect.all(
                 {
-                  model: reportGroup(client, 'model', window),
-                  account: reportGroup(client, 'account', window),
-                  harness: reportGroup(client, 'participant', window),
+                  model: reportGroup(client, 'model', window, filters.account),
+                  account: reportGroup(client, 'account', window, filters.account),
+                  harness: reportGroup(client, 'participant', window, filters.account),
                 },
                 { concurrency: 3 },
               ),
             ],
             { concurrency: 3 },
           )
+          const loaded = { key, dashboard, now, cache, ...read }
+          if (filters.account === '') return UsageMessage.LoadedDashboard(loaded)
+          const history = yield* client.invoke(usageQuotaRises, { account: filters.account, ...window }).pipe(Effect.option)
 
-          return UsageMessage.LoadedDashboard({ key, dashboard, titles: names, now, cache })
+          return Option.match(history, {
+            onNone: () => UsageMessage.LoadedDashboard(loaded),
+            onSome: found => UsageMessage.LoadedDashboard({ ...loaded, history: found }),
+          })
         }).pipe(Effect.catch(failed('dashboard', key)))
     }),
   )
@@ -506,12 +566,11 @@ export class LoadRequests extends Command.Service<LoadRequests>()('usage/LoadReq
       return ({ key, filters, requests, offset, withTitles }) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
-          const [page, names] = yield* Effect.all(
-            [client.invoke(usageRequests, requestsQuery({ filters, requests, offset, now })), withTitles === false ? Effect.succeed({}) : titles(client)],
-            { concurrency: 2 },
-          )
+          const [page, read] = yield* Effect.all([client.invoke(usageRequests, requestsQuery({ filters, requests, offset, now })), names(client, withTitles)], {
+            concurrency: 2,
+          })
 
-          return UsageMessage.LoadedRequests({ key, ...page, titles: names, append: offset > 0, now })
+          return UsageMessage.LoadedRequests({ key, ...page, ...read, append: offset > 0, now })
         }).pipe(Effect.catch(failed('requests', key)))
     }),
   )
@@ -635,9 +694,14 @@ export const SeedDays = Command.make('usage/SeedDays', { args: { filters: UsageF
  * trigger by DOM id, so with two Usage panels open a fixed `usage-purpose` opened the first panel's list from the second.
  */
 export const ReadInstance = Command.make('usage/ReadInstance', { args: {} }, () =>
-  Effect.map(Effect.serviceOption(IslandInstance), found =>
-    UsageMessage.Placed({ scope: Option.match(found, { onNone: () => '', onSome: instance => instance.id.replace(/[^\w-]/gu, '-') }) }),
-  ),
+  Effect.gen(function* () {
+    const found = yield* Effect.serviceOption(IslandInstance)
+    const params = yield* Effect.serviceOption(IslandParams)
+
+    const scope = Option.match(found, { onNone: () => '', onSome: instance => instance.id.replace(/[^\w-]/gu, '-') })
+    const account = Option.match(params, { onNone: () => '', onSome: given => given['account'] ?? '' })
+    return account === '' ? UsageMessage.Placed({ scope }) : UsageMessage.Placed({ scope, account })
+  }),
 )
 
 /** A control's id in this panel: the bare id outside a panel, so a link or a test outside the layout keeps it. */
@@ -685,6 +749,9 @@ export const UsageShape = Schema.Struct({
   quota: Schema.NullOr(Schema.Array(QuotaAccount)),
   quotaLoading: Schema.Boolean,
   quotaError: Schema.String,
+  /** The chosen account's quota readings and rises; `null` while no account is chosen or before the read. */
+  history: Schema.NullOr(QuotaHistory),
+  accountNames: Schema.Array(AccountName),
   titles: Schema.Record(Schema.String, Schema.String),
   /** The clock reading of the last read: "5m ago" is drawn from it, never from a `Date.now()` in the view. */
   now: Schema.Number,

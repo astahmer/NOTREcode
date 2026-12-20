@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { type AccountView, noLocalProfile } from '../src/contracts.ts'
 import type { AccountModelRow, AccountModelSettings, GuardHookAnswer } from '../src/panel-contracts.ts'
@@ -226,6 +227,18 @@ describe('AI accounts panel', () => {
         // The header keeps its one line: what the write did is read out, and shown in the page's toast.
         .expect(Locator.attr('data-panel-notice', ''))
         .toHaveText(/Hidden/)
+    }),
+  )
+
+  it.effect('scene: a row’s menu opens Usage on that account, where its calls and quota rises show', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, loaded())
+        .click(Locator.attr('data-account-menu', 'work'))
+        .expect(Locator.attr('data-menu-item', 'usage'))
+        .toHaveText('Show usage')
+        .childEmit(Menu, 'accounts-panel-menu', MenuEvents.Picked({ value: 'usage' }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'usage', params: { account: 'work' } }))
     }),
   )
 
