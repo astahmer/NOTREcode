@@ -1079,6 +1079,62 @@ describe('the thread list row shows its creator', () => {
       s.expect(Locator.attr('data-creator')).toBeAbsent()
     }).pipe(Effect.scoped),
   )
+
+  // M35 (VISION §6 item 32): an agent's row wears the square face the timeline and presence draw, not its maker's logo.
+  it.effect('scene: a row an agent started wears its square face, glyph on its tone, instead of the maker mark; Who started it off brings the mark back', () =>
+    Effect.gen(function* () {
+      const byAgent = (id: string, agent: string): Thread => ({ ...thread(id, 2), createdBy: { id: agent, kind: 'agent', installation: null } })
+      const s = yield* loadedScene([byAgent('rev', 'agent:reviewer'), byAgent('scout', 'agent:scout'), byAgent('old', 'agent:old')])
+      const inRow = (row: string, part: string) => Locator.inside(Locator.attr('data-thread', row), Locator.attr('data-part', part))
+      // Until the agents are resolved, each row keeps the mark it always had in its trail.
+      s.expect(inRow('rev', 'row-model')).toHaveAttribute('data-tip', 'reviewer')
+      s.subscription(
+        Subscription.keyOf('creatorFaces', 'agent:old,agent:reviewer,agent:scout'),
+        ThreadListMessage.ResolvedCreators({
+          faces: {
+            'agent:reviewer': {
+              name: 'Reviewer',
+              kind: 'agent',
+              initials: 'RE',
+              color: 'ink',
+              avatar: null,
+              agent: { identity: 'agent:reviewer@did:key:zLocal', handle: 'reviewer', glyph: 'search', tone: 2 },
+            },
+            'agent:scout': {
+              name: 'Scout',
+              kind: 'agent',
+              initials: 'SC',
+              color: 'ink',
+              avatar: null,
+              agent: { identity: 'agent:scout@did:key:zLocal', handle: 'scout', glyph: '', tone: null },
+            },
+            // An older server answers no `agent`: its row keeps the maker mark and draws no face.
+            'agent:old': { name: 'Old', kind: 'agent', initials: 'OL', color: 'ink', avatar: null },
+          },
+        }),
+      )
+      const reviewer = inRow('rev', 'creator-face')
+      s.expect(reviewer).toHaveAttribute('data-agent-identity', 'agent:reviewer@did:key:zLocal')
+      s.expect(reviewer).toHaveAttribute('data-agent-glyph', 'search')
+      s.expect(reviewer).toHaveAttribute('data-agent-tone', '2')
+      s.expect(reviewer).toHaveAttribute('data-shape', 'square')
+      s.expect(reviewer).toHaveAttribute('aria-label', 'Started by Reviewer')
+      s.expect(Locator.inside(reviewer, Locator.attr('data-part', 'agent-glyph'))).toHaveCount(1)
+      // No glyph: the name's letter, still in the square.
+      s.expect(inRow('scout', 'creator-face')).toHaveAttribute('data-agent-glyph', 'letter')
+      s.expect(inRow('scout', 'creator-face')).toHaveText('S')
+      // The face says who: the trail no longer repeats it with the maker's logo.
+      s.expect(inRow('rev', 'row-model')).toBeAbsent()
+      s.expect(inRow('scout', 'row-model')).toBeAbsent()
+      s.expect(inRow('old', 'creator-face')).toBeAbsent()
+      s.expect(inRow('old', 'row-model')).toHaveAttribute('data-tip', 'old')
+      // Display's Who started it off: no face, and the maker mark is back.
+      listOption(s, 'display:creators')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-part', 'creator-face')).toBeAbsent()
+      s.expect(inRow('rev', 'row-model')).toHaveAttribute('data-tip', 'reviewer')
+    }).pipe(Effect.scoped),
+  )
 })
 
 describe('the thread list row names its model', () => {

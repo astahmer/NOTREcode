@@ -3,6 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from 'vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { Identity } from '@notrecode/web-plugin/identity'
 import type { Component } from '@effect/ui'
 import type { PresenceView, Watcher, WatchAnswer } from '../src/contracts.ts'
 import { watchingChip } from '../src/ui-metadata.ts'
@@ -269,5 +270,41 @@ describe('the watching chip', () => {
     s.expectHas(Announce.make({ session, following: '' }))
     s.subscription('visibility', WatchingMessage.Hidden())
     assert.notInclude(s.subscriptions, 'place-settles')
+  })
+})
+
+// M35: one agent looks the same everywhere, and a subagent run wears its lead's face, its tip saying via whom.
+describe('an agent’s face in the header stack', () => {
+  const identity = 'agent:didi@did:key:z6Mkinstall'
+  const lead = watcher({
+    participant: 'run:r-lead',
+    kind: 'agent',
+    via: 'agent',
+    source: 'run',
+    runId: 'r-lead',
+    agent: { id: 'didi', name: 'Didi', glyph: '', tone: null, identity },
+  })
+  const scout = watcher({
+    participant: 'run:r-scout',
+    kind: 'agent',
+    via: 'agent',
+    source: 'run',
+    runId: 'r-scout',
+    agent: { id: 'scout', name: 'Scout', glyph: '', tone: null, identity, via: { id: 'didi', name: 'Didi' } },
+  })
+
+  it('names its identity, and a subagent wears its lead’s letter and tone with "via" in its name', () => {
+    const s = HtmlScene.start(WatchingNoDeps, {})
+    s.resolve(Watch, seen([ada, lead, scout]))
+    const leadTile = Locator.attr('data-watcher', 'run:r-lead')
+    const scoutTile = Locator.attr('data-watcher', 'run:r-scout')
+    s.expect(leadTile).toHaveAttribute('data-agent-identity', identity)
+    s.expect(scoutTile).toHaveAttribute('data-agent-identity', identity)
+    s.expect(scoutTile).toHaveText('D')
+    s.expect(leadTile).toHaveText('D')
+    // Neither chose a tone: both take the slot the lead's id hashes to, as the agent directory paints its tile.
+    s.expect(leadTile).toHaveAttribute('data-tone', String(Identity.tone('didi')))
+    s.expect(scoutTile).toHaveAttribute('data-tone', String(Identity.tone('didi')))
+    s.expect(chip).toHaveAttribute('aria-label', /Scout via Didi/u)
   })
 })

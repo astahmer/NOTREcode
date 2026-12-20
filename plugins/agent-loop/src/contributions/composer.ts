@@ -44,6 +44,7 @@ export const composerDomain: ContributionDomain = {
               prefix: '@',
               card: ['{description}', '{model}'],
               tone: 'tone',
+              glyph: 'glyph',
             },
           },
           {

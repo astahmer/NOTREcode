@@ -77,7 +77,14 @@ const sources = [
     operation: 'agents.list',
     input: {},
     target: 'id',
-    chip: { read: { operation: 'agents.list', input: {}, match: 'id' }, label: ['{name}', '{id}'], prefix: '@', card: ['{description}'], tone: 'tone' },
+    chip: {
+      read: { operation: 'agents.list', input: {}, match: 'id' },
+      label: ['{name}', '{id}'],
+      prefix: '@',
+      card: ['{description}'],
+      tone: 'tone',
+      glyph: 'glyph',
+    },
   },
   {
     _tag: 'MentionSource',
@@ -222,6 +229,7 @@ const label = (over: Partial<MentionLabel>): MentionLabel => ({
   icon: 'dots',
   card: [],
   tone: null,
+  glyph: '',
   open: null,
   actions: [],
   ...over,
@@ -483,5 +491,53 @@ describe('a short id in a message reads as its thread (owner: "67cd6304 should r
       )
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveText('Fix the takeover')
     }),
+  )
+})
+
+// M35 (VISION §6 item 32): an agent's `@` chip wears the glyph its square face wears everywhere else, in its tone's wash.
+describe("an agent's chip draws its glyph beside its name", () => {
+  it.effect('the composer and a sent message draw the agent’s glyph before `@Name`, keep its tone, and an agent with none its name alone', () =>
+    Effect.gen(function* () {
+      defineComposerEditor()
+      const plain = { ...agent, id: 'plain', name: 'Plain', glyph: '' }
+      const scene = yield* SceneKernel.make({
+        scene: 'mention-chips-glyph',
+        fixtures: [
+          { operation: 'ui.contributions', reply: { ok: true, output: sources } },
+          { operation: 'agents.list', reply: { ok: true, output: [agent, plain] } },
+        ],
+      })
+      const field = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const created = document.createElement(ComposerEditor.tag)
+          assert.instanceOf(created, ComposerEditor)
+          return document.body.appendChild(created)
+        }),
+        created => Effect.sync(() => created.remove()),
+      )
+      field.value = 'ask @agent:vibe and @agent:plain now'
+      yield* bindReferences({ field }).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))), Effect.forkScoped)
+      const vibe = yield* appeared(field, '[data-mention-chip="agent"][data-mention-target="vibe"][data-state="known"]', '@Vibe')
+      const glyph = vibe.querySelector('[data-part="chip-glyph"]')
+      assert.isNotNull(glyph, 'the agent’s glyph is drawn beside its name')
+      assert.strictEqual(glyph?.getAttribute('data-agent-glyph'), 'pen')
+      assert.strictEqual(vibe.getAttribute('data-agent-tone'), '2', 'the chip keeps its tone wash')
+      const other = yield* appeared(field, '[data-mention-chip="agent"][data-mention-target="plain"][data-state="known"]', '@Plain')
+      assert.isNull(other.querySelector('[data-part="chip-glyph"]'), 'an agent with no glyph reads as its name alone')
+
+      timelineChannels.of('t-agent-glyph').publish(facts('thanks @agent:vibe'))
+      const s = yield* HtmlScene.make(Timeline, { panel: 't-agent-glyph' })
+      s.expectMount(MentionCards({}))
+      s.subscription(
+        'mention-labels::agent::vibe',
+        TimelineMessage.LabeledMentions({
+          labels: { 'agent:vibe': label({ label: 'Vibe', prefix: '@', icon: 'bot', card: ['Writes the code'], tone: 2, glyph: 'pen' }) },
+        }),
+      )
+      const chip = Locator.attr('data-mention-chip', 'agent')
+      s.expect(chip).toHaveText('@Vibe')
+      s.expect(chip).toHaveAttribute('data-agent-tone', '2')
+      s.expect(Locator.inside(chip, Locator.attr('data-part', 'chip-glyph'))).toHaveAttribute('data-agent-glyph', 'pen')
+    }).pipe(Effect.scoped),
   )
 })

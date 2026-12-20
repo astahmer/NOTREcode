@@ -483,7 +483,7 @@ export const ReadingMarksNoDeps = Def.make({
     const initial = (watcher: Watcher) => {
       const glyph = watcher.agent?.glyph ?? ''
       if (isMask(glyph)) return h.span.class(classes(iconMasks[glyph], Avatar.styles.glyph.mark)).attr('data-glyph', glyph).attr('aria-hidden', 'true')
-      return watcher.agent === null ? Avatar.initials(watcher).slice(0, 1) : watcher.agent.name.slice(0, 1).toUpperCase()
+      return watcher.agent === null ? Avatar.initials(watcher).slice(0, 1) : Avatar.agentLetter(watcher.agent)
     }
     const face = (mark: Mark) => {
       const url = AvatarPictures.urlOf(model, mark.watcher)

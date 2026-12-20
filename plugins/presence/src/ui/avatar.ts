@@ -95,8 +95,20 @@ export class Avatar {
 
   static readonly isPersonColor = (color: string | undefined): color is PersonColor => personColors.some(known => known === color)
 
-  // An agent is named by its agent (D47): the server sends its configured name, never a generic "Agent".
-  static readonly labelOf = (face: Face) => face.agent?.name ?? face.name ?? face.participant.replace(/^run:/u, 'agent ')
+  /**
+   * An agent is named by its agent (D47): the server sends its configured name, never a generic "Agent". A subagent says
+   * whose it is (M35): "Scout via Didi", the face being Didi's.
+   */
+  static readonly labelOf = (face: Face) => (face.agent === null ? (face.name ?? face.participant.replace(/^run:/u, 'agent ')) : Avatar.agentName(face.agent))
+
+  /** An agent's name with its lead after "via" when it is a subagent (M35), what a tip and a list say. */
+  static readonly agentName = (agent: NonNullable<Face['agent']>) => (agent.via === undefined ? agent.name : `${agent.name} via ${agent.via.name}`)
+
+  /**
+   * The letter an agent's square holds when it has no glyph: its name's first, or its lead's for a subagent (M35), so a
+   * subagent's face is its lead's face.
+   */
+  static readonly agentLetter = (agent: NonNullable<Face['agent']>) => (agent.via?.name ?? agent.name).slice(0, 1).toUpperCase()
 
   static readonly isAgent = (face: Face) => face.kind === 'agent'
 
@@ -111,8 +123,11 @@ export class Avatar {
       ? []
       : [h.img.attr('src', url).attr('alt', '').attr('draggable', 'false').attr('data-part', 'photo').class(classes(styles.photo, styles.photoInset[size]))]
 
-  /** An agent's tone slot: the one it chose, else the hash the agent directory paints its tile with. */
-  static readonly agentToneOf = (face: Face) => (face.agent === null ? null : (face.agent.tone ?? Identity.tone(face.agent.id)))
+  /**
+   * An agent's tone slot: the one it chose, else the hash the agent directory paints its tile with — its lead's for a
+   * subagent (M35), whose face is its lead's.
+   */
+  static readonly agentToneOf = (face: Face) => (face.agent === null ? null : (face.agent.tone ?? Identity.tone(face.agent.via?.id ?? face.agent.id)))
 
   /** The tile's fill alone: the agent's tone, the person's colour, else the quiet grey. */
   static readonly fillOf = (face: Face, color: string | undefined) => {

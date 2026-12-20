@@ -21,6 +21,7 @@ const referenceNode = (span: MentionSpan, labels: MentionLabels): Node | null =>
   node.dataset.mentionChip = span.kind
   node.dataset.mentionTarget = span.target
   node.dataset.state = face.state
+  if (face.slot !== null) node.dataset.agentTone = String(face.slot)
   node.dataset.card = face.card.join('\n')
   node.dataset.openCommand = face.open?.command ?? ''
   node.dataset.openInput = face.open === null ? '' : JSON.stringify(face.open.input)

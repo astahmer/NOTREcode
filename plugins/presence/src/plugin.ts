@@ -88,6 +88,8 @@ type RowsAnswer = { readonly allowed: boolean; readonly title: string | undefine
  */
 const decodeRunRecord = Schema.decodeUnknownOption(
   Schema.Struct({
+    /** The run that started this one (a subagent's lead, M35); absent for a top-level run. */
+    parentRunId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     input: Schema.Struct({
       agent: Schema.optionalKey(Schema.String),
       user: Schema.optionalKey(Schema.NullOr(Schema.Struct({ id: Schema.String }))),
@@ -97,7 +99,12 @@ const decodeRunRecord = Schema.decodeUnknownOption(
 )
 
 /** What one `runs.get` says about a run's agent: who it runs as, for whom, and on which fleet worker; null unreadable. */
-type RunFacts = { readonly agent: string | null; readonly owner: string | null; readonly worker: string | null } | null
+type RunFacts = {
+  readonly agent: string | null
+  readonly owner: string | null
+  readonly worker: string | null
+  readonly parent: string | null
+} | null
 
 /** The fields of an `agents.get` answer this plugin reads: who the agent is on screen, nothing it runs with. */
 const decodeAgentFace = Schema.decodeUnknownOption(
@@ -108,6 +115,25 @@ const decodeAgentFace = Schema.decodeUnknownOption(
     tone: Schema.optionalKey(Schema.NullOr(Schema.Int)),
   }),
 )
+
+/**
+ * The fields of a `participants.resolve` answer an agent's face reads (M33's `Profile.agent`): its name and the identity,
+ * glyph and tone its square wears on every surface.
+ */
+const decodeAgentProfiles = Schema.decodeUnknownOption(
+  Schema.Struct({
+    profiles: Schema.Array(
+      Schema.Struct({
+        participant: Schema.String,
+        name: Schema.String,
+        agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ identity: Schema.String, glyph: Schema.String, tone: Schema.NullOr(Schema.Int) }))),
+      }),
+    ),
+  }),
+)
+
+/** How many ids one `participants.resolve` takes (its page). */
+const profilePage = 200
 
 /** The participant an agent acts as is `agent:<id>` (`agent-loop`'s `participantIdOf`). */
 const agentPrefix = 'agent:'
@@ -453,6 +479,7 @@ const makePresence = (options: {
               agent: run.input.agent ?? null,
               owner: run.input.user?.id ?? null,
               worker: run.input.execution?.workerId ?? null,
+              parent: run.parentRunId ?? null,
             })),
           ),
         ),
@@ -493,8 +520,67 @@ const makePresence = (options: {
     )
 
   /**
+   * Who these agents are on screen (M35): the face the participants plugin answers for `agent:<id>` (M33), the same name,
+   * glyph, tone and identity a thread row and a mention chip read, in one `participants.resolve` per page of ids. An
+   * agent it answers no `agent` for, or a server without that plugin (or a caller who may not read profiles), falls back
+   * to the directory (`agents.get`), as presence read it before.
+   */
+  const facesOf = (ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const kernel = yield* Effect.service(Kernel)
+      const pages = Array.from({ length: Math.ceil(ids.length / profilePage) }, (_, index) => ids.slice(index * profilePage, (index + 1) * profilePage))
+      const profiled = new Map<string, AgentFace>()
+      yield* Effect.forEach(
+        pages,
+        page =>
+          kernel.invokeEncoded('participants.resolve', { ids: page.map(id => `${agentPrefix}${id}`) }).pipe(
+            Effect.map(answer => decodeAgentProfiles(answer)),
+            Effect.catch(() => Effect.succeed(Option.none())),
+            Effect.map(found =>
+              Option.match(found, {
+                onNone: () => undefined,
+                onSome: answer => {
+                  for (const profile of answer.profiles) {
+                    if (profile.agent === undefined || profile.agent === null || !profile.participant.startsWith(agentPrefix)) continue
+                    const id = profile.participant.slice(agentPrefix.length)
+                    const { identity, glyph, tone } = profile.agent
+                    profiled.set(id, { id, name: profile.name, glyph, tone, identity })
+                  }
+                },
+              }),
+            ),
+          ),
+        { discard: true },
+      )
+      return new Map(
+        yield* Effect.forEach(
+          ids,
+          id => {
+            const known = profiled.get(id)
+            return known === undefined ? Effect.map(faceOf(id), face => [id, face] as const) : Effect.succeed([id, known] as const)
+          },
+          { concurrency: 'unbounded' },
+        ),
+      )
+    })
+
+  /**
+   * The agent whose run started this one (M35): a subagent's lead, by its run's `parentRunId`. Only a lead running as a
+   * different agent counts — a child that runs as its parent is just its parent — and a parent whose record cannot be
+   * read leaves the run its own face.
+   */
+  const leadOf = (runId: string, agent: string) =>
+    Effect.gen(function* () {
+      const parent = (yield* runFacts(runId))?.parent ?? null
+      if (parent === null) return null
+      const lead = yield* runAgent(parent)
+      return lead === null || lead === agent ? null : lead
+    })
+
+  /**
    * Names every agent watcher by its agent (D47): an `agent:<id>` heartbeat by that id, a run by the agent its turn input
-   * names. Each distinct agent is asked once per read; a watcher whose agent nobody names is left as it is.
+   * names. A subagent run wears its lead's face and says via whom (M35). Every distinct agent is resolved in one read; a
+   * watcher whose agent nobody names is left as it is.
    */
   const withAgents = (watchers: ReadonlyArray<Watcher>) =>
     Effect.gen(function* () {
@@ -507,14 +593,34 @@ const makePresence = (options: {
         },
         { concurrency: 'unbounded' },
       )
-      const distinctIds = [...new Set(ids.filter(id => id !== null))]
+      const leads = yield* Effect.forEach(
+        watchers,
+        (watcher, index) => {
+          const id = ids[index]
+          return watcher.runId === null || id === null || id === undefined ? Effect.succeed(null) : leadOf(watcher.runId, id)
+        },
+        { concurrency: 'unbounded' },
+      )
+      const distinctIds = [...new Set([...ids, ...leads].filter(id => id !== null && id !== undefined))]
       if (distinctIds.length === 0) return watchers
-      const faces = new Map(yield* Effect.forEach(distinctIds, id => Effect.map(faceOf(id), face => [id, face] as const), { concurrency: 'unbounded' }))
+      const faces = yield* facesOf(distinctIds)
 
       return watchers.map((watcher, index) => {
         const id = ids[index]
-        const face = id === null || id === undefined ? undefined : faces.get(id)
-        return face === undefined ? watcher : { ...watcher, name: face.name, agent: face }
+        const own = id === null || id === undefined ? undefined : faces.get(id)
+        if (own === undefined) return watcher
+        const lead = leads[index]
+        const parent = lead === null || lead === undefined ? undefined : faces.get(lead)
+        if (parent === undefined) return { ...watcher, name: own.name, agent: own }
+        const face: AgentFace = {
+          id: own.id,
+          name: own.name,
+          glyph: parent.glyph,
+          tone: parent.tone,
+          ...(parent.identity === undefined ? {} : { identity: parent.identity }),
+          via: { id: parent.id, name: parent.name },
+        }
+        return { ...watcher, name: own.name, agent: face }
       })
     })
 

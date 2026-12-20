@@ -1572,18 +1572,10 @@ const hereNowSection = 'presence.here-now'
 /**
  * The creators of every loaded row of this installation, sorted and comma-joined: what `row-creator.ts` asks faces for,
  * while Display's Who started it is on. A paired server's row is that machine's own participant, which its chip already
- * names; an agent wears its maker's logo in the row's trail.
+ * names. An agent is asked too (M35): a server that answers its `agent` draws its square face on the row.
  */
 const creatorIds = (model: Pick<ActiveInput, 'threads' | 'childPages' | 'activeThreads'> & { readonly creators: boolean }): string =>
-  model.creators
-    ? [
-        ...new Set(
-          knownThreads(model).flatMap(thread => (ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent' ? [thread.createdBy.id] : [])),
-        ),
-      ]
-        .sort()
-        .join(',')
-    : ''
+  model.creators ? [...new Set(knownThreads(model).flatMap(thread => (ThreadRow.hostOf(thread.id) === '' ? [thread.createdBy.id] : [])))].sort().join(',') : ''
 
 const wantedFacts = (model: DrawnInput & { readonly factsVersion: number; readonly factsAt: Readonly<Record<string, number>> }) => {
   const drawn = drawnRows(model)
@@ -4016,10 +4008,13 @@ const makeThreadList = (compact: boolean) =>
        */
       /**
        * The face of who started a row (`row-creator.ts`), while Display's Who started it is on and `participants.resolve`
-       * named them: never a paired server's row (its chip names the machine) nor an agent's (its maker's logo is in the trail).
+       * named them: never a paired server's row (its chip names the machine). An agent's row wears its square face only
+       * when the answer carries its `agent` (M35); from an older server it keeps its maker's logo in the trail instead.
        */
-      const rowFace = (thread: Thread) =>
-        model.creators && ThreadRow.hostOf(thread.id) === '' && thread.createdBy.kind !== 'agent' ? model.creatorFaces[thread.createdBy.id] : undefined
+      const rowFace = (thread: Thread) => {
+        const face = model.creators && ThreadRow.hostOf(thread.id) === '' ? model.creatorFaces[thread.createdBy.id] : undefined
+        return thread.createdBy.kind === 'agent' && face?.agent == null ? undefined : face
+      }
       /** The face's room on a line under the title, so that line still starts at the title's edge. */
       const faceSpacer = (thread: Thread) => (rowFace(thread) === undefined ? [] : [h.span.class(styles.faceSpacer).attr('aria-hidden', 'true')])
       const rowProject = (thread: Thread) => (thread.project === null || (model.facts[thread.id]?.parent ?? null) !== null ? null : thread.project)
@@ -4085,7 +4080,11 @@ const makeThreadList = (compact: boolean) =>
         const model_ = model.facts[thread.id]?.model ?? ''
         // A mirrored CLI session has no turn of ours: its maker is the agent that made it (`agent:claude-code`), as is a
         // thread an outside agent opened over MCP (`mcp:claude-code`).
-        const agent = thread.createdBy.kind === 'agent' || thread.createdBy.kind === 'mcp' ? thread.createdBy.id.replace(/^(agent|mcp):/u, '') : ''
+        // An agent whose square face is on the row is named by it (M35): its logo here would say it twice.
+        const agent =
+          (thread.createdBy.kind === 'agent' && rowFace(thread) === undefined) || thread.createdBy.kind === 'mcp'
+            ? thread.createdBy.id.replace(/^(agent|mcp):/u, '')
+            : ''
         // The name comes first and the logo last, so every logo sits at the column's edge beside the age. A row with
         // nothing to show keeps one logo's width, not the title's room.
         const slot = model.modelNames ? styles.modelNamed : styles.modelSlot
@@ -5163,7 +5162,8 @@ const makeThreadList = (compact: boolean) =>
           ]
         // A paired server's thread was started by the owner there, under that machine's own participant id: naming it
         // would only crowd the title, and the machine chip already says where it lives.
-        // An agent that started the row wears its maker's logo in the trail: its id beside the title would say it twice.
+        // An agent that started the row wears its square face, else its maker's logo in the trail: its id beside the title
+        // would say it twice.
         // Who started it, by their face before the title (owner 2026-12-20), the reader's own rows included, once
         // `participants.resolve` answered; their name beside the title until then.
         const face = rowFace(thread)

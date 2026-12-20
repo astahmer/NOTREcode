@@ -65,6 +65,16 @@ export const AgentFace = Schema.Struct({
   name: Schema.String,
   glyph: Schema.String,
   tone: Schema.NullOr(Schema.Int),
+  /**
+   * The identity its face is (M35): `agent:<handle>@<installation did>`, as the participants plugin answers it (M33), so
+   * a page can tell it is the agent its thread rows and mention chips draw. Absent when no participants plugin answers.
+   */
+  identity: Schema.optionalKey(Schema.String),
+  /**
+   * The agent a subagent run was started by (M35, its run's `parentRunId`): the face wears that agent's glyph, tone and
+   * identity, and its tip says "<name> via <parent>". Absent for a top-level run or a child running as its parent.
+   */
+  via: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
 })
 export type AgentFace = typeof AgentFace.Type
 
