@@ -810,7 +810,8 @@ class LoadPicture extends Command.Service<LoadPicture>()('LoadPicture', { args: 
       const client = yield* KernelClient
 
       return ({ hash }) =>
-        client.invokeById('participants.avatar', { hash }).pipe(
+        // A picture is named by its content hash, so this tab reads each one once and keeps it.
+        client.invokeById('participants.avatar', { hash }, { readOnly: true, keep: true }).pipe(
           Effect.flatMap(answer => Effect.fromOption(decodePicture(answer))),
           Effect.map(bytes => ThreadViewMessage.ReceivedPicture({ hash, url: `data:${bytes.mediaType};base64,${bytes.base64}` })),
           // A picture that cannot be read leaves the initials: the author line never waits on it.
