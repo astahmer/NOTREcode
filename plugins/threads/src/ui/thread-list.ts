@@ -55,6 +55,7 @@ import { projectNames } from './project-names.ts'
 import { type ThreadSection, ThreadSections } from '../thread-sections.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { prefetchThreadPanel } from './thread-prefetch.ts'
+import { CreatorFace, creatorFace, readCreators } from './row-creator.ts'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -354,6 +355,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReadingCounts: { version: Schema.String },
   /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
   LoadedCounts: { counts: Schema.NullOr(Counts) },
+  /** `participants.resolve` named the creators of the rows on the page: their names, colours and pictures' hashes. */
+  ResolvedCreators: { faces: Schema.Record(Schema.String, CreatorFace) },
+  /** A creator's picture was read, by its hash (`''`: it could not be, the initial stays). */
+  LoadedCreatorPicture: { hash: Schema.String, url: Schema.String },
   /** `web.servers` answered: each paired server's link, by name. */
   LoadedHosts: { hosts: Schema.Record(Schema.String, HostLink) },
   /** The list learned whether this device has a hovering fine pointer (`(hover: hover) and (pointer: fine)`). */
@@ -1309,6 +1314,13 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
  * row or one waiting on an approval is not Done) and each drawn row, once per facts version. A row read under a folded
  * section is read again only once it is drawn.
  */
+/**
+ * The creators of every loaded row of this installation, sorted and comma-joined: what `row-creator.ts` asks faces for.
+ * A paired server's row is that machine's own participant, which its chip already names.
+ */
+const creatorIds = (model: Pick<ActiveInput, 'threads' | 'childPages' | 'activeThreads'>): string =>
+  [...new Set(knownThreads(model).flatMap(thread => (ThreadRow.hostOf(thread.id) === '' ? [thread.createdBy.id] : [])))].sort().join(',')
+
 const wantedFacts = (model: DrawnInput & { readonly factsVersion: number; readonly factsAt: Readonly<Record<string, number>> }) => {
   const drawn = drawnRows(model)
   const loaded = knownThreads(model).map(thread => thread.id)
@@ -1610,6 +1622,8 @@ const styles = {
   }),
   metaText: css.class({ flex: 1, minWidth: 0 }),
   metaIndent: css.class({ flex: 'none', width: '14px', phone: { width: '18px' } }),
+  /** The creator's face's width (`row-creator.ts`), when the first line draws one: the second line still starts at the title. */
+  metaFaceIndent: css.class({ flex: 'none', width: '16px' }),
   metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
   avatar: css.class({
     flex: 'none',
@@ -2161,6 +2175,9 @@ const ThreadListDef = Html.component({
     countsReading: Schema.NullOr(Schema.String),
     /** Each paired server's link by name, while a row of one is on the page; `{}` otherwise. */
     hosts: Schema.Record(Schema.String, HostLink),
+    /** The faces of the rows' creators by participant (`row-creator.ts`), and their pictures as `data:` URLs by hash. */
+    creators: Schema.Record(Schema.String, CreatorFace),
+    creatorPictures: Schema.Record(Schema.String, Schema.String),
     /** Whether this device has a hovering fine pointer: a phone or touch-only screen gets no row card. */
     canHover: Schema.Boolean,
     /** The row the pointer or keyboard focus rests on, and the row whose hover card is open. */
@@ -2272,6 +2289,8 @@ const makeThreadList = (compact: boolean) =>
         counts: null,
         countsReading: null,
         hosts: {},
+        creators: {},
+        creatorPictures: {},
         canHover: false,
         hover: hoverIntent.idle,
         rowUsage: {},
@@ -2350,6 +2369,16 @@ const makeThreadList = (compact: boolean) =>
         [[...new Set($.model.threads.map(thread => ThreadRow.hostOf(thread.id)).filter(host => host !== ''))].join(','), $.model.factsVersion] as const,
         readHosts,
       ),
+      // The creators of this installation's rows, sorted: a new row by someone already named asks nothing.
+      Subscription.make('creators', creatorIds($.model), ids =>
+        readCreators(ids).pipe(
+          Stream.map(read =>
+            read._tag === 'faces'
+              ? ThreadListMessage.ResolvedCreators({ faces: read.faces })
+              : ThreadListMessage.LoadedCreatorPicture({ hash: read.hash, url: read.url }),
+          ),
+        ),
+      ),
       $.model.compact ? false : Subscription.make('hover-capable', hoverCapable),
       ...hoverIntent.subscriptions({
         key: 'row',
@@ -2418,6 +2447,8 @@ const makeThreadList = (compact: boolean) =>
       },
       MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(...KeyboardList.focusRow(rowSelectRef(threadId))),
       RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+      ResolvedCreators: ($, { faces }) => $.evolve({ creators: { ...$.model.creators, ...faces } }),
+      LoadedCreatorPicture: ($, { hash, url }) => $.evolve({ creatorPictures: { ...$.model.creatorPictures, [hash]: url } }),
       PressedRow: ($, { threadId, title, x, y }) => $.emit(IslandEvents.PressedSource({ kind: 'thread', params: { threadId }, title, x, y })),
       StartedNew: $ => {
         searchWriter.cancel()
@@ -2995,6 +3026,7 @@ const makeThreadList = (compact: boolean) =>
 
       const metaLine = (thread: Thread) => {
         const facts = model.facts[thread.id]
+        const faced = ThreadRow.hostOf(thread.id) === '' && model.creators[thread.createdBy.id] !== undefined
         const chain = chainOf(thread)
         const state = stateOf(thread.id)
         const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
@@ -3014,6 +3046,7 @@ const makeThreadList = (compact: boolean) =>
           .children(
             // The glyph's width: the second line starts where the title does, whatever it carries.
             h.span.class(styles.metaIndent).attr('aria-hidden', 'true'),
+            ...(faced ? [h.span.class(styles.metaFaceIndent).attr('aria-hidden', 'true')] : []),
             ...(project === '' || !spansProjects
               ? []
               : [
@@ -3607,7 +3640,11 @@ const makeThreadList = (compact: boolean) =>
           ]
         // A paired server's thread was started by the owner there, under that machine's own participant id: naming it
         // would only crowd the title, and the machine chip already says where it lives.
-        const creator = ThreadRow.hostOf(thread.id) === '' ? ThreadRow.creator(thread, viewer.participant) : Option.none()
+        const local = ThreadRow.hostOf(thread.id) === ''
+        const face = local ? model.creators[thread.createdBy.id] : undefined
+        // Someone else who started the row (`data-creator`): named by the face's tip once their face is drawn, beside the
+        // title until then.
+        const creator = local ? ThreadRow.creator(thread, viewer.participant) : Option.none()
         return [
           h.button
             .attr('id', `select-${thread.id}`)
@@ -3668,6 +3705,17 @@ const makeThreadList = (compact: boolean) =>
               h.span.class(styles.lines).children(
                 h.span.class(styles.line).children(
                   ...glyphOf(thread),
+                  // Who started the row, before its title (owner 2026-12-20), the reader's own rows included: a face takes no
+                  // room from the title, and its name is the tip. A row whose face is drawn names nobody beside its title.
+                  ...(face === undefined
+                    ? []
+                    : [
+                        creatorFace(h, face, model.creatorPictures, {
+                          participant: thread.createdBy.id,
+                          named: Option.getOrUndefined(creator),
+                          mine: Option.exists(viewer.participant, id => id === thread.createdBy.id),
+                        }),
+                      ]),
                   h.span
                     .class(classes(styles.title, truncate, titleTone(thread.id)))
                     .attr('data-part', 'row-title')
@@ -3675,7 +3723,7 @@ const makeThreadList = (compact: boolean) =>
                     .attr('data-tip-when', 'cut')
                     .children(thread.title),
                   ...Option.toArray(
-                    Option.map(creator, (id: string) =>
+                    Option.map(face === undefined ? creator : Option.none<string>(), (id: string) =>
                       h.span.attr('data-creator', id).attr('data-tip', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
                     ),
                   ),

@@ -573,6 +573,46 @@ describe('the thread list project avatar', () => {
   )
 })
 
+// Owner 2026-12-20: a row shows who started it by their face, the reader's own rows included.
+describe('the thread list row shows its creator', () => {
+  const by = (id: string, creator: string): Thread => ({ ...thread(id, 1), createdBy: { id: creator, kind: 'human', installation: null } })
+
+  it.effect("scene: every row wears its creator's face and picture before its title, and the face names them", () =>
+    Effect.gen(function* () {
+      const before = viewer.participant
+      viewer.participant = Option.some('web-dev')
+      yield* Effect.addFinalizer(() => Effect.sync(() => (viewer.participant = before)))
+      const s = yield* loadedScene([by('mine', 'web-dev'), by('theirs', 'anthony')])
+      // Until the creators are resolved, someone else's row names them by id beside the title, as before.
+      s.expect(Locator.inside(Locator.attr('data-thread', 'theirs'), Locator.attr('data-creator', 'anthony'))).toHaveText('anthony')
+      s.subscription(
+        Subscription.keyOf('creators', 'anthony,web-dev'),
+        ThreadListMessage.ResolvedCreators({
+          faces: {
+            'web-dev': { name: 'Josselin', kind: 'human', initials: 'JO', color: 'cobalt', avatar: 'sha-j' },
+            anthony: { name: 'Anthony', kind: 'human', initials: 'AN', color: 'green', avatar: null },
+          },
+        }),
+      )
+      const faceOf = (row: string) => Locator.inside(Locator.attr('data-thread', row), Locator.attr('data-part', 'creator-face'))
+      s.expect(faceOf('mine')).toHaveText('J')
+      s.expect(faceOf('mine')).toHaveAttribute('aria-label', 'Started by you')
+      s.expect(faceOf('theirs')).toHaveText('A')
+      s.expect(faceOf('theirs')).toHaveAttribute('aria-label', 'Started by Anthony')
+      // The face names them: nothing beside the title takes its room, and only someone else's row says who.
+      s.expect(Locator.inside(Locator.attr('data-thread', 'theirs'), Locator.attr('data-creator', 'anthony'))).toHaveAttribute('data-part', 'creator-face')
+      s.expect(Locator.inside(Locator.attr('data-thread', 'mine'), Locator.attr('data-creator', 'web-dev'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'mine'), Locator.attr('data-photo', 'on'))).toBeAbsent()
+      s.subscription(
+        Subscription.keyOf('creators', 'anthony,web-dev'),
+        ThreadListMessage.LoadedCreatorPicture({ hash: 'sha-j', url: 'data:image/png;base64,AA==' }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-thread', 'mine'), Locator.attr('data-photo', 'on'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-thread', 'theirs'), Locator.attr('data-photo', 'on'))).toBeAbsent()
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('the thread list row names its model and account', () => {
   it.effect('scene: a row with a routed model shows its route and maker marks, model name and account; a row without one shows neither', () =>
     Effect.gen(function* () {

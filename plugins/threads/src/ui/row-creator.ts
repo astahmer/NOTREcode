@@ -1,0 +1,147 @@
+import type { Html } from '@effect/ui/html'
+import { css } from '@notrecode/design/css'
+import { classes } from '@notrecode/web-plugin/design'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Effect, Schema, Stream } from 'effect'
+
+/**
+ * Who started a thread, by their face before its title (owner 2026-12-20: "je vois pas qui a créé le thread, je vois
+ * pas son avatar"). Each row of this installation wears its creator's face, the reader's own rows included: with several
+ * people on one installation, the faces tell their threads apart at a glance, where the name beside the title was left
+ * out for the reader and, in a narrow sidebar, took the title's room. A person wears their profile picture inside a ring
+ * of their colour, else their initial in it; an agent or a service a square with its initial, as the timeline's author
+ * line draws them. The name is the face's tip and label.
+ *
+ * The list asks `participants.resolve` once for the creators its rows name and `participants.avatar` once per picture
+ * (a hash is the picture's content, so the tab keeps it). A refused or failed read draws no face: the name stays.
+ */
+
+/** The fields of a `participants.resolve` profile a row's face needs. */
+export const CreatorFace = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.Literals(['human', 'agent', 'device', 'peer', 'service']),
+  initials: Schema.String,
+  color: Schema.Literals(['cobalt', 'green', 'ink']),
+  /** The profile picture's content hash; `null` draws the initial. */
+  avatar: Schema.NullOr(Schema.String),
+})
+export type CreatorFace = typeof CreatorFace.Type
+
+const Resolved = Schema.Struct({
+  profiles: Schema.Array(
+    Schema.Struct({
+      participant: Schema.String,
+      name: Schema.String,
+      kind: CreatorFace.fields.kind,
+      initials: Schema.String,
+      color: CreatorFace.fields.color,
+      avatar: Schema.optionalKey(Schema.NullOr(Schema.Struct({ hash: Schema.String }))),
+    }),
+  ),
+})
+const decodeResolved = Schema.decodeUnknownEffect(Resolved)
+const decodePicture = Schema.decodeUnknownEffect(Schema.Struct({ mediaType: Schema.String, base64: Schema.String }))
+
+/** What the read tells the list: the creators' faces, then each picture as it arrives (`''` when it cannot be read). */
+export type CreatorRead =
+  | { readonly _tag: 'faces'; readonly faces: Readonly<Record<string, CreatorFace>> }
+  | { readonly _tag: 'picture'; readonly hash: string; readonly url: string }
+
+/** The most ids one `participants.resolve` takes. */
+const resolveBatch = 200
+
+/**
+ * The faces of the creators `ids` names (sorted, comma-joined, so the same rows ask once), then their pictures. Row faces
+ * are decoration: a failure is quiet and the row keeps its name.
+ */
+export const readCreators = (ids: string): Stream.Stream<CreatorRead, never, KernelClient> =>
+  ids === ''
+    ? Stream.empty
+    : Stream.unwrap(
+        Effect.gen(function* () {
+          const client = yield* KernelClient
+          const answer = yield* client.invokeById('participants.resolve', { ids: ids.split(',').slice(0, resolveBatch) }, { readOnly: true })
+          const { profiles } = yield* decodeResolved(answer)
+          const faces = Object.fromEntries(
+            profiles.map(profile => [
+              profile.participant,
+              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color, avatar: profile.avatar?.hash ?? null },
+            ]),
+          )
+          const hashes = [...new Set(Object.values(faces).flatMap(face => (face.avatar === null || face.kind !== 'human' ? [] : [face.avatar])))]
+          const picture = (hash: string) =>
+            client.invokeById('participants.avatar', { hash }, { readOnly: true, keep: true }).pipe(
+              Effect.flatMap(decodePicture),
+              Effect.map(bytes => `data:${bytes.mediaType};base64,${bytes.base64}`),
+              Effect.orElseSucceed(() => ''),
+              Effect.map((url): CreatorRead => ({ _tag: 'picture', hash, url })),
+            )
+          return Stream.concat(
+            Stream.succeed<CreatorRead>({ _tag: 'faces', faces }),
+            Stream.fromIterable(hashes).pipe(Stream.mapEffect(picture, { concurrency: 4 })),
+          )
+        }).pipe(Effect.orElseSucceed(() => Stream.empty)),
+      )
+
+const styles = {
+  // 16 px before a 13 px title: a row is the quietest place a face is drawn.
+  face: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '16px',
+    height: '16px',
+    borderRadius: 'full',
+    overflow: 'hidden',
+    fontSize: '3xs',
+    fontWeight: 'semibold',
+    lineHeight: 'none',
+  }),
+  square: css.class({ borderRadius: 'sm' }),
+  color: {
+    cobalt: css.class({ backgroundColor: 'accent', color: 'bg' }),
+    green: css.class({ backgroundColor: 'success', color: 'bg' }),
+    ink: css.class({ backgroundColor: 'fg', color: 'bg' }),
+  },
+  photo: css.class({
+    position: 'absolute',
+    top: '1px',
+    left: '1px',
+    width: 'calc(100% - 2px)',
+    height: 'calc(100% - 2px)',
+    borderRadius: 'full',
+    objectFit: 'cover',
+    pointerEvents: 'none',
+    userSelect: 'none',
+  }),
+}
+
+/**
+ * A creator's face: their picture over their initial in their colour, or the initial alone while it loads or lacks one.
+ * Its tip and its label say who started the thread (`you` on the reader's own), as the name beside the title did, and
+ * it carries that name's `data-creator` when the row names someone else (`ThreadRow.creator`).
+ */
+export const creatorFace = <M>(
+  h: Html.H<M>,
+  face: CreatorFace,
+  pictures: Readonly<Record<string, string>>,
+  who: { readonly participant: string; readonly named: string | undefined; readonly mine: boolean },
+) => {
+  const url = face.avatar === null || face.kind !== 'human' ? '' : (pictures[face.avatar] ?? '')
+  const said = `Started by ${who.mine ? 'you' : face.name}`
+  return h.span
+    .attr('data-part', 'creator-face')
+    .attr('data-creator-face', who.participant)
+    .attr('data-creator', who.named)
+    .attr('data-photo', url === '' ? undefined : 'on')
+    .attr('role', 'img')
+    .attr('aria-label', said)
+    .attr('data-tip', said)
+    .class(classes(styles.face, styles.color[face.color], face.kind !== 'human' && styles.square))
+    .children(
+      (face.initials || face.name).slice(0, 1).toUpperCase(),
+      ...(url === '' ? [] : [h.img.attr('src', url).attr('alt', '').attr('draggable', 'false').class(styles.photo)]),
+    )
+}
