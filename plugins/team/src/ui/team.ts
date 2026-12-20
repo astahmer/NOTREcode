@@ -466,6 +466,8 @@ const styles = {
   }),
   comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' }),
   author: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  /** A comment's author line: their picture, once read (M37), then the name. */
+  byline: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   draft: css.class({
     boxSizing: 'border-box',
     fontFamily: 'sans',
@@ -570,15 +572,27 @@ const levelControl = (
     )
 
 /**
- * The person whose profile picture a member wears (M31), only where the roster says who it is without a guess: on a team
- * this installation created, its own row (the owner's) is a person of this installation; every other row is the
- * participant of the installation it names, which this one knows only once that peer announced its profile here. A
- * team this installation joined does not say which row is its own, so that row is read as a peer's and finds no picture.
+ * The person whose profile picture a member wears (M31), only where the roster says who it is without a guess: this
+ * installation's own row is a person of this installation; every other row is the participant of the installation it
+ * names, which this one knows only once that peer announced its profile here. Its own row is the one `team.list` names as
+ * `self` (M37), or on a team it created the owner's; a server before M37 does not say which row of a joined team is its
+ * own, so that row is read as a peer's and finds no picture.
  */
 export const memberPerson = (team: TeamView, member: MemberRow): Person =>
-  team.own && member.installation === ownerOf(team.signed.roster.team)
+  member.installation === (team.self ?? (team.own ? ownerOf(team.signed.roster.team) : undefined))
     ? { id: member.participant, installation: null }
     : { id: member.participant, installation: member.installation }
+
+/**
+ * The person whose picture a comment shows (M37): its author on the installation the answer places them, or none for a
+ * comment the answer does not place (left before M37, or read from an owner that does not say), never a guess.
+ */
+const commentPerson = (comment: TeamComment): Person | undefined =>
+  comment.installation === undefined ? undefined : { id: comment.author, installation: comment.installation }
+
+/** The picture read for `person`, if any: none for a comment that names no person. */
+const faceOf = (model: TeamModel, person: Person | undefined): string | undefined =>
+  person === undefined ? undefined : model.faces[ProfilePictures.keyOf(person)]
 
 /** One member: an initial (their picture over it once read), the name and address, the role, and the creator's actions. */
 const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member: MemberRow) => {
@@ -673,7 +687,12 @@ const commentsView = TeamDef.fragment((h, model: TeamModel, row: TeamRow) =>
           .key(comment.id)
           .attr('data-comment', comment.id)
           .class(styles.comment)
-          .children(h.span.class(styles.author).children(comment.author), h.span.children(comment.text)),
+          .children(
+            h.span
+              .class(styles.byline)
+              .children(ProfilePictures.face(h, faceOf(model, commentPerson(comment))), h.span.class(styles.author).children(comment.author)),
+            h.span.children(comment.text),
+          ),
       ),
       h.textarea
         .attr('aria-label', 'Comment')
@@ -901,9 +920,11 @@ export const TeamNoDeps = TeamDef.make({
     Faces: ($, { pictures }) => $.evolve({ faces: pictures }),
   },
   subscriptions: ({ model }) => {
-    // The shown team's faces, read once for its roster: another team, or a roster that changed, reads its own.
+    // The shown team's faces and the open comments' authors, read for those people: other people read their own.
     const shown = shownOf(model.teams, model.selected)
-    const people = shown === undefined ? [] : shown.signed.roster.members.map(member => memberPerson(shown, member))
+    const members = shown === undefined ? [] : shown.signed.roster.members.map(member => memberPerson(shown, member))
+    const authors = model.comments.flatMap(comment => commentPerson(comment) ?? [])
+    const people = [...new Map([...members, ...authors].map(person => [ProfilePictures.keyOf(person), person] as const)).values()]
     return [
       // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
       Subscription.make('teamUrl', teamUrl.changes.pipe(Stream.map(values => TeamMessage.FilteredByUrl(values)))),

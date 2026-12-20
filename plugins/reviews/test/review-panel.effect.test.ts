@@ -249,7 +249,11 @@ describe('people’s discussions in the Review panel', () => {
 // for the discussions it shows, and a later read replaces them.
 describe('people’s faces in the Review panel’s discussions', () => {
   it('a comment carries who wrote it: a person by id and installation, an agent none', () => {
-    const at = (id: string, author: Record<string, unknown>, parent: string | null = null) => ({
+    const at = (
+      id: string,
+      author: { readonly id: string; readonly name: string | null; readonly kind?: string; readonly installation?: string | null },
+      parent: string | null = null,
+    ) => ({
       id,
       anchor: { kind: 'diffLine', id: 'a.ts:2' },
       anchorState: 'current',

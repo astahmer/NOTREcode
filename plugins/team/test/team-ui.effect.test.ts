@@ -57,6 +57,8 @@ const team = (
     readonly team?: string
     readonly name?: string
     readonly repoKey?: string
+    /** This installation's did, as `team.list` answers it since M37. */
+    readonly self?: string
   } = {},
 ): TeamView => ({
   signed: {
@@ -73,6 +75,7 @@ const team = (
   verified: over.verified ?? true,
   own: over.own ?? true,
   project: over.project === undefined ? '/p/app' : over.project,
+  ...(over.self === undefined ? {} : { self: over.self }),
 })
 
 /** The second team this installation is in: another repository, another roster. */
@@ -114,7 +117,14 @@ const beta = (): TeamView => ({
   project: null,
 })
 
-const comment = (id: string, text: string, author = 'Ada'): TeamComment => ({ id, thread, author, text, at: 1_700_000_200_000 })
+const comment = (id: string, text: string, author = 'Ada', installation?: string | null): TeamComment => ({
+  id,
+  thread,
+  author,
+  ...(installation === undefined ? {} : { installation }),
+  text,
+  at: 1_700_000_200_000,
+})
 
 const problem = (): TeamFeedProblem => ({
   member: did('Grace'),
@@ -216,7 +226,7 @@ describe('Team on Effect UI', () => {
         { id: 'Ada', installation: did('Ada') },
       ],
     )
-    // A team this installation joined: its own row is not known from the roster, so every row is a peer's.
+    // A team this installation joined, from a server that does not say which installation it is: every row is a peer's.
     const joined = team({ own: false })
     assert.deepStrictEqual(
       joined.signed.roster.members.map(member => memberPerson(joined, member)),
@@ -225,7 +235,40 @@ describe('Team on Effect UI', () => {
         { id: 'Ada', installation: did('Ada') },
       ],
     )
+    // M37: `team.list` names this installation, so on a joined team its own row (Ada's here) is a local person too.
+    const mine = team({ own: false, self: did('Ada') })
+    assert.deepStrictEqual(
+      mine.signed.roster.members.map(member => memberPerson(mine, member)),
+      [
+        { id: 'owner', installation: did('owner') },
+        { id: 'Ada', installation: null },
+      ],
+    )
   })
+
+  // M37: a comment shows its author's picture before their name when the answer says where the author came from.
+  it.effect('scene: a comment shows its author’s picture once read, and an author the answer does not place shows the name alone', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TeamNoDeps, {}).pipe(Effect.map(s => s.resolve(teamUrl.reading, teamUrl.defaults)))
+      s.resolve(LoadTeam, loaded())
+        .click(inRow(button('Comments')))
+        .resolve(
+          LoadComments,
+          TeamMessage.CommentsLoaded({ thread, comments: [comment('c1', 'Placed', 'grace', did('Grace')), comment('c2', 'Older', 'Ada')] }),
+        )
+      const grace = { id: 'grace', installation: did('Grace') }
+      const people = [{ id: 'owner', installation: null }, { id: 'Ada', installation: did('Ada') }, grace]
+      const read = ProfilePictures.watch(people, pictures => TeamMessage.Faces({ pictures })).key
+      assert.deepStrictEqual(s.subscriptions, ['teamUrl', read], 'one read for the roster and the comments’ authors')
+      const face = (id: string) => Locator.inside(Locator.attr('data-comment', id), Locator.attr('data-part', 'photo'))
+      s.expect(face('c1')).toBeAbsent()
+      s.subscription(read, TeamMessage.Faces({ pictures: { [ProfilePictures.keyOf(grace)]: 'data:image/png;base64,AC==' } }))
+      s.expect(face('c1')).toHaveAttribute('src', 'data:image/png;base64,AC==')
+      // c2 was left before M37: nothing says which Ada wrote it, so it keeps the name alone.
+      s.expect(face('c2')).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-comment', 'c2'), Locator.text('Ada'))).toExist()
+    }),
+  )
 
   it.effect('scene: Make admin runs team.promote for that member, and Make member runs team.demote', () =>
     Effect.gen(function* () {

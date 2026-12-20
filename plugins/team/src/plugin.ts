@@ -176,6 +176,17 @@ export const teamPlugin = definePlugin({
     const caller = () => Effect.map(CurrentInvocation, invocation => ({ participant: invocation.participant.id }))
 
     /**
+     * The installation a comment's author came from (M37): a peer call's signed installation (or the installation key that
+     * signed it), and this installation for a local caller, so a face is read for that person and no one else.
+     */
+    const authorInstallation = () =>
+      Effect.gen(function* () {
+        const participant = (yield* CurrentInvocation).participant
+        const peer = yield* Effect.serviceOption(FederatedRequest)
+        return Option.isSome(peer) ? (participant.installation ?? participant.id) : (participant.installation ?? local.identity.did)
+      })
+
+    /**
      * The installation a `team.peer.*` call comes from. The federation server verifies the signature of `participant.id`
      * only, so a peer call is bound to the key that signed it: `peers.ask` signs as the installation did, while a thread
      * share or agent mail signs with a participant key that names its installation. A peer call claiming any other
@@ -528,6 +539,7 @@ export const teamPlugin = definePlugin({
               project: row.project,
               // One person's two installations read as one person: a roster groups by person, never by installation.
               people: Roster.people(roster.members),
+              self: local.identity.did,
             }
           }),
         )
@@ -1012,6 +1024,9 @@ export const teamPlugin = definePlugin({
         ? Effect.fail(Comments.unreadable(thread))
         : Effect.succeed(Comments.targetOf({ thread, self: local.identity.did }))
 
+    /** The two sides a forwarded comment is read between: the thread's owner and this installation. */
+    const ownerOf = (resource: string) => ({ owner: ResourceIds.parse(resource)?.owner ?? local.identity.did, self: local.identity.did })
+
     const comment = (input: typeof teamComment.input.Type) =>
       Effect.gen(function* () {
         const target = yield* commentThreadOf(input.thread)
@@ -1020,24 +1035,34 @@ export const teamPlugin = definePlugin({
           const answer = yield* kernel
             .invoke(peersCall, { resource: target.resource, operation: teamComment.id, input: { thread: target.resource, text: input.text } })
             .pipe(Effect.mapError(asTeamFailure(teamComment.id)))
-          return yield* decodeAnswer(TeamComment, teamComment.id)(answer)
+          const written = yield* decodeAnswer(TeamComment, teamComment.id)(answer)
+          return Comments.fromOwner(written, ownerOf(target.resource))
         }
         const who = yield* caller()
-        const stored = { id: WallClock.randomId(), thread: target.resource, author: who.participant, text: input.text, at: yield* now }
+        const stored = {
+          id: WallClock.randomId(),
+          thread: target.resource,
+          author: who.participant,
+          installation: yield* authorInstallation(),
+          text: input.text,
+          at: yield* now,
+        }
         yield* store.putComment(stored)
 
-        return stored
+        return Comments.toComment(stored, local.identity.did)
       })
 
     const comments = (input: typeof teamComments.input.Type) =>
       Effect.gen(function* () {
         const target = yield* commentThreadOf(input.thread)
-        if (!target.remote) return { comments: yield* store.comments(target.resource) }
+        if (!target.remote) return { comments: (yield* store.comments(target.resource)).map(row => Comments.toComment(row, local.identity.did)) }
         const kernel = yield* Kernel
         const answer = yield* kernel
           .invoke(peersCall, { resource: target.resource, operation: teamComments.id, input: { thread: target.resource } })
           .pipe(Effect.mapError(asTeamFailure(teamComments.id)))
-        return yield* decodeAnswer(Schema.Struct({ comments: Schema.Array(TeamComment) }), teamComments.id)(answer)
+        const read = yield* decodeAnswer(Schema.Struct({ comments: Schema.Array(TeamComment) }), teamComments.id)(answer)
+        const sides = ownerOf(target.resource)
+        return { comments: read.comments.map(comment => Comments.fromOwner(comment, sides)) }
       })
 
     /** This installation's own rows of one team: its visible threads, with their run state when the runs plugin is here. */

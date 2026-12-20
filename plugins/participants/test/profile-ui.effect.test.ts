@@ -1,4 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Query, Renderer } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -164,6 +166,22 @@ describe('Profile settings on Effect UI', () => {
   )
 })
 
+/** What a command body may read from the page's framework; saving a profile uses none of it. */
+const nowhere = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 }
+const framework = Layer.mergeAll(
+  Query.layer(),
+  Layer.succeed(Renderer.Refs, { lookup: () => Effect.succeedNone }),
+  Layer.succeed(Html.Host, {
+    focus: () => undefined,
+    blur: () => undefined,
+    scrollIntoView: () => undefined,
+    measure: () => nowhere,
+    select: () => undefined,
+    requestSubmit: () => false,
+    showPicker: () => false,
+  }),
+)
+
 // M37: a picture saved here shows at once in every card and panel already open on this page (a comment's author, a team
 // member), without reopening them: a save tells `ProfilePictures` to read again, a refused one does not.
 describe('a saved profile refreshes the faces already drawn', () => {
@@ -212,6 +230,6 @@ describe('a saved profile refreshes the faces already drawn', () => {
       yield* save({ change: { name: 'Alex' } })
       yield* until(2)
       assert.strictEqual(resolves(), 2)
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(framework)),
   )
 })
