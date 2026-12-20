@@ -33,6 +33,7 @@
     "@notrecode/keep-awake": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
+    "@notrecode/processes": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/secret-sharing": "workspace:*",

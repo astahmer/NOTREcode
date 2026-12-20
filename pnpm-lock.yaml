@@ -5671,6 +5671,9 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -7611,6 +7614,9 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../federation
+      '@notrecode/fleet':
+        specifier: workspace:*
+        version: link:../fleet
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -7654,6 +7660,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes

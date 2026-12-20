@@ -50,6 +50,8 @@ import { makeFrameDecoder, makeFrameEncoder, type UnreadableFrame } from './wire
 import { WorkerClaudeProfile } from './worker-claude-profile.ts'
 import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
+import { makeWorkerProcesses } from './worker-processes.ts'
+import { makeWorkerTunnels } from './worker-tunnels.ts'
 import { makeWorkspaceWorker } from './workspace-worker.ts'
 
 export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', {
@@ -351,6 +353,8 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       arch: host.arch,
       streams: true,
       readsHost: true,
+      processes: true,
+      tunnels: true,
       sealKey: sealing.publicKey,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
@@ -831,6 +835,16 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     })
 
   const workspaces = yield* makeWorkspaceWorker({ homeDirectory: options.homeDirectory })
+  /** Long-lived processes the host places here, under this machine's own detached supervisor. */
+  const processes = yield* makeWorkerProcesses({ homeDirectory: options.homeDirectory }).pipe(Effect.mapError(toWorkerError))
+  /** Worker ports the host reaches over this session (a portal on a dev server running here). */
+  const tunnels = yield* makeWorkerTunnels(send)
+  const tunnelFrame = (message: Extract<CoordinatorMessage, { _tag: 'TunnelOpen' | 'TunnelData' | 'TunnelClose' }>) =>
+    message._tag === 'TunnelOpen'
+      ? tunnels.open(message.tunnelId, message.port)
+      : message._tag === 'TunnelData'
+        ? tunnels.data(message.tunnelId, message.data)
+        : tunnels.close(message.tunnelId)
 
   const handleFrame = (
     message: CoordinatorMessage,
@@ -1028,6 +1042,15 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
                 : { _tag: 'Processes', processes: listProcesses(reading, message.ask.input, 'notrecode') },
           }),
         ),
+      ProcessCall: message =>
+        Effect.flatMap(processes.call({ op: message.op, input: message.input }), result =>
+          result._tag === 'Output'
+            ? send({ _tag: 'ProcessAnswer', requestId: message.requestId, output: result.output })
+            : send({ _tag: 'ProcessFailed', requestId: message.requestId, error: result.error }),
+        ),
+      TunnelOpen: tunnelFrame,
+      TunnelData: tunnelFrame,
+      TunnelClose: tunnelFrame,
       Welcome: () => Effect.void,
       Denied: () => Effect.void,
       Cancel: () => Effect.void,
@@ -1064,39 +1087,42 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   /** Programs a `RunStream` request started, so a `Cancel` can interrupt one: closing its scope kills the process group. */
   const running = new Map<string, Fiber.Fiber<void, unknown>>()
 
-  const serve = Queue.take(inbox).pipe(
-    Effect.flatMap(message =>
-      message._tag === 'Credit'
-        ? Effect.andThen(
-            options.onMessage === undefined ? Effect.void : options.onMessage(message),
-            Effect.sync(() => credits.get(message.requestId)?.grant(message.n)),
-          )
-        : message._tag === 'Cancel'
-          ? Effect.gen(function* () {
-              // The observer sees every frame the coordinator sends, a cancel included (a test's signal, a progress line).
-              if (options.onMessage !== undefined) yield* options.onMessage(message)
-              const fiber = running.get(message.requestId)
-              if (fiber === undefined) return
-              running.delete(message.requestId)
-              yield* Fiber.interrupt(fiber)
-            })
-          : Effect.gen(function* () {
-              const requestId = 'requestId' in message ? message.requestId : undefined
-              const fiber = yield* Effect.forkScoped(
-                handle(message).pipe(
-                  Effect.catchTag('WorkspaceRefusal', replyRefusal(message)),
-                  Effect.catch(replyFailure(message)),
-                  Effect.ensuring(requestId === undefined ? Effect.void : Effect.sync(() => running.delete(requestId))),
-                ),
-              )
-              if (message._tag !== 'RunStream') return
-              running.set(message.requestId, fiber)
-              // A request that already failed (an escaping cwd) needs no cancel: do not keep its finished fiber around.
-              if (fiber.pollUnsafe() !== undefined) running.delete(message.requestId)
-            }),
-    ),
-    Effect.forever,
-  )
+  /** One coordinator frame off the inbox. Control frames are handled in arrival order; a request runs in its own fiber. */
+  const dispatch = (message: CoordinatorMessage) => {
+    // The observer sees every frame the coordinator sends, a cancel included (a test's signal, a progress line).
+    const observe = options.onMessage === undefined ? Effect.void : options.onMessage(message)
+    if (message._tag === 'Credit')
+      return Effect.andThen(
+        observe,
+        Effect.sync(() => credits.get(message.requestId)?.grant(message.n)),
+      )
+    // A tunnel's frames are bytes of one connection: handled here, in arrival order, never each in its own fiber.
+    if (message._tag === 'TunnelOpen' || message._tag === 'TunnelData' || message._tag === 'TunnelClose') return Effect.andThen(observe, tunnelFrame(message))
+    if (message._tag === 'Cancel')
+      return Effect.gen(function* () {
+        yield* observe
+        const fiber = running.get(message.requestId)
+        if (fiber === undefined) return
+        running.delete(message.requestId)
+        yield* Fiber.interrupt(fiber)
+      })
+    return Effect.gen(function* () {
+      const requestId = 'requestId' in message ? message.requestId : undefined
+      const fiber = yield* Effect.forkScoped(
+        handle(message).pipe(
+          Effect.catchTag('WorkspaceRefusal', replyRefusal(message)),
+          Effect.catch(replyFailure(message)),
+          Effect.ensuring(requestId === undefined ? Effect.void : Effect.sync(() => running.delete(requestId))),
+        ),
+      )
+      if (message._tag !== 'RunStream') return
+      running.set(message.requestId, fiber)
+      // A request that already failed (an escaping cwd) needs no cancel: do not keep its finished fiber around.
+      if (fiber.pollUnsafe() !== undefined) running.delete(message.requestId)
+    })
+  }
+
+  const serve = Queue.take(inbox).pipe(Effect.flatMap(dispatch), Effect.forever)
   /**
    * Reads frames until the socket ends, and says which end it was. Only a `SocketCloseError` carries a close code, so a
    * read that broke without one is an ordinary loss; the reserved code is this coordinator saying it drained this

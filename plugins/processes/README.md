@@ -26,6 +26,11 @@ A process started with `terminal: { cols, rows }` runs `/bin/sh -c <command>` on
 
 A process remembers the thread whose call started it; `notre processes list --thread <id>` shows only those.
 
+With the fleet loaded, `processes.start { placement: { workerId } }` (or `{ labels }`) runs the process on that worker
+under the worker's own supervisor, so it outlives the call and the worker session that started it. Its record carries
+`worker`, and `cwd`/`log` are paths there; `logs`, `follow`, `stop`, `restart` and `list` reach it from the host by
+name, and a portal on it goes through `fleet.tunnel`. Without the fleet a placed start is refused.
+
 A record carries `status` (`running`, `exited`, `failed`, `stopped`, `orphaned`), `pid`, `exitCode`, `restarts`,
 `restart: { policy, maxRestarts }`, `startedAt`/`updatedAt`, and the absolute `log` path. Every error is a
 `Schema.TaggedError` with a recovery `hint`: `ProcessNotFound`, `ProcessStartFailed`, `ProcessSignalFailed`,
@@ -199,9 +204,10 @@ why they ended, with Restart and Logs and no Stop. CPU and memory graphs belong 
    spinners) sees no TTY. Interactive input is not supported.
 7. **Windows is untested.** Process groups, `/bin/sh` and detached spawns are POSIX behavior; the code compiles
    everywhere but only macOS/Linux are exercised.
-8. **Not wired into the entry points yet.** `packages/runtime` and `apps/cli` load their plugin set explicitly and do
-   not include `processesPlugin()`, so today the operations are reachable only where a kernel is built with it (tests,
-   a custom profile). Adding it to the local and server profiles is a separate change.
+8. **A placed process carries less than a local one.** `processes.start { placement }` runs it under the worker's
+   own supervisor (`plugins/fleet/src/remote-processes.ts`), but `processes.input`/`resize` do not reach it, the spawn
+   limits are not applied to it, `processes.follow` polls the worker every 250 ms and does not strip escapes, and which
+   worker runs a name is remembered per generation only: a restarted host asks every connected worker for it.
 9. **Any caller may stop any process.** Operations are not scoped per thread or participant: an agent in one workspace
    can stop another workspace's server. `processes.start` names are installation-wide, which is what makes restart
    recovery and idempotency simple, and the approval plugin can be pointed at these operation ids if a stricter policy

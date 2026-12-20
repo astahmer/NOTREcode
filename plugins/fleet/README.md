@@ -311,7 +311,7 @@ two runs:
    cold sync plus its `ls | wc -l` finished in **6.3 s** as **16 frames**, the largest 8,381,000 B, where encoding the same
    bytes as **one frame** costs **0.74 s** of blocked event loop and a real single-frame sync **did not finish inside
    180 s** — that is the silence the dogfood saw as `lease expired after 11985 ms of silence`. A frame that carries file
-   content (`Blobs`, `StageChunk`, `Changed`) is a binary WebSocket frame (`src/wire.ts`): a JSON header that points into
+   content (`Blobs`, `StageChunk`, `Changed`) or a port tunnel's bytes (`TunnelData`) is a binary WebSocket frame (`src/wire.ts`): a JSON header that points into
    raw bytes, never base64. Compressible content is deflated in sections of about 1 MiB, all of them at once on the thread
    pool; content that starts like gzip, zip, zstd, an image or a font is sent as it is. Every other frame stays JSON text.
    Measured 2026-12-20 on this repo's `plugins/` (5,805 files, 75.4 MiB, loopback, median of 3,

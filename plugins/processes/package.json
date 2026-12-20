@@ -16,6 +16,7 @@
     "./ui/process-rows": "./src/ui/process-rows.ts",
     "./ui/preview": "./src/ui/preview.ts",
     "./supervisor/daemon": "./src/supervisor/daemon.ts",
+    "./supervisor/client": "./src/supervisor/client.ts",
     "./cli/processes": "./src/cli/processes.ts",
     "./tui/processes": "./src/tui/processes.ts",
     "./limits": "./src/limits.ts"
@@ -99,7 +100,9 @@
       }
     ],
     "extends": [
-      "./limits"
+      "./limits",
+      "./log",
+      "./supervisor/client"
     ]
   }
 }

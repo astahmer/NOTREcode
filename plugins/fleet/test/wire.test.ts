@@ -65,12 +65,31 @@ describe('fleet frame encoding', () => {
       }
       const decoded = yield* decodeCoordinator(yield* encodeCoordinator(chunk))
       assert.isTrue(Result.isSuccess(decoded))
-      if (Result.isSuccess(decoded) && decoded.success._tag === 'StageChunk') assert.deepStrictEqual([...(decoded.success.files[0]?.content ?? [])], [...source])
+      if (Result.isSuccess(decoded) && decoded.success._tag === 'StageChunk')
+        assert.deepStrictEqual([...(decoded.success.files[0]?.content ?? [])], [...source])
 
       const release = yield* encodeCoordinator({ _tag: 'Release', snapshotId: 's' })
       assert.strictEqual(typeof release, 'string', 'a frame with no bytes is the JSON text it always was')
       // The same text delivered as bytes is read too.
       assert.isTrue(Result.isSuccess(yield* decodeCoordinator(text(String(release)))))
+    }),
+  )
+
+  it.effect("a tunnel's bytes travel as a binary frame either way, byte-exact, never as base64 text", () =>
+    Effect.gen(function* () {
+      const bytes = Uint8Array.from({ length: 4096 }, (_, index) => index % 256)
+      const toWorker = yield* encodeCoordinator({ _tag: 'TunnelData', tunnelId: 't1', data: bytes })
+      const toCoordinator = yield* encodeWorker({ _tag: 'TunnelData', tunnelId: 't1', data: bytes })
+      assert.instanceOf(toWorker, Uint8Array, 'the coordinator sends tunnel bytes as a binary frame')
+      assert.instanceOf(toCoordinator, Uint8Array, 'the worker sends tunnel bytes as a binary frame')
+      const atWorker = yield* decodeCoordinator(toWorker)
+      const atCoordinator = yield* decodeWorker(toCoordinator)
+      if (Result.isFailure(atWorker) || atWorker.success._tag !== 'TunnelData') return assert.fail('the worker reads the tunnel frame')
+      if (Result.isFailure(atCoordinator) || atCoordinator.success._tag !== 'TunnelData') return assert.fail('the coordinator reads the tunnel frame')
+      assert.deepStrictEqual([...atWorker.success.data], [...bytes])
+      assert.deepStrictEqual([...atCoordinator.success.data], [...bytes])
+      // Closing a tunnel carries no bytes: it stays JSON text.
+      assert.strictEqual(typeof (yield* encodeWorker({ _tag: 'TunnelClose', tunnelId: 't1' })), 'string')
     }),
   )
 

@@ -79,6 +79,9 @@ const adapters = [
   // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
   // releases it: `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/stream-isolation.test.ts: require('fs",
+  // The worker portal's dev server is a plain Node program the worker's supervisor runs, with no Effect runtime in its
+  // process: `require('node:http')` is the child's import, not this file's.
+  "plugins/portals/test/worker-portal.system.test.ts: require('node:http",
   // The watch test's waiter children exit when a flag file appears, with no Effect runtime in their process:
   // `existsSync` is the child's import, not this file's.
   "plugins/processes/test/processes-watch.system.test.ts: from 'node:fs",

@@ -280,6 +280,14 @@ export const processContributions = Effect.fn('process contributions')(function*
       strength: 'default',
       run: input =>
         Effect.gen(function* () {
+          // The fleet plugin routes a placed start before it reaches here; one that arrives means nothing could place it.
+          if (input.placement !== undefined)
+            return yield* new ProcessStartFailed({
+              name: input.name,
+              command: input.command,
+              message: 'a placed start needs the fleet plugin, and it is not loaded here',
+              hint: 'Enable the fleet (fleet.enabled) and join a worker (notre worker join), or omit `placement` to run it on this machine.',
+            })
           const cwd = yield* resolveCwd(input)
           const ports = input.ports ?? {}
           const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }

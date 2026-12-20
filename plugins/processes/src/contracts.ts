@@ -56,8 +56,24 @@ export const Process = Schema.Struct({
   note: Schema.NullOr(Schema.String),
   /** It runs on a pseudo-terminal: `processes.input` types into it and `processes.resize` sizes it. */
   terminal: Schema.Boolean,
+  /**
+   * The fleet worker whose own supervisor runs it (`processes.start { placement }`); absent for a process on this
+   * machine. `log` and `cwd` are paths on that worker.
+   */
+  worker: Schema.optionalKey(Schema.String),
 })
 export type Process = typeof Process.Type
+
+/** Where `processes.start` runs a process instead of this machine: a named fleet worker, or any one carrying every label. */
+export const ProcessPlacement = Schema.Struct({
+  workerId: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))).annotate({
+    description: 'The worker id, as `fleet.workers` lists it.',
+  }),
+  labels: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))).check(Schema.isMaxLength(32))).annotate({
+    description: 'Any connected worker carrying every one of these labels (`gpu`, `region=eu`).',
+  }),
+})
+export type ProcessPlacement = typeof ProcessPlacement.Type
 
 export class ProcessNotFound extends Schema.TaggedError<ProcessNotFound>()('ProcessNotFound', {
   name: Schema.String,
@@ -207,6 +223,10 @@ export const processesStart = defineOperation({
     ).annotate({ description: 'Restart on exit. Default `never`; `on-failure` retries a nonzero exit, `always` retries any exit.' }),
     terminal: Schema.optionalKey(TerminalSize).annotate({
       description: 'Run it on a pseudo-terminal of this size (an interactive shell) instead of pipes; `processes.input` types into it.',
+    }),
+    placement: Schema.optionalKey(ProcessPlacement).annotate({
+      description:
+        "Run it on a fleet worker under that worker's own supervisor instead of here (needs the fleet plugin). `cwd` is then a path on the worker, its home by default; `processes.logs`, `follow`, `stop` and `restart` reach it by name, and `fleet.tunnel` or a portal reach its port.",
     }),
   }),
   output: Process,

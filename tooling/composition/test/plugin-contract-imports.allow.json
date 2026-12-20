@@ -192,7 +192,6 @@
     "plugins/team/src/plugin.ts → @notrecode/federation",
     "plugins/team/src/plugin.ts → @notrecode/federation/redaction",
     "plugins/team/src/roster.ts → @notrecode/federation",
-    "plugins/terminal/src/plugin.ts → @notrecode/processes/log",
     "plugins/threads/src/portable.ts → @notrecode/events-bus",
     "plugins/tools-core/src/shell.ts → @notrecode/inbox/osc",
     "plugins/triggers/src/pipeline.ts → @notrecode/runs",

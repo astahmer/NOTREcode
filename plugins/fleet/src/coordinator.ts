@@ -9,6 +9,7 @@ import {
   type CachedRun,
   CoordinatorMessage,
   negotiateFleetWireVersion,
+  type ProcessCallOp,
   type WorkerCapabilities,
   WorkerMessage,
   workerDrainedCloseCode,
@@ -175,6 +176,8 @@ interface WorkerSession {
    * ended ones included: a stream's frames are still held after its terminal frame removed it from `streams`.
    */
   buffered: number
+  /** Open port tunnels, by tunnel id: the bytes the worker's end of each connection sent, until either side closes it. */
+  readonly tunnels: Map<string, Queue.Queue<Uint8Array, WorkerUnavailable | Cause.Done>>
   /**
    * Admission tickets this session holds for work that is still preparing. A ticket counts as one slot, and the frames
    * the work sends while it holds the ticket are counted by it: `covered` names those request ids, so a sync's own
@@ -639,6 +642,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       for (const stream of session.streams.values())
         Queue.failCauseUnsafe(stream.queue, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
       session.streams.clear()
+      for (const tunnel of session.tunnels.values()) Queue.failCauseUnsafe(tunnel, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: reason })))
+      session.tunnels.clear()
       session.covered.clear()
       for (const ticket of session.tickets.keys()) admissions.delete(ticket)
       session.tickets.clear()
@@ -685,6 +690,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         pending: new Map(),
         streams: new Map(),
         buffered: 0,
+        tunnels: new Map(),
         tickets: new Map(),
         covered: new Set(),
         epoch: ++sessionEpoch,
@@ -773,6 +779,18 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         for (const hash of message.removedBlobs) session.cachedBlobs.delete(hash)
         session.runs = message.runs
         publish({ _tag: 'CacheReported', workerId: session.id, removedBlobs: message.removedBlobs.length, runs: message.runs.length })
+        return Effect.succeed(session)
+      }
+      if (message._tag === 'TunnelData' || message._tag === 'TunnelClose') {
+        // A tunnel the host already closed may still receive the bytes in flight: nothing reads them, so they are dropped.
+        const tunnel = session.tunnels.get(message.tunnelId)
+        if (tunnel === undefined) return Effect.succeed(session)
+        if (message._tag === 'TunnelData') Queue.offerUnsafe(tunnel, message.data)
+        else {
+          session.tunnels.delete(message.tunnelId)
+          if (message.reason === undefined) Queue.endUnsafe(tunnel)
+          else Queue.failCauseUnsafe(tunnel, Cause.fail(new WorkerUnavailable({ workerId: session.id, message: message.reason })))
+        }
         return Effect.succeed(session)
       }
       const stream = session.streams.get(message.requestId)
@@ -1344,6 +1362,58 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return yield* unexpectedReply(session, reply)
   })
 
+  /**
+   * One `processes` call on a worker's own supervisor (`processes.start { placement }` and what follows it). Takes no
+   * slot: a dev server is not a job, and a worker full of shards still answers for the processes it runs.
+   */
+  const processCall = Effect.fn('worker process-call')(function* (input: { readonly workerId: string; readonly op: ProcessCallOp; readonly input: unknown }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, op: input.op })
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.processes !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode without placed processes`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
+    const reply = yield* request(session, requestId => ({ _tag: 'ProcessCall', requestId, op: input.op, input: input.input }))
+    if (reply._tag === 'ProcessAnswer') return { _tag: 'Output' as const, output: reply.output }
+    if (reply._tag === 'ProcessFailed') return { _tag: 'Failed' as const, error: reply.error }
+    if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
+    return yield* unexpectedReply(session, reply)
+  })
+
+  /**
+   * A connection to `127.0.0.1:<port>` on a worker, carried over the session the worker opened: the host reaches a worker
+   * port without the worker listening on anything public. Closing the scope closes the worker's end too.
+   */
+  const openTunnel = Effect.fn('worker open-tunnel')(function* (input: { readonly workerId: string; readonly port: number }) {
+    const session = yield* liveSession(input.workerId)
+    if (session.capabilities.tunnels !== true)
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `worker ${input.workerId} runs a notrecode without port tunnels`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
+      })
+    const tunnelId = yield* random.uuidV4()
+    // audit-justified unbounded-queue: one connection's bytes in order; the reader is the host socket it pipes into
+    const incoming = yield* Queue.unbounded<Uint8Array, WorkerUnavailable | Cause.Done>()
+    session.tunnels.set(tunnelId, incoming)
+    yield* Effect.addFinalizer(() =>
+      Effect.suspend(() =>
+        session.tunnels.delete(tunnelId) && session.status === 'live' ? session.connection.send({ _tag: 'TunnelClose', tunnelId }) : Effect.void,
+      ),
+    )
+    yield* session.connection.send({ _tag: 'TunnelOpen', tunnelId, port: input.port })
+
+    return {
+      incoming: Stream.fromQueue(incoming),
+      write: (data: Uint8Array) =>
+        session.status === 'live' && session.tunnels.has(tunnelId)
+          ? session.connection.send({ _tag: 'TunnelData', tunnelId, data })
+          : Effect.fail(new WorkerUnavailable({ workerId: input.workerId, message: 'the tunnel is closed' })),
+    }
+  })
+
   /** Drops a workspace's staged and active roots on a worker; fire-and-forget, because a lost worker holds nothing. */
   const releaseWorkspace = (workerId: string, workspaceId: string) =>
     Effect.suspend(() => {
@@ -1647,6 +1717,16 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     runWorkspaceOperation,
     releaseWorkspace,
     readHost,
+    processCall,
+    openTunnel,
+    /** Live workers that run placed processes and carry every label in `labels`, in id order. */
+    processWorkers: (labels: ReadonlyArray<string> = []): Effect.Effect<ReadonlyArray<string>> =>
+      Effect.sync(() =>
+        liveSessions()
+          .filter(session => session.capabilities.processes === true && hasLabels(session.capabilities.labels, labels))
+          .map(session => session.id)
+          .sort(),
+      ),
   }
 })
 

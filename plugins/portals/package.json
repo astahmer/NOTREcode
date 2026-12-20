@@ -28,6 +28,7 @@
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/federation": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/processes": "workspace:*",
@@ -44,6 +45,7 @@
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "happy-dom": "catalog:"
   },

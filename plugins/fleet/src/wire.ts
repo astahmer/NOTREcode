@@ -2,7 +2,8 @@ import { Data, Effect, Option, Record, Result, Schema } from 'effect'
 
 /**
  * How a fleet frame crosses the WebSocket. A frame with no bytes in it (`Hello`, `RunStream`, `Output`…) is JSON text, as
- * it always was. A frame that carries file content (`Blobs`, `StageChunk`, `Changed`) is one binary WebSocket frame:
+ * it always was. A frame that carries file content (`Blobs`, `StageChunk`, `Changed`) or a port tunnel's bytes
+ * (`TunnelData`) is one binary WebSocket frame:
  *
  *     "NW" 0x01 | u32 header length | header (UTF-8 JSON) | section 0 | section 1 | …
  *

@@ -41,6 +41,16 @@ export const WorkerCapabilities = Schema.Struct({
    * host readings, which is never sent the frame: it could not decode it and would close its session.
    */
   readsHost: Schema.optionalKey(Schema.Boolean),
+  /**
+   * This worker runs long-lived processes under its own supervisor (`ProcessCall`), so `processes.start { placement }`
+   * may pick it. Absent on a worker from before remote processes, which is never sent the frame.
+   */
+  processes: Schema.optionalKey(Schema.Boolean),
+  /**
+   * This worker opens TCP connections to its own `127.0.0.1` ports for the coordinator (`TunnelOpen`), over this same
+   * outbound session. Absent on a worker from before tunnels, which is never sent the frame.
+   */
+  tunnels: Schema.optionalKey(Schema.Boolean),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
@@ -85,7 +95,9 @@ export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
 /**
  * Wire versions of the frames a worker and a coordinator exchange: 1 is the protocol as first shipped (enrollment,
  * snapshot sync, shards, commands, streamed commands, staged workspaces); 2 adds credit flow control on streamed output
- * (`Credit`) and file content as binary frames (`wire.ts`), which a version 1 side cannot read. A side sends every
+ * (`Credit`), file content as binary frames (`wire.ts`), placed processes (`ProcessCall`) and port tunnels (`TunnelOpen`,
+ * `TunnelData`, `TunnelClose`), which a version 1 side cannot read; within version 2 a worker advertises the last two as
+ * the `processes` and `tunnels` capabilities, and the coordinator sends neither to a worker without them. A side sends every
  * version it speaks in its `Hello` or answers with the one both speak in its `Welcome`, so a pair with no common version
  * is refused at the join, with an upgrade hint, instead of failing on the first frame one side cannot read.
  */
@@ -136,6 +148,18 @@ export const unreadableFrameCloseCode = 4002
 /** One snapshot directory a worker holds: its id, when it was last written, and whether a run uses it right now. */
 export const CachedRun = Schema.Struct({ snapshotId: Schema.String, mtimeMs: Schema.Number, active: Schema.Boolean })
 export type CachedRun = typeof CachedRun.Type
+
+/** What a `ProcessCall` asks of the worker's supervisor: the supervisor's own requests, plus `read`, a window of a log. */
+export const ProcessCallOp = Schema.Literals(['start', 'get', 'list', 'stop', 'restart', 'read'])
+export type ProcessCallOp = typeof ProcessCallOp.Type
+
+/**
+ * Bytes of one tunnelled TCP connection, in order, either way. A tunnel id is the coordinator's, unique per connection.
+ * The bytes make it a binary frame (`wire.ts`), never base64 text.
+ */
+const TunnelData = Schema.TaggedStruct('TunnelData', { tunnelId: Schema.String, data: Schema.Uint8Array })
+/** Either side ended a tunnelled connection (or the worker could not open it: `reason` says why). */
+const TunnelClose = Schema.TaggedStruct('TunnelClose', { tunnelId: Schema.String, reason: Schema.optionalKey(Schema.String) })
 
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
@@ -206,6 +230,12 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('WorkspaceRefused', { requestId: Schema.String, reason: WorkspaceRefusalReason, hint: Schema.String }),
   /** The answer to a `ReadHost`: this machine as its own host monitor reads it. */
   Schema.TaggedStruct('HostRead', { requestId: Schema.String, answer: HostAnswer }),
+  /** A `ProcessCall`'s output, encoded with the processes contracts' schemas. */
+  Schema.TaggedStruct('ProcessAnswer', { requestId: Schema.String, output: Schema.Unknown }),
+  /** A `ProcessCall`'s typed failure, encoded with `ProcessesError`; the host fails with it exactly as a local call would. */
+  Schema.TaggedStruct('ProcessFailed', { requestId: Schema.String, error: Schema.Unknown }),
+  TunnelData,
+  TunnelClose,
 ])
 export type WorkerMessage = typeof WorkerMessage.Type
 /** Frames the coordinator sends. */
@@ -326,12 +356,22 @@ export const CoordinatorMessage = Schema.Union([
   Schema.TaggedStruct('WorkspaceRelease', { workspaceId: Schema.String }),
   /** Reads the worker's machine for the Host panel; sent only to a worker advertising `readsHost`. Holds no slot. */
   Schema.TaggedStruct('ReadHost', { requestId: Schema.String, ask: HostAsk }),
+  /**
+   * One request to the worker's own process supervisor (`<worker home>/processes`), which outlives this session: what
+   * `processes.start { placement }` and the calls that follow it by name run. Sent only to a worker advertising
+   * `processes`. Holds no slot: a dev server is not a run.
+   */
+  Schema.TaggedStruct('ProcessCall', { requestId: Schema.String, op: ProcessCallOp, input: Schema.Unknown }),
+  /** Opens a TCP connection to `127.0.0.1:<port>` on the worker; its bytes then travel as `TunnelData`. Sent only to a worker advertising `tunnels`. */
+  Schema.TaggedStruct('TunnelOpen', { tunnelId: Schema.String, port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })) }),
+  TunnelData,
+  TunnelClose,
 ])
 export type CoordinatorMessage = typeof CoordinatorMessage.Type
 
 /**
  * A frame as JSON text: what every frame without file content is on the wire. A frame that carries content (`Blobs`,
- * `StageChunk`, `Changed`) is a binary frame instead, written and read by `wire.ts`; these schemas do not read it.
+ * `StageChunk`, `Changed`, `TunnelData`) is a binary frame instead, written and read by `wire.ts`; these schemas do not read it.
  */
 export const WorkerMessageJson = Schema.fromJsonString(WorkerMessage)
 export const CoordinatorMessageJson = Schema.fromJsonString(CoordinatorMessage)

@@ -41,6 +41,9 @@ leave a live portal behind.
 4. **Processes.** Without a port, `portals.open { process, portName? }` resolves through `processes.list`
    (`ports[portName]`, the first exported port when `portName` is omitted). Processes not loaded or no such process →
    `PortalRefused` with `reason: 'invalid'` and the exact recovery (`notre plugins enable processes`, or `--port`).
+   A process placed on a fleet worker (its record names `worker`) listens on that worker: the portal's `port` is the
+   loopback end of `fleet.tunnel`, which carries the connection over the worker's own outbound fleet session. The probe
+   then reaches the tunnel's listener, not the worker's server, and the port is a new one after a host restart.
 
 ## Rights
 

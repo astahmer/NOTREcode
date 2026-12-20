@@ -36,6 +36,7 @@ import {
   fleetWatch,
   type FleetExecInput,
   fleetReadHost,
+  fleetTunnel,
   FleetFailure,
   fleetRun,
   type FleetRunInput,
@@ -52,6 +53,7 @@ import {
 } from './contracts.ts'
 import { defaultCostModel, defaultDrainTimeoutMs } from './contracts.ts'
 import { entries as catalogRows } from './exposures.ts'
+import { remoteProcesses } from './remote-processes.ts'
 import { fleetChip, fleetHostsPanel } from './ui-metadata.ts'
 import {
   type Admission,
@@ -480,6 +482,11 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     operation: fleetReadHost.id,
     reason: 'the Host panel reads one connected worker through it; host.metrics and host.processes are the exposed reads',
   },
+  {
+    _tag: 'Internal',
+    operation: fleetTunnel.id,
+    reason: 'a portal on a process placed on a worker opens it; the loopback listener it answers is only useful on this machine',
+  },
   { _tag: 'Internal', operation: fleetExec.id, reason: 'agent-runtimes streams a remote turn through it; arbitrary programs are not exposed to clients' },
 ]
 
@@ -501,6 +508,7 @@ export const fleetOperations = [
   fleetHosts,
   fleetWatch,
   fleetReadHost,
+  fleetTunnel,
   fleetHostSet,
   fleetHostForget,
   fleetCandidates,
@@ -1087,6 +1095,9 @@ export const fleetPlugin = (options: FleetOptions) =>
         Stream.map(() => ({ at: WallClock.currentTimeMillis() })),
       )
 
+      // A process placed on a worker (processes.start { placement }) and the tunnel a portal reaches its port through.
+      const placedProcesses = yield* remoteProcesses(coordinator)
+
       return [
         whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
         contribute(fleetEnroll).impl({
@@ -1268,6 +1279,7 @@ export const fleetPlugin = (options: FleetOptions) =>
         ...workspaceMounts(placements),
         // A run directory a worker kept idle is a leftover only where the leftovers plugin asks for that kind.
         ...workerRunLeftovers(coordinator),
+        ...placedProcesses,
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded; the run kind only with the runs plugin;
         // the worker source only when the triggers plugin registers its source operation.
         fleetUi,

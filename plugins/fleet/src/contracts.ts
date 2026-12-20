@@ -299,6 +299,16 @@ export const fleetReadHost = defineOperation({
   error: FleetFailure,
 })
 
+export const fleetTunnel = defineOperation({
+  id: 'fleet.tunnel',
+  kind: 'mutation',
+  description:
+    "Internal seam: a loopback port on this machine that reaches `127.0.0.1:<port>` on a connected worker, carried over the worker's own outbound fleet connection (the worker listens on nothing public). Idempotent per worker and port; the listener lives as long as the fleet plugin. A portal on a placed process opens one.",
+  input: Schema.Struct({ worker: Schema.String, port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })) }),
+  output: Schema.Struct({ worker: Schema.String, port: Schema.Int, localPort: Schema.Int }),
+  error: FleetFailure,
+})
+
 /** A machine that could join: a plugin found it (a tailnet device, a configured ssh host) and the fleet does not know it. */
 const FleetCandidate = Schema.Struct({
   /** The name it would join as (`--id`): the machine's own short name. */

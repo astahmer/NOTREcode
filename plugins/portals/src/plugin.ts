@@ -11,6 +11,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Right, threadsAccess } from '@notrecode/members/contracts'
+import { fleetTunnel } from '@notrecode/fleet/contracts'
 import { processesList, processesScratchList } from '@notrecode/processes/contracts'
 import { RelayCarriers } from '@notrecode/relay/carrier'
 import { PortalChannelRefused, RelayPortals } from '@notrecode/relay/config'
@@ -401,8 +402,28 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
               `the process ${input.process} exports no port${input.portName === undefined ? '' : ` named ${input.portName}`}`,
               'Pass the port it actually listens on with `--port`, or start the process with an exported port.',
             )
+          if (found.worker === undefined) return named[1]
+          // A process placed on a fleet worker listens there: the portal carries the host end of a tunnel over the
+          // worker's own outbound connection, which the probe below then reaches like any local port.
+          if (!loaded.some(operation => operation.id === fleetTunnel.id))
+            return yield* refused(
+              'invalid',
+              `the process ${input.process} runs on worker ${found.worker}, and the fleet plugin is not loaded`,
+              'Enable the fleet (fleet.enabled).',
+            )
+          const tunnel = yield* kernel
+            .invoke(fleetTunnel, { worker: found.worker, port: named[1] })
+            .pipe(
+              Effect.mapError(error =>
+                refused(
+                  'invalid',
+                  `no tunnel to ${named[1]} on worker ${found.worker}: ${error.message}`,
+                  'hint' in error ? String(error.hint) : 'Check the worker with `notre fleet workers`.',
+                ),
+              ),
+            )
 
-          return named[1]
+          return tunnel.localPort
         })
 
       /**
