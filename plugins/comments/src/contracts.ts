@@ -130,13 +130,13 @@ export class CommentNotFound extends Schema.TaggedError<CommentNotFound>()('Comm
   hint: Schema.String,
 }) {}
 
-/** The message, tool call or line a comment names is not in the thread or its workspace (or it is not readable). */
 /** Only a comment's author changes its words: anyone else, the installation's owner included, is refused. */
 export class CommentNotYours extends Schema.TaggedError<CommentNotYours>()('CommentNotYours', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
 
+/** The message, tool call or line a comment names is not in the thread or its workspace (or it is not readable). */
 export class CommentAnchorUnknown extends Schema.TaggedError<CommentAnchorUnknown>()('CommentAnchorUnknown', {
   message: Schema.String,
   hint: Schema.String,
