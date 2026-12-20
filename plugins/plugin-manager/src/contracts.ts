@@ -410,7 +410,7 @@ export const sharingStart = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'The first Share: write `sharing: true` to the installation and load members, invitations, comments and shared drafts live. Does nothing on an installation that already shares. Runs only when the user asked.',
+    'The first Share: write `sharing: true` to the installation and load members, invitations and comments live. Does nothing on an installation that already shares. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: Schema.Struct({ files: Schema.Array(FileChange), generation: Schema.NullOr(GenerationChange), status: SharingStatus }),
   error: PluginManagerError,

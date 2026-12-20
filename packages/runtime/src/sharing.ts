@@ -5,7 +5,7 @@ import type { BuiltinPlugin } from './builtins.ts'
 
 /**
  * Solo by default (plans/work/solo-and-team.md M1, plans/work/multiplayer.md M34). A home nobody shares loads none of the
- * people built-ins (`BuiltinPlugin.people`): no members, invitations, comments or shared drafts, so one person pays
+ * people built-ins (`BuiltinPlugin.people`): no members, invitations or comments, so one person pays
  * nothing for multiplayer at boot, in memory or in the page. The first Share writes `sharing: true`.
  *
  * Nothing is written at boot: an installation that already shares is recognised from what it holds, so an upgrade keeps
@@ -14,7 +14,7 @@ import type { BuiltinPlugin } from './builtins.ts'
  * 1. `sharing` in the installation file, which a person or the first Share wrote;
  * 2. a people built-in a config layer switches on (`presence`, `share-links`… on the owner's live install);
  * 3. a server token for another human: someone else already signs in here;
- * 4. a row in a people table: an organization, a grant, an invitation, a share link, a comment or a shared draft.
+ * 4. a row in a people table: an organization, a grant, an invitation, a share link or a comment.
  *
  * Otherwise the installation is solo.
  */
@@ -50,7 +50,6 @@ export const peopleTables = [
   'invites',
   'share_links',
   'comments',
-  'draft_documents',
 ] as const
 
 /** Signals 1–3: what the configuration alone says, or `null` when only the database can tell. */

@@ -17,10 +17,10 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
 /** The built-ins a second person needs and one person never calls: what a solo home leaves off (solo-and-team M1). */
-const people = ['members', 'invites', 'comments', 'drafts']
+const people = ['members', 'invites', 'comments']
 
 /** The built-ins one person still needs alone: sign-in follows the bind, not the profile (M1). */
-const solo = ['threads', 'participants', 'web-app', 'web-auth']
+const solo = ['threads', 'participants', 'web-app', 'web-auth', 'drafts']
 
 const loadedOn = (options: { readonly config?: Schema.Json; readonly before?: (home: string) => Effect.Effect<void, unknown, Kernel | Runtime> }) =>
   Effect.gen(function* () {
@@ -45,11 +45,11 @@ const loadedOn = (options: { readonly config?: Schema.Json; readonly before?: (h
 /**
  * Solo by default (solo-and-team M1, multiplayer M34): a home nobody shares loads none of the people built-ins, and the
  * first Share turns them on. An installation that already shares — its config names a people built-in, a token lets
- * another person in, or its database holds an organization, an invitation, a comment or a shared draft — keeps every
+ * another person in, or its database holds an organization, an invitation or a comment — keeps every
  * plugin exactly as it was before the upgrade, with no edit to its files.
  */
 describe('sharing: solo by default', () => {
-  it.live('a fresh home starts solo: no members, invitations, comments or shared drafts, and sign-in stays', () =>
+  it.live('a fresh home starts solo: no members, invitations or comments; sign-in and drafts stay', () =>
     Effect.gen(function* () {
       const loaded = yield* loadedOn({})
       for (const id of people) assert.notInclude(loaded, id, `${id} waits for the first Share`)
@@ -150,7 +150,7 @@ describe('sharing: solo by default', () => {
   it.live('`sharing: false` wins over every signal, and an explicit switch still wins over it', () =>
     Effect.gen(function* () {
       const off = yield* loadedOn({ config: { sharing: false, plugins: { builtin: { presence: { enabled: true } } } } })
-      for (const id of ['members', 'invites', 'drafts']) assert.notInclude(off, id)
+      for (const id of ['members', 'invites']) assert.notInclude(off, id)
       const comments = yield* loadedOn({ config: { sharing: false, plugins: { builtin: { comments: { enabled: true } } } } })
       assert.include(comments, 'comments', 'a switch a person wrote for one built-in is theirs')
     }),

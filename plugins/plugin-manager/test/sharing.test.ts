@@ -32,7 +32,7 @@ describe('sharing: the first Share', () => {
             assert.deepStrictEqual([before.on, before.reason], [false, 'solo'])
             assert.includeMembers(
               before.adds.map(each => each.id),
-              ['members', 'invites', 'comments', 'drafts'],
+              ['members', 'invites', 'comments'],
             )
             assert.notInclude(yield* loaded, 'invites')
 
@@ -43,7 +43,7 @@ describe('sharing: the first Share', () => {
             )
             assert.include(started.generation?.added ?? [], 'invites', 'the people built-ins load in this process, no restart')
             assert.deepStrictEqual([started.status.on, started.status.reason, started.status.adds], [true, 'setting', []])
-            assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments', 'drafts'])
+            assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments'])
 
             const again = yield* kernel.invoke(sharingStart, {})
             assert.deepStrictEqual([again.files, again.generation], [[], null], 'a second Share writes and reloads nothing')
@@ -103,7 +103,7 @@ describe('sharing: the first Share', () => {
             const kernel = yield* Kernel
             const status = yield* kernel.invoke(sharingStatus, {})
             assert.deepStrictEqual([status.on, status.reason, status.adds], [true, 'data', []])
-            assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments', 'drafts'])
+            assert.includeMembers([...(yield* loaded)], ['members', 'invites', 'comments'])
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),
