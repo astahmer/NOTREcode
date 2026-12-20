@@ -42,6 +42,9 @@ const viewTones = [
 /** A stable hash of the plugin or view id: one id keeps one colour on every surface. */
 const viewToneIndex = (id: string): number => [...id].reduce((hash, char) => (hash * 31 + (char.codePointAt(0) ?? 0)) % 9_973, 7) % viewTones.length
 
+/** Which of the six tones an id wears (0–5), for a plugin that keeps its own class per tone (`agent-<n + 1>`). */
+export const viewToneIndexOf = viewToneIndex
+
 /** The tone a plugin id (or a view's fallback id) wears. */
 export const viewToneOf = (id: string) => viewTones[viewToneIndex(id)] ?? viewTones[0]
 

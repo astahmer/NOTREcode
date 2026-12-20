@@ -279,7 +279,11 @@ export interface RailPopoverInputs<M, R> {
   /** The icons a folder may wear, as the host declares them (`LayoutViewInputs.folderIcons`). */
   readonly folderIcons: ReadonlyArray<{ readonly name: string; readonly icon: string }>
   readonly titleOf: (panel: Panel) => string
-  readonly badgeOf: (panel: Panel) => LayoutChild<M, R>
+  /**
+   * A panel's count pill: `rail` pinned over a tile's corner, `row` inline after a row's label. A row is no positioned
+   * box, so a `rail` pill there would hang off the sheet's corner instead of its row.
+   */
+  readonly badgeOf: (panel: Panel, placement: 'rail' | 'row') => LayoutChild<M, R>
   readonly menuItem: (options: {
     readonly label: string
     readonly message: Messages
@@ -416,7 +420,7 @@ const folderContents = <M, R>(inputs: RailPopoverInputs<M, R>, shown: FolderShow
                     .attr('aria-hidden', 'true')
                     .children(h.span.class(inputs.iconOf(panel.kind))),
                   h.span.class(inputs.classes.railLabel).children(inputs.titleOf(panel)),
-                  inputs.badgeOf(panel),
+                  inputs.badgeOf(panel, 'rail'),
                 ),
             ),
           ),
@@ -493,7 +497,7 @@ const railRows = <M, R>(inputs: RailPopoverInputs<M, R>, rail: ReadonlyArray<Rai
           .attr('aria-hidden', 'true')
           .children(h.span.class(inputs.iconOf(panel.kind))),
         h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
-        inputs.badgeOf(panel),
+        inputs.badgeOf(panel, 'row'),
       )
   return rail.map(entry =>
     entry._tag === 'Panel'
@@ -788,7 +792,7 @@ const phoneMore = <M, R>(inputs: RailPopoverInputs<M, R>, options: { readonly on
                         .attr('aria-hidden', 'true')
                         .children(h.span.class(inputs.iconOf(panel.kind))),
                       h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
-                      inputs.badgeOf(panel),
+                      inputs.badgeOf(panel, 'row'),
                     ),
                   h.button
                     .attr('type', 'button')
@@ -813,6 +817,8 @@ interface RailPopoverShown<M, R> {
   /** The rail it hangs from (beside it), or a menu button's edge: below a group's ⋯, above the status bar's chip. */
   readonly side: 'left' | 'right' | 'below' | 'above'
   readonly open: boolean
+  /** Where a right click opened it (client px): it hangs at the pointer instead of beside its control. */
+  readonly point: { readonly x: number; readonly y: number } | null
   readonly contents: ReadonlyArray<LayoutChild<M, R>>
 }
 
@@ -830,9 +836,9 @@ const popover = <M, R>(inputs: RailPopoverInputs<M, R>, shown: RailPopoverShown<
       open: shown.open,
       id: shown.id,
       triggerId: shown.trigger,
-      anchor: shown.trigger,
+      anchor: shown.point === null ? shown.trigger : { x: shown.point.x, y: shown.point.y, width: 0, height: 0 },
       side: popoverSide[shown.side],
-      align: shown.side === 'below' ? 'end' : 'start',
+      align: shown.side === 'below' && shown.point === null ? 'end' : 'start',
       sideOffset: 4,
       collisionPadding: 8,
       // A phone opens its sheet by a tap: the kit then focuses the sheet, not its search field, so the software keyboard

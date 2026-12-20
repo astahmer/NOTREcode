@@ -35,6 +35,8 @@ const step = (key: string, title: string, state: PlanStepView['state'], rounds: 
   rounds,
   receiptId: null,
   rollback: null,
+  decidedBy: null,
+  roundTokens: null,
 })
 
 const asStep = (view: PlanStepView) => ({ key: view.key, title: view.title ?? view.key, condition: view.condition })

@@ -20,6 +20,7 @@ export const supervisorSources = [
   './terminal-session.ts',
   '../contracts.ts',
   '../control.ts',
+  '../limits.ts',
   '../protocol.ts',
 ] as const
 

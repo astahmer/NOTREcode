@@ -139,6 +139,41 @@
           "recording": "plugins/compute-microvm/artifacts/compute-microvm-image.txt"
         }
       ]
+    },
+    {
+      "id": "docker-workers",
+      "title": "A worker in a docker container on this computer",
+      "summary": "The `docker` engine on a host with `transport: local` runs a container per machine on the local daemon (Docker, OrbStack). The enrollment token goes through docker's environment by name only, never its argv. A loopback coordinator URL is rewritten to the host's `hostAlias` (`host.docker.internal` by default on a local host) with `--add-host …:host-gateway`; any other URL is kept. Only exit 0 or docker's own `No such container` answer counts as a removal, so a daemon error fails start and destroy instead of leaving a container behind.",
+      "surfaces": ["agent"],
+      "operations": ["compute.provision", "compute.release"],
+      "settings": ["compute.microvm.hosts", "compute.microvm.allowPlainDocker", "compute.microvm.workerCommand"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/compute-microvm/test/microvm.test.ts",
+          "test": "containers: only a loopback coordinator URL is rewritten to the host alias, and null keeps it"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/container.system.test.ts",
+          "test": "a local host rewrites a loopback coordinator URL to host.docker.internal and maps it to the host gateway"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/container.system.test.ts",
+          "test": "a daemon error is not an absence: start fails with what to check and never runs a replacement"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/container.system.test.ts",
+          "test": "destroy fails and keeps the machine directory when the removal failed, and succeeds when the container is already gone"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/compute-microvm/test/docker-real.system.test.ts",
+          "test": "a container worker joins through host.docker.internal, runs a command and is removed on release"
+        }
+      ]
     }
   ]
 }

@@ -396,7 +396,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
           const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
           const reported = Option.isNone(record)
-            ? Option.none()
+            ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
+              // wake run posts them from there.
+              Option.exists(yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }), spool =>
+                spool.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text)),
+              )
             : yield* KeeperClient.attach({
                 record: record.value,
                 authorize: Effect.void,
@@ -411,10 +415,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 Effect.scoped,
                 Effect.timeoutOption(Duration.millis(definition.claudeBackgroundPinMs ?? 1_800_000)),
                 Effect.option,
-                Effect.map(Option.flatten),
+                Effect.map(ended => Option.isSome(Option.flatten(ended))),
               )
           yield* settled
-          if (Option.isSome(reported)) {
+          if (reported) {
             // A live turn of the thread already reads this session: the wake folds into it instead of attaching over it.
             if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
               const wakeInput = {

@@ -49,7 +49,6 @@
     "plugins/config/src/index.ts": "plugin entry `@notrecode/config` forwards values from 7 modules and 1 whole module(s) with `export *`; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/decide/src/index.ts": "plugin entry `@notrecode/decide` forwards values from 5 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/delegation/src/index.ts": "plugin entry `@notrecode/delegation` forwards values from 2 modules and 1 whole module(s) with `export *`; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/discovery/src/index.ts": "plugin entry `@notrecode/discovery` forwards values from 4 modules and 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/disk/src/index.ts": "plugin entry `@notrecode/disk` 1 whole module(s) with `export *`; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/drafts/src/index.ts": "plugin entry `@notrecode/drafts` forwards values from 5 modules; 7 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/drop/src/index.ts": "plugin entry `@notrecode/drop` forwards values from 3 modules; 8 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",

@@ -532,7 +532,7 @@ export const runsSignal = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Delivers a named event to runs parked in awaitEvent(event): one run (`runId`) or every run waiting for it. Each wait takes one delivery, so a redelivery returns `recorded: false`; a run not waiting for the event is skipped. Runs only when the user or an automation asked.',
+    'Delivers a named event to runs parked in awaitEvent(event): one run (`runId`) or every run waiting for it. Each wait takes one delivery, so a redelivery returns `recorded: false`. An open run named by `runId` that is not waiting for the event yet latches it (key `latched:<event>`, one per event) and its next wait for it takes it; without `runId`, a run not waiting for the event is skipped. Runs only when the user or an automation asked.',
   input: Schema.Struct({
     event: Schema.NonEmptyString,
     runId: Schema.optionalKey(Schema.String),

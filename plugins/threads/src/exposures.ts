@@ -246,6 +246,14 @@ export const entries: ReadonlyArray<Exposure> = [
     render: { _tag: 'Text', lines: ['moved {path}; the rail shows the new order'] },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'projects.setImage',
+    // The picture is a data URL: `--image "data:image/png;base64,$(base64 -w0 logo.png)"`; `--image null` clears it.
+    cli: { capabilities: [], path: ['projects', 'set-image'], positional: ['path'] },
+    render: { _tag: 'Text', lines: ["updated {path}'s picture; the project bubbles show it, or its initials once cleared"] },
+  },
+
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
 
   { _tag: 'Tool', operation: 'threads.import' },

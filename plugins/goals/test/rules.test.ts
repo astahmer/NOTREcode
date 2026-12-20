@@ -1,3 +1,4 @@
+import { ConditionProbes } from '@notrecode/plans/condition-probes'
 import { assert, describe, it } from '@effect/vitest'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import type { Message } from '@notrecode/threads/contracts'
@@ -122,7 +123,8 @@ describe('goal rules', () => {
 })
 
 describe('done-when rules', () => {
-  const { checksToRetry, combineProbe, judgeKey, nextAction } = GoalRules
+  const { combineProbe, judgeKey, nextAction } = GoalRules
+  const { checksToRetry } = ConditionProbes
   const met = { status: 'met' as const, residual: 'receipt r1 passed' }
   const unmet = { status: 'unmet' as const, residual: 'check test failed' }
   const unknown = { status: 'unknown' as const, residual: 'no checks loaded' }

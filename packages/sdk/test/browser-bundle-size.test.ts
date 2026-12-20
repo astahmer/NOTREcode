@@ -80,7 +80,9 @@ import { rolldown } from 'rolldown'
 // (+33), with the same 149 modules in the chunk: runs.list's `runIds` (one read for many child runs' states instead of a
 // runs.get each) and threads' messages `extension` filter (threads.model through an index). Their descriptions were cut
 // from +77; the fields themselves are contract Schemas the client decodes, so no lazy split applies.
-const budgetGzipBytes = 82_300
+// 82 300 → 82 400 (2026-12-20): the project bubbles' two operations (projects.setImage, drafts.append) add 44 B to the
+// generated table. Every view's read runs it.
+const budgetGzipBytes = 82_400
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

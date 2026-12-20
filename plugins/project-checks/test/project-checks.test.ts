@@ -258,27 +258,35 @@ describe('checks operations', () => {
   it.live(
     'refuses a run past maxConcurrentRuns with the fleet runner, and frees the slot when a run ends',
     () =>
-      withChecks({ checks: [sh('wait', 'touch started; cat')], maxConcurrentRuns: 1 }, ({ kernel, root }) =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const started = `${root}/started`
-          const holding = yield* Effect.forkScoped(kernel.invoke(checksRun, { threadId: 't1' }))
-          yield* fs.exists(started).pipe(
-            Effect.flatMap(exists => (exists ? Effect.void : Effect.fail('not started'))),
-            Effect.retry(Schedule.spaced('20 millis')),
-          )
-          const busy = yield* Effect.flip(kernel.invoke(checksRun, { threadId: 't1' }))
-          assert.strictEqual(busy._tag, 'ChecksBusy')
-          assert.include(busy._tag === 'ChecksBusy' ? busy.hint : '', 'node --run test:remote')
-          yield* Fiber.interrupt(holding)
-          yield* fs.remove(started)
-          const next = yield* Effect.forkScoped(kernel.invoke(checksRun, { threadId: 't1' }))
-          yield* fs.exists(started).pipe(
-            Effect.flatMap(exists => (exists ? Effect.void : Effect.fail('not started'))),
-            Effect.retry(Schedule.spaced('20 millis')),
-          )
-          yield* Fiber.interrupt(next)
-        }),
+      withChecks(
+        {
+          checks: [
+            // Holds the run open until the test interrupts it: `cat` ended at once when stdin was closed (a run from a script or an agent).
+            sh('wait', 'touch started; exec sleep 60'),
+          ],
+          maxConcurrentRuns: 1,
+        },
+        ({ kernel, root }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem
+            const started = `${root}/started`
+            const holding = yield* Effect.forkScoped(kernel.invoke(checksRun, { threadId: 't1' }))
+            yield* fs.exists(started).pipe(
+              Effect.flatMap(exists => (exists ? Effect.void : Effect.fail('not started'))),
+              Effect.retry(Schedule.spaced('20 millis')),
+            )
+            const busy = yield* Effect.flip(kernel.invoke(checksRun, { threadId: 't1' }))
+            assert.strictEqual(busy._tag, 'ChecksBusy')
+            assert.include(busy._tag === 'ChecksBusy' ? busy.hint : '', 'node --run test:remote')
+            yield* Fiber.interrupt(holding)
+            yield* fs.remove(started)
+            const next = yield* Effect.forkScoped(kernel.invoke(checksRun, { threadId: 't1' }))
+            yield* fs.exists(started).pipe(
+              Effect.flatMap(exists => (exists ? Effect.void : Effect.fail('not started'))),
+              Effect.retry(Schedule.spaced('20 millis')),
+            )
+            yield* Fiber.interrupt(next)
+          }),
       ),
     // Spawns /bin/sh twice.
     10_000,

@@ -14,12 +14,12 @@ Recorded.
 run <run>: completed
 
 $ notre runs storage
-runs 1 (1 settled, prunable) · held artifacts 1 (565 bytes)
+runs 1 (1 settled, prunable) · held artifacts 1 (660 bytes)
 
 $ notre runs storage --json
 {
   "runs": 1,
   "settled": 1,
   "heldArtifacts": 1,
-  "heldBytes": 565
+  "heldBytes": 660
 }

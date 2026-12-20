@@ -3,6 +3,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { ConditionProbes } from '@notrecode/plans/condition-probes'
+import { plansCancel, plansStart } from '@notrecode/plans/contracts'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -41,7 +43,8 @@ import {
   maxRoundsCap,
   operations,
 } from './contracts.ts'
-import { probeDoneWhen } from './done-when.ts'
+import { probeDoneWhen, waitPlanOf } from './done-when.ts'
+import { opinionLine, secondOpinions } from './second-opinion.ts'
 import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
@@ -240,7 +243,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
             { kind: input.phase, by: input.by, detail: `${input.reason.code}: ${input.reason.message}` },
             goal =>
               Effect.andThen(
-                input.phase === 'blocked' ? setTrigger(goal, false) : Effect.void,
+                // A blocked goal reads no wait until it reopens, and its plan would hold the thread's one plan slot.
+                input.phase === 'blocked'
+                  ? Effect.andThen(setTrigger(goal, false), releaseWaits(goal, `goal ${goal.id} blocked: ${input.reason.code}`))
+                  : Effect.void,
                 notify(goal, `Goal ${input.phase}: ${input.reason.code}`, `${goal.objective}\n\n${input.reason.message}\n\n${recovery}`),
               ),
           )
@@ -346,6 +352,39 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   return outcome('complete', 'its done-when conditions passed', input.runId)
                 }
                 stored = yield* commit(stored, { kind: 'probed', by, detail: probeDetail(probed.verdict) })
+                // Plan 32 §7.5: an opt-in second opinion beside a failing condition. It is journaled and never completes the goal;
+                // a judge calling the work done probe after probe pauses it for a person to review the condition (S3).
+                if (!probed.waiting) {
+                  const second = yield* secondOpinions({ goal: stored.goal, memo: stored.opinionMemo })
+                  const disputed = second.opinions.filter(opinion => opinion.verdict === 'pass')
+                  stored = { ...stored, opinionMemo: second.memo, disputes: disputed.length > 0 ? stored.disputes + 1 : 0 }
+                  for (const opinion of second.opinions)
+                    if (opinion.fresh) stored = yield* commit(stored, { kind: 'second-opinion', by, detail: opinionLine(opinion) })
+                  const reviewAfter = stored.goal.selfHeal?.reviewAfter ?? 2
+                  if (disputed.length > 0 && stored.disputes >= reviewAfter) {
+                    const review = disputed.map(opinion => `${opinion.subject}: \`${opinion.review}\``).join('; ')
+                    yield* settle(
+                      { ...stored, lastRunId: input.runId ?? stored.lastRunId },
+                      {
+                        phase: 'paused',
+                        reason: {
+                          code: 'disputed',
+                          message: `the judge called the work done on ${stored.disputes} probes in a row while its condition failed. Review the condition (${review}), then fix it and resume, or complete the goal.`,
+                        },
+                        by,
+                      },
+                    )
+                    return outcome('paused', `disputed on ${stored.disputes} probes in a row`, input.runId)
+                  }
+                }
+                if (probed.waiting) {
+                  if (input.runId !== null)
+                    stored = yield* commit(
+                      { ...stored, lastRunId: input.runId },
+                      { kind: 'skipped', by, detail: `turn ${input.runId} ended while the goal waits on plan ${stored.goal.planId ?? ''}` },
+                    )
+                  return outcome('none', `only its waits are left: plan ${stored.goal.planId ?? ''} continues the goal when they are answered`, input.runId)
+                }
               }
 
               if (input.runId !== null) {
@@ -464,6 +503,34 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
           yield* kernel.invoke(triggersFire, { id: goal.triggerId, summary, data: { runId: null, state: 'kick' } })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`goal ${goal.id}: the first round did not start; resume the goal to retry`, cause)))
 
+      /** The plan holding a goal's waits, started on its thread; null when `doneWhen` has none. */
+      const startWaits = (input: { readonly goalId: string; readonly threadId: string; readonly objective: string; readonly doneWhen: Goal['doneWhen'] }) =>
+        Effect.gen(function* () {
+          const plan = input.doneWhen === undefined ? null : waitPlanOf({ id: input.goalId, objective: input.objective, doneWhen: input.doneWhen })
+          if (plan === null) return null
+          const kernel = yield* Kernel
+          const started = yield* kernel
+            .invoke(plansStart, { threadId: input.threadId, plan })
+            .pipe(
+              Effect.mapError(error =>
+                refused(
+                  `the goal's Approval and Event waits could not start their plan: ${ConditionProbes.describe(error)}`,
+                  'A thread runs one open plan: the plan named above holds it. Finish it, or cancel it with `notre plans cancel <plan>`, then create the goal again; or keep doneWhen to Checks, Guard and Judge.',
+                ),
+              ),
+            )
+
+          return started.id
+        })
+
+      /** Cancels the plan of a goal's waits once nothing will read it; a plan already ended stays as it is. */
+      const releaseWaits = (goal: Goal, reason: string) =>
+        goal.planId === undefined
+          ? Effect.void
+          : Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(plansCancel, { id: goal.planId ?? '', reason })).pipe(
+              Effect.catchCause(cause => Effect.logWarning(`goal ${goal.id}: plan ${goal.planId ?? ''} was not cancelled`, cause)),
+            )
+
       const create = (input: typeof goalsCreate.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -496,6 +563,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 )
               const id = WallClock.randomId()
               const triggerId = `${triggerPrefix}${id}`
+              const planId = yield* startWaits({ goalId: id, threadId, objective: input.objective, doneWhen: input.doneWhen })
               const budgetId = input.maxCostMicros === undefined ? null : `goal-${id.slice(0, 8)}`
               if (budgetId !== null)
                 yield* kernel
@@ -546,13 +614,17 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                     createdAt: at,
                     updatedAt: at,
                     ...(input.doneWhen === undefined ? {} : { doneWhen: input.doneWhen }),
+                    ...(input.selfHeal === undefined ? {} : { selfHeal: input.selfHeal }),
                     ...(input.node === undefined ? {} : { node: input.node }),
+                    ...(planId === null ? {} : { planId }),
                   },
                   lastRunId: null,
                   roundRunId: null,
                   fingerprint: null,
                   blockRound: null,
                   judgeMemo: null,
+                  opinionMemo: null,
+                  disputes: 0,
                   claimRound: null,
                 },
                 { kind: 'created', by: invocation.participant.id, detail: input.objective.slice(0, 500) },
@@ -587,12 +659,17 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
               return yield* refused(`goal ${stored.goal.id} is at revision ${stored.goal.revision}, not ${input.revision}`, 'Read it again with goals.get.')
             if (input.maxRounds !== undefined && input.maxRounds < stored.goal.rounds)
               return yield* refused(`${stored.goal.rounds} rounds already ran`, `Set maxRounds to at least ${stored.goal.rounds}.`)
-            const { doneWhen: _doneWhen, node: _node, verdict: _verdict, ...plain } = stored.goal
+            const { doneWhen: _doneWhen, node: _node, verdict: _verdict, planId: _planId, selfHeal: _selfHeal, ...plain } = stored.goal
             const doneWhen = input.doneWhen === undefined ? stored.goal.doneWhen : (input.doneWhen ?? undefined)
             const node = input.node === undefined ? stored.goal.node : (input.node ?? undefined)
+            const selfHeal = input.selfHeal === undefined ? stored.goal.selfHeal : (input.selfHeal ?? undefined)
             // New conditions make the last verdict and the judge's memo about other conditions: both are dropped.
             const conditionsChanged = input.doneWhen !== undefined
             const verdict = conditionsChanged ? undefined : stored.goal.verdict
+            if (conditionsChanged) yield* releaseWaits(stored.goal, 'the goal’s doneWhen was replaced')
+            const planId = conditionsChanged
+              ? yield* startWaits({ goalId: stored.goal.id, threadId: stored.goal.threadId, objective: input.objective ?? stored.goal.objective, doneWhen })
+              : (stored.goal.planId ?? null)
             const next = yield* commit(
               {
                 ...stored,
@@ -603,7 +680,9 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   maxRounds: input.maxRounds ?? stored.goal.maxRounds,
                   ...(doneWhen === undefined ? {} : { doneWhen }),
                   ...(node === undefined ? {} : { node }),
+                  ...(selfHeal === undefined ? {} : { selfHeal }),
                   ...(verdict === undefined ? {} : { verdict }),
+                  ...(planId === null ? {} : { planId }),
                 },
               },
               {
@@ -618,6 +697,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                       ? 'doneWhen removed'
                       : `doneWhen ${input.doneWhen.map(condition => condition._tag).join('+')}`,
                   input.node === undefined ? '' : `node ${input.node ?? 'removed'}`,
+                  input.selfHeal === undefined ? '' : `selfHeal ${input.selfHeal === null ? 'off' : 'on'}`,
                 ]
                   .filter(part => part !== '')
                   .join(', '),
@@ -653,12 +733,18 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
       ) =>
         Effect.gen(function* () {
           const wasBlocked = stored.goal.phase === 'blocked'
+          // Blocking released the waits' plan, so reopening asks them again on a new one.
+          const planId = wasBlocked
+            ? yield* startWaits({ goalId: stored.goal.id, threadId: stored.goal.threadId, objective: stored.goal.objective, doneWhen: stored.goal.doneWhen })
+            : null
           const next = yield* commit(
             {
               ...stored,
               blockRound: null,
+              disputes: 0,
               goal: {
                 ...stored.goal,
+                ...(planId === null ? {} : { planId }),
                 phase: 'active',
                 reason: null,
                 idleRounds: 0,
@@ -709,8 +795,12 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                 `goal ${stored.goal.id} is ${stored.goal.phase} (${stored.goal.reason?.code ?? 'user'}): a person decides what happens to it`,
                 'Tell the user what you verified and ask them to complete or resume the goal (notre goals complete / resume).',
               )
-            if (isPerson(invocation.participant) || stored.goal.doneWhen === undefined)
-              return (yield* finish(stored, { evidence: input.evidence, by: invocation.participant.id })).goal
+            if (isPerson(invocation.participant) || stored.goal.doneWhen === undefined) {
+              const finished = yield* finish(stored, { evidence: input.evidence, by: invocation.participant.id })
+              yield* releaseWaits(finished.goal, `goal ${finished.goal.id} was completed by ${invocation.participant.id}`)
+
+              return finished.goal
+            }
             // An agent's word does not complete a goal with conditions: the engine checks them, and a refusal counts as idle.
             const probed = yield* probeDoneWhen({ goal: stored.goal, memo: stored.judgeMemo, ...probeSettings })
             const checked: StoredGoal = { ...stored, judgeMemo: probed.memo, goal: { ...stored.goal, verdict: probed.verdict } }

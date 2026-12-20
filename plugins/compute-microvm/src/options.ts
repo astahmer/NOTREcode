@@ -49,6 +49,12 @@ export const MicrovmHost = Schema.Struct({
   mke2fs: Schema.optionalKey(HostPath),
   /** Extra arguments each engine's create step gets (`-v host:guest`, `--net-backend`, `--network`). */
   engineArgs: Schema.optionalKey(perEngine(Schema.Array(Schema.String))),
+  /**
+   * gVisor and docker: the name a container reaches this host by. A loopback coordinator URL (127.0.0.1, localhost) is
+   * rewritten to it and `--add-host <it>:host-gateway` is added. Default `host.docker.internal` with transport local,
+   * none over ssh; null keeps the URL as it is.
+   */
+  hostAlias: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type MicrovmHost = typeof MicrovmHost.Type
 

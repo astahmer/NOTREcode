@@ -173,6 +173,9 @@ const viewAction = (s: LoadedScene, index: number, action: 'rename' | 'remove') 
   s.childEmit(Menu, `view-actions-${index}`, MenuEvents.Picked({ value: `view${action}:${index}` }))
 }
 
+// The list keeps its filter, sort and grouping in the page URL, which outlives a scene.
+beforeEach(() => globalThis.history.replaceState(null, '', '/'))
+
 // Multiplayer M8: an invitation's guest acts only on its thread; its list offers no New thread, no project `+`, no Add project.
 describe('a guest’s thread list', () => {
   it.effect('offers no way to start a thread or add a project to an invitation’s guest', () =>
@@ -1680,6 +1683,27 @@ describe('the thread list rows', () => {
       s.expectExact(MarkThread.make({ threadId: 'a', mark: 'unpin' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a', mark: 'unpin' }))
       s.subscription(Subscription.keyOf('facts', ['a', 1]), ThreadListMessage.LoadedFacts({ facts: [fact('a', false)] }))
       s.expect(Locator.inside(Locator.attr('data-section', 'earlier'), Locator.attr('data-thread', 'a'))).toExist()
+    }),
+  )
+
+  // Owner 2026-12-18: a right click on a row opens its menu at the mouse (a desktop context menu); the context-menu key,
+  // which reports no pointer (0, 0), and the row's ⋯ hang it under the ⋯.
+  it.effect("scene: a right click opens the row menu at the pointer, the context-menu key under the row's ⋯", () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const row = Locator.attr('data-thread', 'a')
+      s.fire(row, 'contextmenu', { x: 90, y: 260 })
+      s.expect(row).toHaveAttribute('data-open', 'true')
+      s.expect(row).toHaveAttribute('data-menu-point', '90,260')
+      s.fire(row, 'contextmenu', { x: 90, y: 260 })
+      s.expect(row).toHaveAttribute('data-open', 'false')
+      s.fire(row, 'contextmenu', { x: 0, y: 0 })
+      s.expect(row).toHaveAttribute('data-open', 'true')
+      assert.isUndefined(s.current.get(row).attrs?.['data-menu-point'], 'no pointer: under the ⋯')
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.expect(row).toHaveAttribute('data-open', 'true')
+      assert.isUndefined(s.current.get(row).attrs?.['data-menu-point'], 'the ⋯: under the ⋯')
     }),
   )
 

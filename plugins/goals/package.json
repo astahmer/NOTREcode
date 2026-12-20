@@ -18,7 +18,6 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
-    "@notrecode/decide": "workspace:*",
     "@notrecode/design": "workspace:*",
     "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",

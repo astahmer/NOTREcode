@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
@@ -10,6 +10,7 @@ import type { TransportClient } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { budgetsPlugin, budgetsSet } from '../src/index.ts'
 import { budgetStatusItem } from '../src/ui-metadata.ts'
 import { alice } from './harness.ts'
@@ -72,8 +73,7 @@ describe('the budget status item', () => {
         )
         const until = (expected: string) => Queue.take(seen).pipe(Effect.repeat({ until: (read: string) => read === expected }), Effect.timeout('10 seconds'))
 
-        // The mount read, then the read the subscription's first event answers: from here on, every change is seen.
-        yield* until('daily:0')
+        // The mount read: the watch is open by its answer, or its first event reads again, so every change from here is seen.
         yield* until('daily:0')
         yield* kernel.invoke(usageRecord, oneCall).pipe(withInvocation(alice))
         yield* until('daily:1')
@@ -83,5 +83,37 @@ describe('the budget status item', () => {
         yield* until('daily:1 weekly:1')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
+  )
+
+  // Live 2026-12-19 :7340, no budget set: 256 budgets.watch events in 5 min (every counted call, every accounts.list)
+  // re-read the same empty budgets.status 29 times.
+  it.effect('announces nothing for a counted call that moves no percent, state or held run', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-watch-' })
+      const services = yield* Layer.build(
+        Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'budgets.db') }), memoryUsageStore),
+      )
+      const kernel = yield* makeKernel([
+        usagePlugin,
+        budgetsPlugin({ budgets: [{ id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 1000 }] }),
+      ]).pipe(Effect.provideContext(services))
+      const announced = yield* Queue.unbounded<number>()
+      yield* Effect.forkScoped(
+        Stream.runForEach(kernel.streamEncoded('budgets.watch', {}), event =>
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ at: Schema.Number }))(event), change => Queue.offer(announced, change.at)),
+        ),
+      )
+
+      assert.strictEqual(yield* Queue.take(announced), 0, 'the subscription is answered')
+      for (let call = 0; call < 3; call++) yield* kernel.invoke(usageRecord, oneCall).pipe(withInvocation(alice))
+      yield* TestClock.adjust('1 second')
+      yield* kernel
+        .invoke(budgetsSet, { budget: { id: 'weekly', scope: 'installation', metric: 'calls', window: 'week', limit: 1000 } })
+        .pipe(withInvocation(alice))
+
+      assert.strictEqual(yield* Queue.take(announced), 1000, '0% before and after each call: the next announcement is the budget set')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

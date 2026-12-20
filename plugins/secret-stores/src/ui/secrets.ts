@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { secretsRemove, secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
@@ -13,7 +13,7 @@ import { Menu, type MenuParts } from '@notrecode/web-plugin/menu'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
-import { Effect, Redacted, Schema } from 'effect'
+import { Effect, Option, Redacted, Schema } from 'effect'
 import {
   entryHead,
   entryStyles,
@@ -73,6 +73,11 @@ export const SecretsMessage = UiSchema.TaggedEnum({
   AddingFor: { alias: Schema.String },
   HostPicked: { host: Schema.String },
   ProjectPicked: { project: Schema.String },
+  /**
+   * The project the panel opened on (`params.project`): the one the page's bubbles chose when it opened
+   * (views-and-projects VP21), or the one its picker last chose; `''` keeps the server's own.
+   */
+  OpenedOnProject: { project: Schema.String },
   Scoped: { scope: ScopeFilter },
   Sorted: {},
   Filtered: { query: Schema.String },
@@ -123,6 +128,16 @@ export class ReadSecrets extends Command.Service<ReadSecrets>()('secrets-setting
             onFailure: error => SecretsMessage.Failed({ error: describeError(error) }),
           }),
         )
+    }),
+  )
+}
+
+/** The panel's `project` param, read once at open (`''` outside a panel or without one). */
+export class ReadOpening extends Command.Service<ReadOpening>()('secrets-settings/ReadOpening', { args: {}, success: SecretsMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(Effect.serviceOption(IslandParams), params => () => {
+      const project = Option.match(params, { onNone: () => '', onSome: each => each['project'] ?? '' })
+      return Effect.succeed(SecretsMessage.OpenedOnProject({ project }))
     }),
   )
 }
@@ -868,7 +883,7 @@ const initial: SecretsModel = {
 }
 
 export const SecretsSettingsNoDeps = SecretsDef.make({
-  init: $ => $.set(initial).run(ReadSecrets.make({ host: '', project: '' }), LoadHosts.make({}), LoadProjects.make({ host: '' })),
+  init: $ => $.set(initial).run(ReadSecrets.make({ host: '', project: '' }), LoadHosts.make({}), LoadProjects.make({ host: '' }), ReadOpening.make({})),
   update: {
     Loaded: ($, { entries, problems, now }) => $.evolve({ entries: [...entries], problems: [...problems], now, busy: false, error: null }),
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
@@ -907,6 +922,14 @@ export const SecretsSettingsNoDeps = SecretsDef.make({
     },
     ProjectPicked: ($, { project }) => {
       const next: SecretsModel = { ...$.model, project, menu: '', busy: true, error: null }
+      // The panel keeps its pick in its params, so a reload or a reopen reads this project, not the one it opened on.
+      return $.set(next)
+        .run(reading(next))
+        .emit(IslandEvents.ParamsChanged({ params: { project } }))
+    },
+    OpenedOnProject: ($, { project }) => {
+      if (project === '' || project === $.model.project || $.model.host !== '') return $.evolve({})
+      const next: SecretsModel = { ...$.model, project, busy: true, error: null }
       return $.set(next).run(reading(next))
     },
     Scoped: ($, { scope }) => $.evolve({ scope }),
@@ -1010,6 +1033,8 @@ export const SecretsSettings = SecretsSettingsNoDeps.pipe(
     HideSecret.layer,
     CopySecret.layer,
   ]),
+  // The panel's own `project` param: read per panel (`local`), a shared layer would read the first panel's for all.
+  Component.provide([ReadOpening.layer], { local: true }),
 )
 
 export default { component: SecretsSettings, events: IslandEvents } satisfies IslandModule

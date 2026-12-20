@@ -3,7 +3,7 @@ import { type RunEvent, RunStates, runsGet, runsWatch } from '@notrecode/runs/co
 import { webServerTurns } from '@notrecode/web-app/contracts'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { pageTurns, type TurnStep } from '@notrecode/web-plugin/page-sources'
-import { Effect, Stream } from 'effect'
+import { Effect, Result, Stream } from 'effect'
 
 /** A fleet row sees only agent events, not the paired server's cancelled run lifecycle. */
 const ended = (event: AgentEvent) => event._tag === 'TurnFinished' || event._tag === 'Interrupted'
@@ -32,6 +32,33 @@ const lifecycleStepOf = (entry: RunEvent, threadOf: (runId: string) => string | 
   return { threadId, state: event.state === 'waitingApproval' || event.state === 'paused' ? 'waiting' : 'running' }
 }
 
+/** A row's step and the run it came from. */
+interface RunStep {
+  readonly runId: string
+  readonly step: TurnStep
+}
+
+/**
+ * The steps as the rows take them: a run that ends clears its row only when no other run on that thread moved it since.
+ * A CLI session's background run that ends mid-turn would otherwise drop a working lead to Idle until its next step.
+ */
+const heldSteps = <E, R>(steps: Stream.Stream<RunStep, E, R>): Stream.Stream<TurnStep, E, R> =>
+  Stream.suspend(() => {
+    const movedBy = new Map<string, string>()
+    return steps.pipe(
+      Stream.filterMap(entry => {
+        const threadId = entry.step.threadId
+        if (entry.step.state !== null) {
+          movedBy.set(threadId, entry.runId)
+          return Result.succeed(entry.step)
+        }
+        if ((movedBy.get(threadId) ?? entry.runId) !== entry.runId) return Result.failVoid
+        movedBy.delete(threadId)
+        return Result.succeed(entry.step)
+      }),
+    )
+  })
+
 /** Whether a lifecycle change moves a row: the run ended, or someone answered its approval. */
 const movesRow = (entry: RunEvent): boolean =>
   entry.event._tag === 'Lifecycle' && (RunStates.isTerminal(entry.event.state) || entry.event.state === 'waiting' || entry.event.answered !== undefined)
@@ -45,7 +72,7 @@ const lifecycleSteps = <E, R>(options: {
   readonly entries: Stream.Stream<RunEvent, E, R>
   readonly threads: Map<string, string>
   readonly threadOf: (runId: string) => Effect.Effect<string | null>
-}): Stream.Stream<TurnStep, E, R> =>
+}): Stream.Stream<RunStep, E, R> =>
   options.entries.pipe(
     Stream.mapEffect(entry =>
       options.threads.has(entry.runId) || !movesRow(entry)
@@ -57,8 +84,10 @@ const lifecycleSteps = <E, R>(options: {
             }),
           ),
     ),
-    Stream.map(entry => lifecycleStepOf(entry, runId => options.threads.get(runId))),
-    Stream.filter((step): step is TurnStep => step !== undefined),
+    Stream.filterMap(entry => {
+      const step = lifecycleStepOf(entry, runId => options.threads.get(runId))
+      return step === undefined ? Result.failVoid : Result.succeed({ runId: entry.runId, step })
+    }),
   )
 
 /** How the page reads a turn's steps and its run's lifecycle as the thread list's rows. */
@@ -66,6 +95,7 @@ export class TurnSteps {
   static readonly ofEvent = turnStepOf
   static readonly ofLifecycle = lifecycleStepOf
   static readonly ofLifecycles = lifecycleSteps
+  static readonly held = heldSteps
 }
 
 /**
@@ -81,7 +111,7 @@ export const turnSteps = Stream.unwrap(
         Stream.filter(isAgentProgress),
         Stream.map(delivery => {
           threads.set(delivery.event.runId, delivery.event.threadId)
-          return turnStepOf(delivery.event)
+          return { runId: delivery.event.runId, step: turnStepOf(delivery.event) }
         }),
       )
       const answers = lifecycleSteps({
@@ -94,10 +124,10 @@ export const turnSteps = Stream.unwrap(
           ),
       })
       const fleet = client.stream(webServerTurns, {}).pipe(
-        Stream.map(turnStepOf),
+        Stream.map(event => ({ runId: event.runId, step: turnStepOf(event) })),
         Stream.catch(() => Stream.empty),
       )
-      return Stream.merge(Stream.merge(Stream.merge(turns, answers), pageTurns.answeredHere), fleet)
+      return Stream.merge(heldSteps(Stream.merge(Stream.merge(turns, answers), fleet)), pageTurns.answeredHere)
     }),
   ),
 )

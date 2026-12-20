@@ -126,7 +126,9 @@ describe('approvals', () => {
         mutations.map(operation => operation.id),
         ['fs.write', 'fs.edit', 'fs.applyPatch', 'shell.run', 'shell.kill', 'approvals.setMode'],
       )
-      for (const operation of mutations) assert.include(operation.description ?? '', 'only when the user asked', operation.id)
+      // `shell.guard` is called by a launched session's own hook, never by an agent or on a person's request: no "asked" to state.
+      for (const operation of mutations.filter(each => each.id !== 'shell.guard'))
+        assert.include(operation.description ?? '', 'only when the user asked', operation.id)
     }),
   )
 })

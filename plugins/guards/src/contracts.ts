@@ -238,6 +238,100 @@ export const guardsEval = defineOperation({
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
 })
 
+/** What a compile fixture tests (plan 32 G7): a world the guard holds in, one it breaks in, an empty one, an unfinished read. */
+export const FixtureKind = Schema.Literals(['positive', 'negative', 'empty', 'incomplete'])
+export type FixtureKind = typeof FixtureKind.Type
+
+const Fixture = Schema.Struct({
+  kind: FixtureKind,
+  why: Schema.String.check(Schema.isMaxLength(300)),
+  expect: GuardStatus,
+  outputs: Schema.Record(Schema.String, Schema.Json).annotate({ description: 'What each read returns in this world, by its `as`.' }),
+})
+
+/** What the compiler model must answer, decoded from its text. */
+export const CompileAnswer = Schema.Struct({
+  spec: GuardSpec,
+  weakenings: Schema.Array(Schema.String.check(Schema.isMaxLength(300))).check(Schema.isMaxLength(20)),
+  fixtures: Schema.Array(Fixture).check(Schema.isMaxLength(12)),
+})
+
+const FixtureResult = Schema.Struct({
+  kind: FixtureKind,
+  why: Schema.String,
+  expected: GuardStatus,
+  /** The verdict the guard reached; null when the fixture could not be evaluated. */
+  got: Schema.NullOr(GuardStatus),
+  problem: Schema.NullOr(Schema.String),
+})
+
+/** How a revision was compiled and whether its fixtures earned trust. A hand-written or revised revision has none. */
+export const Compiled = Schema.Struct({
+  model: Schema.String,
+  trusted: Schema.Boolean,
+  /** Where the guard answers a narrower question than the objective, in the compiler's words (plan 32 W9). */
+  weakenings: Schema.Array(Schema.String),
+  fixtures: Schema.Array(FixtureResult),
+  /** Why the guard is not trusted; empty when it is. */
+  distrust: Schema.Array(Schema.String),
+})
+export type Compiled = typeof Compiled.Type
+
+export const guardsCompile = defineOperation({
+  id: 'guards.compile',
+  kind: 'mutation',
+  description:
+    "Compile a sentence into a guard in one model turn, over the query operations named. The spec is refused like `guards.create`; a stored guard is trusted only when it decides the compiler's positive, negative, empty and incomplete fixtures as expected. Spends money: runs only when asked.",
+  input: Schema.Struct({
+    objective: Schema.NonEmptyString.check(Schema.isMaxLength(2000)).annotate({ description: 'What the guard must mean, in words.' }),
+    operations: Schema.NonEmptyArray(Schema.NonEmptyString)
+      .check(Schema.isMaxLength(maxGuardReads))
+      .annotate({ description: 'The query operations the guard may read; the compiler sees their contracts.' }),
+    model: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The compiler model. Default: the recommended model.' })),
+  }),
+  output: Schema.Struct({ guard: Guard, ...Compiled.fields }),
+  error: Schema.Union([GuardRefused, GuardStorageFailure]),
+})
+
+const JudgeVerdict = Schema.Literals(['pass', 'fail'])
+
+const Memo = Schema.Struct({ verdict: JudgeVerdict, reason: Schema.String })
+
+/** What a judge answered beside this revision: agreeing with a met or unmet verdict, or not. `unknown` counts neither. */
+const Tally = Schema.Struct({ agree: Schema.Int, disagree: Schema.Int })
+
+const questionHash = Schema.NonEmptyString.check(Schema.isMaxLength(200)).annotate({
+  description: 'A hash of what the judge is asked (question, criteria, evidence, model): the memo answers only the same question.',
+})
+
+export const guardsConsult = defineOperation({
+  id: 'guards.consult',
+  kind: 'query',
+  description:
+    "For a judge in front of a guard (plan 32 G7, G8): evaluate the guard, say whether it is trusted (written by hand, or compiled and its fixtures passed), and recall the judge's answer to the same question at the same evidence. No model.",
+  input: Schema.Struct({ id: guardId, questionHash }),
+  output: Schema.Struct({ verdict: GuardVerdict, trusted: Schema.Boolean, memo: Schema.NullOr(Memo) }),
+  error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
+export const guardsObserve = defineOperation({
+  id: 'guards.observe',
+  kind: 'mutation',
+  description:
+    'Journal what a judge answered beside a guard verdict (plan 32 G7, G9): it becomes the memo for that evidence and question, and disagreements with a met or unmet verdict are counted. Returns the tally and a revision proposal once the guard looks wrong.',
+  input: Schema.Struct({
+    id: guardId,
+    revision: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    evidenceHash: Schema.NonEmptyString,
+    questionHash,
+    status: GuardStatus,
+    judge: JudgeVerdict,
+    reason: Schema.String.check(Schema.isMaxLength(4000)),
+  }),
+  output: Schema.Struct({ ...Tally.fields, proposal: Schema.NullOr(Schema.String) }),
+  error: Schema.Union([GuardNotFound, GuardStorageFailure]),
+})
+
 const ClauseHits = Schema.Struct({
   clause: Schema.String.annotate({ description: 'A top-level clause, in words.' }),
   holds: Schema.Int,
@@ -266,6 +360,12 @@ export const guardsReview = defineOperation({
     passing: Schema.Array(Schema.String),
     /** The first item whose outcome alone decides the verdict; null when no single item does. */
     boundary: Schema.NullOr(Schema.String),
+    /** How this revision was compiled and whether it is trusted; null when it was written by hand or revised. */
+    compiled: Schema.NullOr(Compiled),
+    /** What the judge answered beside this revision. */
+    shadow: Tally,
+    /** Why a person should revise this guard (its read contracts changed, or the judge disagreed often); null when none. */
+    proposal: Schema.NullOr(Schema.String),
   }),
   error: Schema.Union([GuardNotFound, GuardStorageFailure]),
 })

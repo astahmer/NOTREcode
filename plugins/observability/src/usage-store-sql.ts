@@ -95,6 +95,15 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`ALTER TABLE usage_entries ADD COLUMN model_calls INTEGER NOT NULL DEFAULT 1`
     }),
   },
+  {
+    id: '011_usage_run',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // Rows written before this column name no run: a plan's meter reads them as no tokens, never as another run's.
+      yield* sql`ALTER TABLE usage_entries ADD COLUMN run_id TEXT`
+      yield* sql`CREATE INDEX usage_entries_run ON usage_entries (run_id)`
+    }),
+  },
 ]
 
 /** One `usage_entries` row as SQL answers it: `measured` is 0 or 1, and a column written before 005 may be null. */
@@ -119,6 +128,7 @@ const EntryRow = Schema.Struct({
   ttftMs: Schema.NullOr(Schema.Number),
   reason: Schema.NullOr(Schema.String),
   at: Schema.Number,
+  run: Schema.NullOr(Schema.String),
 })
 
 const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
@@ -143,12 +153,13 @@ const entryOf = (row: typeof EntryRow.Type): UsageEntry => {
     reason: row.reason,
     at: row.at,
   }
-  return row.thread === null ? entry : { ...entry, thread: row.thread }
+  const threaded = row.thread === null ? entry : { ...entry, thread: row.thread }
+  return row.run === null ? threaded : { ...threaded, run: row.run }
 }
 
 const entryColumns = `provider, model, participant, thread, account, project, input_tokens AS "inputTokens", output_tokens AS "outputTokens",
   cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens", model_calls AS "modelCalls", cost_micros AS "costMicros", measured, purpose, outcome,
-  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at`
+  duration_ms AS "durationMs", ttft_ms AS "ttftMs", reason, at, run_id AS "run"`
 
 /** One slot as SQL sums it: `current` is 0 or 1. */
 const SlotRow = Schema.Struct({
@@ -219,6 +230,7 @@ const groupColumns = {
   provider: 'provider',
   account: 'account',
   project: 'project',
+  run: 'run_id',
 } as const
 
 /**
@@ -375,10 +387,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
         ),
       append: entry =>
         sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, model_calls, cost_micros, measured,
-            purpose, outcome, duration_ms, ttft_ms, reason, at)
+            purpose, outcome, duration_ms, ttft_ms, reason, at, run_id)
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},
             ${entry.cachedTokens}, ${entry.cacheWriteTokens}, ${entry.reasoningTokens}, ${entry.modelCalls ?? 1}, ${entry.costMicros}, ${entry.measured ? 1 : 0}, ${entry.purpose}, ${entry.outcome}, ${entry.durationMs},
-            ${entry.ttftMs}, ${entry.reason}, ${entry.at})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
+            ${entry.ttftMs}, ${entry.reason}, ${entry.at}, ${entry.run ?? null})`.pipe(Effect.asVoid, Effect.mapError(toStoreError)),
       importEntries: input =>
         Effect.gen(function* () {
           const known = yield* sql<{ readonly source_id: string }>`SELECT source_id FROM usage_entries WHERE source = ${input.source} AND source_id IS NOT NULL`

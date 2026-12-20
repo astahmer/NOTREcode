@@ -41,6 +41,7 @@
     "./combo-field": "./src/combo-field.ts",
     "./page-panels": "./src/page-panels.ts",
     "./focused-thread": "./src/focused-thread.ts",
+    "./scoped-project": "./src/scoped-project.ts",
     "./page-focus": "./src/page-focus.ts",
     "./count-badge": "./src/count-badge.ts",
     "./notice": "./src/notice.ts",

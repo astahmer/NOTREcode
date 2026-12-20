@@ -154,6 +154,20 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '012-run-dependencies',
     run: statements('ALTER TABLE runs ADD COLUMN depends_on TEXT'),
   },
+  {
+    // An event signalled to a run before it parks on it: one per (run, event), taken by the run's next wait for it.
+    id: '013-latched-events',
+    run: statements(
+      `CREATE TABLE run_latched_events (
+        run_id TEXT NOT NULL,
+        event TEXT NOT NULL,
+        by TEXT NOT NULL,
+        data TEXT,
+        received_at INTEGER NOT NULL,
+        PRIMARY KEY (run_id, event)
+      )`,
+    ),
+  },
 ]
 
 const RunRow = Schema.Struct({
@@ -299,6 +313,9 @@ const WaitRow = Schema.Struct({
 })
 type WaitRow = typeof WaitRow.Type
 const decodeWaits = Schema.decodeUnknownEffect(Schema.Array(WaitRow))
+
+const LatchedRow = Schema.Struct({ by: Schema.String, data: Schema.NullOr(Schema.fromJsonString(Schema.Json)) })
+const decodeLatched = Schema.decodeUnknownEffect(Schema.Array(LatchedRow))
 const WaitHistoryRow = Schema.Struct({ ...WaitRow.fields, created_at: Schema.Number, settled_at: Schema.NullOr(Schema.Number) })
 export type WaitHistoryRow = typeof WaitHistoryRow.Type
 const decodeWaitHistory = Schema.decodeUnknownEffect(Schema.Array(WaitHistoryRow))
@@ -686,6 +703,28 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
         }),
       ),
 
+    /** Latches an event for a run not parked on it yet; false when one is already latched, so the first delivery wins. */
+    latchEvent: (options: { readonly runId: string; readonly event: string; readonly by: string; readonly data: typeof Schema.Json.Type | undefined }) =>
+      query('latchEvent')(
+        Effect.gen(function* () {
+          const at = yield* now
+          const data = options.data === undefined ? null : yield* encodeJson(options.data)
+          const rows = yield* sql`INSERT OR IGNORE INTO run_latched_events (run_id, event, by, data, received_at)
+              VALUES (${options.runId}, ${options.event}, ${options.by}, ${data}, ${at}) RETURNING run_id`
+
+          return rows.length > 0
+        }),
+      ),
+
+    /** Takes the event latched for a run, at most once: whoever deletes the row delivers it. */
+    takeLatchedEvent: (options: { readonly runId: string; readonly event: string }) =>
+      query('takeLatchedEvent')(
+        Effect.map(
+          Effect.flatMap(sql`DELETE FROM run_latched_events WHERE run_id = ${options.runId} AND event = ${options.event} RETURNING by, data`, decodeLatched),
+          rows => Option.fromUndefinedOr(rows[0]),
+        ),
+      ),
+
     pendingSignals: (runId: string) =>
       query('pendingSignals')(
         Effect.flatMap(
@@ -959,6 +998,7 @@ export const makeJournal = Effect.fn('journal make')(function* (options: { reado
           [
             sql`DELETE FROM run_activities WHERE run_id = ${runId}`,
             sql`DELETE FROM run_signals WHERE run_id = ${runId}`,
+            sql`DELETE FROM run_latched_events WHERE run_id = ${runId}`,
             sql`DELETE FROM run_events WHERE run_id = ${runId}`,
             sql`DELETE FROM run_waits WHERE run_id = ${runId}`,
             sql`DELETE FROM run_records WHERE run_id = ${runId}`,

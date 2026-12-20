@@ -12,13 +12,13 @@
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      ││                                                      │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ context ────────────────────────────────────────────┐
 │                      ││ Changes · main · 0 to land                           │
+│                      ││ Branch map · 0 live · 0 parked                       │
 │                      ││ Where · <machine> · notrecode-review-empty-repo-<id… │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││                                                      │
 └──────────────────────┘└──────────────────────────────────────────────────────┘
- local  ● idle  default  pair <lease>  ctx 2%     esc close · ↑↓ move · d Diff
+ local  ● idle  default  pair <lease>             esc close · ↑↓ move · d Diff

@@ -1,3 +1,3 @@
-$ notre questions ask 'Ship the release today?' --timeout-seconds 1 --thread t1
+$ notre questions ask --questions '[{"question":"Ship the release today?"}]' --timeout-seconds 1 --thread t1
 expired
 No answer before the question expired: continue with what the answer does not block, and say what still needs the user’s decision.

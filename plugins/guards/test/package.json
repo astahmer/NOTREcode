@@ -10,6 +10,7 @@
     "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
     "effect": "catalog:"
   }
 }

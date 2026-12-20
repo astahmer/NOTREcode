@@ -1,0 +1,10 @@
+$ notre guards review <guard>
+guard <guard> r1: Every thread has a title.
+  every item of page.threads meets:
+  item.title matches /\S/
+open: item.title: threads.list leaves page.threads[].title open (free text), so only this clause decides it
+now met at <time>
+1 hold, 0 fail, 0 unknown: item.title matches /\S/
+passes: #0 {"id":"<id-1>","title":"Release notes","project":null,"createdBy":{"id":"local","kind":"h…
+boundary: #0 {"id":"<id-1>","title":"Release notes","project":null,"createdBy":{"id":"local","kind":"h…: passing, it keeps the guard met; failing, the guard is unmet
+judge beside it: 0 agree, 0 disagree

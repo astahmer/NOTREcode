@@ -48,10 +48,27 @@ export const guardExposures: ReadonlyArray<Exposure> = [
         { each: 'hits', lines: ['{holds} hold, {fails} fail, {unknown} unknown: {clause}'] },
         { each: 'passing', lines: ['passes: {.}'] },
         '[[boundary: {boundary}]]',
+        '[[compiled by {compiled.model}: {compiled.trusted|yes:trusted}{compiled.trusted|no:not trusted}]]',
+        'judge beside it: {shadow.agree} agree, {shadow.disagree} disagree',
+        '[[propose: {proposal}]]',
       ],
     },
   },
   { _tag: 'Tool', operation: 'guards.create', render: { _tag: 'Text', lines: guardDetail } },
+  {
+    _tag: 'Tool',
+    operation: 'guards.compile',
+    cli: { positional: ['objective'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        'compiled guard {guard.id} r{guard.revision} with {model}: {trusted|yes:trusted}{trusted|no:not trusted}',
+        { each: 'weakenings', lines: ['weaker: {.}'] },
+        { each: 'fixtures', lines: ['{kind}: expected {expected}, got [[{got}]][[{problem}]] · {why}'] },
+        { each: 'distrust', lines: ['distrust: {.}'] },
+      ],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'guards.approve',

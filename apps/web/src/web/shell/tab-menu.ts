@@ -87,6 +87,12 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
 
 type H = Html.H<ShellMessage>
 
+/** Where a right click opened the open menu (the layout's `menuPoint`): the menu opens there instead of on its tab. */
+const pointOf = (layout: ShellModel['panels']): { readonly x: number; readonly y: number } | null => {
+  const point = layout.menuPoint
+  return point === null || point.menu !== layout.menu ? null : { x: point.x, y: point.y }
+}
+
 /** ui-kit's Menu and its modal machinery load with the first menu a person opens, not with the page. */
 const TabMenuChild = Component.lazy('TabMenu', () => import('@notrecode/web-plugin/tab-menu-view').then(module => module.TabMenuView))
 
@@ -102,7 +108,7 @@ const view = (h: H, model: ShellModel, options: { readonly chips: (panel: string
   const fromHeader = facts.threadId !== '' && facts.anchor !== `wb-tab-${facts.panel}`
   return TabMenuChild(h, {
     key: 'tab-menu',
-    props: { facts, submenu: model.tabSubmenu, header: fromHeader },
+    props: { facts, submenu: model.tabSubmenu, header: fromHeader, point: pointOf(model.panels) },
     slots: fromHeader ? { chips: options.chips(facts.panel, facts.threadId) } : {},
     onEmit: event => {
       return Match.valueTags(event, {

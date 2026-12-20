@@ -8,7 +8,11 @@ import { ThreadProjectUnavailable, ThreadsStorageFailure } from './contracts.ts'
 import {
   type BrowsedFolder,
   type KnownProject,
+  maxProjectImageBytes,
   ProjectBrowseRefused,
+  ProjectImage,
+  ProjectImageRejected,
+  projectImageProblem,
   ProjectUnavailable,
   projectsAdd,
   byPlacement,
@@ -17,6 +21,7 @@ import {
   projectsList,
   projectsMove,
   projectsRemove,
+  projectsSetImage,
 } from './projects-contracts.ts'
 
 /** `projects.list` and `projects.browse` read at most this many rows, so one huge folder never stalls a picker. */
@@ -37,6 +42,11 @@ export const projectsMigrations: ReadonlyArray<Migration> = [
     id: '011-project-position',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE projects ADD COLUMN position INTEGER`)),
   },
+  {
+    // The picture a person set for the project (`projects.setImage`), a `data:` URL; NULL for none.
+    id: '013-project-image',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE projects ADD COLUMN image TEXT`)),
+  },
 ]
 
 const ProjectRow = Schema.Struct({
@@ -44,6 +54,7 @@ const ProjectRow = Schema.Struct({
   added_at: Schema.NullOr(Schema.Number),
   removed_at: Schema.NullOr(Schema.Number),
   position: Schema.NullOr(Schema.Number),
+  image: Schema.NullOr(Schema.String),
 })
 const UsageRow = Schema.Struct({ path: Schema.String, last_used: Schema.Number, open: Schema.Number })
 const decodeProjectRows = Schema.decodeUnknownEffect(Schema.Array(ProjectRow))
@@ -61,7 +72,7 @@ const nameOf = (path: string): string =>
 /** Every known project, newest use first: the added ones and the folders threads name, minus the removed ones. */
 const listProjects = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
-    const rows = yield* sql`SELECT path, added_at, removed_at, position FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
+    const rows = yield* sql`SELECT path, added_at, removed_at, position, image FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
     const usage = yield* sql`SELECT project AS path, max(updated_at) AS last_used, sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS open
       FROM threads WHERE project LIKE '/%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
 
@@ -74,7 +85,17 @@ const listProjects = (sql: SqlClient.SqlClient) =>
       const lastUsedAt = Math.max(use?.last_used ?? 0, row?.added_at ?? 0)
       const removedAt = row?.removed_at ?? null
       if (removedAt !== null && lastUsedAt <= removedAt) continue
-      projects.push({ path, name: nameOf(path), addedAt: row?.added_at ?? null, lastUsedAt, threads: use?.open ?? 0, position: row?.position ?? null })
+      const image = row?.image ?? null
+      projects.push({
+        path,
+        name: nameOf(path),
+        addedAt: row?.added_at ?? null,
+        lastUsedAt,
+        threads: use?.open ?? 0,
+        position: row?.position ?? null,
+        image,
+        imageSource: image === null ? null : 'set',
+      })
     }
     return projects.sort((left, right) => right.lastUsedAt - left.lastUsedAt || left.path.localeCompare(right.path))
   }).pipe(Effect.mapError(storageFailure))
@@ -87,6 +108,10 @@ export interface ProjectsContext {
   readonly installation: Participant
   /** The server's own project, which a remote caller may always use (the runtime's `project`). */
   readonly serverProject: string | undefined
+  /** Look for a logo or favicon in a project folder with no set picture (`detectProjectImages`, on unless turned off). */
+  readonly detectImages: boolean
+  /** What detection found per project folder (`null`: nothing), read once per server start. */
+  readonly detected: Map<string, string | null>
 }
 
 /**
@@ -252,7 +277,9 @@ const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed
   const known = yield* listProjects(context.sql)
 
   const project = known.find(each => each.path === directory.named)
-  return project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0, position: null }
+  return (
+    project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0, position: null, image: null, imageSource: null }
+  )
 })
 
 const remove = Effect.fn('projects remove')(function* (context: ProjectsContext, typed: string) {
@@ -365,6 +392,97 @@ const icons = Effect.fn('projects icons')(function* (context: ProjectsContext, p
 })
 
 /**
+ * Where a project's own picture usually lives, best first: a logo (drawn for this purpose, often large and square) before
+ * an icon, before a favicon (small, sometimes a letter). Only these names are read, never written.
+ */
+const imageCandidates = [
+  { file: 'logo.svg', type: 'image/svg+xml' },
+  { file: 'logo.png', type: 'image/png' },
+  { file: 'icon.svg', type: 'image/svg+xml' },
+  { file: 'icon.png', type: 'image/png' },
+  { file: '.github/logo.svg', type: 'image/svg+xml' },
+  { file: '.github/logo.png', type: 'image/png' },
+  { file: 'assets/logo.svg', type: 'image/svg+xml' },
+  { file: 'assets/logo.png', type: 'image/png' },
+  { file: 'favicon.svg', type: 'image/svg+xml' },
+  { file: 'favicon.png', type: 'image/png' },
+  { file: 'favicon.ico', type: 'image/x-icon' },
+  { file: 'public/favicon.svg', type: 'image/svg+xml' },
+  { file: 'public/favicon.png', type: 'image/png' },
+  { file: 'public/favicon.ico', type: 'image/x-icon' },
+] as const
+
+const isProjectImage = Schema.is(ProjectImage)
+
+/**
+ * The first candidate file that is a picture a bubble draws, as a `data:` URL: a regular file inside the folder (a link
+ * leading out is skipped), at most `maxProjectImageBytes`, whose bytes pass `ProjectImage` (an SVG with script is skipped).
+ */
+const detectImage = Effect.fn('projects detect image')(function* (files: Files, folder: string) {
+  const real = yield* files.fs.realPath(folder).pipe(Effect.option)
+  if (Option.isNone(real)) return null
+  for (const candidate of imageCandidates) {
+    const file = yield* files.fs.realPath(files.path.join(real.value, candidate.file)).pipe(Effect.option)
+    if (Option.isNone(file) || !isInside(files, real.value, file.value)) continue
+    const info = yield* files.fs.stat(file.value).pipe(Effect.option)
+    if (Option.isNone(info) || info.value.type !== 'File' || Number(info.value.size) > maxProjectImageBytes) continue
+    const bytes = yield* files.fs.readFile(file.value).pipe(Effect.option)
+    if (Option.isNone(bytes)) continue
+    const url = `data:${candidate.type};base64,${Base64.encode(bytes.value)}`
+    if (isProjectImage(url)) return url
+  }
+
+  return null
+})
+
+/** `projects.list` with each project without a set picture given the one its folder holds, when detection is on. */
+const listWithImages = Effect.fn('projects list')(function* (context: ProjectsContext) {
+  const projects = yield* listProjects(context.sql)
+  const files = context.detectImages ? yield* filesOf(context.localFolders) : Option.none<Files>()
+  if (Option.isNone(files)) return projects
+
+  return yield* Effect.forEach(
+    projects,
+    project =>
+      Effect.gen(function* () {
+        if (project.image !== null) return project
+        const cached = context.detected.get(project.path)
+        const image = cached === undefined ? yield* detectImage(files.value, project.path) : cached
+        context.detected.set(project.path, image)
+
+        return image === null ? project : { ...project, image, imageSource: 'detected' as const }
+      }),
+    { concurrency: 4 },
+  )
+})
+
+/** Sets or clears a known project's picture, after `ProjectImage` checked it (an in-process call skips the input's decode). */
+const setImage = Effect.fn('projects set image')(function* (context: ProjectsContext, typed: string, image: string | null) {
+  const files = yield* filesOf(context.localFolders)
+  const path = Option.match(files, { onNone: () => typed.trim(), onSome: each => each.path.normalize(expand(each, typed.trim())) })
+  const problem = image === null ? undefined : projectImageProblem(image)
+  if (problem !== undefined)
+    return yield* new ProjectImageRejected({
+      path,
+      message: problem,
+      hint: 'Pick a PNG, JPEG, WebP or plain SVG of at most 256 KB (Change image… on the bubble, or `notre projects set-image <path> --image data:image/png;base64,…`).',
+    })
+  if (!(yield* listProjects(context.sql)).some(project => project.path === path))
+    return yield* new ProjectUnavailable({
+      path,
+      message: `${path} is not a known project`,
+      hint: 'Pick a path `notre projects list` prints, or add the folder first (`notre projects add <dir>`).',
+    })
+  yield* context.sql`INSERT INTO projects (path, added_at, removed_at, image) VALUES (${path}, NULL, NULL, ${image})
+      ON CONFLICT (path) DO UPDATE SET image = ${image}`.pipe(Effect.mapError(storageFailure))
+  const project = (yield* listWithImages(context)).find(each => each.path === path)
+  if (project === undefined)
+    return yield* new ProjectUnavailable({ path, message: `${path} left the known projects`, hint: 'Add the folder again (`notre projects add <dir>`).' })
+
+  return project
+})
+
+/**
  * A thread's absolute project becomes its tools' workspace root, so a remote caller may only start one in a known
  * project; a local caller, an agent of this installation and the owner start one anywhere `threads.create` accepts.
  */
@@ -385,10 +503,11 @@ export const checkRemoteProject = Effect.fn('projects check remote')(function* (
 
 /** `projects.*` over the threads database: the list lives next to the threads it is derived from. */
 export const projectContributions = (context: ProjectsContext) => [
-  contribute(projectsList).impl({ name: 'sqlite', strength: 'default', run: () => Effect.map(listProjects(context.sql), projects => ({ projects })) }),
+  contribute(projectsList).impl({ name: 'sqlite', strength: 'default', run: () => Effect.map(listWithImages(context), projects => ({ projects })) }),
   contribute(projectsAdd).impl({ name: 'sqlite', strength: 'default', run: input => add(context, input.path) }),
   contribute(projectsRemove).impl({ name: 'sqlite', strength: 'default', run: input => remove(context, input.path) }),
   contribute(projectsMove).impl({ name: 'sqlite', strength: 'default', run: input => move(context, input.path, input.before) }),
+  contribute(projectsSetImage).impl({ name: 'sqlite', strength: 'default', run: input => setImage(context, input.path, input.image) }),
   contribute(projectsBrowse).impl({ name: 'file-system', strength: 'default', run: input => browse(context, input.path ?? '~') }),
   contribute(projectsIcons).impl({ name: 'file-system', strength: 'default', run: input => icons(context, input.paths) }),
 ]

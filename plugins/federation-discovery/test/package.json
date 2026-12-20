@@ -1,0 +1,14 @@
+{
+  "name": "@notrecode/federation-discovery-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/federation-discovery": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  }
+}

@@ -7,4 +7,5 @@ $ notre config get --plugin threads
    threads.sweepEveryMinutes         60     default
    threads.archiveEmptyAfterMinutes  60     default
    threads.respectHolds              true   default
+   threads.detectProjectImages       true   default
 

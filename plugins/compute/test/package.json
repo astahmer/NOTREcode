@@ -9,7 +9,6 @@
     "@effect/vitest": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/compute": "workspace:*",
-    "@notrecode/compute-docker": "workspace:*",
     "@notrecode/compute-local": "workspace:*",
     "@notrecode/compute-microvm": "workspace:*",
     "@notrecode/compute-ssh": "workspace:*",

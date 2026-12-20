@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./condition-probes": "./src/condition-probes.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/plans": "./src/ui/plans.ts"
@@ -28,5 +29,11 @@
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "plans",
+    "extends": [
+      "./condition-probes"
+    ]
   }
 }

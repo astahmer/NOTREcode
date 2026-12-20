@@ -238,7 +238,7 @@
       "plugin": "plugins/compute",
       "verdict": "keep",
       "concerns": ["machine", "compute adapters", "shell"],
-      "reason": "`adapter.ts` is the interface and the adapters are already separate plugins (`compute-local`, `compute-ssh`, `compute-docker`, `compute-hetzner`, `compute-microvm`); what stays here is the machine record and the shell."
+      "reason": "`adapter.ts` is the interface and the adapters are already separate plugins (`compute-local`, `compute-ssh`, `compute-hetzner`, `compute-microvm`); what stays here is the machine record and the shell."
     },
     {
       "plugin": "plugins/self-improve",
@@ -415,12 +415,6 @@
       "reason": "A grant seals one secret to one participant (drop's seal), the store keeps the grant and its state, and a run hands the secret over at call time; the Secrets view (ui/secrets.ts, over a third of it) lists and revokes the same grants. One grant lifecycle, with nothing to substitute behind it."
     },
     {
-      "plugin": "plugins/thread-notify",
-      "verdict": "keep",
-      "concerns": ["thread subscriptions and turn reports", "subscriptions views"],
-      "reason": "A subscription makes a watched thread report each finished turn back to the thread that asked; the web and TUI subscription screens list and edit the same store. Past the line threshold by those views, with one store and one report path."
-    },
-    {
       "plugin": "plugins/inspect",
       "verdict": "keep",
       "concerns": ["slot provenance", "page inspector views"],
@@ -493,10 +487,16 @@
       "reason": "One interactive conversation loop: the line editor, mentions, thread picker and REPL commands are the input and commands of that one loop, so there is no seam to cut."
     },
     {
-      "plugin": "plugins/activity",
+      "plugin": "plugins/branch-map",
       "verdict": "keep",
-      "concerns": ["activity store and scan", "activity views"],
-      "reason": "The activity store records scanned activity; the CLI, TUI and web views render the same records. Past the line threshold on its views, with one store and one scan path."
+      "concerns": ["branch graph read", "branch map panel"],
+      "reason": "One read operation that joins four sources into branches with a state, and the panel that draws that one result (layout, navigation, find). The panel has no other data source and the read has no other view, so the size is the layout and navigation code of one picture, not a second concern."
+    },
+    {
+      "plugin": "plugins/instructions",
+      "verdict": "keep",
+      "concerns": ["instruction file discovery"],
+      "reason": "One walk that finds which AGENTS.md, CLAUDE.md and rule files apply, with the frontmatter, import and glob rules that decide it, and the two operations that answer from it. Past the line threshold by a few lines of the one discovery pass; no second lifecycle stands in it."
     }
   ]
 }

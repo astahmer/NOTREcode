@@ -124,6 +124,9 @@ const boundaryOf = (guard: Guard, outcomes: ReadonlyArray<{ readonly label: stri
  * not decide on; two items the guard accepts; and the one item that alone decides the verdict. Without a scope the one
  * read result is the only item.
  */
+/** Bumped when the same reads could judge differently: a memo kept under an older evaluator is never recalled. */
+export const evaluatorVersion = 1
+
 export const itemReview = (input: {
   readonly guard: Guard
   readonly reads: ReadonlyArray<ReadResult>

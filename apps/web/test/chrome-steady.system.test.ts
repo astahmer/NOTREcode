@@ -96,7 +96,9 @@ describe('web: the chrome holds still', () => {
           const request = yield* pageCaller(page)
           const swapped = yield* framesDuring(
             page,
-            request('plugins.enable', { id: 'discovery' }).pipe(Effect.tap(reply => Effect.sync(() => assert.isTrue(reply.ok, 'discovery turns on')))),
+            request('plugins.enable', { id: 'federation-discovery' }).pipe(
+              Effect.tap(reply => Effect.sync(() => assert.isTrue(reply.ok, 'federation-discovery turns on'))),
+            ),
             3_000,
           )
           assert.deepStrictEqual(swapped, [], 'a generation swap keeps the plugin islands mounted')

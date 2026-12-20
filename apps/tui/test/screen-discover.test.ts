@@ -41,7 +41,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /** Discovery is off by default: the two kinds this installation offers are the opt-in the screen reads. */
-const installed = { plugins: { builtin: { inbox: { enabled: false }, discovery: { enabled: true, config: { publish: ['agent', 'skill'] } } } } }
+const installed = { plugins: { builtin: { inbox: { enabled: false }, 'federation-discovery': { enabled: true, config: { publish: ['agent', 'skill'] } } } } }
 
 describe('the discover screen', () => {
   live(
@@ -178,8 +178,8 @@ describe('the discover screen', () => {
     'a fresh installation lists one row naming what publishes the first entry, and r on it refuses with that sentence',
     () =>
       Effect.gen(function* () {
-        // Discovery enabled, nothing allowed yet: what `notre plugins enable discovery` alone leaves a person with.
-        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, discovery: { enabled: true } } } })
+        // Discovery enabled, nothing allowed yet: what `notre plugins enable federation-discovery` alone leaves a person with.
+        const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, 'federation-discovery': { enabled: true } } } })
         const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -206,12 +206,12 @@ describe('the discover screen', () => {
         yield* term.type('r')
         const refused = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && screen(seen)?.error.includes('notre config set discovery.publish') === true,
+          seen => inScreen(seen) && screen(seen)?.error.includes('notre config set federation-discovery.publish') === true,
           'the empty row refusing',
         )
         // The sentence is the row's own, whole on the row's data; the frame crops both it and the refusal line at 80 columns.
         const refusal = screen(refused)?.error ?? ''
-        assert.include(refusal, 'notre config set discovery.publish', 'the refusal names the opt-in that comes first')
+        assert.include(refusal, 'notre config set federation-discovery.publish', 'the refusal names the opt-in that comes first')
         assert.include(refusal, 'notre tool discovery.publish', 'and the command that publishes one')
         assert.include(refused.text, 'nothing is published by this installation yet', 'the visible part says what is missing')
         assert.isNull(screen(refused)?.confirming, 'a refused action leaves nothing armed')

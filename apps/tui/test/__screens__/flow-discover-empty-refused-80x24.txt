@@ -6,8 +6,8 @@
 │ ┌─ Discover · 1 ───────────────────────────────────────────────────────────┐ │
 │ │ / filter                                                                 │ │
 │ │  ! nothing is published by this installation yet: allow a kind with: al… │ │
-│ │ `notre config set discovery.publish '["agent"]'`, then publish one with  │ │
-│ │ `notre tool discovery.publish kind=agent name=… ref=…`                   │ │
+│ │ `notre config set federation-discovery.publish '["agent"]'`, then        │ │
+│ │ publish one with `notre tool discovery.publish kind=agent name=… ref=…`  │ │
 │ │ [r] Revoke this publication twice  [/] filter  [esc] close               │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │

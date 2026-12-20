@@ -110,11 +110,35 @@ describe('the rows the runs’ lifecycle moves', () => {
         threads: new Map(),
         threadOf: runId => Effect.sync(() => (looked.push(runId), 'thread-asked')),
       }).pipe(Stream.runCollect)
-      assert.deepStrictEqual(Array.from(steps), [
-        { threadId: 'thread-asked', state: 'running' },
-        { threadId: 'thread-asked', state: null },
-      ])
+      assert.deepStrictEqual(
+        Array.from(steps, entry => entry.step),
+        [
+          { threadId: 'thread-asked', state: 'running' },
+          { threadId: 'thread-asked', state: null },
+        ],
+      )
       assert.deepStrictEqual(looked, ['run-asked'], 'one lookup, and none for a change that moves no row')
+    }),
+  )
+
+  // Owner 2026-12-20: a lead whose background task ended mid-turn dropped to Idle, then back to Active at its next step.
+  it.effect('a run that ends leaves its row working while another run on that thread moved it since', () =>
+    Effect.gen(function* () {
+      const steps = yield* TurnSteps.held(
+        Stream.make(
+          { runId: 'background-1', step: { threadId: 'lead', state: 'running' } },
+          { runId: 'turn-1', step: { threadId: 'lead', state: 'running' } },
+          { runId: 'background-1', step: { threadId: 'lead', state: null } },
+          { runId: 'turn-1', step: { threadId: 'lead', state: null } },
+          { runId: 'background-2', step: { threadId: 'other', state: null } },
+        ),
+      ).pipe(Stream.runCollect)
+      assert.deepStrictEqual(Array.from(steps), [
+        { threadId: 'lead', state: 'running' },
+        { threadId: 'lead', state: 'running' },
+        { threadId: 'lead', state: null },
+        { threadId: 'other', state: null },
+      ])
     }),
   )
 

@@ -1,6 +1,64 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
+import { Base64 } from 'effect/encoding'
 import { ThreadsStorageFailure } from './contracts.ts'
+
+/** The largest picture a project keeps, in bytes once decoded (participants' avatars allow the same). */
+export const maxProjectImageBytes = 256 * 1024
+
+/** The picture types a bubble draws: the four a person picks, and the icon type favicons come in. */
+const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'] as const
+type ImageType = (typeof imageTypes)[number]
+
+/** What the bytes start with, per raster type: a file named `.png` that is not one is refused. */
+const startsWith = (bytes: Uint8Array, prefix: ReadonlyArray<number>, at = 0) => prefix.every((byte, index) => bytes[at + index] === byte)
+const looksLike = {
+  'image/png': bytes => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': bytes => startsWith(bytes, [0xff, 0xd8, 0xff]),
+  'image/webp': bytes => startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8),
+  'image/x-icon': bytes => startsWith(bytes, [0x00, 0x00, 0x01, 0x00]),
+  'image/vnd.microsoft.icon': bytes => startsWith(bytes, [0x00, 0x00, 0x01, 0x00]),
+} satisfies Record<Exclude<ImageType, 'image/svg+xml'>, (bytes: Uint8Array) => boolean>
+
+/**
+ * What an SVG may not carry: script, event handlers, `javascript:` links, embedded documents and outside references. A
+ * bubble draws it in an `<img>`, where none of these run, but the image also travels to every client and agent that
+ * reads `projects.list`, so one that holds them is refused rather than cleaned.
+ */
+const unsafeSvg = /<script|<foreignobject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|(?:href|src)\s*=\s*["']?\s*(?:https?:|\/\/)/iu
+
+const imageHint = `pick a PNG, JPEG, WebP or SVG image of at most ${maxProjectImageBytes / 1024} KB`
+
+/** Why a `data:` URL is not a picture a project keeps, or `undefined` when it is one. */
+export const projectImageProblem = (url: string): string | undefined => {
+  const match = /^data:([a-z+./-]+);base64,([A-Za-z0-9+/=]*)$/u.exec(url)
+  if (match === null) return `the image must be a base64 data URL (data:image/png;base64,…): ${imageHint}`
+  const type = imageTypes.find(each => each === match[1])
+  if (type === undefined) return `${match[1] ?? 'that'} is not an image type a bubble draws: ${imageHint}`
+  const decoded = Base64.decode(match[2] ?? '')
+  if (decoded._tag === 'Failure') return `the image's base64 does not decode: ${imageHint}`
+  const bytes = decoded.success
+  if (bytes.length === 0) return `the image is empty: ${imageHint}`
+  if (bytes.length > maxProjectImageBytes) return `the image is ${Math.ceil(bytes.length / 1024)} KB: ${imageHint}`
+  if (type === 'image/svg+xml') {
+    const text = new TextDecoder().decode(bytes)
+    if (!/<svg[\s>]/iu.test(text)) return `the image says SVG but holds no <svg> element: ${imageHint}`
+    return unsafeSvg.test(text) ? `the SVG carries script, event handlers or outside references: export it again as a plain SVG, or ${imageHint}` : undefined
+  }
+  return looksLike[type](bytes) ? undefined : `the image's bytes are not ${type}: ${imageHint}`
+}
+
+/**
+ * A project's picture (a Discord server icon): a base64 `data:` URL of a PNG, JPEG, WebP, SVG or icon of at most
+ * `maxProjectImageBytes`. The bytes must match the type, and an SVG must hold no script, handler or outside reference.
+ */
+export const ProjectImage = Schema.String.check(Schema.makeFilter(url => projectImageProblem(url))).annotate({
+  description: `A base64 data URL (data:image/png;base64,…) of a PNG, JPEG, WebP or SVG image of at most ${maxProjectImageBytes / 1024} KB.`,
+})
+
+/** Where a project's picture came from: a person set it (`projects.setImage`), or it was found in the repository. */
+export const ProjectImageSource = Schema.Literals(['set', 'detected'])
+export type ProjectImageSource = typeof ProjectImageSource.Type
 
 /**
  * The folders threads run in (t3code's sidebar projects): every folder a person added, plus every absolute folder a
@@ -19,6 +77,10 @@ export const KnownProject = Schema.Struct({
   threads: Schema.Int,
   /** Where a person placed it in the rail (`projects.move`); `null` until one does, and those follow by name. */
   position: Schema.NullOr(Schema.Int),
+  /** Its picture as a `data:` URL (`ProjectImage`), drawn instead of its initials; `null` for none. */
+  image: Schema.NullOr(Schema.String),
+  /** `set` by a person, `detected` from a logo or favicon in the folder (read-only); `null` while it has none. */
+  imageSource: Schema.NullOr(ProjectImageSource),
 })
 export type KnownProject = typeof KnownProject.Type
 
@@ -33,6 +95,13 @@ export type BrowsedFolder = typeof BrowsedFolder.Type
 
 /** The path does not name a directory on the machine that records the threads. */
 export class ProjectUnavailable extends Schema.TaggedError<ProjectUnavailable>()('ProjectUnavailable', {
+  path: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The picture is not one a project keeps: what is wrong with it, and what to pick instead. */
+export class ProjectImageRejected extends Schema.TaggedError<ProjectImageRejected>()('ProjectImageRejected', {
   path: Schema.String,
   message: Schema.String,
   hint: Schema.String,
@@ -104,6 +173,23 @@ export const projectsMove = defineOperation({
   error: Schema.Union([ProjectUnavailable, ThreadsStorageFailure]),
 })
 
+export const projectsSetImage = defineOperation({
+  id: 'projects.setImage',
+  kind: 'mutation',
+  exposure: ['ui'],
+  description:
+    "Set the picture a project's bubble draws instead of its initials (`image`, a base64 data URL of a PNG, JPEG, WebP or SVG of at most 256 KB), or clear it (`image: null`), after which a logo found in the folder, if any, shows again. Only the picture changes: the folder is never written. Runs only when the user asked.",
+  input: Schema.Struct({
+    path: ProjectPath,
+    image: Schema.NullOr(ProjectImage).annotate({
+      description:
+        'A base64 data URL of a PNG, JPEG, WebP or SVG of at most 256 KB (from a shell: "data:image/png;base64,$(base64 -w0 logo.png)"), or null to clear it.',
+    }),
+  }),
+  output: KnownProject,
+  error: Schema.Union([ProjectUnavailable, ProjectImageRejected, ThreadsStorageFailure]),
+})
+
 export const projectsBrowse = defineOperation({
   id: 'projects.browse',
   kind: 'query',
@@ -150,4 +236,4 @@ export const projectsIcons = defineOperation({
   error: ThreadsStorageFailure,
 })
 
-export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsMove, projectsBrowse, projectsIcons] as const
+export const projectOperations = [projectsList, projectsAdd, projectsRemove, projectsMove, projectsSetImage, projectsBrowse, projectsIcons] as const

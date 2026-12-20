@@ -94,7 +94,7 @@ mkdir -p "$S/home/fleet"; printf 'main %s now\nchecked *\n' "$(git rev-parse ori
 triage_run() { # triage_run <rules> → TESTNOTE / rc / new / flakes
   printf '%s' "$1" >"$S/rules"; rm -rf "$S/g"; mkdir -p "$S/g"
   printf ' FAIL  |unit| a.test.ts > it works\n FAIL  |unit| b.test.ts > it works\n Test Files  2 failed (2)\n' >"$S/g/tests.log"; echo 1 >"$S/g/tests.rc"
-  HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$S/g LAND_RERUN_ALONE=$RA LAND_KNOWN_FLAKES=off bash -c ". '$LG'; MEMBERS=(line-x); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"WHERE=\$(rerun_where tests)\"" 2>&1
+  HOME=$S/home LAND_SOURCE_ONLY=1 LAND_G=$S/g LAND_RERUN_ALONE=$RA LAND_KNOWN_FLAKES=off bash -c ". '$LG'; MEMBERS=(line-x); TESTNOTE=''; triage tests >/dev/null; echo \"NOTE=\$TESTNOTE\"; echo \"RC=\$(cat \$G/tests.rc)\"; echo \"LINE=\$(lander red-line tests \$G)\"" 2>&1
 }
 out=$(triage_run $'local a.test.ts\nlocal b.test.ts\n')
 check "lander-only failures pass the gate" 'echo "$out" | grep -qx "RC=0"'
@@ -103,7 +103,7 @@ check "the flakes are written down" '[ "$(grep -c "line=line-x" "$S/home/fleet/f
 out=$(triage_run $'local a.test.ts\nlocal b.test.ts\nbuild-box b.test.ts\nwsl-box b.test.ts\n')
 check "a test red on both rerun hosts keeps the gate red" 'echo "$out" | grep -qx "RC=1"'
 check "only that test is new red" '[ "$(cat "$S/g/tests.new")" = "b.test.ts > it works" ]'
-check "the refusal can name both rerun hosts" 'echo "$out" | grep -qx "WHERE=build-box,wsl-box"'
+check "the refusal can name both rerun hosts" 'echo "$out" | grep -q "^LINE=.*reran alone on build-box,wsl-box"'
 # Without a config, both helpers stop as a host failure that names setup-lander.ts, never a guessed home folder.
 out=$(env -u SHARD_HOSTS_FILE -u SHARD_REMOTE_ROOT -u LANDER_CONFIG node "$RA" "$S/tree" "$S/r9.log" a.test.ts); rc=$?
 check "rerun-alone without a hosts file: rc 75, names setup-lander.ts" '[ $rc = 75 ] && echo "$out" | grep -q "RERAN none (missing config: .*setup-lander.ts"'

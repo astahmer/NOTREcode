@@ -148,7 +148,7 @@
         "path": [
           "compute"
         ],
-        "summary": "On-demand workers (the compute plugin and its provider plugins): provision a machine with a provider (local, ssh, docker), list, show, release."
+        "summary": "On-demand workers (the compute plugin and its provider plugins): provision a machine with a provider (local, ssh, microvm), list, show, release."
       }
     ]
   }

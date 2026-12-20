@@ -5,8 +5,30 @@
       "id": "eval",
       "title": "Done-when conditions decided with no model",
       "summary": "guards.create stores query reads and clauses; guards.eval runs the reads and holds the clauses: met, unmet with the offending items, or unknown when a read failed, returned a further page or lacked a field.",
-      "surfaces": ["agent", "server"],
-      "operations": ["guards.create", "guards.eval", "guards.review", "guards.revise", "guards.get", "guards.list"],
+      "surfaces": ["cli", "agent", "server"],
+      "operations": [
+        "guards.create",
+        "guards.compile",
+        "guards.eval",
+        "guards.review",
+        "guards.consult",
+        "guards.observe",
+        "guards.revise",
+        "guards.get",
+        "guards.list"
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": [
+            "plugins/guards/artifacts/guards-list.txt",
+            "plugins/guards/artifacts/guards-get.txt",
+            "plugins/guards/artifacts/guards-eval.txt",
+            "plugins/guards/artifacts/guards-review.txt"
+          ]
+        }
+      },
       "proof": [
         {
           "kind": "unit",
@@ -27,7 +49,24 @@
           "kind": "unit",
           "file": "plugins/guards/test/guards.test.ts",
           "test": "renders the clauses in words, the open fields, per-clause hits, two passing items and the one that flips the verdict"
-        }
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/guards/test/compile.test.ts",
+          "test": "stores the compiled guard and trusts it when it decides all four fixture kinds as the compiler said"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/guards/test/compile.test.ts",
+          "test": "stores but distrusts a guard that misjudges a fixture, lacks a kind, or reads an output the operation cannot return"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/guards/test/shadow.test.ts",
+          "test": "remembers the judge per evidence and question, counts disagreements and proposes a revision at three"
+        },
+        { "kind": "cli", "recording": "plugins/guards/artifacts/guards-eval.txt" },
+        { "kind": "cli", "recording": "plugins/guards/artifacts/guards-review.txt" }
       ]
     }
   ]

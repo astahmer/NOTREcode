@@ -6,7 +6,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { runsStart } from '@notrecode/runs'
-import { Clock, Effect, Option, PubSub, type Schema, Stream } from 'effect'
+import { Clock, Effect, Option, PubSub, Ref, type Schema, Stream } from 'effect'
 import {
   type AlertRecipients,
   type Budget,
@@ -86,6 +86,16 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
       const changes = yield* PubSub.unbounded<{ readonly at: number }>()
       const now = Effect.map(Clock.currentTimeMillis, at => ({ at }))
       const changed = Effect.flatMap(now, change => PubSub.publish(changes, change))
+      // A counted call or a quota reading announces only what a status view draws moving (a percent, a state, a held run):
+      // live with no budget, every call and every accounts.list re-read the same empty budgets.status (29 in 5 min).
+      const drawn = yield* Ref.make<string | null>(null)
+      const fingerprint = Effect.map(engine.status({}), statuses =>
+        JSON.stringify(statuses.map(status => [status.id, status.subject, status.percent, status.state, status.overrides, status.held.length])),
+      )
+      const drawnChanged = Effect.gen(function* () {
+        const next = yield* fingerprint
+        if ((yield* Ref.getAndSet(drawn, next)) !== next) yield* changed
+      }).pipe(Effect.catchCause(() => changed))
       // A window rolls over with no call to announce it: a tick every 5 min lets a live view see the new window.
       const rollover = Stream.tick('5 minutes').pipe(
         Stream.drop(1),
@@ -93,8 +103,9 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
       )
       // The first event answers the subscription itself, so a change between a view's first read and its subscribing is not lost.
       const watch = Stream.unwrap(
-        Effect.map(PubSub.subscribe(changes), subscription =>
-          Stream.merge(Stream.concat(Stream.fromEffect(now), Stream.fromSubscription(subscription)), rollover),
+        Effect.map(
+          Effect.tap(PubSub.subscribe(changes), () => Effect.ignore(Effect.flatMap(fingerprint, next => Ref.set(drawn, next)))),
+          subscription => Stream.merge(Stream.concat(Stream.fromEffect(now), Stream.fromSubscription(subscription)), rollover),
         ),
       )
 
@@ -145,7 +156,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             map: entry =>
               Effect.as(
                 engine.recordSpend(entry).pipe(
-                  Effect.andThen(changed),
+                  Effect.andThen(drawnChanged),
                   Effect.catchCause(cause => Effect.logWarning('budgets did not count a usage entry', cause)),
                 ),
                 entry,
@@ -163,7 +174,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                 : Option.getOrElse(decodeAccountViews(output), () => []).flatMap(view => (view.quota === null ? [] : [view.quota]))
               return Effect.as(
                 Effect.forEach(readings, engine.recordQuota, { discard: true }).pipe(
-                  Effect.andThen(readings.length === 0 ? Effect.void : changed),
+                  Effect.andThen(readings.length === 0 ? Effect.void : drawnChanged),
                   Effect.catchCause(cause => Effect.logWarning('budgets did not read a quota', cause)),
                 ),
                 output,

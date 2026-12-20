@@ -56,7 +56,14 @@ const PickerProps = Schema.Struct({
    * Add mode opened from elsewhere (`folderPicker.open`): its trigger is drawn unseen, as
    * the anchor, and closing gives focus to the element with this id instead of that trigger.
    */
-  returnFocus: Schema.optionalKey(Schema.String),
+  returnFocus: Schema.optionalKey(
+    Schema.String,
+  ) /** The side the popup opens on, when not the trigger's own (a rail tile's right, Add project's bottom, the chip's top). */,
+  side: Schema.optionalKey(Schema.Literals(['top', 'right', 'bottom'])),
+  /** Add mode's trigger's name and tip (`Add project` when left out): what the pick adds the folder to. */
+  addLabel: Schema.optionalKey(Schema.String),
+  /** Known projects the list leaves out (the project bubbles' `+` offers only the ones its view does not name yet). */
+  exclude: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 export const ProjectPickerEvents = UiSchema.TaggedEnum({
@@ -375,20 +382,22 @@ interface Row {
   readonly project?: string
 }
 
-const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boolean): ReadonlyArray<Row> => {
+const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boolean, exclude: ReadonlyArray<string>): ReadonlyArray<Row> => {
   const query = model.query.trim()
   const useLabel = mode === 'add' ? 'Add' : 'Use'
   // Several folders may be called `project`: each namesake grows the shortest parent run that tells it apart.
   const names = projectNames(model.projects.map(project => project.path))
-  const known = model.projects.map(project => ({
-    value: pick(project.path),
-    label: names.get(project.path)?.name ?? project.name,
-    detail: tilde(project.path, model.home),
-    icon: iconMasks.folder,
-    section: mode === 'add' ? 'Recent' : 'Recent projects',
-    suffix: names.get(project.path)?.suffix ?? '',
-    project: project.path,
-  }))
+  const known = model.projects
+    .filter(project => !exclude.includes(project.path))
+    .map(project => ({
+      value: pick(project.path),
+      label: names.get(project.path)?.name ?? project.name,
+      detail: tilde(project.path, model.home),
+      icon: iconMasks.folder,
+      section: mode === 'add' ? 'Recent' : 'Recent projects',
+      suffix: names.get(project.path)?.suffix ?? '',
+      project: project.path,
+    }))
   // The last listing stays until the next one lands: the rows never blank between keystrokes, and the highlight keeps
   // its row across the read. A typed path's name filters the folder's rows here.
   const browse = model.browse
@@ -565,7 +574,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         .class(classes(styles.chip, styles.quiet))
         .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children(projectName(project).name))
     }
-    const rows = rowsOf(model, props.mode, forThread)
+    const rows = rowsOf(model, props.mode, forThread, props.exclude ?? [])
     const query = model.query.trim()
     const items = rows.map(row => ({ value: row.value, label: row.label }))
     const chosen = props.project
@@ -612,7 +621,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         id: props.id,
         ...(props.besideAnchor !== undefined
           ? { anchor: props.besideAnchor, side: 'inline-end', align: 'start', sideOffset: 16, collisionAvoidance: { fallbackAxisSide: 'end' } }
-          : { side: props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top', align: 'start', sideOffset: 4 }),
+          : { side: props.side ?? (props.railTrigger !== undefined ? 'right' : props.mode === 'add' ? 'bottom' : 'top'), align: 'start', sideOffset: 4 }),
       },
       onEmit: {
         RequestedOpen: () => PickerMessage.Toggled({ open: true }),
@@ -630,15 +639,20 @@ export const ProjectPickerNoDeps = PickerDef.make({
       view: combobox =>
         h.span.children(
           props.mode === 'add' && props.returnFocus !== undefined
-            ? combobox.trigger(h.button).attr('type', 'button').attr('id', `${props.id}-trigger`).attr('tabindex', '-1').attr('aria-label', 'Add project')
+            ? combobox
+                .trigger(h.button)
+                .attr('type', 'button')
+                .attr('id', `${props.id}-trigger`)
+                .attr('tabindex', '-1')
+                .attr('aria-label', props.addLabel ?? 'Add project')
             : props.mode === 'add'
               ? combobox
                   .trigger(h.button)
                   .attr('type', 'button')
                   .attr('id', `${props.id}-trigger`)
-                  .attr('aria-label', 'Add project')
-                  .attr('data-tip', 'Add project')
-                  .attr('data-tip-side', props.railTrigger !== undefined ? 'right' : 'bottom')
+                  .attr('aria-label', props.addLabel ?? 'Add project')
+                  .attr('data-tip', props.addLabel ?? 'Add project')
+                  .attr('data-tip-side', props.side ?? (props.railTrigger !== undefined ? 'right' : 'bottom'))
                   .class(props.railTrigger ?? props.headTrigger ?? classes(buttonClasses.iconSm, phoneTargets))
                   .children(h.span.class(props.headTrigger !== undefined ? iconMasks.folderPlus : iconMasks.plus).attr('aria-hidden', 'true'))
               : combobox

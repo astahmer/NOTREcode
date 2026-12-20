@@ -28,11 +28,11 @@ describe('a WebMCP pairing across a plugin generation', () => {
     const paired = update.update(requested, ShellMessage.WebMcpPaired(pairing)).model
     expect(paired.webmcpPairing?.id).toBe('first')
 
-    const swapped = update.update(paired, ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['webmcp', 'discovery'] })).model
+    const swapped = update.update(paired, ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['webmcp', 'federation-discovery'] })).model
     expect(swapped.webmcpPairing).toBeNull()
     expect(swapped.webmcpRequested).toBe(false)
     expect(swapped.webmcpError).toContain('Pair again')
-    expect(swapped.enabledPlugins).toEqual(['webmcp', 'discovery'])
+    expect(swapped.enabledPlugins).toEqual(['webmcp', 'federation-discovery'])
 
     const again = update.update(swapped, ShellMessage.WebMcpPairRequested()).model
     expect(again.webmcpRequested).toBe(true)

@@ -1,4 +1,5 @@
 import { Clauses } from '@notrecode/kernel/clause'
+import { Codecs } from '@notrecode/kernel/codecs'
 import { contribute } from '@notrecode/kernel/contribution'
 import type { WireError } from '@notrecode/kernel/errors'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -6,29 +7,36 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, Option, Record, Result, Schema } from 'effect'
+import { Clock, Effect, Option, Record, Result, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { Compile } from './compile.ts'
 import { Command } from './command.ts'
 import {
   type CommandRead,
+  type CompileAnswer,
   type Guard,
   GuardNotFound,
   GuardRefused,
   type GuardRead,
+  GuardStorageFailure,
   type QueryRead,
   type GuardSpec,
   guardsApprove,
+  guardsConsult,
+  guardsCompile,
   guardsCreate,
   guardsEval,
   guardsGet,
   guardsList,
+  guardsObserve,
   guardsReview,
   guardsRevise,
 } from './contracts.ts'
 import { Coverage, type OutputSchemas } from './coverage.ts'
-import { decide, itemReview, type ReadResult } from './evaluate.ts'
+import { decide, evaluatorVersion, itemReview, type ReadResult } from './evaluate.ts'
 import { guardExposures } from './exposures.ts'
 import { Review } from './review.ts'
 import { makeStore, migrations } from './store.ts'
@@ -322,12 +330,97 @@ const runRead = Effect.fn('guard read')(function* (input: {
   return { _tag: 'Read', as: read.as, op: read.op, output: result.success, ...judged } satisfies ReadResult
 })
 
+/** A compile fixture's output for one read, judged as an evaluation judges a live one. */
+const fixtureRead = (input: { readonly read: GuardRead; readonly output: Json | undefined; readonly now: number }): ReadResult => {
+  const read = input.read
+  const op = isCommand(read) ? Command.shown(read) : queryOf(read).op
+  if (input.output === undefined) return { _tag: 'Failed', as: read.as, op, reason: 'the fixture gives this read no output' }
+  if (!('op' in read) || read.forEach === undefined)
+    return { _tag: 'Read', as: read.as, op, output: input.output, ...receiptOf({ read, output: input.output, now: input.now }) }
+  const rows = input.output
+  if (!Array.isArray(rows)) return { _tag: 'Failed', as: read.as, op, reason: 'a dependent read returns the list of its outputs' }
+  const short = rows.flatMap((row: Json, index) => {
+    const reason = shortOf({ read, output: row, now: input.now })
+    return reason === null ? [] : [`row ${index} ${reason}`]
+  })
+
+  return { _tag: 'Read', as: read.as, op, output: rows, partial: short.length > 0 ? short.join('; ') : null, violation: null }
+}
+
+/** Why a fixture output is not one the operation could return, or null: a world the operation cannot produce proves nothing. */
+const contractProblem = Effect.fn('guard fixture contract')(function* (input: {
+  readonly kernel: KernelShape
+  readonly read: GuardRead
+  readonly output: Json | undefined
+}) {
+  if (isCommand(input.read) || input.output === undefined) return null
+  const query = queryOf(input.read)
+  const operation = yield* Effect.option(input.kernel.operation(query.op))
+  if (Option.isNone(operation)) return null
+  const decodes = Schema.decodeUnknownOption(Codecs.json(operation.value.output))
+  const rows: ReadonlyArray<Json> = query.forEach !== undefined && Array.isArray(input.output) ? input.output : [input.output]
+
+  return rows.every(row => Option.isSome(decodes(row))) ? null : `${query.as} is not an output ${query.op} can return`
+})
+
+/** One compile fixture: the guard's verdict on it, or why it could not be evaluated. */
+const judgeFixture = Effect.fn('guard fixture')(function* (input: {
+  readonly kernel: KernelShape
+  readonly guard: Guard
+  readonly fixture: (typeof CompileAnswer.Type)['fixtures'][number]
+  readonly now: number
+}) {
+  const fixture = input.fixture
+  const outputOf = (read: GuardRead) => (Object.hasOwn(fixture.outputs, read.as) ? fixture.outputs[read.as] : undefined)
+  const base = { kind: fixture.kind, why: fixture.why, expected: fixture.expect }
+  const problems = (yield* Effect.forEach(input.guard.reads, read => contractProblem({ kernel: input.kernel, read, output: outputOf(read) }))).filter(
+    problem => problem !== null,
+  )
+  if (problems.length > 0) return { ...base, got: null, problem: problems.join('; ') }
+  const reads = input.guard.reads.map(read => fixtureRead({ read, output: outputOf(read), now: input.now }))
+
+  return { ...base, got: decide({ guard: input.guard, reads, drift: [], now: input.now }).status, problem: null }
+})
+
+/** An operation the compiler may read: loaded, a query, not a guard. */
+const compileOperation = Effect.fn('guard compile operation')(function* (kernel: KernelShape, id: string) {
+  const hint = 'Name loaded query operations: `notre operations` lists them with their kind.'
+  if (id.startsWith('guards.')) return yield* refused(`a guard cannot read another guard (${id})`, hint)
+  const operation = yield* Effect.option(kernel.operation(id))
+  if (Option.isNone(operation)) return yield* refused(`${id} is not a loaded operation`, hint)
+  if (operation.value.kind !== 'query') return yield* refused(`${id} is a ${operation.value.kind}, and a guard reads only query operations`, hint)
+
+  return { id, description: operation.value.description ?? '', input: operation.value.input, output: operation.value.output }
+})
+
+const compilerModel = Effect.fn('guard compiler model')(function* (kernel: KernelShape, requested: string | undefined) {
+  if (requested !== undefined) return requested
+  const recommendation = yield* kernel
+    .invoke(modelsRecommend, {})
+    .pipe(Effect.mapError(error => refused(`no model could be recommended: ${error._tag}`, 'Name the compiler with `model`.')))
+  if (!recommendation.usable || recommendation.recommended === null)
+    return yield* refused('no model can compile a guard on this installation', `Name one with \`model\`. ${recommendation.reason}`)
+
+  return recommendation.recommended
+})
+
+/** Three judge answers against a met or unmet verdict are a pattern, not noise. */
+const disagreementsToRevise = 3
+
+/** Why a person should revise this revision, or null: its read contracts drifted, or the judge disagreed often. */
+const proposalOf = (input: { readonly guard: Guard; readonly drift: ReadonlyArray<string>; readonly disagree: number }) => {
+  if (input.drift.length > 0) return `the read contracts changed since r${input.guard.revision}: ${input.drift.join('; ')}; revise the guard`
+  if (input.disagree >= disagreementsToRevise) return `${input.disagree} judge disagreements on r${input.guard.revision}: revise the guard or compile it again`
+
+  return null
+}
+
 /** Guards over SQLite (plan 32 §6.4 C2): stored by hand, revised as immutable revisions, evaluated without a model. */
 export const guardsPlugin = () =>
   definePlugin({
     id: 'guards',
     version: '0.1.0',
-    operations: [guardsCreate, guardsRevise, guardsGet, guardsList, guardsEval, guardsReview, guardsApprove],
+    operations: [guardsCreate, guardsCompile, guardsRevise, guardsGet, guardsList, guardsEval, guardsReview, guardsApprove, guardsConsult, guardsObserve],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
@@ -364,7 +457,13 @@ export const guardsPlugin = () =>
         const drift = Coverage.problems({ spec: guard, schemas })
         const now = yield* Clock.currentTimeMillis
 
-        return { reads, schemas, verdict: decide({ guard, reads, drift, now }) }
+        return { reads, schemas, drift, verdict: decide({ guard, reads, drift, now }) }
+      })
+
+      const proposal = Effect.fn('guard proposal')(function* (guard: Guard, drift: ReadonlyArray<string>) {
+        const shadow = yield* store.tally({ id: guard.id, revision: guard.revision })
+
+        return { shadow, proposal: proposalOf({ guard, drift, disagree: shadow.disagree }) }
       })
 
       return [
@@ -422,7 +521,90 @@ export const guardsPlugin = () =>
               openFields: Coverage.openFields({ spec: guard, schemas: evaluated.schemas }),
               verdict: evaluated.verdict,
               ...itemReview({ guard, reads: evaluated.reads, now: evaluated.verdict.evaluatedAt, clauseWords }),
+              compiled: yield* store.compiledOf({ id: guard.id, revision: guard.revision }),
+              ...(yield* proposal(guard, evaluated.drift)),
             }
+          }),
+        }),
+        contribute(guardsCompile).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard compile')(function* (input) {
+            const kernel = yield* Kernel
+            const operations = yield* Effect.forEach(input.operations, id => compileOperation(kernel, id))
+            const model = yield* compilerModel(kernel, input.model)
+            const parts = yield* kernel
+              .stream(modelsInvoke, {
+                model,
+                system: Compile.system,
+                messages: [{ role: 'user', content: Compile.prompt({ objective: input.objective, operations }) }],
+                maxOutputTokens: 8_000,
+              })
+              .pipe(
+                Stream.runCollect,
+                Effect.mapError(error => refused(`the compiler ${model} failed: ${error._tag}`, 'Retry, or name another model with `model`.')),
+              )
+            const answer = Compile.readAnswer(parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join(''))
+            if (Result.isFailure(answer))
+              return yield* refused(`the compiler's answer is not a guard: ${answer.failure}`, 'Compile again, or write the guard with `guards.create`.')
+            const spec = yield* validate({ ...answer.success.spec, objective: input.objective })
+            const at = yield* Clock.currentTimeMillis
+            const id = WallClock.randomId()
+            const judged = yield* Effect.forEach(answer.success.fixtures, fixture =>
+              judgeFixture({ kernel, guard: { ...spec, id, revision: 1, createdAt: at }, fixture, now: at }),
+            )
+            const distrust = Compile.distrustOf(judged)
+            const compiled = { model, trusted: distrust.length === 0, weakenings: answer.success.weakenings, fixtures: judged, distrust }
+            const guard = yield* store.append({ id, revision: 1, spec, at }).pipe(
+              Effect.tap(stored => store.recordCompiled({ id: stored.id, revision: stored.revision, compiled })),
+              sql.withTransaction,
+              Effect.catchTag('SqlError', error =>
+                Effect.fail(new GuardStorageFailure({ message: `the compiled guard could not be stored: ${error.message}`, hint: 'Retry the compile.' })),
+              ),
+            )
+
+            return { guard, ...compiled }
+          }),
+        }),
+        contribute(guardsConsult).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard consult')(function* (input) {
+            const guard = yield* found({ id: input.id })
+            const evaluated = yield* evaluate(guard)
+            const compiled = yield* store.compiledOf({ id: guard.id, revision: guard.revision })
+            const memo = yield* store.memo({
+              id: guard.id,
+              revision: guard.revision,
+              evaluator: evaluatorVersion,
+              evidenceHash: evaluated.verdict.evidenceHash,
+              questionHash: input.questionHash,
+            })
+
+            return { verdict: evaluated.verdict, trusted: compiled === null || compiled.trusted, memo }
+          }),
+        }),
+        contribute(guardsObserve).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: Effect.fn('guard observe')(function* (input) {
+            const guard = yield* found({ id: input.id, revision: input.revision })
+            yield* store.observe({
+              id: guard.id,
+              revision: guard.revision,
+              evaluator: evaluatorVersion,
+              evidenceHash: input.evidenceHash,
+              questionHash: input.questionHash,
+              status: input.status,
+              judge: input.judge,
+              reason: input.reason,
+              at: yield* Clock.currentTimeMillis,
+            })
+            const kernel = yield* Kernel
+            const drift = Coverage.problems({ spec: guard, schemas: yield* outputSchemas(kernel, guard.reads) })
+            const judged = yield* proposal(guard, drift)
+
+            return { ...judged.shadow, proposal: judged.proposal }
           }),
         }),
         contribute(guardsApprove).impl({

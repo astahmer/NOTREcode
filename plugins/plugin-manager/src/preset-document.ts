@@ -28,7 +28,7 @@ const offline: ReadonlyArray<PackPlugin> = [
   { id: 'web-tools', enabled: false },
   { id: 'carrier-lan', enabled: false },
   { id: 'carrier-iroh', enabled: false },
-  { id: 'discovery', enabled: false },
+  { id: 'federation-discovery', enabled: false },
   { id: 'relay', enabled: false },
 ]
 

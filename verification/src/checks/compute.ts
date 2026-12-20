@@ -4,13 +4,13 @@ import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
 
 /**
- * `plans/17-verification-debt.md` CP1: the docker compute adapter against a real daemon (Docker or OrbStack). The unit
- * and system tests drive a fake docker CLI; this runs `plugins/compute-docker/test/docker.system.test.ts` for real: a
- * container worker joins through host.docker.internal, runs a command, and is removed on release.
+ * `plans/17-verification-debt.md` CP1: compute-microvm's docker engine against a real daemon (Docker or OrbStack). The
+ * unit and system tests drive a fake docker CLI; this runs `plugins/compute-microvm/test/docker-real.system.test.ts` for
+ * real: a container worker joins through host.docker.internal, runs a command, and is removed on release.
  */
 export const dockerReal: Check = {
   id: 'compute/docker-real',
-  title: 'compute-docker provisions a real container worker, runs a command in it and removes it',
+  title: 'compute-microvm’s docker engine provisions a real container worker, runs a command in it and removes it',
   cost: 'machine',
   ledger: 'CP1',
   requires: { binaries: ['docker', 'pnpm'], note: 'a running docker daemon and the image (default node:24-trixie, NOTRECODE_DOCKER_IMAGE)' },
@@ -18,7 +18,7 @@ export const dockerReal: Check = {
     Effect.gen(function* () {
       const result = yield* Commands.run({
         command: 'pnpm',
-        args: ['exec', 'vitest', 'run', 'plugins/compute-docker/test/docker.system.test.ts', '--project', 'system'],
+        args: ['exec', 'vitest', 'run', 'plugins/compute-microvm/test/docker-real.system.test.ts', '--project', 'system'],
         cwd: context.repoRoot,
         env: { NOTRECODE_VERIFY_DOCKER: '1' },
         timeoutMs: 300_000,

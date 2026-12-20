@@ -33,7 +33,7 @@ export type ComputeSpec = typeof ComputeSpec.Type
 /** When `fleet.run` finds no worker with the labels it needs, provision one (off by default: it spends money). */
 export const OnDemandPolicy = Schema.Struct({
   enabled: Schema.Boolean,
-  /** The provider on-demand machines come from (`local`, `ssh`, `docker`, …). */
+  /** The provider on-demand machines come from (`local`, `ssh`, `microvm`, …). */
   provider: Schema.String,
   /** Base spec; the labels `fleet.run` asked for are added to it. */
   spec: Schema.optionalKey(ComputeSpec),
@@ -102,7 +102,7 @@ export class ComputeProviderUnknown extends Schema.TaggedError<ComputeProviderUn
   known: Schema.Array(Schema.String),
   hint: Schema.String.pipe(
     Schema.withConstructorDefault(
-      Effect.succeed('Pick a provider from `notre compute providers`, or enable its adapter plugin (compute-local, compute-ssh, compute-docker).'),
+      Effect.succeed('Pick a provider from `notre compute providers`, or enable its adapter plugin (compute-local, compute-ssh, compute-microvm).'),
     ),
   ),
 }) {}
@@ -130,7 +130,7 @@ export const computeProviders = defineOperation({
   id: 'compute.providers',
   kind: 'query',
   description:
-    'Compute providers the loaded adapter plugins offer (local, ssh, docker, …): whether each is configured, what it costs per hour and which spec fields it honours.',
+    'Compute providers the loaded adapter plugins offer (local, ssh, microvm, …): whether each is configured, what it costs per hour and which spec fields it honours.',
   input: Schema.Struct({}),
   output: Schema.Array(ProviderInfo),
 })

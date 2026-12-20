@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { guardsPlugin } from '@notrecode/guards'
-import { guardsCreate } from '@notrecode/guards/contracts'
+import { type GuardSpec, guardsCompile, guardsCreate, guardsReview } from '@notrecode/guards/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -42,15 +42,32 @@ const flagFixture = (flag: Ref.Ref<boolean | 'fails'>) =>
     ]),
   })
 
+const judged = { text: ['{"verdict":"fail","reason":"the judge read the evidence"}'] }
+
+const flagGuard = { reads: [{ as: 'flag', op: 'fixture.flag' }], clauses: [{ path: 'flag.ok', equals: true }] } satisfies Omit<GuardSpec, 'objective'>
+
+/** A compiled flag guard whose only fixture is positive, so compile does not trust it. */
+const untrustedCompile = {
+  text: [
+    JSON.stringify({
+      spec: { objective: 'x', ...flagGuard },
+      weakenings: [],
+      fixtures: [{ kind: 'positive', why: 'up', expect: 'met', outputs: { flag: { ok: true } } }],
+    }),
+  ],
+}
+
 /** Decide with a guard on the flag and a scripted judge; `prompts` records every model turn it was asked for. */
 const withGuard = <A>(input: {
   readonly flag: boolean | 'fails'
   readonly decide?: DecideOptions
+  readonly turns?: ReadonlyArray<ScriptedTurn>
+  readonly compiled?: boolean
   readonly prompts: Array<Prompt.Prompt>
   readonly use: (kernel: KernelShape, guardId: string) => Effect.Effect<A, unknown, Scope.Scope>
 }) =>
   Effect.gen(function* () {
-    const turns: ReadonlyArray<ScriptedTurn> = [{ text: ['{"verdict":"fail","reason":"the judge read the evidence"}'] }]
+    const turns = input.turns ?? [judged]
     const kernel = yield* makeKernel([
       modelsPlugin(),
       scriptedModels({
@@ -64,11 +81,9 @@ const withGuard = <A>(input: {
       guardsPlugin(),
       flagFixture(yield* Ref.make(input.flag)),
     ])
-    const guard = yield* kernel.invoke(guardsCreate, {
-      objective: 'the flag is up',
-      reads: [{ as: 'flag', op: 'fixture.flag' }],
-      clauses: [{ path: 'flag.ok', equals: true }],
-    })
+    const guard = input.compiled
+      ? (yield* kernel.invoke(guardsCompile, { objective: 'the flag is up', operations: ['fixture.flag'], model: 'scripted/judge' })).guard
+      : yield* kernel.invoke(guardsCreate, { objective: 'the flag is up', ...flagGuard })
 
     return yield* input.use(kernel, guard.id)
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database)))
@@ -115,6 +130,41 @@ describe('decide.ask answers from a guard before any model', () => {
           const outcome = yield* kernel.invoke(decideAsk, { ...asked, guardId }).pipe(withInvocation(alice))
           assert.deepInclude(outcome, { verdict: 'fail', decidedBy: 'decide/judge-turn' })
           assert.lengthOf(prompts, 1, 'unknown is never a verdict: the judge decides')
+        }),
+    })
+  })
+
+  it.effect('an unknown guard asked the same question at the same evidence is answered from memory, with no second turn', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withGuard({
+      flag: 'fails',
+      turns: [judged, judged],
+      prompts,
+      use: (kernel, guardId) =>
+        Effect.gen(function* () {
+          const first = yield* kernel.invoke(decideAsk, { ...asked, guardId }).pipe(withInvocation(alice))
+          const again = yield* kernel.invoke(decideAsk, { ...asked, guardId }).pipe(withInvocation(alice))
+          assert.deepStrictEqual(again, { verdict: first.verdict, reason: first.reason, decidedBy: 'decide/guard-memo', model: null, costMicros: 0 })
+          assert.lengthOf(prompts, 1)
+          yield* kernel.invoke(decideAsk, { ...asked, guardId, evidence: 'something new' }).pipe(withInvocation(alice))
+          assert.lengthOf(prompts, 2, 'another question asks the judge again')
+        }),
+    })
+  })
+
+  it.effect('a met guard compile does not trust still asks the judge, and its disagreement is journaled', () => {
+    const prompts: Array<Prompt.Prompt> = []
+    return withGuard({
+      flag: true,
+      compiled: true,
+      turns: [untrustedCompile, judged],
+      prompts,
+      use: (kernel, guardId) =>
+        Effect.gen(function* () {
+          const outcome = yield* kernel.invoke(decideAsk, { ...asked, guardId }).pipe(withInvocation(alice))
+          assert.deepInclude(outcome, { verdict: 'fail', decidedBy: 'decide/judge-turn' })
+          assert.lengthOf(prompts, 2, 'the compile turn, then the judge')
+          assert.deepStrictEqual((yield* kernel.invoke(guardsReview, { id: guardId })).shadow, { agree: 0, disagree: 1 })
         }),
     })
   })

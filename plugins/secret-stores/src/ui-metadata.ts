@@ -15,6 +15,10 @@ export const secretsPanel = {
   icon: 'key',
   multiple: false,
   pageColumn: 'lane',
+  // Opened while the bubbles chose a project, it reads that project's config layer (views-and-projects VP21); its own
+  // project picker still changes it.
+  params: ['project'],
+  project: 'opens',
   source: { _tag: 'Island', module: '@notrecode/secret-stores/ui/secrets' },
 } satisfies UiContribution
 

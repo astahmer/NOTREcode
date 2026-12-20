@@ -55,7 +55,8 @@ describe('narrowed query boot from the bundle', () => {
 
           // The participants built-in is on by default and plays no part in `threads.list`'s plan.
           const chunks = path.join(dist, 'chunks')
-          const names = yield* fs.readDirectory(chunks)
+          // `.builds` is the folder of earlier builds' compile caches (471f4e0ea), not a chunk.
+          const names = (yield* fs.readDirectory(chunks)).filter(name => !name.startsWith('.'))
           const holding = yield* Effect.filter(names, name =>
             Effect.map(fs.readFileString(path.join(chunks, name)), text => text.includes('Split the page, or read one profile with participants.get.')),
           )

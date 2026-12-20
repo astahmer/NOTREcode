@@ -98,7 +98,16 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
 `sudo` | `rootless`), `jailer` (default true, sudo mode only), `warmPool` (default 0), `warmPoolRefills` (default 2),
 `kvmDevice`, `networkPrefix` (Firecracker tap subnets, default `172.30`), `workerCommand`, `workerHome`, `tools`,
 `workerBundle` (image builder); per host `binaries`, `relayCommand`, `engineArgs` (extra create arguments per engine),
-`homeRoot`, `region`, `mke2fs`.
+`homeRoot`, `region`, `mke2fs`, `hostAlias`.
+
+**Docker on this machine** (formerly the `compute-docker` plugin, provider `docker`): a host with `transport: "local"`,
+`engines: ["docker"]` and `allowPlainDocker: true` runs a container `notrecode-<id>` per machine on the local daemon.
+A loopback coordinator URL is rewritten to the host's `hostAlias` (default `host.docker.internal` on a local host,
+none over ssh) with `--add-host …:host-gateway`; `null` keeps it. Removal accepts only exit 0 or docker's own
+`No such container: <name>`; any other answer fails start (no replacement over a container that may still run) and
+destroy (the machine directory stays). A `plugins.builtin.compute-docker` entry with a `dockerPath` is moved here on
+read (`packages/runtime/src/legacy-config.ts`) unless compute-microvm already names hosts, engines or
+`allowPlainDocker`; machines provisioned under provider `docker` are not carried over.
 
 ## Managed cloud (provider `microvm-cloud`)
 
@@ -292,6 +301,13 @@ Until then it is a provider an installation must switch on with all of the above
    payload from `vm-cloud-1`, then destroy, after which the recorded argv contain neither the enrollment token nor the
    API key while the key did reach the CLI child's environment. Mutation check: a token passed as an argument, or a
    teardown by label, turns it red.
+10. `test/container.system.test.ts` (a fake `docker` on a local host, adapter `start`/`destroy`): the loopback URL
+    rewrite and `--add-host`, `hostAlias: null`, both `No such container` answers count as removed, a daemon error or
+    another container's absence fails start before any `run`, and a failed removal fails destroy and keeps the machine
+    directory. Mutation check: the former `rm --force … >/dev/null 2>&1` turns three of them red.
+11. `test/docker-real.system.test.ts` via `pnpm run verify:periodic --only compute/docker-real` (ledger CP1): a real
+    container worker on the local daemon joins through `host.docker.internal`, runs `fleet.run` on demand and is
+    removed by the idle reaper.
 
 Recorded CLI output (`NOTRECODE_SCREENSHOTS=1`): [compute-microvm-session.txt](../../plugins/compute/artifacts/compute-microvm-session.txt),
 [compute-microvm-gvisor.txt](../../plugins/compute-microvm/artifacts/compute-microvm-gvisor.txt),

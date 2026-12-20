@@ -1293,15 +1293,22 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (Option.isSome(spool)) {
           const from = Math.max(spool.value.acked, input.wake.after)
           const answers = WarmSpool.recoveredOf({ ...spool.value, lines: spool.value.lines.filter(line => line.seq > from) })
-          yield* Effect.forEach(answers, answer =>
+          // Told apart from the turn before as a live wake turn is: its trigger on the first answer, its tasks recorded.
+          const woken = WarmSpool.wokenOf(spool.value, from)
+          if (woken.taskIds.length > 0) yield* scope.record('external-wake', { keeperId: input.wake.keeperId, taskIds: [...woken.taskIds] })
+          yield* Effect.forEach(answers, (answer, index) =>
             Effect.gen(function* () {
               const key = WarmSpool.recoveredKeyOf({ keeperId: input.wake?.keeperId ?? '', seq: answer.seq })
               const existing = yield* kernel
                 .invoke(messagesList, { thread: input.threadId, correlationId: key, order: 'desc', limit: 1 })
                 .pipe(withInvocation(as))
               if (existing.messages.length > 0) return
+              const trigger =
+                index === 0 && woken.trigger !== null
+                  ? [{ _tag: 'Extension' as const, kind: turnTriggerPartKind, data: { source: 'task' as const, text: woken.trigger } }]
+                  : []
               yield* kernel
-                .invoke(messagesSend, { thread: input.threadId, parts: [{ _tag: 'Text', text: answer.text }] })
+                .invoke(messagesSend, { thread: input.threadId, parts: [...trigger, { _tag: 'Text', text: answer.text }] })
                 .pipe(withInvocation({ ...as, correlationId: key }))
             }),
           )

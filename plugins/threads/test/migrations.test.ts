@@ -72,6 +72,7 @@ describe('threads migrations', () => {
           '011-project-position',
           '012-thread-purges',
           '013-messages-model-changes',
+          '013-project-image',
           '014-thread-search-backfill',
         ],
       )

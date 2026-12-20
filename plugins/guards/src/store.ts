@@ -1,7 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { Guard, GuardSpec, GuardStorageFailure } from './contracts.ts'
+import { Compiled, Guard, GuardSpec, GuardStorageFailure } from './contracts.ts'
 
 /** One row per guard revision: a revision is never rewritten, so a verdict names exactly what it held. */
 export const migrations: ReadonlyArray<Migration> = [
@@ -35,7 +35,57 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-guards-compiled',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE guards_compiled (
+          id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          compiled TEXT NOT NULL,
+          PRIMARY KEY (id, revision)
+        )`,
+      ),
+    ),
+  },
+  {
+    id: '004-guards-shadow',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE guards_shadow (
+          id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          evaluator INTEGER NOT NULL,
+          evidence_hash TEXT NOT NULL,
+          question_hash TEXT NOT NULL,
+          status TEXT NOT NULL,
+          judge TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          observed_at INTEGER NOT NULL,
+          PRIMARY KEY (id, revision, evaluator, evidence_hash, question_hash)
+        )`,
+      ),
+    ),
+  },
 ]
+
+const MemoRow = Schema.Struct({ judge: Schema.Literals(['pass', 'fail']), reason: Schema.String })
+const decodeMemoRows = Schema.decodeUnknownEffect(Schema.Array(MemoRow))
+const TallyRow = Schema.Struct({ agree: Schema.NullOr(Schema.Number), disagree: Schema.NullOr(Schema.Number) })
+const decodeTallyRows = Schema.decodeUnknownEffect(Schema.Array(TallyRow))
+
+/** The key a judge's answer is remembered under: the revision, the evaluator that produced the evidence, the evidence and the question. */
+interface ShadowKey {
+  readonly id: string
+  readonly revision: number
+  readonly evaluator: number
+  readonly evidenceHash: string
+  readonly questionHash: string
+}
+
+const CompiledJson = Schema.fromJsonString(Compiled)
+const encodeCompiled = Schema.encodeEffect(CompiledJson)
+const decodeCompiledRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ compiled: CompiledJson })))
 
 const Row = Schema.Struct({ id: Schema.String, revision: Schema.Number, spec: Schema.String, created_at: Schema.Number })
 type Row = typeof Row.Type
@@ -108,5 +158,44 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(storageFailure),
     )
 
-  return { append, get, list, approve, approved }
+  /** A compile record belongs to the revision it compiled: a revision written after it has none. */
+  const recordCompiled = (input: { readonly id: string; readonly revision: number; readonly compiled: Compiled }) =>
+    Effect.gen(function* () {
+      const compiled = yield* encodeCompiled(input.compiled)
+      yield* sql`INSERT INTO guards_compiled (id, revision, compiled) VALUES (${input.id}, ${input.revision}, ${compiled})`
+    }).pipe(Effect.mapError(storageFailure))
+
+  const compiledOf = (input: { readonly id: string; readonly revision: number }) =>
+    sql`SELECT compiled FROM guards_compiled WHERE id = ${input.id} AND revision = ${input.revision}`.pipe(
+      Effect.flatMap(decodeCompiledRows),
+      Effect.map(rows => rows[0]?.compiled ?? null),
+      Effect.mapError(storageFailure),
+    )
+
+  const observe = (input: ShadowKey & { readonly status: string; readonly judge: string; readonly reason: string; readonly at: number }) =>
+    sql`INSERT OR REPLACE INTO guards_shadow (id, revision, evaluator, evidence_hash, question_hash, status, judge, reason, observed_at)
+        VALUES (${input.id}, ${input.revision}, ${input.evaluator}, ${input.evidenceHash}, ${input.questionHash}, ${input.status}, ${input.judge}, ${input.reason}, ${input.at})`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    )
+
+  const memo = (key: ShadowKey) =>
+    sql`SELECT judge, reason FROM guards_shadow WHERE id = ${key.id} AND revision = ${key.revision} AND evaluator = ${key.evaluator}
+        AND evidence_hash = ${key.evidenceHash} AND question_hash = ${key.questionHash}`.pipe(
+      Effect.flatMap(decodeMemoRows),
+      Effect.map(([row]) => (row === undefined ? null : { verdict: row.judge, reason: row.reason })),
+      Effect.mapError(storageFailure),
+    )
+
+  const tally = (input: { readonly id: string; readonly revision: number }) =>
+    sql`SELECT
+          SUM(CASE WHEN (status = 'met' AND judge = 'pass') OR (status = 'unmet' AND judge = 'fail') THEN 1 ELSE 0 END) AS agree,
+          SUM(CASE WHEN (status = 'met' AND judge = 'fail') OR (status = 'unmet' AND judge = 'pass') THEN 1 ELSE 0 END) AS disagree
+        FROM guards_shadow WHERE id = ${input.id} AND revision = ${input.revision}`.pipe(
+      Effect.flatMap(decodeTallyRows),
+      Effect.map(([row]) => ({ agree: row?.agree ?? 0, disagree: row?.disagree ?? 0 })),
+      Effect.mapError(storageFailure),
+    )
+
+  return { append, get, list, approve, approved, recordCompiled, compiledOf, observe, memo, tally }
 }

@@ -97,8 +97,11 @@ const windowDays = { '7d': 7, '30d': 30, '90d': 90 } as const satisfies Record<W
 
 export const WorkMessage = UiSchema.TaggedEnum({
   Loaded: { board: BoardView, now: Schema.Int },
-  /** The panel's own params (`thread`, `item`): what the thread's card opened it on; `instance` is its layout panel id. */
-  Opened: { thread: Schema.String, item: Schema.String, instance: Schema.String },
+  /**
+   * The panel's own params (`thread`, `item`): what the thread's card opened it on; `project`: the project the page's
+   * bubbles chose when it opened (VP21), or the one its filter last picked; `instance` is its layout panel id.
+   */
+  Opened: { thread: Schema.String, item: Schema.String, project: Schema.String, instance: Schema.String },
   Failed: { message: Schema.String },
   ReadUrl: { values: WorkUrlValues },
   Picked: { patch: Schema.Record(Schema.String, Schema.String) },
@@ -184,6 +187,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('work-island/Rea
           WorkMessage.Opened({
             thread: params['thread'] ?? '',
             item: params['item'] ?? '',
+            project: params['project'] ?? '',
             instance: Option.match(instance, { onNone: () => '', onSome: each => each.id }),
           }),
         )
@@ -3953,9 +3957,14 @@ export const WorkNoDeps = WorkDef.make({
       const next = $.evolve({ ...values, ...follow.fields }).run(...follow.commands)
       return windowMoved ? next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window })) : next
     },
-    Opened: ($, { thread, item, instance }) => {
-      if (thread === '' && item === '') return $.evolve({ instance })
-      const values = { ...workUrlValues($.model), thread: thread === '' ? $.model.thread : thread, item: item === '' ? $.model.item : item }
+    Opened: ($, { thread, item, project, instance }) => {
+      if (thread === '' && item === '' && project === '') return $.evolve({ instance })
+      const values = {
+        ...workUrlValues($.model),
+        thread: thread === '' ? $.model.thread : thread,
+        item: item === '' ? $.model.item : item,
+        project: project === '' ? $.model.project : project,
+      }
       const follow = followHistory({ ...$.model, ...values })
       return $.evolve({ ...values, instance, caret: values.item, ...follow.fields }).run(workUrl.save(values), ...follow.commands)
     },
@@ -3975,11 +3984,12 @@ export const WorkNoDeps = WorkDef.make({
       if (Option.isNone(decoded)) return $
       const values = decoded.value
       const follow = followHistory({ ...$.model, ...values })
-      const next = $.evolve({ ...values, laneMenu: '', rowMenu: '', ...follow.fields }).run(
-        workUrl.save(values),
-        ...laneMeasures({ ...$.model, ...values }),
-        ...follow.commands,
-      )
+      // The panel keeps its own project in its params too, so a reload or a reopen shows the one picked here, not the
+      // project it was opened on (VP21: each panel keeps its own).
+      const kept = values.project === $.model.project ? $ : $.emit(IslandEvents.ParamsChanged({ params: { project: values.project } }))
+      const next = kept
+        .evolve({ ...values, laneMenu: '', rowMenu: '', ...follow.fields })
+        .run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }), ...follow.commands)
       return values.window === $.model.window ? next : next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window }))
     },
     ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window })),

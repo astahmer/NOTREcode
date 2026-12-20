@@ -1,0 +1,2 @@
+$ notre guards list
+<guard>	r1	1 read(s)	1 clause(s)	Every thread has a title.

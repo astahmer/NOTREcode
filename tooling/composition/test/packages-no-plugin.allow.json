@@ -20,7 +20,6 @@
     "packages/runtime → @notrecode/comments",
     "packages/runtime → @notrecode/compositions",
     "packages/runtime → @notrecode/compute",
-    "packages/runtime → @notrecode/discovery",
     "packages/runtime → @notrecode/docklayout",
     "packages/runtime → @notrecode/drafts",
     "packages/runtime → @notrecode/dsh-compat",

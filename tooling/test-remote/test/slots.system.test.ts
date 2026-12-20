@@ -95,7 +95,7 @@ describe('the runs one host takes at once', () => {
 })
 
 describe('a host whose lander is gating', () => {
-  const runWorker = (input: { readonly lockPid: string }) =>
+  const runWorker = (input: { readonly lockPid: string; readonly gateShardPid?: string }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -106,6 +106,9 @@ describe('a host whose lander is gating', () => {
       const lock = path.join(root, 'land-git.lock')
       yield* fs.makeDirectory(lock)
       yield* fs.writeFileString(path.join(lock, 'pid'), `${input.lockPid}\n`)
+      const gateShards = path.join(root, 'land-shard-gates')
+      yield* fs.makeDirectory(gateShards)
+      if (input.gateShardPid !== undefined) yield* fs.writeFileString(path.join(gateShards, input.gateShardPid), '')
       const run = yield* spawner.spawn(
         ChildProcess.make('bash', [yield* path.fromFileUrl(worker), 'unit'], {
           cwd: workspace,
@@ -115,6 +118,7 @@ describe('a host whose lander is gating', () => {
             CI: '1',
             NOTRECODE_TEST_REMOTE_TRY_SLOT: '1',
             NOTRECODE_TEST_REMOTE_LANDER_LOCK: lock,
+            NOTRECODE_TEST_REMOTE_GATE_SHARDS: gateShards,
           },
           extendEnv: true,
           stdin: 'ignore',
@@ -135,6 +139,15 @@ describe('a host whose lander is gating', () => {
       const ran = yield* runWorker({ lockPid: String(process.pid) })
       assert.strictEqual(ran.exitCode, 75, ran.err)
       assert.include(ran.err, '[remote] busy: a landing gate runs on this host')
+      assert.notInclude(ran.out, shardLine)
+    }),
+  )
+
+  it.live("answers busy while another host's landing gate runs a shard here", () =>
+    Effect.gen(function* () {
+      const ran = yield* runWorker({ lockPid: '2147483646', gateShardPid: String(process.pid) })
+      assert.strictEqual(ran.exitCode, 75, ran.err)
+      assert.include(ran.err, '[remote] busy: a landing gate shard runs on this host')
       assert.notInclude(ran.out, shardLine)
     }),
   )

@@ -180,4 +180,31 @@ describe('the shard work queue', () => {
       ),
     10_000,
   )
+
+  it(
+    "doubles a busy worker's cooldown on each busy answer in a row, so a host a gate holds is not re-probed every backoff",
+    () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const at: Array<number> = []
+          const result = yield* runShardQueue({
+            workers: [{ workerId: 'm1', slots: 1 }],
+            tasks: [task(1, 1)],
+            busyBackoffMs: 20,
+            attempt: () =>
+              Effect.sync(() => {
+                at.push(performance.now())
+
+                return at.length <= 4 ? busy() : done('1@m1')
+              }),
+          })
+          assert.equal(result.runs.length, 1)
+          const gaps = at.slice(1).map((time, index) => time - (at[index] ?? time))
+          assert.isAtLeast(gaps[1] ?? 0, 38)
+          assert.isAtLeast(gaps[2] ?? 0, 78)
+          assert.isAtLeast(gaps[3] ?? 0, 158)
+        }),
+      ),
+    10_000,
+  )
 })

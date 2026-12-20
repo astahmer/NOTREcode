@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
@@ -9,6 +9,7 @@ import { projectChecksPlugin } from '@notrecode/project-checks'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { builtin, local } from '@notrecode/runtime'
 import { runsWatch } from '@notrecode/runs'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Result, Schema, type Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -64,6 +65,9 @@ export interface TurnCounter {
   readonly calls: Ref.Ref<number>
 }
 
+/** What one counted turn meters: a step that ran one round reads exactly this many tokens. */
+export const turnTokens = { inputTokens: 10, outputTokens: 4 }
+
 export const turnCounter = Effect.map(Ref.make(0), calls => ({ calls }))
 
 const countingAgent = (counter: TurnCounter) =>
@@ -74,8 +78,28 @@ const countingAgent = (counter: TurnCounter) =>
     setup: Effect.succeed([
       contribute(agentRun).impl({
         name: 'counting',
-        run: input =>
-          Ref.update(counter.calls, calls => calls + 1).pipe(Effect.as({ runId: input.runId ?? 'counting-turn', started: true, state: 'completed' })),
+        run: Effect.fn('counting turn')(function* (input) {
+          yield* Ref.update(counter.calls, calls => calls + 1)
+          const runId = input.runId ?? 'counting-turn'
+          // A turn meters its model calls under its own run id, as the agent loop does: what plans reads per round.
+          const kernel = yield* Kernel
+          yield* kernel
+            .invoke(usageRecord, {
+              provider: 'scripted',
+              model: 'counting',
+              thread: input.threadId,
+              ...turnTokens,
+              cachedTokens: 0,
+              costMicros: 0,
+              measured: true,
+            })
+            .pipe(
+              withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: input.threadId }, correlationId: runId }),
+              Effect.orDie,
+            )
+
+          return { runId, started: true, state: 'completed' }
+        }),
       }),
     ]),
   })

@@ -177,6 +177,9 @@ const Row = Schema.Struct({
 })
 type Row = typeof Row.Type
 
+/** How many workspaces of one isolated batch are checked out at once. */
+const workspaceCreatesAtOnce = 4
+
 /** What one agent.delegate call made so far, so a call that fails part-way can undo all of it. */
 interface DelegateBatch {
   readonly threads: Array<string>
@@ -477,10 +480,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 hint: `Leave out agent (the model picks ${named}), or name agent: "${named}", then delegate again.`,
               })
           }
+          if (input.workspace === 'isolated' && parent.project === null)
+            return yield* new DelegationRefused({
+              message: 'isolated workspaces need a project on the coordinator thread',
+              hint: 'Use workspace: "shared".',
+            })
+          const project = parent.project
           const at = yield* Clock.currentTimeMillis
           const children = made.started
           const pending: Array<{ readonly child: Child; readonly model: string | undefined }> = []
-          // One child after the other: a failure stops before more threads and turns are created, and titles keep task order.
+          const created: Array<{ readonly task: (typeof input.tasks)[number]; readonly child: { readonly id: string }; readonly title: string }> = []
+          // Threads in task order, so titles keep it; a failure stops before more are created.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast creation
           for (const task of input.tasks) {
             const title = task.title ?? ThreadTitles.fromMessage(task.task)
@@ -491,27 +501,39 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               title,
               notifyCreator: false,
               parent: parent.id,
-              ...(parent.project === null ? {} : { project: parent.project }),
+              ...(project === null ? {} : { project }),
             }
             const child = yield* kernel.invoke(threadsCreate, create).pipe(Effect.mapError(failure('threads.create')))
             made.threads.push(child.id)
-            if (input.workspace === 'isolated') {
-              if (parent.project === null)
-                return yield* new DelegationRefused({
-                  message: 'isolated workspaces need a project on the coordinator thread',
-                  hint: 'Use workspace: "shared".',
-                })
-              yield* kernel.invokeEncoded('workspaces.create', { thread: child.id, project: parent.project }).pipe(
-                Effect.mapError(
-                  error =>
-                    new DelegationFailure({
-                      message: `workspaces.create failed: ${error._tag}`,
-                      hint: 'Enable the workspace plugin, or use workspace: "shared".',
-                    }),
-                ),
-              )
-              made.workspaces.push(child.id)
-            }
+            created.push({ task, child, title })
+          }
+          // A checkout is mostly filesystem latency, not throughput: the batch's workspaces are created side by side, a few
+          // at a time so a large batch on a loaded host does not run every checkout at once. Each is recorded before it is
+          // asked for, so a sibling's failure that interrupts it mid-checkout still removes it.
+          if (input.workspace === 'isolated' && project !== null)
+            yield* Effect.forEach(
+              created,
+              entry =>
+                Effect.suspend(() => {
+                  made.workspaces.push(entry.child.id)
+                  return kernel
+                    .invokeEncoded('workspaces.create', { thread: entry.child.id, project })
+                    .pipe(
+                      Effect.mapError(error =>
+                        describeFailure(
+                          'workspaces.create',
+                          error,
+                          error._tag === 'ResolutionError'
+                            ? 'Enable the workspace plugin, or use workspace: "shared".'
+                            : 'Use workspace: "shared", or delegate again.',
+                        ),
+                      ),
+                    )
+                }),
+              { concurrency: workspaceCreatesAtOnce, discard: true },
+            )
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- ordered, fail-fast posts
+          for (const { task, child, title } of created) {
             const agent = task.agent ?? runtimeOf(task.model) ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
             // An agent's own messages are never input to it: a task the coordinator posts to a child running the same
             // agent (the default one, typically) would leave the child with nothing to run. That task is posted by the

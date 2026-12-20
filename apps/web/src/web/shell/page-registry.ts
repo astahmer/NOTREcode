@@ -34,7 +34,7 @@ pagePanels.provide(() =>
     [...pageRegistry.kinds().filter(kind => kind.id === shellKinds.thread), ...PanelOffers.of(pageRegistry.kinds())].map(kind => ({
       kind: kind.id,
       title: kind.id === shellKinds.thread ? 'New thread' : PanelOffers.title(kind),
-      ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords']),
+      ...Struct.pick(kind, ['icon', 'plugin', 'badge', 'keywords', 'project']),
       description: kind.description ?? viewDescriptions.get(kind.id),
     })),
   ),

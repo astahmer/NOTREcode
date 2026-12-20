@@ -15,7 +15,24 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
 // 88 874, initial 414 885 B gz (already over its initial budget there); one icon per view on a rail, the Thread titles,
 // the rail's own scroller, reload-on-update, the prose path refs and the status item card take it to 89 242 and 415 251.
 // All run at boot.
-export const webBudgets = { entryGzipBytes: 89_500, initialGzipBytes: 416_200 } as const
+// Entry 89 500 → 90 700, initial 416 200 → 418 400 on 2026-12-18 (bundle-budget test on this host): main (4ae00826b)
+// measures entry 89 765, initial 416 952 B gz (already over its own budget there). The project bubbles' shell side takes
+// it to 90 618 and 418 301 (+853 / +1 349): the layout's project scope and bubble list (`SetProjectScope`, `SetProjects`),
+// the rail's head and second column (`railHead`, `railBeside`, `offRail`), a right click's menu at the pointer, the
+// phone's lead region, the page attributes the shell writes for the bubbles and a kind opening on the chosen project
+// (VP21). Each lives in the shell's eager update, view or subscriptions, not in a lazy child; the bubbles' own `ring`
+// tones already moved out of the shared tint table into the lazy bubblify island (−45 B).
+// Initial 418 400 → 418 900 on 2026-12-19 (bundle-budget test on this host): vp/integrate before the More sheet's two
+// behaviours measured initial 418 751 (the phone top bar's gutter, VP22, was already over by 351); `page.menu.close` and
+// the sheet's scroll reset (VP23, `shell-actions.ts`, `shell-update.ts`) take it to 418 807 (+56), entry 90 624 → 90 688.
+// Entry 90 700 → 90 800 on 2026-12-19 (bundle-budget test on this host): the new-thread page opening on the chosen project
+// (VP24: the shell's thread kind declares `project: 'opens'`, the layout skips a kind with its instance filled, and New
+// thread on the page already open restarts it on the project) takes entry 90 688 → 90 780 (+92), initial 418 890; all of it
+// runs at boot in the shell's eager update and the layout.
+// Entry 90 800 → 92 400, initial 418 900 → 422 000 on 2026-12-19 (bundle-budget test on this Linux host, after the rebase
+// onto origin/main 358ac890a): main alone measures entry 91 282, initial 420 237 B gz (already over its own 89 500 budget);
+// with the bubbles' shell side the rebased branch measures entry 92 340, initial 421 785 (+1 058 / +1 548 over main).
+export const webBudgets = { entryGzipBytes: 92_400, initialGzipBytes: 422_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

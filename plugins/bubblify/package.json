@@ -1,0 +1,27 @@
+{
+  "name": "@notrecode/bubblify",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/apps": "./src/ui/apps.ts",
+    "./ui/bubbles": "./src/ui/bubbles.ts",
+    "./ui/chip": "./src/ui/chip.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "bubblify"
+  }
+}

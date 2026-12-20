@@ -67,6 +67,8 @@ const TabMenuProps = Schema.Struct({
   submenu: Schema.String,
   /** Opened from the thread's ⋯ in its header, with the header chips that did not fit (the `chips` slot). */
   header: Schema.Boolean,
+  /** Where a right click opened it (client px): it opens at the pointer; `null` hangs it off `facts.anchor`. */
+  point: Schema.NullOr(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
 })
 
 const TabMenuEvents = UiSchema.TaggedEnum({ Ran: { command: PaletteCommand }, Closed: {}, ToggledSubmenu: { value: Schema.String } })
@@ -418,7 +420,17 @@ export const TabMenuView = TabMenuDef.make({
       key: 'tab-menu',
       // The shell gives the focus back itself (to the tab, or to what the entry opened, an edited title's field), so the
       // kit's own return would take it from that field.
-      props: { open: true, id: 'tab-menu', triggerId: anchor, anchor, items: sections.flat().map(itemOf), side: 'bottom', align: 'start', finalFocus: false },
+      props: {
+        open: true,
+        id: 'tab-menu',
+        triggerId: anchor,
+        // A right click opens it where the pointer is, as a desktop context menu does; the keyboard, on its tab.
+        anchor: props.point === null ? anchor : { x: props.point.x, y: props.point.y, width: 0, height: 0 },
+        items: sections.flat().map(itemOf),
+        side: 'bottom',
+        align: 'start',
+        finalFocus: false,
+      },
       // A press on an entry asks the menu to close before a submenu reports its pick: closing here would unmount the
       // menu and drop Copy › and Change status › picks. The pick's own command closes the menu (`RanTabMenu`).
       onEmit: {
@@ -432,6 +444,8 @@ export const TabMenuView = TabMenuDef.make({
             .popup(h.div.class(classes(styles.popup, popupHeight)))
             .attr('aria-label', 'Tab actions')
             .attr('data-tab-menu', props.facts.panel)
+            // Where a right click opened it, readable as state: `x,y` at the pointer, absent when it hangs off its tab.
+            .attr('data-menu-point', props.point === null ? undefined : `${props.point.x},${props.point.y}`)
             .children(
               (props.header ? chipRow.onMount(TabKeys({})) : chipRow).children(h.slots.chips),
               ...sections.flatMap((section, index) => [

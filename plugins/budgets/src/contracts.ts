@@ -264,7 +264,7 @@ export const budgetsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default'],
   description:
-    'Once on subscribing, then each time what `budgets.status` reports may have changed (a counted model call, a quota reading, a budget set, removed, overridden or resumed), and every 5 min for a window that rolls over, with when it was seen: what a live view follows to read `budgets.status` again. Read-only.',
+    'Once on subscribing, then each time a budget is set, removed, overridden or resumed, each time a counted model call or a quota reading moves what `budgets.status` draws (a percent, a state, a held run or an override), and every 5 min for a window that rolls over, with when it was seen: what a live view follows to read `budgets.status` again. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ at: Schema.Number }),
   error: BudgetsError,
