@@ -12,14 +12,20 @@ import {
   mcpServersDisable,
   mcpServersEnable,
   mcpServersList,
+  mcpServersLogin,
   mcpServersRefresh,
   mcpServersRemove,
+  mcpSignInCallbackPath,
+  mcpSignInChannel,
+  McpSignInAnswer,
 } from '../contracts.ts'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { openLink } from '@notrecode/web-plugin/open-link'
+import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -57,8 +63,13 @@ export const McpServersMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Searched: { value: Schema.String },
   ToggledDetails: { name: Schema.String },
-  /** A fix that is read rather than pressed (a sign-in the page cannot run): the server opens on what to do. */
-  OpenedDetails: { name: Schema.String },
+  /** Sign in, the CLI's `notre mcp login <name>` from the page: mcp.servers.login, then the provider's page in a tab. */
+  ClickedSignIn: { name: Schema.String },
+  SignInStarted: { name: Schema.String, url: Schema.String, state: Schema.String },
+  SignInOpened: {},
+  /** The sign-in came back and the server no longer asks for one: the rows are what the pool reports now. */
+  SignedIn: { name: Schema.String, servers: Schema.Array(ServerStatus) },
+  SignInFailed: { name: Schema.String, message: Schema.String },
   ClickedAdd: {},
   ClickedEdit: { name: Schema.String },
   LoadedConfig: { report: ServerConfigReport },
@@ -138,6 +149,110 @@ export class RefreshServers extends Command.Service<RefreshServers>()('mcp-serve
       const client = yield* KernelClient
 
       return () => client.invoke(mcpServersRefresh, {}).pipe(answered(servers => McpServersMessage.Refreshed({ servers })))
+    }),
+  )
+}
+
+/**
+ * The runtime's own callback for the provider to come back to: on the server this page names in its meta tag (a dev page
+ * is served by Vite, the runtime elsewhere), else this page's origin, which `notre serve` shares with the runtime.
+ */
+const signInCallbackUrl = (): string => {
+  const server = typeof document === 'undefined' ? '' : (document.querySelector('meta[name="notrecode-server"]')?.getAttribute('content') ?? '')
+  return server !== '' && URL.canParse(mcpSignInCallbackPath, server) ? new URL(mcpSignInCallbackPath, server).href : PageAddress.of(mcpSignInCallbackPath)
+}
+
+/**
+ * `mcp.servers.login`, what `notre mcp login <name>` runs first, with this server's own callback as the redirect: the
+ * provider's page comes back to `<server>/mcp/oauth/callback`, which finishes the sign-in (mcp.servers.loginComplete).
+ */
+export class StartSignIn extends Command.Service<StartSignIn>()('mcp-servers-island/StartSignIn', {
+  args: { name: Schema.String },
+  success: McpServersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ name }: { readonly name: string }) =>
+        client.invoke(mcpServersLogin, { name, redirectUri: signInCallbackUrl() }).pipe(
+          Effect.match({
+            onSuccess: started => McpServersMessage.SignInStarted({ name, url: started.authorizationUrl, state: started.state }),
+            onFailure: error => McpServersMessage.SignInFailed({ name, message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** The provider's sign-in page in a new tab, as a pressed link opens it; the details keep the link when a browser blocks it. */
+export const OpenSignInPage = Command.make('mcp-servers-island/OpenSignInPage', { args: { url: Schema.String } }, ({ url }) =>
+  Effect.sync(() => {
+    openLink(url)
+    return McpServersMessage.SignInOpened()
+  }),
+)
+
+type Heard = { readonly _tag: 'Answer'; readonly failure: string | null } | { readonly _tag: 'Back' }
+
+/** The next sign of the sign-in tab: its callback page's note (same origin), or this page shown again (another browser). */
+const nextReturn = (state: string) =>
+  Effect.callback<Heard>(resume => {
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(mcpSignInChannel)
+    const back = () => {
+      if (globalThis.document?.visibilityState !== 'hidden') resume(Effect.succeed<Heard>({ _tag: 'Back' }))
+    }
+    if (channel !== null)
+      channel.onmessage = (event: MessageEvent) => {
+        const answer = Schema.decodeUnknownOption(McpSignInAnswer)(event.data)
+        if (Option.isSome(answer) && answer.value.state === state) resume(Effect.succeed<Heard>({ _tag: 'Answer', failure: answer.value.failure }))
+      }
+    globalThis.addEventListener('focus', back)
+    globalThis.document?.addEventListener('visibilitychange', back)
+    return Effect.sync(() => {
+      channel?.close()
+      globalThis.removeEventListener('focus', back)
+      globalThis.document?.removeEventListener('visibilitychange', back)
+    })
+  })
+
+const signInMinutes = 10
+
+/**
+ * Waits for the sign-in tab, never on a clock: each time its callback answers, the server's kernel changes (a finished
+ * sign-in reloads it with the server's tools, whatever browser the tab was in) or this page is shown again, reads
+ * `mcp.servers.list`; the row is done once the server no longer asks for a sign-in. Ten minutes is how long
+ * mcp.servers.login keeps the sign-in waiting.
+ */
+export class AwaitSignIn extends Command.Service<AwaitSignIn>()('mcp-servers-island/AwaitSignIn', {
+  args: { name: Schema.String, state: Schema.String },
+  success: McpServersMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ name, state }: { readonly name: string; readonly state: string }) =>
+        Effect.gen(function* () {
+          while (true) {
+            const reloaded = client.generations.pipe(Stream.drop(1), Stream.take(1), Stream.runDrain, Effect.as<Heard>({ _tag: 'Back' }))
+            const heard = yield* Effect.raceFirst(nextReturn(state), reloaded)
+            if (heard._tag === 'Answer' && heard.failure !== null) return McpServersMessage.SignInFailed({ name, message: heard.failure })
+            const servers = yield* client.invoke(mcpServersList, {})
+            const row = servers.find(server => server.name === name)
+            if (heard._tag === 'Answer' || row === undefined || row.problem?.fix !== 'sign-in') return McpServersMessage.SignedIn({ name, servers })
+          }
+        }).pipe(
+          Effect.timeoutOption(`${signInMinutes} minutes`),
+          Effect.match({
+            onSuccess: answer =>
+              Option.getOrElse(answer, () =>
+                McpServersMessage.SignInFailed({ name, message: `The sign-in to ${name} was not finished in ${signInMinutes} minutes — press Sign in again.` }),
+              ),
+            onFailure: error => McpServersMessage.SignInFailed({ name, message: describeError(error) }),
+          }),
+        )
     }),
   )
 }
@@ -273,6 +388,11 @@ const McpServersModel = Schema.Struct({
   expanded: Schema.String,
   /** The server a Retry is reconnecting, `''` for none: its button says so while the rest of the list waits. */
   retrying: Schema.String,
+  /**
+   * A sign-in under way from this page: `url` is `''` until mcp.servers.login answers, `failure` says why it stopped and
+   * what to do next. One at a time: the provider's page is open in one tab.
+   */
+  signIn: Schema.NullOr(Schema.Struct({ name: Schema.String, url: Schema.String, failure: Schema.String })),
   screen: Schema.Literals(['list', 'form', 'result']),
   form: ServerForm,
   issues: Schema.Array(FormIssue),
@@ -590,19 +710,31 @@ const fixLabels = { retry: 'Retry', 'sign-in': 'Sign in', edit: 'Edit' } satisfi
 const fixPress = (row: ServerRow, fix: ServerProblem['fix']): McpServersMessage => {
   if (fix === 'retry') return McpServersMessage.ClickedReconnect({ name: row.name })
   if (fix === 'edit') return McpServersMessage.ClickedEdit({ name: row.name })
-  return McpServersMessage.OpenedDetails({ name: row.name })
+  return McpServersMessage.ClickedSignIn({ name: row.name })
+}
+
+/** A sign-in still waiting on its tab (not stopped by a failure). */
+const signingIn = (model: McpServersModel) => model.signIn !== null && model.signIn.failure === ''
+
+const fixWord = (model: McpServersModel, row: ServerRow, fix: ServerProblem['fix']) => {
+  if (model.retrying === row.name) return 'Retrying…'
+  if (fix === 'sign-in' && signingIn(model) && model.signIn?.name === row.name) return 'Signing in…'
+  return fixLabels[fix]
 }
 
 /** Nothing for a server that works or is off: only a person's problem earns a button beside the switch. */
 const fixOf = (h: H, model: McpServersModel, row: ServerRow) =>
   !row.enabled || row.state === 'connected' || row.problem === null
     ? []
-    : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: fixPress(row, row.problem.fix) })
+    : Button(h, {
+        props: { type: 'button', disabled: model.busy || (row.problem.fix === 'sign-in' && signingIn(model)) },
+        onPress: fixPress(row, row.problem.fix),
+      })
         .attr('data-mcp-action', 'fix')
         .attr('data-mcp-fix', row.problem.fix)
         .attr('aria-label', `${fixLabels[row.problem.fix]} ${row.name}`)
         .class(classes(buttonClasses.secondarySm, phoneTargets))
-        .children(model.retrying === row.name ? 'Retrying…' : fixLabels[row.problem.fix])
+        .children(fixWord(model, row, row.problem.fix))
 
 /** An opened server scrolls into the popover's view: its foot never hangs past the edge (r38-img10). */
 export const RevealDetails = Mount.make('McpRevealDetails', { args: {} }, (element: Element) =>
@@ -614,6 +746,34 @@ export const RevealDetails = Mount.make('McpRevealDetails', { args: {} }, (eleme
     return Component.noop
   }),
 )
+
+/**
+ * Where a sign-in stands, under the server's problem (`gh auth login`'s steps on a page): what Sign in does, then
+ * waiting on the provider's tab with its link kept (a blocked tab), then why it stopped and the step after. The CLI
+ * command stays as the way that needs no browser on this machine.
+ */
+const signInView = (h: H, model: McpServersModel, row: ServerRow) => {
+  const mine = model.signIn !== null && model.signIn.name === row.name ? model.signIn : null
+  const command = h.code.class(styles.code).children(`notre mcp login ${row.name}`)
+  if (mine === null)
+    return h.p.attr('data-mcp-signin', 'idle').class(styles.problemText).children('Sign in opens its sign-in page in your browser. From a terminal: ', command)
+  if (mine.failure !== '')
+    return h.div
+      .class(styles.problem)
+      .children(
+        h.p.attr('data-mcp-signin', 'failed').attr('role', 'alert').class(inlineError).children(mine.failure),
+        h.p.class(styles.problemText).children('Press Sign in to try again, or from a terminal: ', command),
+      )
+  if (mine.url === '') return h.p.attr('data-mcp-signin', 'starting').attr('role', 'status').class(styles.problemText).children('Starting the sign-in…')
+  return h.p
+    .attr('data-mcp-signin', 'waiting')
+    .attr('role', 'status')
+    .class(styles.problemText)
+    .children(
+      'Finish the sign-in in the page that opened; this row updates when you come back. No page? ',
+      h.a.attr('href', mine.url).attr('target', '_blank').attr('rel', 'noopener').attr('data-mcp-signin-link', '').children('Open the sign-in page'),
+    )
+}
 
 /**
  * What an opened server shows, once (owner round 38 item 8): the problem and what fixes it, the raw message folded under
@@ -642,14 +802,9 @@ const detailsView = McpServersDef.fragment((h, model: McpServersModel, row: Serv
       problem === null
         ? []
         : h.div.class(styles.problem).children(
-            // On a phone the row is under this screen: its fix comes along, except a sign-in, which this screen spells out.
-            problem.fix === 'sign-in' ? [] : h.div.class(styles.phoneFix).children(fixOf(h, model, row)),
-            problem.fix === 'sign-in'
-              ? h.p
-                  .attr('data-mcp-signin', '')
-                  .class(styles.problemText)
-                  .children('Sign in from a terminal, then retry: ', h.code.class(styles.code).children(`notre mcp login ${row.name}`))
-              : [],
+            // On a phone the row is under this screen: its fix comes along.
+            h.div.class(styles.phoneFix).children(fixOf(h, model, row)),
+            problem.fix === 'sign-in' ? signInView(h, model, row) : [],
             h.details
               .class(styles.technical)
               .children(h.summary.children('Technical details'), h.pre.attr('data-mcp-error', '').class(styles.error).children(problem.detail)),
@@ -1052,6 +1207,7 @@ export const McpServersNoDeps = McpServersDef.make({
       search: '',
       expanded: '',
       retrying: '',
+      signIn: null,
       screen: 'list',
       form: ServerModel.blankForm(),
       issues: [],
@@ -1109,7 +1265,19 @@ export const McpServersNoDeps = McpServersDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, retrying: '', loading: false, asking: false, error: message }),
     Searched: ($, { value }) => $.evolve({ search: value }),
     ToggledDetails: ($, { name }) => $.evolve({ expanded: $.model.expanded === name ? '' : name }),
-    OpenedDetails: ($, { name }) => $.evolve({ expanded: name }),
+    ClickedSignIn: ($, { name }) => $.evolve({ expanded: name, signIn: { name, url: '', failure: '' }, notice: '', error: '' }).run(StartSignIn.make({ name })),
+    SignInStarted: ($, { name, url, state }) =>
+      $.model.signIn?.name !== name ? $ : $.evolve({ signIn: { name, url, failure: '' } }).run(OpenSignInPage.make({ url }), AwaitSignIn.make({ name, state })),
+    SignInOpened: $ => $,
+    SignedIn: ($, { name, servers }) => {
+      const row = servers.find(server => server.name === name)
+      return $.evolve({
+        servers,
+        signIn: null,
+        notice: row === undefined ? `Signed in to ${name}.` : `Signed in to ${name}: ${ServerModel.statusLine(row)}.`,
+      })
+    },
+    SignInFailed: ($, { name, message }) => $.evolve({ expanded: name, signIn: { name, url: '', failure: message } }),
     ClickedAdd: $ =>
       $.evolve({ screen: 'form', form: ServerModel.blankForm(), issues: [], notice: '', error: '' }).run(
         ...($.model.aliases.length === 0 ? [LoadAliases.make()] : []),
@@ -1200,6 +1368,8 @@ export const McpServers = McpServersNoDeps.pipe(
       ReconnectServer.layer,
       SwitchServer.layer,
       RefreshServers.layer,
+      StartSignIn.layer,
+      AwaitSignIn.layer,
       RemoveServer.layer,
       LoadConfig.layer,
       SaveServer.layer,

@@ -6,10 +6,14 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
-    "@notrecode/webmcp": "workspace:*"
+    "@notrecode/web-testing": "workspace:*",
+    "@notrecode/webmcp": "workspace:*",
+    "@playwright/test": "catalog:",
+    "effect": "catalog:"
   }
 }

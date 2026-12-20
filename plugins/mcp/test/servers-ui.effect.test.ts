@@ -6,17 +6,20 @@ import type { ServerStatus } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import {
   AskRemoveServer,
+  AwaitSignIn,
   LoadAliases,
   LoadConfig,
   LoadServers,
   McpServersMessage,
   McpServersNoDeps,
+  OpenSignInPage,
   ReadAnchor,
   ReconnectServer,
   RefreshServers,
   RemoveServer,
   RevealDetails,
   SaveServer,
+  StartSignIn,
   SwitchServer,
 } from '../src/ui/servers.ts'
 import Island, { McpServers } from '../src/ui/servers.ts'
@@ -47,6 +50,8 @@ const button = (name: string) => HtmlLocator.role('button', { name })
 const rowName = (index: number) => Locator.inside(Locator.attr('data-mcp-ref-row', String(index)), Locator.attr('data-mcp-ref-name', ''))
 const rowReference = (index: number) => Locator.inside(Locator.attr('data-mcp-ref-row', String(index)), Locator.attr('data-secret-input', 'reference'))
 const inRow = (name: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-mcp-server', name), locator)
+/** An opened server's own part: on a phone it covers the row, so its fix comes along and the row's is a second match. */
+const inDetails = (name: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-mcp-details', name), locator)
 /** Drawn in Settings: no composer card to hang from. */
 const settings = McpServersMessage.GotAnchor({ anchor: '' })
 const loaded = (servers: ReadonlyArray<ServerStatus>) => McpServersMessage.Loaded({ servers: [...servers] })
@@ -143,7 +148,7 @@ describe('MCP servers on Effect UI', () => {
       }),
   )
 
-  it.effect('scene: a server that needs a sign-in says so and shows the command; one whose program is missing offers Edit', () =>
+  it.effect('scene: a server that needs a sign-in says so; Sign in starts it and one whose program is missing offers Edit', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(ReadAnchor, settings)
@@ -165,11 +170,9 @@ describe('MCP servers on Effect UI', () => {
             }),
           ]),
         )
-        .click(inRow('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .click(opener('linear'))
         .expectMount(RevealDetails({}))
-        .expect(opener('linear'))
-        .toHaveAttribute('aria-expanded', 'true')
-        .expect(inRow('linear', Locator.attr('data-mcp-signin', '')))
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', 'idle')))
         .toHaveText(/notre mcp login linear/u)
         .click(inRow('local', Locator.attr('data-mcp-fix', 'edit')))
         .expectExact(LoadConfig.make({ name: 'local' }), LoadAliases.make())
@@ -180,6 +183,76 @@ describe('MCP servers on Effect UI', () => {
         )
         .expect(Locator.attr('id', 'mcp-form-commandLine'))
         .toExist()
+    }),
+  )
+
+  const linear = server('linear', {
+    transport: 'http',
+    target: 'https://mcp.linear.test/mcp',
+    state: 'failed',
+    error: 'unauthorized',
+    problem: { summary: 'Needs you to sign in', fix: 'sign-in', detail: 'The server answered 401 Unauthorized.' },
+    operations: [],
+    serverInfo: null,
+  })
+
+  it.effect('scene: Sign in runs mcp.servers.login, opens the provider’s page, waits for it, then shows the row signed in', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(McpServersNoDeps, {})
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([linear]))
+        .click(inRow('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .expectExact(StartSignIn.make({ name: 'linear' }))
+        .expectMount(RevealDetails({}))
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', 'starting')))
+        .toHaveText('Starting the sign-in…')
+        .expect(inDetails('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .toHaveText('Signing in…')
+        .resolve(StartSignIn, McpServersMessage.SignInStarted({ name: 'linear', url: 'https://auth.linear.test/authorize?state=s1', state: 's1' }))
+        .expectExact(OpenSignInPage.make({ url: 'https://auth.linear.test/authorize?state=s1' }), AwaitSignIn.make({ name: 'linear', state: 's1' }))
+        .resolve(OpenSignInPage, McpServersMessage.SignInOpened())
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', 'waiting')))
+        .toHaveText(/Finish the sign-in in the page that opened/u)
+        .expect(inRow('linear', Locator.attr('data-mcp-signin-link', '')))
+        .toHaveAttribute('href', 'https://auth.linear.test/authorize?state=s1')
+        .resolve(AwaitSignIn, McpServersMessage.SignedIn({ name: 'linear', servers: [server('linear', { transport: 'http' })] }))
+        .expect(inRow('linear', Locator.attr('data-mcp-status', '')))
+        .toHaveText('Connected · 2 tools')
+        .expect(Locator.attr('id', 'mcp-servers-notice'))
+        .toHaveText('Signed in to linear: Connected · 2 tools.')
+    }),
+  )
+
+  it.effect('scene: a sign-in that cannot start says why and the next step in the server, and Sign in tries again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(McpServersNoDeps, {})
+      s.resolve(ReadAnchor, settings)
+        .resolve(LoadServers, loaded([linear]))
+        .click(inRow('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .expectExact(StartSignIn.make({ name: 'linear' }))
+        .expectMount(RevealDetails({}))
+        .resolve(
+          StartSignIn,
+          McpServersMessage.SignInFailed({
+            name: 'linear',
+            message: 'the authorization server of linear does not register clients itself — run notre mcp login linear --client-id <id>',
+          }),
+        )
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', 'failed')))
+        .toHaveText(/does not register clients itself/u)
+        .expect(inDetails('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .toHaveText('Sign in')
+        .click(inDetails('linear', Locator.attr('data-mcp-fix', 'sign-in')))
+        .expectExact(StartSignIn.make({ name: 'linear' }))
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', 'starting')))
+        .toExist()
+        .resolve(StartSignIn, McpServersMessage.SignInStarted({ name: 'linear', url: 'https://auth.linear.test/authorize?state=s2', state: 's2' }))
+        .expectExact(OpenSignInPage.make({ url: 'https://auth.linear.test/authorize?state=s2' }), AwaitSignIn.make({ name: 'linear', state: 's2' }))
+        .resolve(OpenSignInPage, McpServersMessage.SignInOpened())
+        // The provider refused in the tab: the page says why, and Sign in is offered again.
+        .resolve(AwaitSignIn, McpServersMessage.SignInFailed({ name: 'linear', message: 'the provider refused the sign-in (access_denied).' }))
+        .expect(inRow('linear', Locator.attr('data-mcp-signin', 'failed')))
+        .toHaveText('the provider refused the sign-in (access_denied).')
     }),
   )
 
