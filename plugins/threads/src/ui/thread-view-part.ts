@@ -3490,6 +3490,7 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
     model.waitingOut,
     model.steers,
     model.names,
+    model.pictures,
     model.expanded,
     seenThrough(model),
     pageRegistry.of().version(),
