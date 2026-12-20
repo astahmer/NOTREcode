@@ -583,7 +583,9 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
        * `bridge:<platform>:<user>` — shared this thread once, with read and the owner's chosen right, on behalf of whoever
        * turned guests on — so the members policy, not the bridge, holds them to it. A share the owner revoked is never
        * minted again: the guest is told in one line and the post goes nowhere. Answers the invocation a queued post's turn
-       * runs as, or undefined when no turn follows.
+       * runs as, or undefined when no turn follows. That turn runs as the bridge alone, exactly like a prompter's: only the
+       * share is made on the owner's behalf. A turn on the owner's behalf would make the agent the owner's own, so a shared
+       * thread's approval policy (D48) would never ask before a stranger's turn changed the workspace.
        */
       const recordGuest = (input: {
         readonly binding: ChatBinding
@@ -649,12 +651,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           if (sent._tag === 'Failure') return yield* refuse(ChatGuests.revoked)
           yield* advance
 
-          return input.deferred ? undefined : owner
+          return input.deferred ? undefined : invocationFor(input.binding, input.inbound.id)
         })
 
       /**
-       * One chat post into its thread. Answers the invocation its turn runs as — the bridge for a prompter, the bridge on
-       * behalf of the owner for an admitted guest — or undefined when it starts none (a plain line, a duplicate, a pause).
+       * One chat post into its thread. Answers the invocation its turn runs as — the bridge, for a prompter and for an
+       * admitted guest alike — or undefined when it starts none (a plain line, a duplicate, a pause).
        */
       const record = (input: {
         readonly binding: ChatBinding

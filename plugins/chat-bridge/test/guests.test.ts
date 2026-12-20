@@ -1,9 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsList } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Ref, Schema } from 'effect'
 import { chatBridgeBind, chatBridgeGuests, chatBridgeThread } from '../src/index.ts'
 import { messagesOf, type Recording, serving, session, textOf } from './harness.ts'
 
@@ -46,6 +50,48 @@ const settled = (kernel: KernelShape, thread: string, count: number) =>
     Effect.delay('50 millis'),
     Effect.timeout('6 seconds'),
   )
+
+/** Whom an agent's tool call is for, walking `onBehalfOf` as the members policy does (whose rights, whose approvals). */
+const subjectOf = (participant: Participant): string => (participant.onBehalfOf === undefined ? participant.id : subjectOf(participant.onBehalfOf))
+
+/** A tool that records whom each call is for: what a shared thread's approval policy (D48) decides on. */
+const probing = Effect.gen(function* () {
+  const callers = yield* Ref.make<ReadonlyArray<string>>([])
+  const probe = defineOperation({
+    id: 'fixture.probe',
+    kind: 'mutation',
+    description: 'Probes who the call is for. Runs only when the user asked.',
+    input: Schema.Struct({}),
+    output: Schema.Struct({ ok: Schema.Boolean }),
+  })
+  const plugin = definePlugin({
+    id: 'fixture-probe',
+    version: '1.0.0',
+    operations: [probe],
+    setup: Effect.succeed([
+      exposeTools({ name: 'fixture-probe', entries: [{ _tag: 'Tool', operation: probe.id, title: 'Probe' }] }),
+      contribute(probe).impl({
+        name: 'probe',
+        run: () =>
+          Effect.flatMap(Effect.service(CurrentInvocation), invocation =>
+            Effect.as(
+              Ref.update(callers, list => [...list, subjectOf(invocation.participant)]),
+              { ok: true },
+            ),
+          ),
+      }),
+    ]),
+  })
+  let calls = 0
+  const options = {
+    sharing: true,
+    plugins: [plugin],
+    agents: [{ id: 'prober', systemPrompt: 'You probe.', tools: [probe.id] }],
+    profile: 'prober',
+    script: () => (calls++ % 2 === 0 ? { toolCalls: [{ name: 'fixture_probe', params: {} }] } : { text: ['probed'] }),
+  }
+  return { options, callers: Ref.get(callers) }
+})
 
 describe('Discord guests on a bridged thread', () => {
   it.live(
@@ -94,6 +140,29 @@ describe('Discord guests on a bridged thread', () => {
           assert.isDefined(refused)
         }),
       ),
+    timeout,
+  )
+
+  it.live(
+    'a guest’s turn has no more authority than a prompter’s: its agent acts for the bridge, never for the person who let guests in',
+    () =>
+      Effect.gen(function* () {
+        const probe = yield* probing
+        yield* session(probe.options, ({ kernel, chat }) =>
+          Effect.gen(function* () {
+            const thread = yield* bound(kernel, chat)
+            yield* serving(kernel)
+            yield* kernel.invoke(chatBridgeGuests, { thread, rights: 'queue' })
+            yield* say(chat, { id: 'm1', author: owner, text: 'prompter asks' })
+            yield* chat.nextPost
+            yield* say(chat, { id: 'm2', author: stranger, text: 'guest asks' })
+            assert.include((yield* chat.nextPost).text, 'probed', 'the guest’s answer still comes back')
+            // The person who turned guests on created the thread: a turn on their behalf would never ask before a
+            // workspace change, under any approval policy, while a prompter's turn does.
+            assert.deepStrictEqual(yield* probe.callers, ['chat-bridge', 'chat-bridge'])
+          }),
+        )
+      }),
     timeout,
   )
 
