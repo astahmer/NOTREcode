@@ -107,3 +107,39 @@ describe('a guest reads the profiles of its thread only (multiplayer M43)', () =
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
+
+describe('a guest reads the authors of its thread, found in its messages (multiplayer M43)', () => {
+  it.effect('a person who wrote there but holds no grant any more, and an agent that answered there, are named; nobody else is', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* setup
+      // Dave wrote in the thread, then lost his grant: only the thread's messages say he is one of its people.
+      yield* kernel.invoke(membersAdd, { org: 'acme', participant: 'dave', role: 'member' }).pipe(withInvocation(root))
+      yield* kernel.invoke(participantsSet, { name: 'Dave Writer' }).pipe(withInvocation(as('dave')))
+      yield* kernel.invoke(threadsShare, { thread, with: 'dave', rights: ['read', 'queue'] }).pipe(withInvocation(root))
+      yield* send(kernel, thread, as('dave'), 'one more thing')
+      yield* kernel.invoke(threadsUnshare, { thread, with: 'dave' }).pipe(withInvocation(root))
+      // The owner's agent answered there: only its message names it.
+      const scout: Invocation = {
+        participant: { id: 'agent:scout', kind: 'agent', onBehalfOf: { id: 'root', kind: 'human' } },
+        scope: {},
+        correlationId: 'corr-scout',
+      }
+      yield* send(kernel, thread, scout, 'retries are capped')
+      const agents = yield* kernel.invoke(participantsResolve, { ids: ['agent:scout', 'agent:other'] }).pipe(withInvocation(vi))
+      assert.notStrictEqual(agents.profiles[0]?.name, 'Someone', 'the agent that wrote in the thread is named')
+      assert.strictEqual(agents.profiles[1]?.name, 'Someone', 'an agent that never wrote there is not')
+      const { profiles } = yield* kernel.invoke(participantsResolve, { ids: ['dave', 'bob'] }).pipe(withInvocation(vi))
+      assert.deepStrictEqual(
+        profiles.map(profile => profile.name),
+        ['Dave Writer', 'Someone'],
+      )
+      assert.strictEqual((yield* kernel.invoke(participantsGet, { participant: 'dave' }).pipe(withInvocation(vi))).name, 'Dave Writer')
+      // A second read answers from what the first found, and still hides Bob.
+      const again = yield* kernel.invoke(participantsResolve, { ids: ['bob', 'dave'] }).pipe(withInvocation(vi))
+      assert.deepStrictEqual(
+        again.profiles.map(profile => profile.name),
+        ['Someone', 'Dave Writer'],
+      )
+    }).pipe(Effect.provide(database)),
+  )
+})
