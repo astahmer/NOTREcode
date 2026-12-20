@@ -38,7 +38,7 @@ timer and Signed-in browsers, Pair a phone and Access requests.
   pending requests are capped at 5 per address and 20 per installation (HTTP 429), and nothing is granted without the
   owner's explicit action. A viewer role needs a read-only exposure group this installation does not have yet, so v1
   signs the owner in only and `web.approveAccess { as: "viewer" }` refuses with that reason.
-- `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` are the `invites` plugin's plumbing, Internal (no group, no
+- `web.guestLogin` / `web.guestSessions` / `web.guestRevoke` / `web.guestRemove` are the `invites` plugin's plumbing, Internal (no group, no
   tool): an invitation's link signs in numbered guests (`guest:<inviteId>:<n>`), each session carrying the `@guest`
   ceiling, so a browser joiner reaches only the one thread its invitation shared and only that operation family.
 
@@ -121,6 +121,7 @@ notre approve <match code>             # or notre deny <match code>; the waiting
 | `web.guestLogin`     | mutation | none (Internal) | An invitation's capped, expiring browser link for one thread.                       |
 | `web.guestSessions`  | query    | none (Internal) | Who signed in through one invitation; never a token or address.                     |
 | `web.guestRevoke`    | mutation | none (Internal) | End one invitation's guests: their next call is refused, unused codes stop working. |
+| `web.guestRemove`    | mutation | none (Internal) | End one guest of an invitation; its browser cannot sign in with that link again.    |
 | `web.guestRequests`  | query    | none (Internal) | Browsers waiting on named links, by guest prefix: two words, browser, expiry (D66). |
 | `web.guestDecide`    | mutation | none (Internal) | Approve or deny one waiting browser by its two words; the invites plugin calls it.  |
 | `web.guestCode`      | mutation | none (Internal) | A six-character, 15-minute, single-use code for one link, stored hashed (D68).      |
