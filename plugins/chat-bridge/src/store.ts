@@ -10,6 +10,7 @@ import {
   type ChatLink,
   ChatLinkStatus,
   ChatEffort,
+  ChatGuestRights,
   type ChatPause,
   type ChatRoute,
 } from './contracts.ts'
@@ -144,7 +145,41 @@ export const migrations: ReadonlyArray<Migration> = [
       ).pipe(Effect.asVoid),
     ),
   },
+  {
+    /**
+     * Multiplayer M45 (D116): who a mirrored thread admits as a guest (one row while it is on, so off is the absence of a
+     * row), each person admitted once (a share the owner revoked is never minted again), and the plan a link's verdict
+     * was drafted into. Additive: no existing row or column changes.
+     */
+    id: '009-chat-bridge-guests-m45',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`CREATE TABLE chat_guest_settings (
+          thread TEXT PRIMARY KEY,
+          rights TEXT NOT NULL,
+          set_by TEXT NOT NULL,
+          set_at INTEGER NOT NULL
+        )`,
+        Effect.andThen(
+          sql`CREATE TABLE chat_guests (
+            thread TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            user TEXT NOT NULL,
+            name TEXT NOT NULL,
+            rights TEXT NOT NULL,
+            admitted_at INTEGER NOT NULL,
+            PRIMARY KEY (thread, platform, user)
+          )`,
+          sql`ALTER TABLE chat_links ADD COLUMN plan TEXT`,
+        ),
+      ).pipe(Effect.asVoid),
+    ),
+  },
 ]
+
+const GuestSettingRow = Schema.Struct({ rights: ChatGuestRights, set_by: Schema.String })
+const decodeGuestSettings = Schema.decodeUnknownEffect(Schema.Array(GuestSettingRow))
+const decodeAdmitted = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ rights: Schema.String })))
 
 const OutboxRow = Schema.Struct({
   message_id: Schema.String,
@@ -219,6 +254,7 @@ const LinkRow = Schema.Struct({
   status: ChatLinkStatus,
   reason: Schema.NullOr(Schema.String),
   summary: Schema.NullOr(Schema.String),
+  plan: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const decodeLinks = Schema.decodeUnknownEffect(Schema.Array(LinkRow))
 const decodeDigests = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ digest: Schema.String })))
@@ -233,6 +269,7 @@ const linkOf = (row: typeof LinkRow.Type): ChatLink => ({
   status: row.status,
   reason: row.reason,
   summary: row.summary,
+  ...(row.plan === undefined || row.plan === null ? {} : { plan: row.plan }),
 })
 
 /** One stored channel row, before the plugin says whether it is the configured one. */
@@ -409,6 +446,46 @@ export const makeBridgeStore = (sql: SqlClient.SqlClient) => {
         Effect.asVoid,
         Effect.mapError(failure('save the tracked link')),
       ),
+    /** Names the plan drafted from a link's verdict (relative to its project). */
+    setPlan: (link: Pick<ChatLink, 'project' | 'entry'>, plan: string) =>
+      sql`UPDATE chat_links SET plan = ${plan} WHERE project = ${link.project} AND entry = ${link.entry}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(failure('save the drafted plan')),
+      ),
+    /** Who a mirrored thread admits as a guest, and on whose behalf; undefined while guests are off. */
+    guests: (thread: string) =>
+      sql`SELECT rights, set_by FROM chat_guest_settings WHERE thread = ${thread}`.pipe(
+        Effect.flatMap(decodeGuestSettings),
+        Effect.map(rows => {
+          const row = rows[0]
+          return row === undefined || row.rights === 'off' ? undefined : { rights: row.rights, setBy: row.set_by }
+        }),
+        Effect.mapError(failure('read the chat guest setting')),
+      ),
+    setGuests: (input: { readonly thread: string; readonly rights: ChatGuestRights; readonly by: string; readonly at: number }) =>
+      (input.rights === 'off'
+        ? sql`DELETE FROM chat_guest_settings WHERE thread = ${input.thread}`
+        : sql`INSERT INTO chat_guest_settings (thread, rights, set_by, set_at) VALUES (${input.thread}, ${input.rights}, ${input.by}, ${input.at})
+              ON CONFLICT (thread) DO UPDATE SET rights = excluded.rights, set_by = excluded.set_by, set_at = excluded.set_at`
+      ).pipe(Effect.asVoid, Effect.mapError(failure('save the chat guest setting'))),
+    /** The rights a person was admitted with on this thread, or undefined when they never were. */
+    admitted: (input: { readonly thread: string; readonly platform: string; readonly user: string }) =>
+      sql`SELECT rights FROM chat_guests WHERE thread = ${input.thread} AND platform = ${input.platform} AND user = ${input.user}`.pipe(
+        Effect.flatMap(decodeAdmitted),
+        Effect.map(rows => rows[0]?.rights),
+        Effect.mapError(failure('read the chat guests')),
+      ),
+    admit: (input: {
+      readonly thread: string
+      readonly platform: string
+      readonly user: string
+      readonly name: string
+      readonly rights: string
+      readonly at: number
+    }) =>
+      sql`INSERT INTO chat_guests (thread, platform, user, name, rights, admitted_at)
+          VALUES (${input.thread}, ${input.platform}, ${input.user}, ${input.name}, ${input.rights}, ${input.at})
+          ON CONFLICT (thread, platform, user) DO UPDATE SET rights = excluded.rights`.pipe(Effect.asVoid, Effect.mapError(failure('record a chat guest'))),
     /** Claim one relay: false when this message was already relayed (a replay, a second observer). */
     claim: (key: string, at: number) =>
       sql`INSERT INTO chat_relays (key, claimed_at) VALUES (${key}, ${at}) ON CONFLICT (key) DO NOTHING RETURNING key`.pipe(

@@ -16,7 +16,7 @@ import { Secrets } from './secrets.ts'
  * loads until enabled.
  */
 /** The relay transport when `chat-bridge.transport` is `relay`: its Worker address and resolved token, or what is missing. */
-const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBridgeConfig) {
+const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBridgeConfig, instance: { readonly host: string; readonly home: string }) {
   if (config.transport !== 'relay') return { _tag: 'Gateway' } as const
   if (config.relayUrl === undefined)
     return {
@@ -33,7 +33,9 @@ const relayOf = Effect.fn('chat-bridge relay resolve')(function* (config: ChatBr
       problem: `${reference} is not set`,
       hint: 'Store the Worker’s RELAY_TOKEN with `notre secrets set CHAT_BRIDGE_RELAY_TOKEN`, then restart `notre serve`.',
     } as const
-  return { _tag: 'Relay', transport: { url: config.relayUrl, token: token.value } } as const
+  // Routed (M45, D117 PROPOSED): this server names itself by host and home, the same pair the lock names it by.
+  const routed = config.routing === 'routed' ? { id: `${instance.host}:${instance.home}`, priority: config.routingPriority ?? 0 } : undefined
+  return { _tag: 'Relay', transport: { url: config.relayUrl, token: token.value, routed } } as const
 })
 
 /**
@@ -118,7 +120,7 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
                   problem: `${reference} is not set`,
                   hint: 'Store the Discord bot token with `notre secrets set DISCORD_BOT_TOKEN`, then restart `notre serve`.',
                 })
-              const relay = yield* relayOf(config).pipe(Effect.provideService(Secrets, secrets))
+              const relay = yield* relayOf(config, instance).pipe(Effect.provideService(Secrets, secrets))
               if (relay._tag === 'Unconfigured') return unconfiguredAdapter(relay)
               return yield* discord
                 .discordAdapter({

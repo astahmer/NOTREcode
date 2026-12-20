@@ -7,8 +7,9 @@ import type {
 } from '@cloudflare/workers-types'
 import { Clock, Effect, ManagedRuntime, Match, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
-import { answerInteraction, discordApi, pageSize, readPage } from './discord.ts'
+import { answerInteraction, discordApi, pageSize, postMessage, readPage } from './discord.ts'
 import { routeInteraction } from './interactions.ts'
+import { Router } from './router.ts'
 import { Cadence, defaultSchedule, type PlaceState, PollSchedule } from './schedule.ts'
 import { sameSecret } from './secret.ts'
 import {
@@ -18,6 +19,7 @@ import {
   encodeRelayWelcome,
   type RelayEvent,
   type RelayRequest,
+  type WatchedPlace,
 } from '@notrecode/chat-discord/relay-wire'
 
 /** The Durable Object's callbacks are sync: they read Effect's default clock, the one `Clock.currentTimeMillis` yields. */
@@ -48,6 +50,12 @@ const interactionLifetimeMs = 15 * 60_000
 /** Undelivered events kept while the server is away; older ones are dropped and counted, never silently. */
 const outboxLimit = 5_000
 
+/** A routed server pulling over HTTP counts as available this long after its last request (its pulls are seconds apart). */
+const pullPresenceMs = 60_000
+
+/** What the chat reads once while a routed server is away (M45, D117): the message is kept, not lost. */
+const waitingLine = 'A message is waiting here: the NOTREcode server that holds this conversation is offline. It gets the message as soon as it is back.'
+
 const PlaceRow = Schema.Struct({
   place: Schema.String,
   guild: Schema.String,
@@ -64,7 +72,13 @@ const decodeMetaRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ val
 const decodeInteractionRows = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ token: Schema.String, kind: Schema.Literals(['command', 'component']) })))
 const decodeChoices = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
 const decodeSchedule = Schema.decodeUnknownSync(PollSchedule)
-const decodeSocketState = Schema.decodeUnknownOption(Schema.Struct({ authed: Schema.Boolean }))
+const decodeSocketState = Schema.decodeUnknownOption(Schema.Struct({ authed: Schema.Boolean, server: Schema.optionalKey(Schema.String) }))
+
+/** Where the last broadcast stopped in each outbox: the legacy one and the routed servers' one. */
+interface Seqs {
+  readonly legacy: number
+  readonly routed: number
+}
 
 const numberVar = (value: string | undefined, fallback: number) => (value === undefined || value === '' ? fallback : Number(value))
 
@@ -101,6 +115,7 @@ export class ChatBridgeObject {
     sql.exec('CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, body TEXT NOT NULL)')
     sql.exec('CREATE TABLE IF NOT EXISTS interactions (id TEXT PRIMARY KEY, token TEXT NOT NULL, kind TEXT NOT NULL, expires_at INTEGER NOT NULL)')
     sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    Router.migrate(sql)
   }
 
   get #api() {
@@ -174,17 +189,91 @@ export class ChatBridgeObject {
     })
   }
 
-  #broadcast(after: number) {
-    const events = this.#events(after)
-    if (events.length === 0) return
+  /** One routed server's held events, stamped with their seq like the legacy outbox's. */
+  #routedEvents(server: string, after: number): ReadonlyArray<string> {
+    return Router.events(this.#state.storage.sql, { server, after }).flatMap(row => {
+      const event = decodeRelayEvent(row.body)
+      return event._tag === 'None' ? [] : [encodeRelayEvent({ ...event.value, seq: row.seq })]
+    })
+  }
+
+  /** Pushes what was queued since `after`: a lock-path socket gets the legacy outbox, a routed one only its own events. */
+  #broadcast(after: Seqs) {
+    const legacy = this.#events(after.legacy)
+    const routed = new Map<string, ReadonlyArray<string>>()
     for (const socket of this.#state.getWebSockets()) {
-      const authed = decodeSocketState(socket.deserializeAttachment())
-      if (authed._tag === 'Some' && authed.value.authed) for (const event of events) quietly(() => socket.send(event))
+      const state = decodeSocketState(socket.deserializeAttachment())
+      if (state._tag === 'None' || !state.value.authed) continue
+      const server = state.value.server
+      if (server === undefined) {
+        for (const event of legacy) quietly(() => socket.send(event))
+        continue
+      }
+      const events = routed.get(server) ?? this.#routedEvents(server, after.routed)
+      routed.set(server, events)
+      for (const event of events) quietly(() => socket.send(event))
     }
   }
 
-  #lastSeq() {
-    return Number(this.#state.storage.sql.exec('SELECT COALESCE(MAX(seq), 0) AS seq FROM outbox').one()['seq'] ?? 0)
+  #lastSeq(): Seqs {
+    const legacy = Number(this.#state.storage.sql.exec('SELECT COALESCE(MAX(seq), 0) AS seq FROM outbox').one()['seq'] ?? 0)
+    return { legacy, routed: Router.lastSeq(this.#state.storage.sql) }
+  }
+
+  /** The routed servers reachable now: an open socket that named its server, or an HTTP pull in the last minute. */
+  #online(): ReadonlySet<string> {
+    const online = new Set(Router.recent(this.#state.storage.sql, currentTimeMillis() - pullPresenceMs))
+    for (const socket of this.#state.getWebSockets()) {
+      const state = decodeSocketState(socket.deserializeAttachment())
+      if (state._tag === 'Some' && state.value.authed && state.value.server !== undefined) online.add(state.value.server)
+    }
+    return online
+  }
+
+  /**
+   * Queues one event where the router sends it: the legacy outbox, or a routed server's own. Answers the place whose
+   * waiting line is due: its server is offline and the chat has not been told yet in this outage.
+   */
+  #deliver(input: {
+    readonly key: string
+    readonly place: string
+    readonly event: RelayEvent
+    readonly online: ReadonlySet<string>
+    readonly announce: boolean
+  }): string | undefined {
+    const sql = this.#state.storage.sql
+    const now = currentTimeMillis()
+    const route = Router.route(sql, { place: input.place, message: input.key, online: input.online, now })
+    if (route._tag === 'Legacy') {
+      this.#enqueue(input.key, input.event)
+      return undefined
+    }
+    const dropped = Router.enqueue(sql, { server: route.server, key: input.key, body: encodeRelayEvent(input.event) })
+    if (dropped > 0) this.#setMeta('dropped', String(Number(this.#meta('dropped') ?? '0') + dropped))
+    if (!route.online && input.announce && Router.waiting(sql, { place: input.place, server: route.server, now })) return input.place
+    return undefined
+  }
+
+  /** Polls what every server watches together; a place first listed now starts at the cursor its watcher gave. */
+  #syncPlaces(listed: ReadonlyArray<WatchedPlace>) {
+    const sql = this.#state.storage.sql
+    const now = currentTimeMillis()
+    const known = new Map(this.#places().map(state => [state.place, state]))
+    const polled = Router.polled(sql)
+    const wanted = new Set(polled.map(each => each.place))
+    const cursors = new Map(listed.flatMap(each => (each.after === undefined ? [] : [[each.place, each.after] as const])))
+    for (const place of known.keys()) {
+      if (wanted.has(place)) continue
+      sql.exec('DELETE FROM places WHERE place = ?', place)
+      this.#dueAt.delete(place)
+    }
+    for (const each of polled) {
+      if (known.has(each.place)) continue
+      this.#savePlace(
+        { place: each.place, guild: each.guild, cursor: cursors.get(each.place) ?? null, lastActivityAt: now, emptyPolls: 0, dueAt: now, blockedUntil: 0 },
+        null,
+      )
+    }
   }
 
   #arm() {
@@ -202,13 +291,19 @@ export class ChatBridgeObject {
     if (state !== undefined) this.#savePlace(Cadence.touch(state, this.#schedule, currentTimeMillis()), state.problem)
   }
 
-  /** One server request, from the socket or HTTP. `Hello` is handled by the socket only. */
-  async #handle(request: RelayRequest) {
+  /**
+   * One server request, from the socket or HTTP. `Hello` is handled by the socket only. `socketServer` is the routed
+   * server a socket said it was in its `Hello`; over HTTP a routed server names itself in `Ack` and `Watch`.
+   */
+  async #handle(request: RelayRequest, socketServer?: string) {
     const sql = this.#state.storage.sql
     return Match.valueTags(request, {
       Hello: () => undefined,
       Ack: ack => {
-        sql.exec('DELETE FROM outbox WHERE seq <= ?', ack.seq)
+        const server = socketServer ?? ack.server
+        if (server === undefined) return void sql.exec('DELETE FROM outbox WHERE seq <= ?', ack.seq)
+        if (socketServer === undefined) Router.seen(sql, { server, now: currentTimeMillis() })
+        Router.ack(sql, { server, seq: ack.seq })
       },
       Choices: choices => {
         this.#setMeta(`choices:${choices.name}`, JSON.stringify(choices.choices))
@@ -218,23 +313,18 @@ export class ChatBridgeObject {
         return this.#arm()
       },
       Watch: watch => {
-        const now = currentTimeMillis()
-        const known = new Map(this.#places().map(state => [state.place, state]))
-        const wanted = new Set(watch.places.map(each => each.place))
+        const server = socketServer ?? watch.server ?? Router.legacy
         this.#setMeta('bot', watch.bot)
         this.#state.storage.transactionSync(() => {
-          for (const place of known.keys()) {
-            if (wanted.has(place)) continue
-            sql.exec('DELETE FROM places WHERE place = ?', place)
-            this.#dueAt.delete(place)
-          }
-          for (const each of watch.places) {
-            if (known.has(each.place)) continue
-            this.#savePlace(
-              { place: each.place, guild: each.guild, cursor: each.after ?? null, lastActivityAt: now, emptyPolls: 0, dueAt: now, blockedUntil: 0 },
-              null,
-            )
-          }
+          // Each server's list replaces only its own: the lock path's list is the unnamed server's, as before.
+          Router.watch(sql, {
+            server,
+            priority: watch.priority ?? 0,
+            places: watch.places.map(each => ({ place: each.place, guild: each.guild, kind: each.kind ?? 'mirror' })),
+            now: currentTimeMillis(),
+          })
+          if (socketServer === undefined && server !== Router.legacy) Router.seen(sql, { server, now: currentTimeMillis() })
+          this.#syncPlaces(watch.places)
         })
         return this.#arm()
       },
@@ -277,12 +367,14 @@ export class ChatBridgeObject {
     const places = this.#places()
     const due = Cadence.duePlaces({ places, schedule: this.#schedule, now, globalBlockedUntil: Number(this.#meta('globalBlockedUntil') ?? '0') })
     const bot = this.#meta('bot') ?? null
+    const online = this.#online()
     const secret = Redacted.make(token)
     const results = await runtime.runPromise(
       Effect.forEach(due, state => readPage({ api: this.#api, token: secret, place: state.place, after: state.cursor }).pipe(Effect.result), {
         concurrency: 'unbounded',
       }),
     )
+    const announce = new Set<string>()
     this.#state.storage.transactionSync(() => {
       for (const [index, state] of due.entries()) {
         const result = results[index]
@@ -308,15 +400,36 @@ export class ChatBridgeObject {
         }
         const applied = Cadence.applyPage({ state, messages: page.messages, bot, bucket: page.bucket, pageSize, schedule: this.#schedule, now: at })
         for (const message of applied.messages) {
-          this.#enqueue(message.id, {
-            _tag: 'Message',
-            seq: 0,
-            message: { id: message.id, place: state.place, guild: state.guild, authorId: message.authorId, authorName: message.authorName, text: message.text },
+          const line = this.#deliver({
+            key: message.id,
+            place: state.place,
+            online,
+            announce: true,
+            event: {
+              _tag: 'Message',
+              seq: 0,
+              message: {
+                id: message.id,
+                place: state.place,
+                guild: state.guild,
+                authorId: message.authorId,
+                authorName: message.authorName,
+                text: message.text,
+              },
+            },
           })
+          if (line !== undefined) announce.add(line)
         }
         this.#savePlace(applied.state, null, state)
       }
     })
+    // After the transaction: a waiting line that fails to post is not retried (the message itself is still held).
+    await runtime.runPromise(
+      Effect.forEach(announce, place => postMessage({ api: this.#api, token: secret, place, text: waitingLine }).pipe(Effect.ignore), {
+        concurrency: 'unbounded',
+        discard: true,
+      }),
+    )
   }
 
   async fetch(request: Request): Promise<WorkerResponse> {
@@ -331,8 +444,12 @@ export class ChatBridgeObject {
       return new Response(null, { status: 101, webSocket: pair[0] })
     }
     if (url.pathname === '/relay/events' && request.method === 'GET') {
-      const after = Number(url.searchParams.get('after') ?? '0')
-      return new Response(`{"events":[${this.#events(Number.isFinite(after) ? after : 0).join(',')}]}`, { headers: { 'content-type': 'application/json' } })
+      const read = Number(url.searchParams.get('after') ?? '0')
+      const after = Number.isFinite(read) ? read : 0
+      const server = url.searchParams.get('server')
+      if (server !== null && server !== '') Router.seen(this.#state.storage.sql, { server, now: currentTimeMillis() })
+      const events = server === null || server === '' ? this.#events(after) : this.#routedEvents(server, after)
+      return new Response(`{"events":[${events.join(',')}]}`, { headers: { 'content-type': 'application/json' } })
     }
     if (url.pathname === '/relay' && request.method === 'POST') {
       const decoded = decodeRelayRequest(await request.text())
@@ -352,6 +469,7 @@ export class ChatBridgeObject {
         dropped: Number(this.#meta('dropped') ?? '0'),
         alarmAt: await this.#state.storage.getAlarm(),
         servers: this.#state.getWebSockets().length,
+        routed: Router.servers(this.#state.storage.sql, this.#online()),
       })
     }
     return Response.json({ message: 'not found' }, { status: 404 })
@@ -368,6 +486,7 @@ export class ChatBridgeObject {
     if (decision._tag === 'Reply') return Response.json(decision.body, { status: decision.status })
     const before = this.#lastSeq()
     const sql = this.#state.storage.sql
+    const online = this.#online()
     const queued = this.#state.storage.transactionSync(() => {
       // Kept for 15 minutes, longer than the 5-minute signature window, so a replayed request always finds its row.
       if (sql.exec('SELECT id FROM interactions WHERE id = ?', decision.id).toArray().length > 0) return false
@@ -378,7 +497,8 @@ export class ChatBridgeObject {
         decision.event._tag === 'Command' ? 'command' : 'component',
         currentTimeMillis() + interactionLifetimeMs,
       )
-      this.#enqueue(decision.id, { ...decision.event, seq: 0 })
+      // The private placeholder already tells the person it is pending: no waiting line for an interaction.
+      this.#deliver({ key: decision.id, place: decision.place, event: { ...decision.event, seq: 0 }, online, announce: false })
       this.#touch(decision.place)
       return true
     })
@@ -396,8 +516,10 @@ export class ChatBridgeObject {
     if (!authed) {
       const expected = this.#env.RELAY_TOKEN
       if (decoded._tag === 'Some' && decoded.value._tag === 'Hello' && expected !== undefined && (await sameSecret(decoded.value.token, expected))) {
-        socket.serializeAttachment({ authed: true })
-        const pending = this.#events(0)
+        const server = decoded.value.server
+        socket.serializeAttachment(server === undefined ? { authed: true } : { authed: true, server })
+        if (server !== undefined) Router.join(this.#state.storage.sql, { server, priority: decoded.value.priority ?? 0 })
+        const pending = server === undefined ? this.#events(0) : this.#routedEvents(server, 0)
         quietly(() => socket.send(encodeRelayWelcome({ _tag: 'Welcome', pending: pending.length })))
         for (const event of pending) quietly(() => socket.send(event))
         return
@@ -406,7 +528,7 @@ export class ChatBridgeObject {
     }
     if (decoded._tag === 'None') return
     const before = this.#lastSeq()
-    await this.#handle(decoded.value)
+    await this.#handle(decoded.value, state._tag === 'Some' ? state.value.server : undefined)
     this.#broadcast(before)
   }
 

@@ -4,7 +4,7 @@ import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'
 import { gatewaySocket, runGateway } from './gateway.ts'
 import { type BridgeInstance, describeHolder, type GuardVerdict, type LockHolder, makeGuard } from './guard.ts'
-import { RelayClient, RelayDropped, type RelayOutgoing } from './relay.ts'
+import { RelayClient, RelayDropped, type RelayOutgoing, type RoutedIdentity } from './relay.ts'
 import type { WatchedPlace } from './relay-wire.ts'
 import { makeDiscordRest, type SlashCommand } from './rest.ts'
 
@@ -20,6 +20,12 @@ export interface RelayTransport {
   readonly pullIntervalMs?: number
   /** How long the HTTP pull runs before the socket is tried again; defaults to 5 minutes. */
   readonly socketRetryMs?: number
+  /**
+   * `chat-bridge.routing: routed` (M45, D117 PROPOSED): this server names itself to the relay, which sends it only its
+   * own conversations and the new posts it is picked for, so several servers share one bot without the lock. Unset,
+   * the single-listener lock decides who listens, as before.
+   */
+  readonly routed?: RoutedIdentity | undefined
 }
 
 export interface DiscordAdapterOptions {
@@ -268,13 +274,23 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         const wanted = [{ place: options.channelId, guild: options.guildId }, ...(yield* handlers.places), ...(yield* Ref.get(opened))]
 
         const places = new Map<string, WatchedPlace>()
+        // A routed server tells the object which place is its own conversation and which takes new posts for anyone:
+        // every channel the bridge lists (not only the configured one) is a channel, or the first server to list a shared
+        // channel would own all its new posts, even while it is offline and another is up.
+        const kindOf = (each: (typeof wanted)[number]) =>
+          relay.routed === undefined
+            ? {}
+            : { kind: each.place === options.channelId ? ('channel' as const) : 'kind' in each && each.kind !== undefined ? each.kind : ('mirror' as const) }
         for (const each of wanted)
           if (!places.has(each.place))
             places.set(
               each.place,
-              each.after === undefined ? { place: each.place, guild: each.guild } : { place: each.place, guild: each.guild, after: each.after },
+              each.after === undefined
+                ? { place: each.place, guild: each.guild, ...kindOf(each) }
+                : { place: each.place, guild: each.guild, after: each.after, ...kindOf(each) },
             )
-        return { _tag: 'Watch' as const, bot: me.id, places: [...places.values()] }
+        const watch = { _tag: 'Watch' as const, bot: me.id, places: [...places.values()] }
+        return relay.routed === undefined ? watch : { ...watch, server: relay.routed.id, priority: relay.routed.priority }
       }).pipe(Effect.mapError(error => new RelayDropped({ message: `${error.message}; ${error.hint}` })))
       const choices = Effect.forEach(chatCommandNames, name =>
         handlers
@@ -302,6 +318,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
         connected,
         pullIntervalMs: relay.pullIntervalMs ?? relayDefaults.pullIntervalMs,
         socketRetryMs: relay.socketRetryMs ?? relayDefaults.socketRetryMs,
+        ...(relay.routed === undefined ? {} : { server: relay.routed }),
       })
     }).pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.catchTag('RelayRefused', refused))
   return {
@@ -325,7 +342,9 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       ),
     listen: handlers => {
       const listener: Effect.Effect<void, unknown> = options.relay === undefined ? gatewayListener(handlers) : relayListener(handlers, options.relay)
-      return Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(Effect.andThen(listener.pipe(guarded, Effect.forkScoped, Effect.asVoid)))
+      // A routed server needs no lock: the relay sends each event to one server, so two never answer one message.
+      const held = options.relay?.routed === undefined ? guarded(listener) : listener
+      return Ref.update(guilds, known => new Set([...known, ...handlers.guilds])).pipe(Effect.andThen(held.pipe(Effect.forkScoped, Effect.asVoid)))
     },
     channels: rest.channels.pipe(Effect.mapError(failed)),
     admitGuild: guild => admit(guild).pipe(Effect.andThen(toRelay({ _tag: 'Rewatch' }))),

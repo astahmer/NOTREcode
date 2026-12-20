@@ -45,6 +45,17 @@ interface RelayListenerOptions {
   readonly pullIntervalMs: number
   /** How long the HTTP pull runs before the socket is tried again. */
   readonly socketRetryMs: number
+  /**
+   * A routed server (M45, D117 PROPOSED): it names itself, the object sends it only the events of conversations it owns
+   * and the new posts it is picked for, and no lock is held. Absent, the single-listener path is unchanged.
+   */
+  readonly server?: RoutedIdentity
+}
+
+/** Who a routed server is to the relay: a stable id and its priority for new posts, higher first. */
+export interface RoutedIdentity {
+  readonly id: string
+  readonly priority: number
 }
 
 /** Why a socket read failed: a refused token, a socket that never got through, or a drop after it worked. */
@@ -113,7 +124,8 @@ const socketSession = (options: RelayListenerOptions) =>
         writer
           .write(encodeRelayRequest(request))
           .pipe(Effect.mapError(error => new RelayDropped({ message: `the relay socket failed (${error.reason._tag})` })))
-      yield* send({ _tag: 'Hello', token: Redacted.value(options.token) })
+      const hello = { _tag: 'Hello' as const, token: Redacted.value(options.token) }
+      yield* send(options.server === undefined ? hello : { ...hello, server: options.server.id, priority: options.server.priority })
       const handle = (raw: string) =>
         Effect.gen(function* () {
           const decoded = decodeRelayFrame(raw)
@@ -159,7 +171,9 @@ const pullSession = Effect.fn('chat-bridge relay pull')(function* (options: Rela
     )
   const send = (request: RelayRequest) =>
     call(HttpClientRequest.post('/relay').pipe(HttpClientRequest.bodyText(encodeRelayRequest(request), 'application/json')))
-  const pull = call(HttpClientRequest.get('/relay/events').pipe(HttpClientRequest.setUrlParam('after', '0'))).pipe(
+  const server = options.server?.id
+  const events = HttpClientRequest.get('/relay/events').pipe(HttpClientRequest.setUrlParam('after', '0'))
+  const pull = call(server === undefined ? events : events.pipe(HttpClientRequest.setUrlParam('server', server))).pipe(
     Effect.flatMap(response => response.json),
     Effect.flatMap(decodeRelayEvents),
     Effect.catchTags({
@@ -177,7 +191,7 @@ const pullSession = Effect.fn('chat-bridge relay pull')(function* (options: Rela
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- relay events are handled in seq order
     for (const event of page.events) {
       yield* handleEvent(options, event, send)
-      yield* send({ _tag: 'Ack', seq: event.seq })
+      yield* send(server === undefined ? { _tag: 'Ack', seq: event.seq } : { _tag: 'Ack', seq: event.seq, server })
     }
     if (page.events.length === 0) yield* Effect.sleep(Duration.millis(options.pullIntervalMs))
   }

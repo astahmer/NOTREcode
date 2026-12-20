@@ -40,6 +40,19 @@ export const ChatBridgeConfig = Schema.Struct({
       default: 'secret:CHAT_BRIDGE_RELAY_TOKEN',
     }),
   ),
+  routing: Schema.optionalKey(
+    Schema.Literals(['lock', 'routed']).annotate({
+      description:
+        'How several NOTREcode servers share one bot over the relay: `lock` lets one listen at a time (the single-listener lock); `routed` sends each Discord thread to the server that holds its conversation and each new channel post to one available server, with messages for an offline server kept until it is back. Needs chat-bridge.transport relay; proposed (D117), so `lock` stays the default.',
+      default: 'lock',
+    }),
+  ),
+  routingPriority: Schema.optionalKey(
+    Schema.Int.annotate({
+      description: 'With chat-bridge.routing routed: this server’s turn for new channel posts, higher first; ties go by server name.',
+      default: 0,
+    }),
+  ),
   lockChannel: Schema.optionalKey(
     DiscordId.annotate({
       description:

@@ -1,12 +1,34 @@
 import { assert, describe, it } from '@effect/vitest'
 import { messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Stream } from 'effect'
-import { chatBridgeBind, chatBridgeBindings, chatBridgeMove } from '../src/index.ts'
+import { chatBridgeBind, chatBridgeBindings, chatBridgeChannelsAdd, chatBridgeMove } from '../src/index.ts'
 import { messagesOf, serving, session, textOf } from './harness.ts'
 
 const timeout = 20_000
 
 describe('mirrors in several channels and servers', () => {
+  it.live(
+    'tells a polling listener which watched place is a mirror and which a channel, so a routed relay owns only the mirrors',
+    () =>
+      session({}, ({ kernel, chat }) =>
+        Effect.gen(function* () {
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Mirrored' })
+          yield* kernel.invoke(chatBridgeBind, { thread: thread.id })
+          yield* serving(kernel)
+          yield* kernel.invoke(chatBridgeChannelsAdd, { channels: ['channel-2'] })
+          const places = yield* chat.places
+          assert.deepStrictEqual(
+            places.map(place => [place.place, place.kind]),
+            [
+              ['place-1', 'mirror'],
+              ['channel-2', 'channel'],
+            ],
+          )
+        }),
+      ),
+    timeout,
+  )
+
   it.live(
     'binds each thread into the channel and server it names, the configured ones by default',
     () =>

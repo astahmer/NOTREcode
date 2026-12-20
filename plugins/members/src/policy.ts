@@ -173,6 +173,9 @@ export const defaultOperationRights = {
   'portals.ticket': 'read',
   'portals.link': 'read',
   'portals.connect': 'read',
+  // Letting a bridged chat thread's posters in (multiplayer M45, D116) shares the thread with each of them, so it is
+  // decided like sharing: `manage`, and the creator rule below. Turning it off is the same switch.
+  'chatBridge.guests': 'manage',
 } satisfies Readonly<Record<string, Right>>
 
 /**
@@ -192,6 +195,7 @@ const sharingOperations = new Set([
   'shareLinks.create',
   'shareLinks.summarize',
   'shareLinks.download',
+  'chatBridge.guests',
 ])
 
 const builtinPatterns = {
@@ -208,8 +212,13 @@ const isBuiltinRole = (role: string): role is BuiltinRole => builtinRoles.some(n
 const matches = (pattern: string, operation: string) =>
   pattern === '*' || pattern === operation || (pattern.endsWith('.*') && operation.startsWith(pattern.slice(0, -1)))
 
-/** A browser joiner of one invitation: `guest:<inviteId>:<n>`. Numbered per use, minted only by `web.guestLogin`. */
-const isGuest = (subject: string) => subject.startsWith('guest:')
+/**
+ * A browser joiner of one invitation (`guest:<inviteId>:<n>`, numbered per use, minted only by `web.guestLogin`), or a
+ * person posting in a chat thread bridged to a notrecode thread (`bridge:<platform>:<user>`, multiplayer M45, D116). Both
+ * hold only their exact grant on the thread they were admitted to, even where no organization is enforced: a bridged
+ * person reached the thread through an open channel, not through an account the owner trusts.
+ */
+const isGuest = (subject: string) => subject.startsWith('guest:') || subject.startsWith('bridge:')
 
 /**
  * The invite ids no grant pattern may name. `chat` is the chat-bridge's own guest prefix: a chat guest is

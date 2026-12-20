@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { ChatConnection } from '@notrecode/chat-bridge/contracts'
 import { discordAdapter } from '@notrecode/chat-discord'
 import { RelayEvents, type RelayRequest } from '@notrecode/chat-discord/relay-wire'
-import { Clock, Effect, FileSystem, Layer, Option, Path, Queue, Redacted, Schedule, Schema, Stream } from 'effect'
+import { Clock, Effect, Exit, FileSystem, Layer, Option, Path, Queue, Redacted, Schedule, Schema, Scope, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { Hex } from 'effect/encoding'
 import { FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -40,7 +40,7 @@ interface FakeMessage {
 const fakeDiscord = Effect.gen(function* () {
   const messages: Array<FakeMessage> = []
   const webhooks = yield* Queue.unbounded<{ readonly method: string; readonly path: string; readonly body: unknown }>()
-  const reads = { count: 0, authorized: true }
+  const reads = { count: 0, authorized: true, places: new Map<string, number>() }
   const ids = { next: 900_000 }
   const context = yield* Layer.build(NodeHttpServer.layerTest)
   const baseUrl = yield* Effect.gen(function* () {
@@ -75,6 +75,7 @@ const fakeDiscord = Effect.gen(function* () {
         }
         if (history !== null && request.method === 'GET') {
           if (history[1] === 'thread-1') reads.count += 1
+          reads.places.set(history[1] ?? '', (reads.places.get(history[1] ?? '') ?? 0) + 1)
           reads.authorized &&= request.headers.authorization === `Bot ${botToken}`
           const after = url.searchParams.get('after')
           const limit = Number(url.searchParams.get('limit') ?? '50')
@@ -95,7 +96,9 @@ const fakeDiscord = Effect.gen(function* () {
 
   const post = (message: Omit<FakeMessage, 'type' | 'channel_id'> & { readonly channel?: string }) =>
     messages.push({ id: message.id, channel_id: message.channel ?? 'thread-1', type: 0, content: message.content, author: message.author })
-  return { baseUrl, post, webhooks, reads }
+  /** What the bot posted in `channel` (the waiting line a routed outage shows). */
+  const posted = (channel: string) => messages.filter(message => message.channel_id === channel && message.author.bot === true).map(message => message.content)
+  return { baseUrl, post, posted, webhooks, reads }
 })
 
 type DevWorker = Awaited<ReturnType<typeof unstable_startWorker>>
@@ -163,7 +166,13 @@ const eventsUntil = (worker: DevWorker, until: (list: ReadonlyArray<(typeof Rela
 const crypto = Signature.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))
 
 const decodeStatus = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ servers: Schema.Int, places: Schema.Array(Schema.Struct({ place: Schema.String })) })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      servers: Schema.Int,
+      places: Schema.Array(Schema.Struct({ place: Schema.String })),
+      routed: Schema.Array(Schema.Struct({ server: Schema.String, online: Schema.Boolean, pending: Schema.Int })),
+    }),
+  ),
 )
 const status = (worker: DevWorker) =>
   call(worker, 'GET', '/relay/status', { headers: { authorization: `Bearer ${relayToken}` } }).pipe(
@@ -172,7 +181,14 @@ const status = (worker: DevWorker) =>
   )
 
 /** One NOTREcode server's Discord listener with `transport: relay`, its lock in `lock-1`, handing what it hears to `received`. */
-const relayServer = (input: { readonly api: string; readonly relay: string; readonly home: string; readonly socket?: Socket.Socket }) =>
+const relayServer = (input: {
+  readonly api: string
+  readonly relay: string
+  readonly home: string
+  readonly socket?: Socket.Socket
+  readonly routed?: { readonly id: string; readonly priority: number }
+  readonly places?: ReadonlyArray<string>
+}) =>
   Effect.gen(function* () {
     const received = yield* Queue.unbounded<string>()
     const adapter = yield* discordAdapter({
@@ -183,11 +199,11 @@ const relayServer = (input: { readonly api: string; readonly relay: string; read
       baseUrl: input.api,
       instance: { host: 'test-host', home: input.home, id: `${input.home}-pid` },
       lease: { ttlMs: 10_000, renewMs: 200 },
-      relay: { url: input.relay, token: Redacted.make(relayToken), socket: input.socket, pullIntervalMs: 200 },
+      relay: { url: input.relay, token: Redacted.make(relayToken), socket: input.socket, pullIntervalMs: 200, routed: input.routed },
     }).pipe(Effect.provide(FetchHttpClient.layer))
     yield* adapter.listen({
       guilds: [],
-      places: Effect.succeed([{ place: 'thread-1', guild: 'guild-1' }]),
+      places: Effect.succeed((input.places ?? ['thread-1']).map(place => ({ place, guild: 'guild-1' }))),
       ready: () => Effect.void,
       message: message => Queue.offer(received, `message:${message.id}:${message.text}`).pipe(Effect.asVoid),
       command: command =>
@@ -348,6 +364,83 @@ describe('chat-bridge Worker in workerd', () => {
           assert.strictEqual(yield* Queue.take(server.received).pipe(Effect.timeout('10 seconds')), 'message:201:pulled over http')
           yield* eventsUntil(worker, list => list.length === 0)
           assert.strictEqual((yield* status(worker)).servers, 0)
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+    60_000,
+  )
+
+  it.live(
+    'routes several servers on one bot without the lock: each thread to its owner, a new post to one, an outage held with one waiting line',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const discord = yield* fakeDiscord
+          const worker = yield* startWorker({ api: discord.baseUrl, publicKey: '00'.repeat(32) })
+          const origin = (yield* Effect.promise(() => worker.url)).toString().replace(/\/$/u, '')
+          // What each place held before is history: the first read pins the cursor.
+          discord.post({ id: '300', channel: 'thread-a', content: 'before', author: { id: 'person-1', username: 'ada' } })
+          discord.post({ id: '301', channel: 'thread-b', content: 'before', author: { id: 'person-1', username: 'ada' } })
+          discord.post({ id: '302', channel: 'channel-1', content: 'before', author: { id: 'person-1', username: 'ada' } })
+          const serverA = (scope: Scope.Closeable) =>
+            relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/a', routed: { id: 'a', priority: 1 }, places: ['thread-a'] }).pipe(
+              Scope.provide(scope),
+            )
+          const firstA = yield* Scope.make()
+          const a = yield* serverA(firstA)
+          const b = yield* relayServer({ api: discord.baseUrl, relay: origin, home: '/scratch/b', routed: { id: 'b', priority: 5 }, places: ['thread-b'] })
+          yield* b.reaches(connection => connection.state === 'ready')
+          const both = yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.filter(each => each.online).length === 2 }),
+            Effect.timeout('10 seconds'),
+          )
+          assert.strictEqual(both.servers, 2, 'two relay sockets at once: no lock, no standby')
+          assert.deepStrictEqual(both.places.map(each => each.place).toSorted(), ['channel-1', 'thread-a', 'thread-b'])
+          yield* Effect.sync(() => ['thread-a', 'thread-b', 'channel-1'].every(place => (discord.reads.places.get(place) ?? 0) > 0)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read }),
+            Effect.timeout('10 seconds'),
+          )
+
+          // Each thread's messages reach the server that owns its conversation, and only that one.
+          discord.post({ id: '303', channel: 'thread-a', content: 'for a', author: { id: 'person-1', username: 'ada' } })
+          discord.post({ id: '304', channel: 'thread-b', content: 'for b', author: { id: 'person-1', username: 'ada' } })
+          assert.strictEqual(yield* Queue.take(a.received).pipe(Effect.timeout('10 seconds')), 'message:303:for a')
+          assert.strictEqual(yield* Queue.take(b.received).pipe(Effect.timeout('10 seconds')), 'message:304:for b')
+
+          // A new channel post goes to one available server: b, the higher priority.
+          discord.post({ id: '305', channel: 'channel-1', content: 'a new question', author: { id: 'person-2', username: 'grace' } })
+          assert.strictEqual(yield* Queue.take(b.received).pipe(Effect.timeout('10 seconds')), 'message:305:a new question')
+          assert.isTrue(Option.isNone(yield* Queue.poll(a.received)), 'a got nothing of b’s')
+
+          // a goes away: its thread's messages are held for it, and the thread reads one waiting line, not one per message.
+          yield* Scope.close(firstA, Exit.void)
+          yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.some(each => each.server === 'a' && !each.online) }),
+            Effect.timeout('10 seconds'),
+          )
+          discord.post({ id: '306', channel: 'thread-a', content: 'while a is away', author: { id: 'person-1', username: 'ada' } })
+          yield* Effect.sync(() => discord.posted('thread-a')).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: lines => lines.length > 0 }),
+            Effect.timeout('10 seconds'),
+          )
+          // After the bot's waiting line (a larger id than the fixture's own): a second message in the same outage.
+          discord.post({ id: '990001', channel: 'thread-a', content: 'still away', author: { id: 'person-1', username: 'ada' } })
+          yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.some(each => each.server === 'a' && each.pending === 2) }),
+            Effect.timeout('10 seconds'),
+          )
+          const lines = discord.posted('thread-a')
+          assert.lengthOf(lines, 1, 'one waiting line per outage')
+          assert.include(lines[0] ?? '', 'waiting')
+          assert.isTrue(Option.isNone(yield* Queue.poll(b.received)), 'b never got a’s conversation')
+
+          // a comes back and gets everything held, in order.
+          const back = yield* serverA(yield* Scope.make())
+          assert.strictEqual(yield* Queue.take(back.received).pipe(Effect.timeout('10 seconds')), 'message:306:while a is away')
+          assert.strictEqual(yield* Queue.take(back.received).pipe(Effect.timeout('10 seconds')), 'message:990001:still away')
+          yield* status(worker).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: read => read.routed.every(each => each.pending === 0) }),
+            Effect.timeout('10 seconds'),
+          )
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
     60_000,

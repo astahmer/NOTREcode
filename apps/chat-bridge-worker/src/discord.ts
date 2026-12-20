@@ -66,6 +66,27 @@ export const readPage = Effect.fn('chat-bridge-worker history read')(function* (
   } satisfies PageResult
 })
 
+/**
+ * `POST /channels/{place}/messages` as the bot, mentions off: the one waiting line a routed server's outage shows
+ * (M45, D117). The bot's own messages are skipped by the next read, so the line is never relayed back.
+ */
+export const postMessage = Effect.fn('chat-bridge-worker message post')(function* (input: {
+  readonly api: string
+  readonly token: Redacted.Redacted<string>
+  readonly place: string
+  readonly text: string
+}) {
+  const client = yield* HttpClient.HttpClient
+  const response = yield* client.execute(
+    HttpClientRequest.post(`${input.api}/channels/${input.place}/messages`).pipe(
+      HttpClientRequest.setHeader('authorization', `Bot ${Redacted.value(input.token)}`),
+      HttpClientRequest.bodyJsonUnsafe({ content: input.text.slice(0, 2_000), allowed_mentions: { parse: [] } }),
+    ),
+  )
+
+  return response.status
+})
+
 interface AnswerInput {
   readonly api: string
   readonly applicationId: string

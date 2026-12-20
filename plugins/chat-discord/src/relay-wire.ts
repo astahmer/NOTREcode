@@ -55,20 +55,34 @@ const WatchedPlace = Schema.Struct({
   guild: Schema.String,
   /** Resume after this message id instead of the place's latest one (the server's own cursor). */
   after: Schema.optionalKey(Schema.String),
+  /**
+   * For a routed server (M45, D117): a `mirror` is its own conversation, which it owns; a `channel` takes new posts for
+   * whichever server is available. A lock-path server leaves it out.
+   */
+  kind: Schema.optionalKey(Schema.Literals(['mirror', 'channel'])),
 })
+
+/**
+ * Who a routed server is (M45, D117 PROPOSED): a stable id (its host and home) and a priority for new posts, higher
+ * first. A server that sends neither keeps the single-listener path, so an older server needs no change.
+ */
+const RoutedServer = {
+  server: Schema.optionalKey(Schema.NonEmptyString),
+  priority: Schema.optionalKey(Schema.Int),
+}
 
 /** Server → object. */
 export const RelayRequest = Schema.Union([
   /** First socket frame: the relay token. Nothing is sent on a socket before it. */
-  Schema.TaggedStruct('Hello', { token: Schema.String }),
-  /** Everything up to `seq` was handled: the object forgets it. */
-  Schema.TaggedStruct('Ack', { seq: Schema.Int }),
+  Schema.TaggedStruct('Hello', { token: Schema.String, ...RoutedServer }),
+  /** Everything up to `seq` was handled: the object forgets it. A routed server pulling over HTTP names itself. */
+  Schema.TaggedStruct('Ack', { seq: Schema.Int, server: RoutedServer.server }),
   /** The answer to a `Command` or `Component`, shown privately to the person who sent it. */
   Schema.TaggedStruct('Answer', { id: Schema.String, text: Schema.String }),
   /** The answer to a `Component` that settled what the button asked: its message now reads `text`, with no buttons left. */
   Schema.TaggedStruct('Update', { id: Schema.String, text: Schema.String }),
   /** The whole watch list (it replaces the previous one) and the bot's user id, whose own messages are skipped. */
-  Schema.TaggedStruct('Watch', { bot: Schema.String, places: Schema.Array(WatchedPlace) }),
+  Schema.TaggedStruct('Watch', { bot: Schema.String, places: Schema.Array(WatchedPlace), ...RoutedServer }),
   /** What a command's autocomplete offers, answered by the object inside Discord's three seconds. */
   Schema.TaggedStruct('Choices', { name: Schema.String, choices: Schema.Array(Schema.String) }),
   /** The bot just posted in `place` (an agent answered): replies usually follow, so read it at the active rate. */

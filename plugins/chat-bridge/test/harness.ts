@@ -18,6 +18,7 @@ import {
   type ChatPressAnswer,
   type ChatCommand,
   type ChatCommandAnswer,
+  type ChatHandlers,
   type ChatInbound,
   chatBridgePlugin,
   chatBridgeServe,
@@ -42,6 +43,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
     let failedPosts = 0
     let remainingFailures = failPosts
     let listenedGuilds: ReadonlyArray<string> = []
+    let watched: ChatHandlers['places'] = Effect.succeed([])
     const posts: Array<Post> = []
     const history: Array<ChatInbound> = []
     const historyReads: Array<string> = []
@@ -98,6 +100,7 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
         Effect.gen(function* () {
           listeners++
           listenedGuilds = handlers.guilds
+          watched = handlers.places
           yield* handlers.ready()
           yield* Queue.take(inbound).pipe(Effect.flatMap(handlers.message), Effect.forever, Effect.forkScoped)
           yield* Queue.take(commands).pipe(
@@ -132,6 +135,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>, failPosts = 0) =>
       listeners: () => listeners,
       takeovers: () => takeovers,
       listenedGuilds: () => listenedGuilds,
+      /** The watch list the bridge hands a listener that polls history (the relay), read now. */
+      places: Effect.suspend(() => watched),
       nextPost: Queue.take(posted).pipe(Effect.timeout('6 seconds')),
       /** The next `count` posts fail, as a rate-limited platform answers. */
       failNextPosts: (count: number) =>
@@ -181,6 +186,8 @@ export interface SessionOptions {
   readonly failPosts?: number
   /** How long the bridge waits before retrying a failed post (default its own 1 second). */
   readonly retryDelay?: Duration.Input
+  /** A home that shares (`sharing: true`), so the people plugins (members, comments) load as a release boots them. */
+  readonly sharing?: boolean
 }
 
 /** One process on a scratch home: the local runtime, scripted models `scripted/default` and `scripted/fast`, the bridge. */
@@ -192,6 +199,10 @@ export const session = <A, E>(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
+    if (options.sharing === true) {
+      yield* fs.makeDirectory(home, { recursive: true })
+      yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ sharing: true })}\n`)
+    }
     const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'], options.failPosts ?? 0)
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({

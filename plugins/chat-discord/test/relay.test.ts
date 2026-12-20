@@ -13,7 +13,14 @@ import { type FakeChannel, fakeChannel, fakeDiscord, testInstance } from './fake
  */
 const lease = { ttlMs: 10_000, renewMs: 50 }
 
-const server = (options: { readonly channel: FakeChannel; readonly home: string; readonly scope: Scope.Scope }) =>
+const server = (options: {
+  readonly channel: FakeChannel
+  readonly home: string
+  readonly scope: Scope.Scope
+  readonly routed?: { readonly id: string; readonly priority: number }
+  /** The bridge's places; defaults to one mirror. */
+  readonly places?: ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string; readonly kind?: 'mirror' | 'channel' }>
+}) =>
   Effect.gen(function* () {
     const relay = yield* fakeRelay
     const discord = yield* fakeDiscord([], options.channel)
@@ -24,14 +31,14 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
       baseUrl: discord.baseUrl,
       instance: testInstance(options.home),
       lease,
-      relay: { url: 'http://relay.invalid', token: Redacted.make('relay-secret'), socket: relay.socket },
+      relay: { url: 'http://relay.invalid', token: Redacted.make('relay-secret'), socket: relay.socket, routed: options.routed },
     }).pipe(Effect.provide(FetchHttpClient.layer))
     const inbound = yield* Queue.unbounded<ChatInbound>()
     const release = yield* Deferred.make<void>()
     yield* adapter
       .listen({
         guilds: [],
-        places: Effect.succeed([{ place: 'thread-1', guild: 'guild-1', after: '500' }]),
+        places: Effect.succeed(options.places ?? [{ place: 'thread-1', guild: 'guild-1', after: '500' }]),
         ready: () => Effect.void,
         message: message => Queue.offer(inbound, message).pipe(Effect.andThen(Deferred.await(release))),
         command: command =>
@@ -137,6 +144,39 @@ describe('discord adapter over the Cloudflare relay', () => {
         const refused = yield* reaches(connection => connection.state === 'refused')
         assert.include(refused.hint ?? '', 'notre secrets set CHAT_BRIDGE_RELAY_TOKEN')
         assert.strictEqual(relay.dials.count, 1)
+      }),
+    ),
+  )
+
+  it.live('routed (D117): two servers on one bot both dial the relay without the lock, each naming itself and which place is its own', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const channel = fakeChannel()
+        // A second channel the bridge lists (`chatBridge.channels.set`) takes new posts for anyone, like the configured one.
+        const places = [
+          { place: 'thread-1', guild: 'guild-1', after: '500', kind: 'mirror' as const },
+          { place: 'channel-2', guild: 'guild-1', kind: 'channel' as const },
+        ]
+        const first = yield* server({ channel, home: '/scratch/a', scope: yield* Effect.scope, routed: { id: 'host:/scratch/a', priority: 2 }, places })
+        const second = yield* server({ channel, home: '/scratch/b', scope: yield* Effect.scope, routed: { id: 'host:/scratch/b', priority: 0 } })
+        assert.deepStrictEqual(yield* first.relay.next, { _tag: 'Hello', token: 'relay-secret', server: 'host:/scratch/a', priority: 2 })
+        assert.deepStrictEqual(yield* second.relay.next, { _tag: 'Hello', token: 'relay-secret', server: 'host:/scratch/b', priority: 0 })
+        yield* first.relay.welcome
+        assert.deepStrictEqual(yield* first.relay.next, {
+          _tag: 'Watch',
+          bot: 'bot-1',
+          places: [
+            { place: 'channel-1', guild: 'guild-1', kind: 'channel' },
+            { place: 'thread-1', guild: 'guild-1', after: '500', kind: 'mirror' },
+            { place: 'channel-2', guild: 'guild-1', kind: 'channel' },
+          ],
+          server: 'host:/scratch/a',
+          priority: 2,
+        })
+        yield* first.reaches(connection => connection.state === 'ready')
+        yield* second.relay.welcome
+        yield* second.reaches(connection => connection.state === 'ready')
+        assert.isEmpty(channel.messages, 'no lock message was written: nobody waits in standby')
       }),
     ),
   )

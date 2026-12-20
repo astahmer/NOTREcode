@@ -120,8 +120,12 @@ export interface ChatHandlers {
   /**
    * Where people's messages matter, read again whenever a listener that polls history (the Cloudflare relay) republishes
    * its watch list: each mirror, after its last seen message, and each channel a top-level post opens a mirror in.
+   * `kind` says which (M45, D117): a routed relay owns a mirror for the server that holds it, but hands a channel's new
+   * posts to whichever server is available.
    */
-  readonly places: Effect.Effect<ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string | undefined }>>
+  readonly places: Effect.Effect<
+    ReadonlyArray<{ readonly place: string; readonly guild: string; readonly after?: string | undefined; readonly kind?: 'mirror' | 'channel' }>
+  >
   /** Called on every connection before live messages are handed over. */
   readonly ready: () => Effect.Effect<void>
   readonly message: (message: ChatInbound) => Effect.Effect<void>
@@ -278,7 +282,21 @@ export const ChatPause = Schema.Struct({
 export type ChatPause = typeof ChatPause.Type
 
 export const ChatCatchUpOffer = Schema.Struct({ through: Schema.String, count: Schema.Int })
-export const ChatThreadState = Schema.Struct({ pause: Schema.NullOr(ChatPause), offer: Schema.NullOr(ChatCatchUpOffer) })
+/**
+ * What a person who may not prompt gets when they post in a bridged Discord thread (multiplayer M45, D116): `off` (the
+ * default) keeps today's plain line from the bridge; `comment` admits them as `bridge:<platform>:<user>` with read and
+ * comment on this one thread, their post a comment on the latest message; `queue` admits them with read and queue, their
+ * post a message the agent answers in the same Discord thread. Never steer, approve or manage, never another thread.
+ */
+export const ChatGuestRights = Schema.Literals(['off', 'comment', 'queue'])
+export type ChatGuestRights = typeof ChatGuestRights.Type
+
+export const ChatThreadState = Schema.Struct({
+  pause: Schema.NullOr(ChatPause),
+  offer: Schema.NullOr(ChatCatchUpOffer),
+  /** What a Discord guest may do on this mirrored thread; absent when the thread is not mirrored. */
+  guests: Schema.optionalKey(ChatGuestRights),
+})
 
 export const chatBridgeThread = defineOperation({
   id: 'chatBridge.thread',
@@ -476,6 +494,8 @@ export const ChatLink = Schema.Struct({
   /** `null` until an agent recorded a verdict. */
   reason: Schema.NullOr(Schema.String),
   summary: Schema.NullOr(Schema.String),
+  /** The draft plan written from its verdict, relative to `project` (`plans/inbox/<entry>.md`); absent until one was drafted. */
+  plan: Schema.optionalKey(Schema.String),
 })
 export type ChatLink = typeof ChatLink.Type
 
@@ -506,6 +526,51 @@ export const chatBridgeLinksVerdict = defineOperation({
     summary: Schema.NonEmptyString.annotate({ description: 'What it is, what notrecode could take from it, and where.' }),
   }),
   output: Schema.Struct({ link: ChatLink }),
+  error: errors,
+})
+
+export const chatBridgeGuests = defineOperation({
+  id: 'chatBridge.guests',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Let people who post in a mirrored Discord thread talk to its notrecode thread without an account (off by default): `comment` adds their posts as comments, `queue` as messages the agent answers in the same Discord thread. Each one becomes the guest `bridge:discord:<user>`, shared this thread only with read and that right, on behalf of the person who turned it on; never steer, approve or manage. `off` stops admitting new people (revoke one with `notre threads unshare`). Needs sharing on. Only a person runs it. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
+    rights: ChatGuestRights.annotate({ description: 'off, comment or queue.' }),
+  }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    rights: ChatGuestRights,
+    /** The person guests act on behalf of; null once off. */
+    setBy: Schema.NullOr(Schema.String),
+  }),
+  error: errors,
+})
+
+/**
+ * Multiplayer M45 (VISION §6 item 28): a verdict that says yes becomes a draft a person can land. The plan file is written
+ * into the working tree of the link's project and nothing else happens: no branch, no commit, no push.
+ */
+export const chatBridgeLinksPlan = defineOperation({
+  id: 'chatBridge.links.plan',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Draft a plan from one tracked link whose verdict is planned or adopted: writes `plans/inbox/<entry>.md` in its project (the goal, the steps, the link and the verdict) and names it in the link entry, for a person to review and land. Nothing is committed, branched or pushed; the answer names the commands a person runs to land it. Called by the agent a links-mode chat post started, or when the user asked. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.NonEmptyString.annotate({ description: 'The notrecode thread the link was posted in.' }),
+    entry: Schema.NonEmptyString.annotate({ description: 'The entry name the bridge listed.' }),
+    goal: Schema.NonEmptyString.annotate({ description: 'One or two sentences: what notrecode gains and where.' }),
+    steps: Schema.NonEmptyArray(Schema.NonEmptyString).annotate({ description: 'The steps a person or an agent takes, in order, each one line.' }),
+  }),
+  output: Schema.Struct({
+    link: ChatLink,
+    /** The plan file, absolute. */
+    file: Schema.String,
+    /** What a person runs to land it, in order; the bridge runs none of them. */
+    land: Schema.Array(Schema.String),
+  }),
   error: errors,
 })
 
@@ -584,6 +649,8 @@ export const operations = [
   chatBridgeChannelsSet,
   chatBridgeLinksList,
   chatBridgeLinksVerdict,
+  chatBridgeLinksPlan,
+  chatBridgeGuests,
   chatBridgeServe,
 ] as const
 

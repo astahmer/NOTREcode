@@ -25,6 +25,7 @@ the same handlers the Gateway listener feeds.
 src/worker.ts        Worker entry: /health, /discord/interactions (signature gate), /relay/* (bearer gate) → the object
 src/object.ts        ChatBridgeObject: SQLite places/outbox/interactions, alarm poller, relay socket and HTTP routes
 src/schedule.ts      adaptive cadence, cursor and ordering (pure)
+src/router.ts        several servers on one bot (D117, proposed): owners, per-server outboxes, waiting lines (SQL)
 src/interactions.ts  signature + replay window, interaction routing (pure)
 src/discord.ts       history read with rate-limit headers, interaction answers
 alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (secrets from the environment)
@@ -120,6 +121,15 @@ server, in either transport, reports `standby` and `notre chat-bridge takeover` 
 `GET /relay/events` every 2 s and tries the socket again every 5 minutes. Each event is acked only after notrecode handled
 it, so a restart replays what was not. A wrong relay token stops the listener with `refused` and the repair in
 `notre chat-bridge status`. A mirror removed while the server runs is still read until the next reconnect or new mirror.
+
+Several servers at once, without the lock (multiplayer M45, D117, proposed): each server sets
+`chat-bridge.routing routed` (and optionally `chat-bridge.routingPriority`, higher first). A routed server names itself
+(`<host>:<home>`) in its Hello and Watch, takes no lock, and gets only its own events: a Discord thread goes to the server
+that mirrors it, a new post in a watched channel to the online server with the highest priority (ties by name; the
+top one anyway when none is online), and the thread opened from that post stays with it. A server that is offline (no
+open socket and no pull in the last minute) keeps its events in its own outbox until it is back, and the chat thread
+shows one line saying a message is waiting, once per outage. `GET /relay/status` lists each routed server with its
+priority, whether it is online and what waits for it. Servers left on `lock` keep the single-listener path above.
 
 Roll back, in this order:
 
