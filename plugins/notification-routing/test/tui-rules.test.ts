@@ -86,3 +86,57 @@ describe('the TUI Notification rules screen', () => {
     )
   })
 })
+
+describe('the TUI Notification rules screen, per device (VISION §6.29)', () => {
+  const devices: PreferencesView = {
+    ...view,
+    channels: ['desktop', 'push', 'in-app'],
+    devices: [
+      { id: 'sub-phone', label: 'iPhone · Safari · app' },
+      { id: 'sub-gone', label: null },
+    ],
+    deviceEffective: [
+      { device: 'sub-phone', kind: '*', channel: 'push', decision: 'enabled', reason: 'default' },
+      { device: 'sub-phone', kind: 'budgets.exceeded', channel: 'push', decision: 'muted', reason: 'mute' },
+      { device: 'sub-gone', kind: '*', channel: 'push', decision: 'enabled', reason: 'default' },
+      { device: 'sub-gone', kind: 'budgets.exceeded', channel: 'push', decision: 'enabled', reason: 'default' },
+    ],
+    quietWindows: [...view.quietWindows, { quiet: { zone: 'Europe/Paris', days: ['monday'], start: '21:00', end: '07:00' }, device: 'sub-gone', updatedAt: 2 }],
+  }
+
+  it('draws one section per device: its quiet hours (its own, or the account’s it follows) and its push rows', () => {
+    const rows = rulesScreen.rows(devices).filter(row => row.key.includes('sub-'))
+    assert.deepStrictEqual(
+      rows.map(row => [row.section, row.label, row.detail]),
+      [
+        ['iPhone · Safari · app', 'Quiet hours', 'uses the account’s: Weekends, 23:00–09:00 (Europe/Paris)'],
+        ['iPhone · Safari · app', '● Push: All notifications', 'on'],
+        ['iPhone · Safari · app', '○ Push: A budget is exceeded', 'off'],
+        ['Device sub-gone', 'Quiet hours', 'Mon, 21:00–07:00 (Europe/Paris) · blocking breaks through'],
+        ['Device sub-gone', '● Push: All notifications', 'on'],
+        ['Device sub-gone', '● Push: A budget is exceeded', 'on'],
+      ],
+    )
+  })
+
+  it('q, b and t on a device row write the same operations scoped to that device', () => {
+    const rows = rulesScreen.rows(devices)
+    assert.deepStrictEqual(action('t').input(rowOf(rows, 'cell:sub-phone/budgets.exceeded/push')), {
+      kind: 'budgets.exceeded',
+      channel: 'push',
+      decision: 'enabled',
+      device: 'sub-phone',
+    })
+    // A device that follows the account starts its own window from the account's.
+    assert.deepStrictEqual(action('q').input(rowOf(rows, 'quiet:sub-phone')), {
+      quiet: { zone: 'Europe/Paris', days: ['saturday', 'sunday'], start: '23:00', end: '09:00' },
+      device: 'sub-phone',
+    })
+    assert.deepStrictEqual(action('q').input(rowOf(rows, 'quiet:sub-gone')), { quiet: null, device: 'sub-gone' })
+    assert.deepStrictEqual(action('b').input(rowOf(rows, 'quiet:sub-gone')), {
+      quiet: { zone: 'Europe/Paris', days: ['monday'], start: '21:00', end: '07:00', breakthrough: false },
+      device: 'sub-gone',
+    })
+    assert.isTrue(action('q').appliesTo?.(rowOf(rows, 'quiet:sub-phone')))
+  })
+})

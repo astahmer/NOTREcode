@@ -17,6 +17,41 @@ const WebPushConfig = Schema.Struct({
   }),
 })
 
+/**
+ * `plugins.builtin.inbox.config.email`: present, the `email` plugin loads beside the inbox. A relay a person already uses
+ * (their provider's SMTP submission port, or a relay on this machine); notrecode calls no mail API of its own.
+ */
+const EmailConfig = Schema.Struct({
+  smtp: Schema.Struct({
+    host: Schema.NonEmptyString.annotate({ description: 'The SMTP relay to submit mail to, e.g. `smtp.fastmail.com` or `127.0.0.1` for a local relay.' }),
+    port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
+      description: 'Default 587 with `starttls`, 465 with `tls`, 25 with `none`.',
+    }),
+    security: Schema.optionalKey(Schema.Literals(['starttls', 'tls', 'none'])).annotate({
+      description:
+        '`starttls` (default): upgrade after the greeting, port 587. `tls`: TLS from the first byte, port 465. `none`: a relay on this machine only; a password is never sent in the clear to another host.',
+      default: 'starttls',
+    }),
+    username: Schema.optionalKey(Schema.String).annotate({ description: 'The AUTH PLAIN user; absent, nothing logs in.' }),
+    password: Schema.optionalKey(SecretReference).annotate({ description: '`secret:ALIAS` holding the SMTP password, resolved per send.' }),
+  }),
+  from: Schema.NonEmptyString.annotate({ description: 'The `From:` of every mail, e.g. `notrecode <bot@example.com>`.' }),
+  recipients: Schema.Record(Schema.String, Schema.String).annotate({
+    description:
+      'Participant id → address. Only a person listed here can get mail, and only for the kinds they turn email on for in Settings › Notification rules.',
+  }),
+  mode: Schema.optionalKey(Schema.Literals(['each', 'digest'])).annotate({
+    description: '`each` (default): one mail per notification. `digest`: one mail gathering what arrived in `digestMinutes`.',
+    default: 'each',
+  }),
+  digestMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_440 }))).annotate({
+    description: 'How long a digest gathers before it is sent. Default 60.',
+    default: 60,
+  }),
+  link: Schema.optionalKey(Schema.String).annotate({ description: 'The web address a mail links to, e.g. `https://notre.example.com/`.' }),
+})
+export type EmailConfig = typeof EmailConfig.Type
+
 /** `plugins.builtin.inbox.config`. */
 export const InboxConfig = Schema.Struct({
   directory: Schema.optionalKey(
@@ -52,6 +87,10 @@ export const InboxConfig = Schema.Struct({
   webPush: Schema.optionalKey(WebPushConfig).annotate({
     description:
       "Web Push (VISION §6.5): browser and installed-PWA subscriptions for a participant's inbox. Off by default, because it needs a key pair and nothing can be sent until `vapidKey` resolves. `push.publicKey`, `push.subscribe`, `push.list`, `push.unsubscribe` and `push.test` exist only while it is configured.",
+  }),
+  email: Schema.optionalKey(EmailConfig).annotate({
+    description:
+      'Email (VISION §6.5): mail through an SMTP relay for the kinds a person routes to email in Settings › Notification rules, held through their quiet hours. Off by default; even when configured, nobody gets mail until they turn email on for a kind.',
   }),
 })
 export type InboxConfig = typeof InboxConfig.Type

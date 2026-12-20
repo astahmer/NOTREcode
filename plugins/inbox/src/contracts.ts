@@ -490,6 +490,18 @@ export const notificationsTerminal = defineOperation({
 })
 
 /**
+ * Which center event a delivered row comes from: the routing question again, plus the subject's label. A channel that
+ * routes per device (web push) asks the router with it, and a channel that shows the event (a phone push) prints the label
+ * a person compares, never the subject id (a request id) nor the body or payload. Absent on rows no event produced.
+ */
+export const DeliveredEvent = Schema.Struct({
+  kind: Schema.String,
+  severity: Schema.Literals(['blocking', 'failed', 'ready', 'info']),
+  subject: Schema.Struct({ kind: Schema.String, id: Schema.String, label: Schema.optionalKey(Schema.String) }),
+})
+export type DeliveredEvent = typeof DeliveredEvent.Type
+
+/**
  * The delivery contribution point: after an item is recorded, the inbox calls this operation so delivery plugins can
  * send it (desktop, web push, mobile). Contribute an `observe` tap on its `Succeeded` event. `notify: false` means the
  * recipient already watches the thread, so external channels stay quiet while the item is still recorded. Internal:
@@ -500,7 +512,7 @@ export const notificationsDeliver = defineOperation({
   kind: 'mutation',
   description:
     'Internal to the inbox plugin: delivers one recorded item to the configured channels. Contribute an observe tap; delivery must be best effort and isolated. Runs only when the user asked.',
-  input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean, route: NotificationRoute }),
+  input: Schema.Struct({ item: AttentionItem, notify: Schema.Boolean, route: NotificationRoute, event: Schema.optionalKey(DeliveredEvent) }),
   output: AttentionItem,
   error: InboxStorageFailure,
 })

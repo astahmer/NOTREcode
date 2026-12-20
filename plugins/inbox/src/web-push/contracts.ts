@@ -15,6 +15,11 @@ export const PushSubscriptionView = Schema.Struct({
   lastDeliveredAt: Schema.NullOr(Schema.Int),
   /** Consecutive deliveries the push service refused; a 404/410 deletes the row instead. */
   failures: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /**
+   * True on the row whose endpoint the asking browser holds (`push.list { endpoint }`): how Settings tells "this phone"
+   * from the person's other devices without the server ever handing an endpoint back.
+   */
+  thisDevice: Schema.optionalKey(Schema.Boolean),
 })
 export type PushSubscriptionView = typeof PushSubscriptionView.Type
 
@@ -71,8 +76,8 @@ export const pushList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'The calling participant’s push subscriptions: device origin, label, when it last received a push and how many deliveries it refused. Never the endpoint or keys.',
-  input: Schema.Struct({}),
+    'The calling participant’s push subscriptions: device origin, label, when it last received a push and how many deliveries it refused. Never the endpoint or keys. Pass the endpoint this browser holds to have its row marked `thisDevice`.',
+  input: Schema.Struct({ endpoint: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))) }),
   output: Schema.Struct({ subscriptions: Schema.Array(PushSubscriptionView) }),
   error: PushStorageFailure,
 })

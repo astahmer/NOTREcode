@@ -245,9 +245,69 @@
           "test": "a subscription the push service reports gone (410) is deleted by push.test and dropped from push.list"
         },
         {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push-devices.test.ts",
+          "test": "an inbox row pushes its title and never its body"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push-devices.test.ts",
+          "test": "a center event pushes its title and subject label only, like the desktop notifier"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push-devices.test.ts",
+          "test": "a device whose own rule suppresses push is skipped; the other device still gets it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/web-push-devices.test.ts",
+          "test": "push.list marks the row whose endpoint the browser holds as this device, and never returns the endpoint"
+        },
+        {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/notifications-desktop-03-push.png",
           "phone": "apps/web/artifacts/notifications-phone-03-push.png"
+        }
+      ]
+    },
+    {
+      "id": "email-notifications",
+      "title": "Mail the kinds a person routes to email",
+      "summary": "Off by default: `inbox.config.email` names an SMTP relay (STARTTLS, implicit TLS, or a plain local relay; the password a secret reference), the sender, and each person’s address. Email is an opt-in channel in Notification rules: nothing is mailed until a person turns it on for a kind. A delivered notification is mailed at once or gathered into a digest; quiet hours hold it until they end. A mail carries the title and the subject’s label only, never the body, payload, request id or a token, and one event is mailed once.",
+      "surfaces": ["server"],
+      "operations": [],
+      "settings": ["inbox.email"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a kind the person routed to email is mailed once, with the title and label only"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "email is off unless routed: an opt-in channel the router suppresses sends nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "quiet hours hold the mail, and the next pass after they end sends it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a digest gathers what arrived in its window into one mail"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "keeps a header on one line, encodes a non-ASCII subject and doubles a leading dot"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a mail names the link and how to stop it"
         }
       ]
     },

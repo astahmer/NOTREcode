@@ -5,7 +5,7 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { switchControl } from '@notrecode/web-plugin/switch'
-import { Context, Effect, Layer, Schema } from 'effect'
+import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { pushList, pushPublicKey, pushSubscribe, pushUnsubscribe } from '../web-push/contracts.ts'
 
 /**
@@ -26,8 +26,10 @@ export const PushStatus = Schema.Struct({
   /** This browser has a `Notification` constructor, a service worker and `PushManager`. */
   supported: Schema.Boolean,
   permission: PushPermission,
-  /** `push.list` holds a subscription for this page's origin: this device already receives. */
+  /** `push.list` holds the subscription this browser holds: this device already receives. */
   subscribed: Schema.Boolean,
+  /** Every device the person turned push on for, this one marked: each phone or browser is its own subscription. */
+  devices: Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.NullOr(Schema.String), thisDevice: Schema.Boolean })),
 })
 export type PushStatus = typeof PushStatus.Type
 
@@ -59,6 +61,8 @@ export class PushDeviceFailure extends Schema.TaggedError<PushDeviceFailure>()('
  */
 export interface PushDeviceShape {
   readonly unsupported: Effect.Effect<boolean>
+  /** The endpoint of the subscription this browser already holds, if any: the server matches its row by it. */
+  readonly current: Effect.Effect<string | undefined>
   readonly permission: Effect.Effect<PushPermission>
   /**
    * Opens the browser's permission prompt and remembers its answer. Only iOS shows the prompt during a user gesture, so
@@ -80,22 +84,27 @@ type Client = Context.Service.Shape<typeof KernelClient>
 /** The sentence a failure shows: the device's own, or the operation's tag, message and hint. */
 const reasonOf = (fallback: string, error: unknown) => (error instanceof PushDeviceFailure ? error.message : `${fallback}: ${describeError(error)}`)
 
-/** The rows this device owns: the server matches by origin and never returns the endpoint itself. */
-const ownSubscriptions = (client: Client) =>
-  Effect.map(client.invoke(pushList, {}), listed => {
-    const origin = globalThis.location?.origin
-    return listed.subscriptions.filter(subscription => subscription.origin === origin)
+/**
+ * The person's subscriptions, with the one this browser holds marked: the browser hands its endpoint over and the
+ * server answers `thisDevice` on the matching row, so the capability URL never comes back. (The view's `origin` is the
+ * push service's, which every Chrome shares, so it cannot tell devices apart.)
+ */
+const devicesOf = (device: PushDeviceShape, client: Client) =>
+  Effect.gen(function* () {
+    const endpoint = yield* device.current
+    const listed = yield* client.invoke(pushList, endpoint === undefined ? {} : { endpoint })
+    return listed.subscriptions.map(subscription => ({ id: subscription.id, label: subscription.label, thisDevice: subscription.thisDevice === true }))
   })
 
-/** Reads this device: whether it can receive push, what the browser allowed, and whether its origin is subscribed. */
+/** Reads this device: whether it can receive push, what the browser allowed, and whether it is subscribed. */
 const readPush = (device: PushDeviceShape, client: Client) =>
   Effect.gen(function* () {
     const unsupported = yield* device.unsupported
-    if (unsupported) return PushSettingsMessage.Ready({ status: { supported: false, permission: 'default', subscribed: false } })
+    if (unsupported) return PushSettingsMessage.Ready({ status: { supported: false, permission: 'default', subscribed: false, devices: [] } })
     const permission = yield* device.permission
-    const stored = yield* ownSubscriptions(client)
+    const devices = yield* devicesOf(device, client)
 
-    return PushSettingsMessage.Ready({ status: { supported: true, permission, subscribed: stored.length > 0 } })
+    return PushSettingsMessage.Ready({ status: { supported: true, permission, subscribed: devices.some(row => row.thisDevice), devices } })
   }).pipe(
     Effect.catch(error =>
       Effect.succeed(PushSettingsMessage.Failed({ error: `${reasonOf('Push status could not be read; reload Settings to retry', error)}.` })),
@@ -106,10 +115,10 @@ const readPush = (device: PushDeviceShape, client: Client) =>
 const turnPush = (device: PushDeviceShape, client: Client, on: boolean) =>
   Effect.gen(function* () {
     if (!on) {
+      // This device's row only, read before the browser forgets its endpoint: the person's other phones keep theirs.
+      const own = (yield* devicesOf(device, client)).filter(row => row.thisDevice)
       yield* device.unsubscribe
-      // One row per device origin, so removing them all covers a subscription this page no longer holds.
-      const stored = yield* ownSubscriptions(client)
-      yield* Effect.forEach(stored, row => client.invoke(pushUnsubscribe, { id: row.id }), { discard: true })
+      yield* Effect.forEach(own, row => client.invoke(pushUnsubscribe, { id: row.id }), { discard: true })
       return PushSettingsMessage.Done({ notice: 'Push notifications are off for this device.' })
     }
     // The prompt must start inside the click: this is the first thing the call does.
@@ -157,7 +166,7 @@ export class TurnPush extends Command.Service<TurnPush>()('web-push-settings/Tur
 }
 
 /** The status the section starts on, before the first read answers. */
-const started = { supported: true, permission: 'default' as const, subscribed: false, busy: false, error: null, notice: null }
+const started = { supported: true, permission: 'default' as const, subscribed: false, devices: [], busy: false, error: null, notice: null }
 
 const Model = Schema.Struct({
   ...PushStatus.fields,
@@ -180,7 +189,12 @@ const styles = {
   // The Settings row keeps its geometry (DESIGN.md, "Panels" rule 7): 44 px, the status line first, then the switch.
   status: css.class({ margin: 0, marginBottom: 1, color: 'fg-muted', fontSize: 'sm' }),
   note: css.class({ margin: 0, marginTop: 1, color: 'fg-muted', fontSize: 'sm' }),
+  devices: css.class({ margin: 0, marginTop: 2, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 1 }),
+  device: css.class({ fontSize: 'sm', color: 'fg' }),
 }
+
+/** The row a device reads as: its label, or the plain word when the browser gave none. */
+const deviceText = (row: PushStatus['devices'][number]) => `${row.label ?? 'A browser'}${row.thisDevice ? ' (this device)' : ''}`
 
 const Definition = Html.component({ name: 'PushSettings', model: Model, message: PushSettingsMessage, events: IslandEvents }).make({
   init: $ => $.set(started).run(ReadPush.make()),
@@ -203,6 +217,15 @@ const Definition = Html.component({ name: 'PushSettings', model: Model, message:
         showLabel: true,
         labelAfter: true,
       }),
+      ...(model.devices.length === 0
+        ? []
+        : [
+            h.ul
+              .attr('id', 'push-devices')
+              .attr('aria-label', 'Devices that receive push')
+              .class(styles.devices)
+              .children(...model.devices.map(row => h.li.attr('data-push-device', row.id).class(styles.device).children(deviceText(row)))),
+          ]),
       ...(model.error === null ? [] : [h.p.attr('id', 'push-error').attr('role', 'alert').class(styles.note).children(model.error)]),
       ...(model.notice === null ? [] : [h.p.attr('id', 'push-notice').class(styles.note).children(model.notice)]),
     )
@@ -251,6 +274,40 @@ export class PagePush {
     return { notification: globalThis.Notification, serviceWorker: globalThis.navigator?.serviceWorker }
   }
 
+  /**
+   * The name a person reads for one device in Settings and in Notification rules: platform and browser, plus "app" for
+   * the installed PWA. Only these words leave the user agent; the version, build and model stay on the device.
+   */
+  static label(input: { readonly userAgent: string; readonly standalone: boolean }): string {
+    const ua = input.userAgent
+    const platform = /iPhone/.test(ua)
+      ? 'iPhone'
+      : /iPad/.test(ua)
+        ? 'iPad'
+        : /Android/.test(ua)
+          ? 'Android'
+          : /Windows/.test(ua)
+            ? 'Windows'
+            : /Macintosh|Mac OS X/.test(ua)
+              ? 'Mac'
+              : /CrOS/.test(ua)
+                ? 'ChromeOS'
+                : /Linux/.test(ua)
+                  ? 'Linux'
+                  : undefined
+    const browser = /Edg\//.test(ua)
+      ? 'Edge'
+      : /Firefox\/|FxiOS/.test(ua)
+        ? 'Firefox'
+        : /Chrome\/|CriOS/.test(ua)
+          ? 'Chrome'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : undefined
+    const words = [platform, browser, input.standalone ? 'app' : undefined].filter(word => word !== undefined)
+    return words.length === 0 ? 'Browser' : words.join(' · ')
+  }
+
   static device(page: PagePushGlobals): PushDeviceShape {
     const permissionOf = (value: string): PushPermission => (value === 'granted' ? 'granted' : value === 'denied' ? 'denied' : 'default')
     // The prompt this click started; `null` when nothing asked yet.
@@ -259,6 +316,16 @@ export class PagePush {
     const serviceWorker = page.serviceWorker
     return {
       unsupported: Effect.sync(() => notification === undefined || serviceWorker === undefined || !('PushManager' in globalThis)),
+      current:
+        serviceWorker === undefined
+          ? Effect.succeed(undefined)
+          : Effect.promise(async () => {
+              const registration = await serviceWorker.ready
+              return (await registration.pushManager.getSubscription())?.endpoint
+            }).pipe(
+              Effect.timeoutOption('3 seconds'),
+              Effect.map(found => Option.getOrUndefined(found)),
+            ),
       permission: Effect.sync(() => (notification === undefined ? 'default' : permissionOf(notification.permission))),
       requestPermission: Effect.sync(() => {
         if (notification !== undefined && pending === null && notification.permission === 'default') pending = notification.requestPermission()
@@ -284,7 +351,11 @@ export class PagePush {
                     message: 'the browser minted a subscription without its keys',
                     hint: 'Unsubscribe this device in the browser’s site settings, then turn push on again.',
                   })
-                return { endpoint: subscription.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, label: globalThis.navigator.userAgent.slice(0, 80) }
+                const label = PagePush.label({
+                  userAgent: globalThis.navigator.userAgent,
+                  standalone: globalThis.matchMedia?.('(display-mode: standalone)').matches === true,
+                })
+                return { endpoint: subscription.endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, label }
               },
               catch: error =>
                 error instanceof PushDeviceFailure

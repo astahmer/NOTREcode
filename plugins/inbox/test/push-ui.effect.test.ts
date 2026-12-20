@@ -24,7 +24,7 @@ import { pushSettingsSection } from '../src/ui-metadata.ts'
  *    library.
  */
 
-const status = (over: Partial<PushStatus> = {}): PushStatus => ({ supported: true, permission: 'default', subscribed: false, ...over })
+const status = (over: Partial<PushStatus> = {}): PushStatus => ({ supported: true, permission: 'default', subscribed: false, devices: [], ...over })
 
 const toggle = Locator.attr('id', 'push-toggle')
 const statusLine = Locator.attr('id', 'push-status')
@@ -148,12 +148,19 @@ describe('Settings › Notifications on Effect UI', () => {
                   unsubscribe: () => Promise.resolve(true),
                 })
               },
-              getSubscription: () => Promise.resolve(null),
+              getSubscription: () =>
+                Promise.resolve({
+                  endpoint: 'https://push.example/held',
+                  toJSON: () => ({}),
+                  unsubscribe: () => Promise.resolve(true),
+                }),
             },
           }),
         },
       }
       const device = PagePush.device(page)
+      // The endpoint this browser already holds: what `push.list { endpoint }` marks as this device's row.
+      assert.strictEqual(yield* device.current, 'https://push.example/held')
       assert.isFalse(yield* device.unsupported)
       assert.strictEqual(yield* device.permission, 'default')
       // The prompt this test started answers granted, and the subscribe call awaits that same answer.
@@ -169,4 +176,35 @@ describe('Settings › Notifications on Effect UI', () => {
       )
     }),
   )
+
+  it.effect('lists every device the person subscribed, this one marked, so each phone and browser is its own row', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PushSettingsNoDeps, {})
+      s.resolve(
+        ReadPush,
+        ready({
+          permission: 'granted',
+          subscribed: true,
+          devices: [
+            { id: 'sub-1', label: 'iPhone · Safari · app', thisDevice: true },
+            { id: 'sub-2', label: 'Linux · Chrome', thisDevice: false },
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-push-device', 'sub-1')).toHaveText('iPhone · Safari · app (this device)')
+      s.expect(Locator.attr('data-push-device', 'sub-2')).toHaveText('Linux · Chrome')
+    }),
+  )
+
+  it('names a device by its platform and browser, and says when it is the installed app', () => {
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
+    const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
+    const linux = 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0'
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.0.0'
+    assert.strictEqual(PagePush.label({ userAgent: iphone, standalone: true }), 'iPhone · Safari · app')
+    assert.strictEqual(PagePush.label({ userAgent: android, standalone: false }), 'Android · Chrome')
+    assert.strictEqual(PagePush.label({ userAgent: linux, standalone: false }), 'Linux · Firefox')
+    assert.strictEqual(PagePush.label({ userAgent: mac, standalone: false }), 'Mac · Edge')
+    assert.strictEqual(PagePush.label({ userAgent: 'curl/8', standalone: false }), 'Browser')
+  })
 })

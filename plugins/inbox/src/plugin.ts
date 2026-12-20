@@ -42,6 +42,7 @@ import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
 import {
   type AttentionItem,
+  type DeliveredEvent,
   type InboxAnchor,
   type InboxAnswer,
   type AttentionKind,
@@ -414,8 +415,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
        * Best effort by design: delivery plugins observe `notifications.deliver`, and their failures must never fail the
        * call that recorded the item. `notify: false` keeps external channels quiet while the row still lands in the inbox.
        */
-      const deliver = (item: AttentionItem, notify: boolean, route: NotificationRoute) =>
-        invoke(notificationsDeliver, { item, notify, route }).pipe(
+      const deliver = (item: AttentionItem, notify: boolean, route: NotificationRoute, event?: DeliveredEvent) =>
+        invoke(notificationsDeliver, event === undefined ? { item, notify, route } : { item, notify, route, event }).pipe(
           Effect.asVoid,
           Effect.catchCause(cause =>
             Effect.andThen(
@@ -1138,6 +1139,15 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const alerting = input.changes.filter(change => change.alert)
           if (alerting.length === 0) return
           const legacyOf = (change: InboxChange) => routeFor({ categories, kind: change.item.kind, source: change.item.source ?? null })
+          // What a per-device channel asks the router again, and the label it may show: never the body or the payload.
+          const delivered: DeliveredEvent = {
+            kind: input.event.kind,
+            severity: input.event.severity,
+            subject:
+              input.event.subject.label === undefined
+                ? { kind: input.event.subject.kind, id: input.event.subject.id }
+                : { kind: input.event.subject.kind, id: input.event.subject.id, label: input.event.subject.label },
+          }
           const policy = options.deliveryPolicy
           const reviewed: Option.Option<ReadonlyArray<ReviewedRecipient>> = yield* Effect.gen(function* () {
             if (policy === undefined) return Option.none<ReadonlyArray<ReviewedRecipient>>()
@@ -1148,7 +1158,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             return Option.none<ReadonlyArray<ReviewedRecipient>>()
           })
           if (Option.isNone(reviewed)) {
-            yield* Effect.forEach(alerting, change => deliver(change.item, true, offDesktop(legacyOf(change))), { discard: true })
+            yield* Effect.forEach(alerting, change => deliver(change.item, true, offDesktop(legacyOf(change)), delivered), { discard: true })
             return
           }
           const allowed = new Map(
@@ -1162,7 +1172,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             change => {
               const channels = allowed.get(recipientKey(change.item.participant))
               const narrowed = channels === undefined ? undefined : narrowedRoute({ legacy: legacyOf(change), allowed: channels })
-              return narrowed === undefined ? Effect.void : deliver(change.item, true, offDesktop(narrowed))
+              return narrowed === undefined ? Effect.void : deliver(change.item, true, offDesktop(narrowed), delivered)
             },
             { discard: true },
           )

@@ -1,12 +1,13 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Exit, Layer, Option, Schema } from 'effect'
 import { KeyFormat } from 'effect/crypto'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { SqlClient } from 'effect/sql'
-import { type AttentionItem, type AttentionKind, type NotificationRoute, notificationsDeliver } from '../contracts.ts'
+import { type AttentionItem, type AttentionKind, type DeliveredEvent, type NotificationRoute, notificationsDeliver } from '../contracts.ts'
 import { WebPush, webPushCryptoLayer } from './crypto.ts'
 import {
   PushEndpointNotAllowed,
@@ -38,10 +39,16 @@ export interface WebPushOptions {
   readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
 }
 
-/** The payload a push carries: enough for the service worker to show the notification and open the right thread. */
+/**
+ * The payload a push carries: enough for the service worker to show the notification and open the right thread, and
+ * nothing a push service should read. It follows the desktop notifier's rule: the title and the subject's label (the
+ * match code a person compares), never the body, the producer's payload, the subject id (a browser request id) or a
+ * token. The row itself is one tap away in the inbox.
+ */
 export const PushPayload = Schema.Struct({
   title: Schema.String,
-  body: Schema.String,
+  /** The center event's subject label, shown as the notification's second line; null on rows no event produced. */
+  label: Schema.NullOr(Schema.String),
   /** Collapses repeated pushes for the same inbox row into one notification. */
   tag: Schema.String,
   url: Schema.String,
@@ -66,10 +73,15 @@ const utf8 = new TextEncoder()
  * module exports one domain helper rather than a bag of functions.
  */
 export class WebPushPayload {
-  /** The payload for one inbox row: what the inbox shows, the route's category, and where to open it. */
-  static readonly ofItem = (input: { readonly item: AttentionItem; readonly route: NotificationRoute }): PushPayload => ({
+  /** The payload for one inbox row: its title, the event's label, the route's category, and where to open it. */
+  static readonly ofItem = (input: {
+    readonly item: AttentionItem
+    readonly route: NotificationRoute
+    readonly event?: DeliveredEvent | undefined
+  }): PushPayload => ({
     title: input.item.title,
-    body: input.item.body,
+    label: input.event?.subject.label ?? null,
+    // The row id is random (the center draws it), so collapsing by it names nothing outside the inbox.
     tag: input.item.id,
     url: input.item.url ?? '/',
     thread: input.item.thread,
@@ -79,14 +91,14 @@ export class WebPushPayload {
   })
 
   /**
-   * The JSON payload, clipped to one aes128gcm record: the body first, then the title, then the url. A push service
+   * The JSON payload, clipped to one aes128gcm record: the label first, then the title, then the url. A push service
    * rejects a body above 4096 bytes, so clipping here keeps a long notification sendable instead of losing it.
    */
   static readonly encode = (payload: PushPayload): Uint8Array => {
-    const clipped = { title: payload.title, body: payload.body, url: payload.url }
-    const build = () => utf8.encode(JSON.stringify({ ...payload, ...clipped }))
+    const clipped = { title: payload.title, label: payload.label ?? '', url: payload.url }
+    const build = () => utf8.encode(JSON.stringify({ ...payload, ...clipped, label: payload.label === null ? null : clipped.label }))
     let encoded = build()
-    for (const field of ['body', 'title', 'url'] as const) {
+    for (const field of ['label', 'title', 'url'] as const) {
       while (encoded.length > WebPush.maxPayloadBytes && clipped[field].length > 0) {
         clipped[field] = clipped[field].slice(0, Math.max(0, clipped[field].length - (encoded.length - WebPush.maxPayloadBytes)))
         encoded = build()
@@ -127,18 +139,21 @@ const goneHint =
 /** Any other refusal keeps the row and counts it, so `push.list` shows a device that stopped receiving. */
 const refusedHint = 'Run push.test to see the failure count, then re-enable push on that device in Settings → Notifications if it is stale.'
 
-const viewOf = (subscription: PushSubscription): PushSubscriptionView => ({
-  id: subscription.id,
-  origin: endpointOrigin(subscription.endpoint) ?? 'unknown',
-  label: subscription.label,
-  createdAt: subscription.createdAt,
-  lastDeliveredAt: subscription.lastDeliveredAt,
-  failures: subscription.failures,
-})
+const viewOf = (subscription: PushSubscription, endpoint?: string): PushSubscriptionView => {
+  const view = {
+    id: subscription.id,
+    origin: endpointOrigin(subscription.endpoint) ?? 'unknown',
+    label: subscription.label,
+    createdAt: subscription.createdAt,
+    lastDeliveredAt: subscription.lastDeliveredAt,
+    failures: subscription.failures,
+  }
+  return endpoint !== undefined && endpoint === subscription.endpoint ? { ...view, thisDevice: true } : view
+}
 
 const testPayload: PushPayload = {
   title: 'notrecode test',
-  body: 'Push notifications reach this device.',
+  label: null,
   tag: 'push-test',
   url: '/',
   thread: null,
@@ -299,15 +314,46 @@ export const webPushPlugin = (options: WebPushOptions) =>
           }).pipe(Effect.withSpan('push send', { attributes: { origin } }))
         })
 
-      /** Every subscription of one participant, outbound, at most four at a time. */
+      /**
+       * Whether one device may get this event: the router answers for that device (its own rules and quiet hours, VISION
+       * §6.29), asked in-process like the center's own review. The account answer already let `push` through, so a device
+       * row can only narrow it. A router that is absent or cannot answer keeps the device, as the account allowed.
+       */
+      const deviceAllows = (input: { readonly participant: string; readonly event: DeliveredEvent; readonly device: string }) =>
+        NotificationRoutes.route({
+          audience: { _tag: 'Participant', participant: input.participant },
+          kind: input.event.kind,
+          severity: input.event.severity,
+          subject: { kind: input.event.subject.kind, id: input.event.subject.id },
+          channels: ['push'],
+          device: input.device,
+        }).pipe(
+          Effect.provideService(CallerGrant, undefined),
+          Effect.map(outcome =>
+            outcome._tag !== 'Routed'
+              ? true
+              : outcome.recipients.some(recipient => recipient.channels.some(decision => decision.channel === 'push' && decision.decision === 'deliver')),
+          ),
+        )
+
+      /** Every subscription of one participant the router lets through, outbound, at most four at a time. */
       const pushToParticipant = (input: {
         readonly participant: string
         readonly payload: PushPayload
         readonly urgency: 'high' | 'normal'
-      }): Effect.Effect<void, PushNotConfigured | PushStorageFailure> =>
+        readonly event?: DeliveredEvent | undefined
+      }) =>
         Effect.gen(function* () {
           const configured = yield* vapid
-          const subscriptions = yield* store.list(input.participant)
+          const stored = yield* store.list(input.participant)
+          const event = input.event
+          // Each subscription is one device: its id is the device a per-device rule or quiet window names.
+          const subscriptions =
+            event === undefined
+              ? stored
+              : yield* Effect.filter(stored, subscription => deviceAllows({ participant: input.participant, event, device: subscription.id }), {
+                  concurrency: 4,
+                })
           if (subscriptions.length === 0) return
           yield* Effect.forEach(
             subscriptions,
@@ -327,8 +373,9 @@ export const webPushPlugin = (options: WebPushOptions) =>
             if (!notify || item.participant.kind !== 'human' || !route.channels.includes('push')) return Effect.void
             return pushToParticipant({
               participant: item.participant.id,
-              payload: WebPushPayload.ofItem({ item, route }),
+              payload: WebPushPayload.ofItem({ item, route, event: event.input.event }),
               urgency: interruptiveKinds.has(item.kind) ? 'high' : 'normal',
+              event: event.input.event,
             }).pipe(
               Effect.asVoid,
               // A push is best effort: the row is already in the inbox, so a dead device never fails the send.
@@ -367,18 +414,18 @@ export const webPushPlugin = (options: WebPushOptions) =>
                 label: input.label ?? null,
               })
 
-              return viewOf(stored)
+              return viewOf(stored, input.endpoint)
             }),
         }),
         contribute(pushList).impl({
           name: 'sqlite',
           strength: 'default',
-          run: () =>
+          run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const subscriptions = yield* store.list(invocation.participant.id)
 
-              return { subscriptions: subscriptions.map(viewOf) }
+              return { subscriptions: subscriptions.map(subscription => viewOf(subscription, input.endpoint)) }
             }),
         }),
         contribute(pushUnsubscribe).impl({

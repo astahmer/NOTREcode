@@ -46,8 +46,8 @@ const projectWithWebPush = Effect.gen(function* () {
  * worker handles arrive here as data events, exactly as a push service would deliver them over a real subscription.
  */
 const payloads = {
-  inbox: { title: 'Build done', body: 'All green', tag: 'row-1', url: '/threads/1', thread: 'thread-1', category: 'approval', silent: false },
-  silent: { title: 'Quiet', body: 'no sound', tag: 'row-2', url: '/', thread: null, category: 'terminal', silent: true },
+  inbox: { title: 'A browser asks to sign in', label: 'K7Q2', tag: 'row-1', url: '/threads/1', thread: 'thread-1', category: 'approval', silent: false },
+  silent: { title: 'Quiet', label: null, tag: 'row-2', url: '/', thread: null, category: 'terminal', silent: true },
 }
 
 /**
@@ -117,8 +117,8 @@ describe('Settings › Notifications: Web Push', () => {
             assert.strictEqual(result.handled, 1, `${name}: the push handler waited on its work`)
             assert.deepStrictEqual(
               result.shown,
-              [{ title: payload.title, options: { body: payload.body, tag: payload.tag, silent: payload.silent, data: { url: payload.url } } }],
-              `${name}: the notification carries the payload's text, tag, silent flag and deep link`,
+              [{ title: payload.title, options: { body: payload.label ?? '', tag: payload.tag, silent: payload.silent, data: { url: payload.url } } }],
+              `${name}: the notification carries the title, the label (never a body), tag, silent flag and deep link`,
             )
           }
 

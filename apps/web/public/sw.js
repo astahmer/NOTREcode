@@ -148,14 +148,15 @@ self.addEventListener('fetch', event => {
   )
 })
 
-// Web Push: the inbox server sends `{ title, body, tag, url, thread, category, silent }` (plugins/inbox/src/web-push).
-// Nothing is cached or answered here; the payload only names what to show, and a payload that is not JSON still shows a
-// notification, so a push is never silent by accident.
+// Web Push: the inbox server sends `{ title, label, tag, url, thread, category, silent }` (plugins/inbox/src/web-push).
+// Never a body: like the desktop notifier, a push names the title and the subject's label (a match code), and the row
+// itself opens on tap. A payload that is not JSON still shows a generic notification, so a push is never silent by
+// accident, and its text is never shown because the server never puts a body there.
 const pushPayload = event => {
   try {
     return event.data?.json() ?? {}
   } catch {
-    return { title: 'notrecode', body: event.data?.text() ?? 'A notification arrived.' }
+    return { title: 'notrecode', label: 'A notification arrived.' }
   }
 }
 
@@ -163,7 +164,7 @@ self.addEventListener('push', event => {
   const payload = pushPayload(event)
   event.waitUntil(
     self.registration.showNotification(payload.title ?? 'notrecode', {
-      body: payload.body ?? '',
+      body: typeof payload.label === 'string' ? payload.label : '',
       // One inbox row, one notification: a repeat push for the same row replaces it instead of stacking.
       tag: payload.tag,
       silent: payload.silent === true,
