@@ -75,6 +75,8 @@ export const slotItems = <Msg, R = never>(
     readonly key: string
     /** Draw only the item with this id (a host that chose one item, such as a settings field's control). */
     readonly only?: string | undefined
+    /** Leave out the items with these ids (a host's own switch turned them off): never drawn, so they read nothing. */
+    readonly skip?: ReadonlyArray<string> | undefined
     readonly inline?: boolean
     readonly onEmit?: (event: IslandEvents) => Msg | undefined
     /** What an item draws while its chunk loads: the host's own rendering of the same data, never an empty box. */
@@ -85,7 +87,7 @@ export const slotItems = <Msg, R = never>(
   const pending = options.pending
   return slotSource()
     .ordered(options.slot, options.params)
-    .filter(item => options.only === undefined || item.id === options.only)
+    .filter(item => (options.only === undefined || item.id === options.only) && options.skip?.includes(item.id) !== true)
     .map(item =>
       (options.inline === true ? h.span : h.div)
         .key(`${options.key}:${item.id}`)

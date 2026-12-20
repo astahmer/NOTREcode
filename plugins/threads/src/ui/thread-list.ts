@@ -1567,6 +1567,13 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
  * section is read again only once it is drawn.
  */
 /**
+ * The presence items Display's People turns off (owner 2026-12-20): who is on a row now, and Here now under the list.
+ * Named by id, since presence is another plugin; a page without it lists neither, and its switches stay away.
+ */
+const presenceOnRows = 'presence.row-avatars'
+const hereNowSection = 'presence.here-now'
+
+/**
  * The creators of every loaded row of this installation, sorted and comma-joined: what `row-creator.ts` asks faces for,
  * while Display's Who started it is on. A paired server's row is that machine's own participant, which its chip already
  * names; an agent wears its maker's logo in the row's trail.
@@ -2791,6 +2798,10 @@ const ThreadListDef = Html.component({
     runningSubagentsOnly: Schema.Boolean,
     /** Who started a row, beside its title, when it was not you or an agent (`mcp:claude-code`, a teammate). */
     creators: Schema.Boolean,
+    /** Who is on a row now (`presence.row-avatars`): off, the row leaves that item out. */
+    presence: Schema.Boolean,
+    /** Here now under the list (`presence.here-now`): off, the list's dock leaves it out. */
+    hereNow: Schema.Boolean,
     /** The project's mark between a row's state glyph and its title. */
     projectIcon: Schema.Boolean,
     /** A line under a row with its project's mark and name. */
@@ -2974,6 +2985,8 @@ const makeThreadList = (compact: boolean) =>
         expandSubagents: readListDisplay().expandSubagents,
         runningSubagentsOnly: readListDisplay().runningSubagentsOnly,
         creators: readListDisplay().creators,
+        presence: readListDisplay().presence,
+        hereNow: readListDisplay().hereNow,
         projectIcon: readListDisplay().projectIcon,
         projectName: readListDisplay().projectName,
         icons: {},
@@ -3349,6 +3362,8 @@ const makeThreadList = (compact: boolean) =>
           expandSubagents: $.model.expandSubagents,
           runningSubagentsOnly: $.model.runningSubagentsOnly,
           creators: $.model.creators,
+          presence: $.model.presence,
+          hereNow: $.model.hereNow,
           projectIcon: $.model.projectIcon,
           projectName: $.model.projectName,
           [option]: !$.model[option],
@@ -4159,6 +4174,7 @@ const makeThreadList = (compact: boolean) =>
           },
           key: `badges:${threadId}`,
           inline: true,
+          skip: model.presence ? [] : [presenceOnRows],
         })
 
       /**
@@ -4265,9 +4281,22 @@ const makeThreadList = (compact: boolean) =>
             heading: 'Rows',
             switches: [
               { value: 'dense', label: 'Compact rows', on: model.dense },
-              { value: 'creators', label: 'Who started it', on: model.creators },
               { value: 'projectIcon', label: 'Project icon', on: model.projectIcon },
               { value: 'projectName', label: 'Project name', on: model.projectName },
+            ],
+          },
+          // The faces a shared installation draws, which some people would rather not see (owner 2026-12-20). A switch
+          // whose item no plugin draws here (presence off) is left out.
+          {
+            heading: 'People',
+            switches: [
+              { value: 'creators', label: 'Who started it', on: model.creators },
+              ...(pageSlots.ordered('thread.row.badges', {}).some(item => item.id === presenceOnRows)
+                ? [{ value: 'presence', label: 'Who is here', on: model.presence }]
+                : []),
+              ...(pageSlots.ordered('sidebar.sections', {}).some(item => item.id === hereNowSection)
+                ? [{ value: 'hereNow', label: 'Here now', on: model.hereNow }]
+                : []),
             ],
           },
           {
@@ -6113,8 +6142,9 @@ const makeThreadList = (compact: boolean) =>
       const passOn = (event: IslandEvents) =>
         event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined
       /** What other plugins put under the list in its dock (`sidebar.sections`); the phone's landing draws only the rows. */
-      const sidebarSections = () =>
-        model.compact || pageSlots.ordered('sidebar.sections', {}).length === 0
+      const sidebarSections = () => {
+        const skip = model.hereNow ? [] : [hereNowSection]
+        return model.compact || pageSlots.ordered('sidebar.sections', {}).every(item => skip.includes(item.id))
           ? []
           : [
               h.div.class(styles.sidebarSlot).children(
@@ -6122,10 +6152,12 @@ const makeThreadList = (compact: boolean) =>
                   slot: 'sidebar.sections',
                   params: {},
                   key: 'sidebar',
+                  skip,
                   onEmit: passOn,
                 }),
               ),
             ]
+      }
 
       /**
        * What other plugins draw over the list and under its rows (`threads.list-head`, `threads.list-foot`): each item

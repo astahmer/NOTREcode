@@ -1047,6 +1047,8 @@ describe('the thread list project mark', () => {
             expandSubagents: true,
             runningSubagentsOnly: true,
             creators: true,
+            presence: true,
+            hereNow: true,
             projectIcon: true,
             projectName: false,
           },
@@ -1205,12 +1207,54 @@ describe('the thread list row names its model', () => {
             expandSubagents: true,
             runningSubagentsOnly: true,
             creators: false,
+            presence: true,
+            hereNow: true,
             projectIcon: false,
             projectName: false,
           },
         }),
       ).resolve(RememberListDisplay, Component.noop)
       s.expect(Locator.attr('data-creator')).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-20: in a shared installation some people do not want the others' faces on their list. Display's People
+  // turns off who is here on each row and Here now under the list; an item turned off is not drawn, so it reads nothing.
+  it.effect('scene: Display › People turns off who is here on the rows and Here now under the list', () =>
+    Effect.gen(function* () {
+      const slotsBefore = slotSource()
+      yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(slotsBefore)))
+      pageSlots.provide({
+        ordered: slot => (slot === 'thread.row.badges' ? [{ id: 'presence.row-avatars' }] : slot === 'sidebar.sections' ? [{ id: 'presence.here-now' }] : []),
+        load: () => new Promise(() => {}),
+        version: () => 1,
+        subscribe: () => () => undefined,
+      })
+      const s = yield* loadedScene([thread('a', 3)])
+      s.expect(Locator.attr('data-slot-item', 'presence.row-avatars')).toExist()
+      s.expect(Locator.attr('data-slot-item', 'presence.here-now')).toExist()
+      listOption(s, 'display:presence')
+      s.expectExact(
+        RememberListDisplay.make({
+          display: {
+            dense: true,
+            modelLogos: true,
+            modelNames: false,
+            expandSubagents: true,
+            runningSubagentsOnly: true,
+            creators: true,
+            presence: false,
+            hereNow: true,
+            projectIcon: false,
+            projectName: false,
+          },
+        }),
+      ).resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-slot-item', 'presence.row-avatars')).toBeAbsent()
+      s.expect(Locator.attr('data-slot-item', 'presence.here-now')).toExist()
+      listOption(s, 'display:hereNow')
+      s.resolve(RememberListDisplay, Component.noop)
+      s.expect(Locator.attr('data-slot-item', 'presence.here-now')).toBeAbsent()
     }),
   )
 })
