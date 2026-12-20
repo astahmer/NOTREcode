@@ -255,7 +255,7 @@ describe('the Comment island', () => {
       s.click(Locator.attr('data-comment-quote', 'c1')).emitted(
         IslandEvents.RunCommand({
           command: 'composer.type',
-          input: { text: '> **Lee** commented:\n> why a queue?\n>\n> locks are simpler\n\n', append: true, paragraph: true },
+          input: { text: '> **Lee** commented:\n> why a queue?\n>\n> locks are simpler\n\n', append: true, paragraph: true, thread: 't1' },
         }),
       )
       // The card closes so the message box, where the quote went, is in view; no comment was written.

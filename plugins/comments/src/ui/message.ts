@@ -750,9 +750,10 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     Quoted: ($, { comment }) => {
       const named = $.model.comments?.find(entry => entry.id === comment)
       if (named === undefined || !$.model.canSend) return $.evolve({})
-      // The card closes so the message box, where the quote now stands, is in view; nothing is sent.
+      // The card closes so the message box, where the quote now stands, is in view; nothing is sent. The box is this
+      // thread's (`thread`), never the focused tab's: a Quote pressed in a tab beside it must not cross threads.
       return $.evolve({ open: false, replyTo: null, error: '', editing: null, editDraft: '' }).emit(
-        IslandEvents.RunCommand({ command: 'composer.type', input: { text: quoteOf(named), append: true, paragraph: true } }),
+        IslandEvents.RunCommand({ command: 'composer.type', input: { text: quoteOf(named), append: true, paragraph: true, thread: $.model.threadId } }),
       )
     },
   },

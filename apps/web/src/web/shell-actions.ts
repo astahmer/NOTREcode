@@ -264,8 +264,14 @@ const pageSearchSelector = (model: ShellModel): string | undefined => {
 const pairedOnly = (call: ActionCall, message: ShellMessage): ReadonlyArray<ShellMessage> | string =>
   call.model.webmcpRequested ? [message] : 'The tab is not paired for WebMCP: run page.webmcp… after pairing.'
 
-const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>): ReadonlyArray<ShellMessage> =>
-  messages.map(message => call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
+/** The thread tab showing `threadId`: the focused one when it does, else the first open one; none when no tab shows it. */
+const panelShowingThread = (model: ShellModel, threadId: string): string | undefined =>
+  model.threads[model.currentPanel]?.threadView.threadId === threadId
+    ? model.currentPanel
+    : Object.keys(model.threads).find(key => model.threads[key]?.threadView.threadId === threadId)
+
+const toThreadView = (call: ActionCall, messages: ReadonlyArray<ThreadViewMessage>, panel = call.model.currentPanel): ReadonlyArray<ShellMessage> =>
+  messages.map(message => call.m.GotThreadsMessage({ key: panel, message: ThreadPanelMessage.GotThreadViewMessage({ message }) }))
 
 /** A scrubber event for the focused thread's open replay, or why there is none. */
 const replayTo = (call: ActionCall, event: typeof ScrubberEvents.Type): ReadonlyArray<ShellMessage> | string => {
@@ -1307,14 +1313,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Type into the message box',
     description:
-      "Writes `text` into the focused thread's message box (after what is there with `append: true`, as its own paragraph with `paragraph: true` too), as typing does; nothing is sent.",
+      "Writes `text` into the focused thread's message box, or the box of the open tab showing `thread` (after what is there with `append: true`, as its own paragraph with `paragraph: true` too), as typing does; nothing is sent.",
     input: Schema.Struct({
       text: Schema.String.check(Schema.isMaxLength(100_000)),
       append: Schema.optionalKey(Schema.Boolean),
       paragraph: Schema.optionalKey(Schema.Boolean),
+      thread: Schema.optionalKey(Schema.NonEmptyString),
     }),
     run: call => {
-      const thread = currentThread(call.model)
+      // A comment's Quote names its own thread: pressed in a tab beside the focused one, the press focuses that tab only
+      // after the click, so the focused box would take another thread's comment.
+      const named = call.input.thread
+      const panel = named === undefined ? call.model.currentPanel : panelShowingThread(call.model, named)
+      const thread =
+        panel === undefined
+          ? `No open tab shows thread ${named ?? ''}: open it with page.thread.open first.`
+          : currentThread({ ...call.model, currentPanel: panel })
       if (typeof thread === 'string') return thread
       const draft = thread.threadView.draft
       // A paragraph (a comment's Quote) never glues onto the last line: one blank line after what is written, none before nothing.
@@ -1325,7 +1339,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
             ? call.input.text
             : `${draft}${call.input.text}`
       const value = call.input.append === true ? joined : call.input.text
-      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })], panel)
     },
   }),
   action({

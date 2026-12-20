@@ -487,4 +487,23 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     await empty.byName('page.composer.type')?.execute({ text: '> quoted\n\n', append: true, paragraph: true })
     assert.deepStrictEqual(empty.dispatched, [draft('> quoted\n\n')])
   })
+
+  it('types into the named thread’s own message box, not the focused one: a Quote pressed in a tab beside it', async () => {
+    const two = () => {
+      const shell = withThread('mine')
+      const p1 = shell.threads.p1
+      return { ...shell, threads: { ...shell.threads, p2: { ...p1, threadView: { ...p1.threadView, threadId: 't2', draft: 'other' } } } }
+    }
+    const typed = tools(two)
+    await typed.byName('page.composer.type')?.execute({ text: '> quoted\n\n', append: true, paragraph: true, thread: 't2' })
+    assert.deepStrictEqual(typed.dispatched, [
+      ShellMessage.GotThreadsMessage({
+        key: 'p2',
+        message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value: 'other\n\n> quoted\n\n' } }),
+      }),
+    ])
+    const refused = await typed.byName('page.composer.type')?.execute({ text: 'x', append: true, thread: 't9' })
+    assert.isTrue(refused?.isError, 'a thread no tab shows is refused, never typed into the focused one')
+    assert.lengthOf(typed.dispatched, 1)
+  })
 })
