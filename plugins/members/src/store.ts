@@ -325,7 +325,9 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
           const held = yield* sql`SELECT team FROM members_orgs WHERE id = ${options.org.id}`.pipe(
             Effect.flatMap(rowsOf(Schema.Struct({ team: Schema.NullOr(Schema.String) }))),
           )
-          if (held[0] !== undefined && held[0].team === null) return false
+          // The org id comes from the team id's last segment, which the team's owner picks: a held id is written only for the
+          // team that holds it, so one team's owner can never rewrite another team's members, nor an organization people made.
+          if (held[0] !== undefined && held[0].team !== (options.org.team ?? '')) return false
           if (held[0] === undefined)
             yield* sql`INSERT INTO members_orgs (id, name, is_default, created_by, created_at, team)
                 VALUES (${options.org.id}, ${options.org.name}, 0, ${options.org.createdBy}, ${options.org.createdAt}, ${options.org.team ?? ''})`
@@ -342,12 +344,18 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
           return true
         }),
       ),
-    /** Removes a team's organization and its memberships; one people made is never touched. */
-    forgetTeamOrg: (org: string) =>
+    /**
+     * Removes a team's organization and its memberships; one people made is never touched, nor, when `team` is named,
+     * the organization another team holds under the same id.
+     */
+    forgetTeamOrg: (org: string, team?: string) =>
       run(
         'forget the team organization',
         Effect.gen(function* () {
-          const gone = yield* sql`DELETE FROM members_orgs WHERE id = ${org} AND team IS NOT NULL RETURNING id`
+          const gone =
+            team === undefined
+              ? yield* sql`DELETE FROM members_orgs WHERE id = ${org} AND team IS NOT NULL RETURNING id`
+              : yield* sql`DELETE FROM members_orgs WHERE id = ${org} AND team = ${team} RETURNING id`
           if (gone.length === 0) return false
           yield* Effect.all(
             [

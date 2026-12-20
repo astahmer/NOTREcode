@@ -124,6 +124,29 @@ describe('a team recorded as an organization (M39, D104)', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect("another team's owner can never rewrite or forget a team's organization by naming its id", () =>
+    Effect.gen(function* () {
+      const kernel = yield* membersKernel()
+      yield* kernel.invoke(orgsTeamsRecord, alpha).pipe(withInvocation(alice))
+      // The id comes from the last segment of the team id, which a team's owner picks: another owner can reuse it.
+      const squatter = {
+        ...alpha,
+        team: 'notre://did:key:zMallory/team/alpha',
+        name: 'Not alpha',
+        members: [{ participant: 'did:key:zMallory', name: 'Mallory', role: 'owner' as const, source: 'peer' as const }],
+      }
+      assert.isFalse((yield* kernel.invoke(orgsTeamsRecord, squatter).pipe(withInvocation(alice))).recorded)
+      assert.isFalse((yield* kernel.invoke(orgsTeamsForget, { org: 'team-alpha', team: squatter.team }).pipe(withInvocation(alice))).removed)
+      const got = yield* kernel.invoke(orgsGet, { org: 'team-alpha' }).pipe(withInvocation(alice))
+      assert.strictEqual(got.org.name, 'Alpha')
+      assert.deepStrictEqual(
+        got.members.map(row => row.participant),
+        ['alice', 'did:key:zPeer'],
+      )
+      assert.isTrue((yield* kernel.invoke(orgsTeamsForget, { org: 'team-alpha', team: alpha.team }).pipe(withInvocation(alice))).removed)
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('forgetting a team removes its organization and its members', () =>
     Effect.gen(function* () {
       const kernel = yield* membersKernel()

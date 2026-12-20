@@ -306,7 +306,8 @@ export const teamPlugin = definePlugin({
      * of this installation is named as they joined; any other installation by its did. The installation that signs the
      * roster owns the organization. Written by operation id, so an installation without the members plugin just skips it.
      */
-    const recordedVersions = new Map<string, number>()
+    /** The roster version last written per team, and whether the organization took it (`held`). */
+    const recordedVersions = new Map<string, { readonly version: number; readonly held: boolean }>()
     const recordOrg = (row: TeamRow) =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -320,15 +321,18 @@ export const teamPlugin = definePlugin({
           const role = member.installation === row.owner ? 'owner' : member.role === 'admin' ? 'admin' : 'member'
           return [{ participant, name: member.name, role, source: member.installation === local.identity.did ? 'local' : 'peer' }]
         })
-        yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: orgIdOf(row.team), team: row.team, name: row.name, members: rows })
-        recordedVersions.set(row.team, row.version)
+        const answer = yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: orgIdOf(row.team), team: row.team, name: row.name, members: rows })
+        // Refused when the id is held by an organization people made or by another team: this team then names no org.
+        const held = Schema.is(Schema.Struct({ recorded: Schema.Literal(true) }))(answer)
+        if (!held) yield* Effect.logWarning(`team ${row.team} is not recorded: ${orgIdOf(row.team)} already names another organization`)
+        recordedVersions.set(row.team, { version: row.version, held })
       }).pipe(Effect.catchCause(cause => Effect.logWarning(`team ${row.team} could not be recorded as an organization; the next team list retries`, { cause })))
     const forgetOrg = (team: string) =>
       Effect.gen(function* () {
         recordedVersions.delete(team)
         const kernel = yield* Kernel
         if (Option.isNone(yield* Effect.option(kernel.operation(orgsTeamsForgetId)))) return
-        yield* kernel.invokeEncoded(orgsTeamsForgetId, { org: orgIdOf(team) })
+        yield* kernel.invokeEncoded(orgsTeamsForgetId, { org: orgIdOf(team), team })
       }).pipe(Effect.catchCause(cause => Effect.logWarning(`the organization of team ${team} could not be removed`, { cause })))
 
     const create = (input: typeof teamCreate.input.Type) =>
@@ -583,7 +587,7 @@ export const teamPlugin = definePlugin({
           Effect.gen(function* () {
             const roster = yield* rosterFrom(row)
             // A team stored before M39, or a version a feed or a peer's join brought, is written to its organization here.
-            if (recordedVersions.get(row.team) !== row.version) yield* recordOrg(row)
+            if (recordedVersions.get(row.team)?.version !== row.version) yield* recordOrg(row)
 
             const signed = { roster, signature: row.signature }
             return {
@@ -595,7 +599,7 @@ export const teamPlugin = definePlugin({
               people: Roster.people(roster.members),
               self: local.identity.did,
               ...(row.team === picked ? { picked: true } : {}),
-              ...(recordedVersions.has(row.team) ? { org: orgIdOf(row.team) } : {}),
+              ...(recordedVersions.get(row.team)?.held === true ? { org: orgIdOf(row.team) } : {}),
             }
           }),
         )

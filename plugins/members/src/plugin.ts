@@ -637,7 +637,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
           run: input =>
             write(
               Effect.gen(function* () {
-                return { org: input.org, removed: yield* store.forgetTeamOrg(input.org) }
+                return { org: input.org, removed: yield* store.forgetTeamOrg(input.org, input.team) }
               }),
             ),
         }),

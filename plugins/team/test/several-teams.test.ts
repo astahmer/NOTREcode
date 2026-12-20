@@ -4,7 +4,7 @@ import { startInstallation } from '@notrecode/federation/node'
 import type { Participant } from '@notrecode/kernel/invocation'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeMembersPlugin } from '@notrecode/members'
-import { membersAdd, orgsGet, orgsList } from '@notrecode/members/contracts'
+import { membersAdd, orgsCreate, orgsGet, orgsList } from '@notrecode/members/contracts'
 import { Effect, Exit, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamCreate, teamInvite, teamJoin, teamLeave, teamLink, teamList, teamPick } from '../src/contracts.ts'
@@ -134,6 +134,30 @@ describe('several teams for one person (M39)', () => {
 
         yield* b.kernel.invoke(teamLeave, { team: alpha }).pipe(as(bob))
         assert.deepStrictEqual((yield* b.kernel.invoke(orgsList, {}).pipe(as(bob))).orgs, [])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.live(
+    'a team whose organization id is already taken names no organization, and leaving it removes nothing',
+    () =>
+      Effect.gen(function* () {
+        const { a, b, owner, alpha } = yield* twoTeams('notrecode-team-taken-')
+        // The id is the team id's last segment, which its owner picks: here people made that organization first.
+        const root = yield* b.participant('root')
+        yield* b.kernel.invoke(orgsCreate, { id: orgIdOf(alpha), name: 'Ours' }).pipe(as({ id: 'local', kind: 'human' }))
+        yield* b.kernel.invoke(membersAdd, { org: orgIdOf(alpha), participant: root.id, role: 'owner' }).pipe(as({ id: 'local', kind: 'human' }))
+        const link = yield* a.kernel.invoke(teamLink, { team: alpha }).pipe(as(owner))
+        yield* b.kernel.invoke(teamJoin, { link: link.link, name: 'root' }).pipe(as(root))
+        const views = yield* b.kernel.invoke(teamList, {}).pipe(as(root))
+        assert.deepStrictEqual(
+          views.map(view => [view.signed.roster.team, view.org]),
+          [[alpha, undefined]],
+        )
+        yield* b.kernel.invoke(teamLeave, { team: alpha }).pipe(as(root))
+        const kept = yield* b.kernel.invoke(orgsGet, { org: orgIdOf(alpha) }).pipe(as(root))
+        assert.strictEqual(kept.org.name, 'Ours')
+        assert.isUndefined(kept.org.team)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
   )

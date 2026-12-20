@@ -785,8 +785,14 @@ export const orgsTeamsRecord = defineOperation({
 export const orgsTeamsForget = defineOperation({
   id: 'orgs.teams.forget',
   kind: 'mutation',
-  description: 'Internal: removes the organization a team was recorded as, once this installation left the team. An organization people made is never removed.',
-  input: Schema.Struct({ org: OrgId }),
+  description:
+    'Internal: removes the organization a team was recorded as, once this installation left the team. An organization people made is never removed, nor, when `team` is named, one another team holds.',
+  input: Schema.Struct({
+    org: OrgId,
+    team: Schema.optionalKey(
+      Schema.String.annotate({ description: 'The team id the organization was recorded for; another team holding the same id is left alone.' }),
+    ),
+  }),
   output: Schema.Struct({ org: OrgId, removed: Schema.Boolean }),
   error: MembersFailure,
 })
