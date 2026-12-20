@@ -1287,10 +1287,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const endedAt = (state: (typeof states)[number]) =>
             state.known?.finishedAt ?? Option.match(state.run, { onNone: () => 0, onSome: detail => detail.updatedAt })
           const activeRows = states.filter(({ run }) => isActive(run))
-          const settledRows = states
-            .filter(({ run }) => !isActive(run))
-            .toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at)
-            .slice(0, recentSettled)
+          const allSettledRows = states.filter(({ run }) => !isActive(run))
+          const settledRows = allSettledRows.toSorted((a, b) => endedAt(b) - endedAt(a) || a.row.created_at - b.row.created_at).slice(0, recentSettled)
           const delegatedActive = yield* Effect.forEach(activeRows, ({ row, run }) => childRow({ row, parent: null, depth: 0, views, run }), {
             concurrency: 6,
           })
@@ -1334,12 +1332,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           for (const child of [...delegatedActive, ...delegatedSettled, ...cli]) if (!byId.has(child.id)) byId.set(child.id, child)
           const all = [...byId.values()]
           const active = all.filter(child => child.state === 'running').toSorted((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
-          const settled = all
+          const settledAll = all
             .filter(child => child.state !== 'running')
             .toSorted((a, b) => (b.finishedAt ?? b.startedAt) - (a.finishedAt ?? a.startedAt) || a.id.localeCompare(b.id))
-            .slice(0, recentSettled)
+          // Every settled child is counted, though only the recent ones are listed (owner 2026-12-20: 51 read "25 finished").
+          const listed = new Set(delegatedSettled.map(child => child.id))
+          const settledCount = allSettledRows.length + settledAll.filter(child => !listed.has(child.id)).length
 
-          return { active, settled }
+          return { active, settled: settledAll.slice(0, recentSettled), settledCount }
         })
       /**
        * Concurrent reads of one thread for one viewer share a single read (the card, its expanded list and
@@ -1529,7 +1529,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           run: input =>
             threadSubagents(input.threadId).pipe(
               Effect.mapError(error => (error._tag === 'DelegationFailure' ? error : failure('reading the running turns')(error))),
-              Effect.map(({ active, settled }) => {
+              Effect.map(({ active, settled, settledCount }) => {
                 const listed = (child: TurnChild) => ({
                   ...child,
                   openKind: 'thread' as const,
@@ -1540,7 +1540,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 })
                 const rows = [...active, ...settled].map(listed)
                 const runningCount = active.length
-                const finished = settled.length
+                const finished = Math.max(settled.length, settledCount)
                 return {
                   rows,
                   count: rows.length,

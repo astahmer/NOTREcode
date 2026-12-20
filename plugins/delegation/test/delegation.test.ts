@@ -1872,3 +1872,41 @@ describe('the model a delegation hands its child', () => {
     20_000,
   )
 })
+
+describe('the Subagents card counts', () => {
+  it.live(
+    'every finished child, not only the recent ones it lists (owner 2026-12-20: 51 finished read "25 finished")',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-total-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'many children' })
+            const delegated = yield* kernel.invoke(agentDelegate, {
+              threadId: thread.id,
+              tasks: Array.from({ length: 28 }, (_, index) => ({ task: 'Task: count apples', title: `child ${String(index)}`, agent: 'worker' })),
+            })
+            yield* Effect.forEach(
+              delegated.children,
+              child =>
+                kernel.stream(runsWatch, { runId: child.runId }).pipe(
+                  Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+                  Stream.runHead,
+                ),
+              { concurrency: 'unbounded' },
+            )
+            const read = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.lengthOf(read.rows, 25, 'the card still lists only the recent ones')
+            assert.deepInclude(read, { running: 0, finished: 28, finishedText: '28 finished' })
+          }),
+          [],
+          { maxChildren: 28, maxTasksPerCall: 28 },
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs 28 scripted turns.
+    30_000,
+  )
+})
