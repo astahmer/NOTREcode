@@ -3893,6 +3893,8 @@ const makeThreadList = (compact: boolean) =>
       const visibleNestedOf = (threadId: string) =>
         !narrows(threadId) || model.finishedShown.includes(threadId) ? nestedOf(threadId) : nestedOf(threadId).filter(child => stillDrawn(child.id))
 
+      /** The opened rows that read a subagent page (`openedParents`): until it answers, a count past the loaded rows is a guess. */
+      const readsChildren = new Set(openedParents(model))
       const subagentRows = activeSubagentRows(model)
       const titles = new Map(knownThreads(model).map(each => [each.id, each.title]))
       const ancestorsOf = new Map(subagentRows.map(entry => [entry.thread.id, entry.ancestors]))
@@ -5332,7 +5334,15 @@ const makeThreadList = (compact: boolean) =>
         isExpanded(thread.id) &&
         (visibleNestedOf(thread.id).length > shownChildren(thread.id) ||
           (model.finishedShown.includes(thread.id) && (model.childPages[thread.id]?.next ?? null) !== null))
-      const holdsFinished = (thread: Thread) => isExpanded(thread.id) && narrows(thread.id) && finishedCount(thread.id) > 0
+      /**
+       * Whether an opened row draws its "Show N finished" line: not while its first subagent page is still read, when N
+       * is the whole count and drops as the page lands (owner 2026-12-20: "Show 51 finished", then 49 a second later).
+       */
+      const holdsFinished = (thread: Thread) =>
+        isExpanded(thread.id) &&
+        narrows(thread.id) &&
+        finishedCount(thread.id) > 0 &&
+        !(readsChildren.has(thread.id) && model.childPages[thread.id] === undefined && childCount(thread.id) > childrenOf(thread.id).length)
 
       /** Opens or folds an opened row's finished subagents, after its running ones. */
       const finishedChildren = (thread: Thread, depth: number) => {

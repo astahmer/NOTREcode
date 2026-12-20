@@ -2495,6 +2495,16 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'run')).toExist()
       s.expect(Locator.attr('data-thread', 'ask')).toExist()
       s.expect(Locator.attr('data-thread', 'old-a')).toBeAbsent()
+      // Until its subagent page answers, the count would be a guess (owner 2026-12-20: "Show 51 finished", then 49).
+      s.expect(Locator.attr('data-row-children-finished', 'lead')).toBeAbsent()
+      s.subscription(
+        Subscription.keyOf('children:lead', ['lead', 200]),
+        ThreadListMessage.ReceivedChildren({
+          parent: 'lead',
+          threads: [thread('run', 8), thread('ask', 7), thread('old-a', 6), thread('old-b', 5)],
+          next: 'page-2',
+        }),
+      )
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('Show 162 finished')
       s.click(Locator.attr('data-row-children-finished', 'lead'))
       s.expect(Locator.attr('data-thread', 'old-a')).toExist()
