@@ -54,7 +54,7 @@ export const WorkerCapabilities = Schema.Struct({
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
-/** A count of `Output` frames a stream may still send. */
+/** A count of metered frames (a stream's `Output`, a tunnel's `TunnelData`) a writer may still send. */
 const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8Array })
@@ -97,7 +97,10 @@ export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
  * snapshot sync, shards, commands, streamed commands, staged workspaces); 2 adds credit flow control on streamed output
  * (`Credit`), file content as binary frames (`wire.ts`), placed processes (`ProcessCall`) and port tunnels (`TunnelOpen`,
  * `TunnelData`, `TunnelClose`), which a version 1 side cannot read; within version 2 a worker advertises the last two as
- * the `processes` and `tunnels` capabilities, and the coordinator sends neither to a worker without them. A side sends every
+ * the `processes` and `tunnels` capabilities, and the coordinator sends neither to a worker without them. Tunnel credit
+ * stays within version 2 the same way: a worker sends `Credit` only for a `TunnelOpen` whose optional `credit` asked for
+ * it, and a `Credit` the coordinator sends for a tunnel is one a version 2 worker already reads (and drops when it
+ * predates tunnel credit). A side sends every
  * version it speaks in its `Hello` or answers with the one both speak in its `Welcome`, so a pair with no common version
  * is refused at the join, with an upgrade hint, instead of failing on the first frame one side cannot read.
  */
@@ -160,6 +163,11 @@ export type ProcessCallOp = typeof ProcessCallOp.Type
 const TunnelData = Schema.TaggedStruct('TunnelData', { tunnelId: Schema.String, data: Schema.Uint8Array })
 /** Either side ended a tunnelled connection (or the worker could not open it: `reason` says why). */
 const TunnelClose = Schema.TaggedStruct('TunnelClose', { tunnelId: Schema.String, reason: Schema.optionalKey(Schema.String) })
+/**
+ * The reader of a stream or a tunnel took `n` more of its metered frames: the writer may send that many more.
+ * `requestId` is a `RunStream`'s request id or a tunnel's id; both are random UUIDs, so one names exactly one of them.
+ */
+const Credit = Schema.TaggedStruct('Credit', { requestId: Schema.String, n: credits })
 
 /** Frames a worker sends. One JSON string per WebSocket frame; blobs travel base64-inline. */
 export const WorkerMessage = Schema.Union([
@@ -236,6 +244,8 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('ProcessFailed', { requestId: Schema.String, error: Schema.Unknown }),
   TunnelData,
   TunnelClose,
+  /** The worker wrote `n` more of a tunnel's `TunnelData` to its port. Sent only for a `TunnelOpen` that carried `credit`. */
+  Credit,
 ])
 export type WorkerMessage = typeof WorkerMessage.Type
 /** Frames the coordinator sends. */
@@ -313,8 +323,8 @@ export const CoordinatorMessage = Schema.Union([
      */
     secrets: Schema.optionalKey(Schema.Array(Schema.Struct({ env: Schema.String, envelope: SealedEnvelope }))),
   }),
-  /** The consumer of a `RunStream` took `n` more `Output` frames: the worker may send that many more. */
-  Schema.TaggedStruct('Credit', { requestId: Schema.String, n: credits }),
+  /** The consumer of a `RunStream` took `n` more `Output` frames, or the host end of a tunnel `n` more `TunnelData`. */
+  Credit,
   /** Interrupts a `RunStream` request; closing its scope kills the process group. */
   Schema.TaggedStruct('Cancel', { requestId: Schema.String }),
   /** Asks the worker to delete a materialized snapshot once no shard runs in it; sent when a `tests.run` ends. */
@@ -363,7 +373,16 @@ export const CoordinatorMessage = Schema.Union([
    */
   Schema.TaggedStruct('ProcessCall', { requestId: Schema.String, op: ProcessCallOp, input: Schema.Unknown }),
   /** Opens a TCP connection to `127.0.0.1:<port>` on the worker; its bytes then travel as `TunnelData`. Sent only to a worker advertising `tunnels`. */
-  Schema.TaggedStruct('TunnelOpen', { tunnelId: Schema.String, port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })) }),
+  Schema.TaggedStruct('TunnelOpen', {
+    tunnelId: Schema.String,
+    port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
+    /**
+     * The window of both directions: each side sends at most this many `TunnelData` frames the other has not read, and
+     * returns `Credit` as it reads them. Absent from a coordinator that predates tunnel credit, which reads unmetered and
+     * is never sent a `Credit`; a worker that predates it ignores the key and is closed the first time it overruns.
+     */
+    credit: Schema.optionalKey(credits),
+  }),
   TunnelData,
   TunnelClose,
 ])

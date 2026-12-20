@@ -10,7 +10,6 @@ import {
   Effect,
   FileSystem,
   Fiber,
-  Latch,
   Match,
   Option,
   Path,
@@ -52,6 +51,7 @@ import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCa
 import { WorkspaceRefusal } from './workspace-transport.ts'
 import { makeWorkerProcesses } from './worker-processes.ts'
 import { makeWorkerTunnels } from './worker-tunnels.ts'
+import { type CreditGate, makeCreditGate } from './credit.ts'
 import { makeWorkspaceWorker } from './workspace-worker.ts'
 
 export class WorkerError extends Schema.TaggedError<WorkerError>()('WorkerError', {
@@ -182,30 +182,6 @@ export interface WorkerOptions {
 
 const encodeOutbound = makeFrameEncoder(WorkerMessage)
 const decodeInbound = makeFrameDecoder(CoordinatorMessage)
-
-/** `Output` frames a stream may still send: `forward` takes one per frame and waits at zero, a `Credit` grants more. */
-interface CreditGate {
-  readonly grant: (n: number) => void
-  readonly take: Effect.Effect<void>
-}
-
-const makeCreditGate = (initial: number): CreditGate => {
-  let available = initial
-  const positive = Latch.makeUnsafe(initial > 0)
-  const take: Effect.Effect<void> = Effect.suspend(() => {
-    if (available === 0) return Effect.andThen(positive.await, take)
-    available -= 1
-    if (available === 0) positive.closeUnsafe()
-    return Effect.void
-  })
-  return {
-    grant: n => {
-      available += n
-      if (available > 0) positive.openUnsafe()
-    },
-    take,
-  }
-}
 
 const toWorkerError = (error: { readonly message: string }) => new WorkerError({ message: error.message })
 
@@ -841,7 +817,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const tunnels = yield* makeWorkerTunnels(send)
   const tunnelFrame = (message: Extract<CoordinatorMessage, { _tag: 'TunnelOpen' | 'TunnelData' | 'TunnelClose' }>) =>
     message._tag === 'TunnelOpen'
-      ? tunnels.open(message.tunnelId, message.port)
+      ? tunnels.open(message.tunnelId, message.port, message.credit)
       : message._tag === 'TunnelData'
         ? tunnels.data(message.tunnelId, message.data)
         : tunnels.close(message.tunnelId)
@@ -1094,7 +1070,11 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     if (message._tag === 'Credit')
       return Effect.andThen(
         observe,
-        Effect.sync(() => credits.get(message.requestId)?.grant(message.n)),
+        // A credit names a stream's request id or a tunnel's id: both are random UUIDs, so at most one of them matches.
+        Effect.sync(() => {
+          credits.get(message.requestId)?.grant(message.n)
+          tunnels.credit(message.requestId, message.n)
+        }),
       )
     // A tunnel's frames are bytes of one connection: handled here, in arrival order, never each in its own fiber.
     if (message._tag === 'TunnelOpen' || message._tag === 'TunnelData' || message._tag === 'TunnelClose') return Effect.andThen(observe, tunnelFrame(message))
