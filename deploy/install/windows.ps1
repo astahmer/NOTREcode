@@ -268,11 +268,13 @@ if (-not $NoSshd) {
 }
 
 if (-not $NoNotrecode) {
+    # The installer inside WSL reads the binaries from the same release this script came from: without the variable it
+    # falls back to the public bucket, and a mirror or test bucket would only serve the script.
     Add-Step 'notrecode' `
-        -Detail "inside WSL: wsl -d $Distro -- sh -lc 'curl -fsSL $installUrl | NOTRE_NO_SETUP=1 sh', then wsl -d $Distro -- ~/.local/bin/notre setup --web" `
+        -Detail "inside WSL: wsl -d $Distro -- sh -lc 'curl -fsSL $installUrl | NOTRE_RELEASE_BASE_URL='$base' NOTRE_NO_SETUP=1 sh', then wsl -d $Distro -- ~/.local/bin/notre setup --web" `
         -Check { Test-NotrecodeInsideWsl } `
         -Action {
-            $null = & wsl.exe -d $Distro -- sh -lc "curl -fsSL '$installUrl' | NOTRE_NO_SETUP=1 sh"
+            $null = & wsl.exe -d $Distro -- sh -lc "curl -fsSL '$installUrl' | NOTRE_RELEASE_BASE_URL='$base' NOTRE_NO_SETUP=1 sh"
             Write-Line "  inside WSL, next: wsl -d $Distro -- ~/.local/bin/notre setup --web"
         }
 }

@@ -39,7 +39,7 @@ interface Ran {
 }
 
 /** One PowerShell process: `pwsh -NoProfile -File <script> <args>`, its exit code and everything it wrote. */
-const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<string> }) =>
+const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<string>; readonly env?: Readonly<Record<string, string>> }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const child = yield* ChildProcess.make(
@@ -48,6 +48,7 @@ const run = (options: { readonly runner: Runner; readonly args: ReadonlyArray<st
         {
           cwd: repoRoot,
           stdin: 'ignore',
+          ...(options.env === undefined ? {} : { env: options.env, extendEnv: true }),
         },
       )
       const [exitCode, stdout, stderr] = yield* Effect.all(
@@ -174,6 +175,17 @@ describe.skipIf(found === undefined)('the Windows one-line setup', () => {
         detailOf(stepsOf(code.output), 'authorized-key'),
         'resolves the short code k7m2qd at https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/windows/keys/k7m2qd.pub',
       )
+    }),
+  )
+
+  live('points the installer inside WSL at the same release mirror the script was read from', runner =>
+    Effect.gen(function* () {
+      const mirror = 'https://mirror.example.test/notre'
+      const plan = yield* run({ runner, args: ['-DryRun'], env: { NOTRECODE_RELEASE_BASE_URL: mirror } })
+      assert.strictEqual(plan.exitCode, 0, plan.output)
+      const detail = detailOf(stepsOf(plan.output), 'notrecode')
+      assert.include(detail, `${mirror}/cli/install.sh`, 'the installer script comes from the mirror')
+      assert.include(detail, `NOTRE_RELEASE_BASE_URL='${mirror}'`, 'and so do the binaries it downloads')
     }),
   )
 
