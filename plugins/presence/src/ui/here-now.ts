@@ -63,6 +63,8 @@ export const HereNowMessage = UiSchema.TaggedEnum({
   Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
   /** One picture was read (`''`: it could not be, the initials stay). */
   Pictured: { hash: Schema.String, url: Schema.String },
+  /** One of the people drawn may have a new picture (M44): resolve them again. */
+  FacesChanged: {},
   Toggled: {},
   /** "+N" was pressed (or "Show fewer"): every row, or the first `shownRows` again. */
   ToggledMore: {},
@@ -433,6 +435,9 @@ const cappedOf = (model: Model) =>
     const extra = row.watching - row.watchers.length
     return extra > 0 ? [{ thread: row.thread, title: row.title ?? row.thread, extra }] : []
   })
+
+/** The people Here now draws, for `AvatarPictures.changes`. */
+const herePeople = (model: Model) => AvatarPictures.people((model.overview?.threads ?? []).flatMap(row => row.watchers))
 
 /** Each id not asked yet, and the list of the ones asked. */
 const unasked = (model: Model, overview: PresenceOverview) =>
@@ -814,12 +819,16 @@ export const HereNowNoDeps = Def.make({
       )
     },
     Colored: ($, { colors, avatars }) => {
-      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      const next = AvatarPictures.unloaded($.model, avatars ?? {}, Object.keys(colors))
       return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
         ...next.hashes.map(hash => LoadPicture.make({ hash })),
       )
     },
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
+    FacesChanged: $ => {
+      const people = herePeople($.model)
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+    },
     Toggled: $ => $.evolve({ collapsed: !$.model.collapsed }).run(RememberHereNowFolded.make({ folded: !$.model.collapsed })),
     ToggledMore: $ => $.evolve({ more: !$.model.more }),
     ToggledAgents: $ => $.evolve({ agentsOpen: !$.model.agentsOpen }),
@@ -862,6 +871,8 @@ export const HereNowNoDeps = Def.make({
   },
   subscriptions: ({ model }) => [
     Subscription.make('presence-here', overview),
+    // The faces were resolved once; a picture changed since redraws with no reload (M44).
+    herePeople(model) !== '' && Subscription.make('presence-faces', herePeople(model), ids => AvatarPictures.changes(ids, HereNowMessage.FacesChanged())),
     Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => HereNowMessage.ReceivedActive({ thread: snapshot.activeThreadId })))),
     Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => HereNowMessage.FollowingChanged({ participant })))),
     HtmlSubscription.onMediaQuery(narrowQuery, narrow => HereNowMessage.WidthChanged({ narrow })),

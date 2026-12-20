@@ -1,6 +1,7 @@
 import { participantsAvatar, participantsResolve } from '@notrecode/participants/contracts'
 import type { KernelClient } from '@notrecode/web-plugin/client'
-import { Deferred, Effect } from 'effect'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
+import { Deferred, Effect, Stream } from 'effect'
 import { Avatar, type Face } from './avatar.ts'
 
 /**
@@ -64,15 +65,30 @@ export class AvatarPictures {
       )
     })
 
-  /** The hashes an island has not asked for yet, each once, and its pictures with those marked as loading (`''`). */
-  static readonly unloaded = (model: Pictured, avatars: Readonly<Record<string, string>>) => {
+  /**
+   * The hashes an island has not asked for yet, each once, and its pictures with those marked as loading (`''`). `answered`
+   * are the faces the resolve named (its colours' keys): their hash is replaced whole, so a picture its person removed
+   * goes when they are resolved again (M44); a refused resolve names none and every face keeps what it drew.
+   */
+  static readonly unloaded = (model: Pictured, avatars: Readonly<Record<string, string>>, answered: ReadonlyArray<string> = []) => {
     const hashes = [...new Set(Object.values(avatars))].filter(hash => model.pictures[hash] === undefined)
+    const kept = Object.fromEntries(Object.entries(model.avatars).filter(([participant]) => !answered.includes(participant)))
     return {
-      avatars: { ...model.avatars, ...avatars },
+      avatars: { ...kept, ...avatars },
       pictures: { ...model.pictures, ...Object.fromEntries(hashes.map(hash => [hash, ''])) },
       hashes,
     }
   }
+
+  /** The people among `faces`, each once and sorted: the ids a live island follows (an agent keeps its square). */
+  static readonly people = (faces: ReadonlyArray<Face>) =>
+    [...new Set(faces.filter(face => !Avatar.isAgent(face)).map(face => face.participant))].toSorted().join(',')
+
+  /**
+   * When a picture of the people `ids` names (comma-joined, `people`) may have changed (`ProfilePictures.changes`, M44):
+   * an island resolves them again, so a face redraws a new picture with no reload.
+   */
+  static readonly changes = <Msg>(ids: string, message: Msg) => ProfilePictures.changes(ids === '' ? [] : ids.split(',')).pipe(Stream.as(message))
 
   /** A face's picture URL: `''` for an agent, a face without a picture, one still loading or one that failed. */
   static readonly urlOf = (model: Pictured, face: Face) => {

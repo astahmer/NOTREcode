@@ -140,8 +140,8 @@ const again: Stream.Stream<void> = Stream.merge(saved, pageShown).pipe(Stream.de
  * change (the watch has read already), and a server that cannot serve it (an older one, the participants plugin off)
  * leaves the page signals alone: this stream then ends without a word.
  */
-const changedThere = (client: Client, people: ReadonlyArray<Person>): Stream.Stream<void> => {
-  const ids = [...new Set(people.map(person => person.id))].slice(0, maxIds)
+const changedThere = (client: Client, people: ReadonlyArray<string>): Stream.Stream<void> => {
+  const ids = [...new Set(people)].slice(0, maxIds)
   return ids.length === 0
     ? Stream.empty
     : client.stream(encodedOperation('participants.watch', 'subscription'), { ids }).pipe(
@@ -220,7 +220,16 @@ export class ProfilePictures {
               const installation = deps[index + 1]
               if (typeof id === 'string') pairs.push({ id, installation: typeof installation === 'string' ? installation : null })
             }
-            return Stream.concat(Stream.make(undefined), Stream.merge(again, changedThere(client, pairs))).pipe(
+            return Stream.concat(
+              Stream.make(undefined),
+              Stream.merge(
+                again,
+                changedThere(
+                  client,
+                  pairs.map(person => person.id),
+                ),
+              ),
+            ).pipe(
               Stream.mapEffect(() => Effect.option(read(client, pairs))),
               Stream.filter(Option.isSome),
               Stream.map(answer => answer.value),
@@ -228,6 +237,23 @@ export class ProfilePictures {
           }),
         ).pipe(Stream.map(toMessage)),
     )
+
+  /**
+   * When a picture of one of `ids` may have changed, for a surface that reads profiles with its own resolve (the
+   * timeline's authors, a thread row's creator face, Here now, M44): the signals `watch` reads again on, without its
+   * first read. Each time the server says one of them changed (`participants.watch`), a picture is saved on this page,
+   * or the person comes back to it; on a server that does not serve the stream, the last two alone, as before. No ids,
+   * no signal. The surface re-reads its own profiles on each, so a new picture redraws with no reload.
+   */
+  static readonly changes = (ids: ReadonlyArray<string>): Stream.Stream<void, never, KernelClient> =>
+    ids.length === 0
+      ? Stream.empty
+      : Stream.unwrap(
+          Effect.gen(function* () {
+            const client = yield* KernelClient
+            return Stream.merge(again, changedThere(client, ids))
+          }),
+        )
 
   /**
    * A person's picture before their name in a line of text (a discussion's byline, an inbox row, a settings row), drawn

@@ -5,6 +5,7 @@ import { classes } from '@notrecode/web-plugin/design'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Identity } from '@notrecode/web-plugin/identity'
+import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Effect, Schema, Stream } from 'effect'
 
 /**
@@ -16,8 +17,9 @@ import { Effect, Schema, Stream } from 'effect'
  * (else its name's letter) on its tone (M35), the tile the timeline's author line and presence draw, so one agent looks
  * the same on its row, in its thread and in the header. The name is the face's tip and label.
  *
- * The list asks `participants.resolve` once for the creators its rows name and `participants.avatar` once per picture
- * (a hash is the picture's content, so the tab keeps it). A refused or failed read draws no face: the name stays.
+ * The list asks `participants.resolve` for the creators its rows name, again only when one of their pictures may have
+ * changed (M44), and `participants.avatar` once per picture (a hash is the picture's content, so the tab keeps it). A
+ * refused or failed read draws no face: the name stays.
  */
 
 /** The fields of a `participants.resolve` profile a row's face needs. */
@@ -63,44 +65,50 @@ export type CreatorRead =
 const resolveBatch = 200
 
 /**
- * The faces of the creators `ids` names (sorted, comma-joined, so the same rows ask once), then their pictures. Row faces
- * are decoration: a failure is quiet and the row keeps its name.
+ * The faces of the creators `ids` names (sorted, comma-joined, so the same rows ask once), then their pictures, and again
+ * each time one of their pictures may have changed (`ProfilePictures.changes`, M44: the server says so, a picture is
+ * saved here, the person comes back to the page), so a row redraws a new picture with no reload. A read still running
+ * when the next change arrives gives way to it. Row faces are decoration: a failure is quiet and the row keeps its name.
  */
 export const readCreators = (ids: string): Stream.Stream<CreatorRead, never, KernelClient> =>
   ids === ''
     ? Stream.empty
-    : Stream.unwrap(
-        Effect.gen(function* () {
-          const client = yield* KernelClient
-          const answer = yield* client.invokeById('participants.resolve', { ids: ids.split(',').slice(0, resolveBatch) }, { readOnly: true })
-          const { profiles } = yield* decodeResolved(answer)
-          const faces = Object.fromEntries(
-            profiles.map(profile => [
-              profile.participant,
-              {
-                name: profile.name,
-                kind: profile.kind,
-                initials: profile.initials,
-                color: profile.color,
-                avatar: profile.avatar?.hash ?? null,
-                ...(profile.agent == null ? {} : { agent: profile.agent }),
-              },
-            ]),
-          )
-          const hashes = [...new Set(Object.values(faces).flatMap(face => (face.avatar === null || face.kind !== 'human' ? [] : [face.avatar])))]
-          const picture = (hash: string) =>
-            client.invokeById('participants.avatar', { hash }, { readOnly: true, keep: true }).pipe(
-              Effect.flatMap(decodePicture),
-              Effect.map(bytes => `data:${bytes.mediaType};base64,${bytes.base64}`),
-              Effect.orElseSucceed(() => ''),
-              Effect.map((url): CreatorRead => ({ _tag: 'picture', hash, url })),
-            )
-          return Stream.concat(
-            Stream.succeed<CreatorRead>({ _tag: 'faces', faces }),
-            Stream.fromIterable(hashes).pipe(Stream.mapEffect(picture, { concurrency: 4 })),
-          )
-        }).pipe(Effect.orElseSucceed(() => Stream.empty)),
+    : Stream.concat(Stream.make(undefined), ProfilePictures.changes(ids.split(',').slice(0, resolveBatch))).pipe(Stream.switchMap(() => readOnce(ids)))
+
+/** One read of `readCreators`: the faces, then each picture. */
+const readOnce = (ids: string): Stream.Stream<CreatorRead, never, KernelClient> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const answer = yield* client.invokeById('participants.resolve', { ids: ids.split(',').slice(0, resolveBatch) }, { readOnly: true })
+      const { profiles } = yield* decodeResolved(answer)
+      const faces = Object.fromEntries(
+        profiles.map(profile => [
+          profile.participant,
+          {
+            name: profile.name,
+            kind: profile.kind,
+            initials: profile.initials,
+            color: profile.color,
+            avatar: profile.avatar?.hash ?? null,
+            ...(profile.agent == null ? {} : { agent: profile.agent }),
+          },
+        ]),
       )
+      const hashes = [...new Set(Object.values(faces).flatMap(face => (face.avatar === null || face.kind !== 'human' ? [] : [face.avatar])))]
+      const picture = (hash: string) =>
+        client.invokeById('participants.avatar', { hash }, { readOnly: true, keep: true }).pipe(
+          Effect.flatMap(decodePicture),
+          Effect.map(bytes => `data:${bytes.mediaType};base64,${bytes.base64}`),
+          Effect.orElseSucceed(() => ''),
+          Effect.map((url): CreatorRead => ({ _tag: 'picture', hash, url })),
+        )
+      return Stream.concat(
+        Stream.succeed<CreatorRead>({ _tag: 'faces', faces }),
+        Stream.fromIterable(hashes).pipe(Stream.mapEffect(picture, { concurrency: 4 })),
+      )
+    }).pipe(Effect.orElseSucceed(() => Stream.empty)),
+  )
 
 const styles = {
   // 16 px before a 13 px title: a row is the quietest place a face is drawn. It sits 4 px after the state glyph, half the

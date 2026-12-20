@@ -63,6 +63,8 @@ export const WatchingMessage = UiSchema.TaggedEnum({
   Colored: { colors: Schema.Record(Schema.String, Schema.String), avatars: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) },
   /** One picture was read (`''`: it could not be, the initials stay). */
   Pictured: { hash: Schema.String, url: Schema.String },
+  /** One of the other people here may have a new picture (M44): resolve them again. */
+  FacesChanged: {},
   /** The page started or stopped following someone (`''`: nobody). */
   FollowingChanged: { participant: Schema.String },
   WidthChanged: { narrow: Schema.Boolean },
@@ -643,6 +645,10 @@ const leftHere = (model: WatchingModel) => {
 
 const WatchingDef = Html.component({ name: 'Watching', model: WatchingModel, message: WatchingMessage, events: IslandEvents })
 
+/** The other people here, for `AvatarPictures.changes`: the faces the stack draws. */
+const othersHere = (model: WatchingModel) =>
+  model.view === null || model.self === null ? '' : AvatarPictures.people(distinct(othersOf(model.view, model.self)))
+
 /** After a view lands, a face not asked for yet asks once for its colour (the cursors' and the frame's). */
 const askColors = (model: WatchingModel) => {
   if (model.view === null || model.self === null) return { asked: model.asked, ids: [] }
@@ -727,12 +733,16 @@ export const WatchingNoDeps = WatchingDef.make({
     Shown: $ => ($.model.hidden ? $.evolve({ hidden: false }).run(Watch.make({ session: $.model.session, delayMillis: 0, following: $.model.following })) : $),
     Left: $ => $,
     Colored: ($, { colors, avatars }) => {
-      const next = AvatarPictures.unloaded($.model, avatars ?? {})
+      const next = AvatarPictures.unloaded($.model, avatars ?? {}, Object.keys(colors))
       return $.evolve({ colors: { ...$.model.colors, ...colors }, avatars: next.avatars, pictures: next.pictures }).run(
         ...next.hashes.map(hash => LoadPicture.make({ hash })),
       )
     },
     Pictured: ($, { hash, url }) => $.evolve({ pictures: { ...$.model.pictures, [hash]: url } }),
+    FacesChanged: $ => {
+      const people = othersHere($.model)
+      return people === '' ? $ : $.run(ResolveColors.make({ ids: people.split(',') }))
+    },
     // A hidden tab left the thread: it announces nothing until it is shown again.
     FollowingChanged: ($, { participant }) =>
       $.model.hidden
@@ -811,6 +821,8 @@ export const WatchingNoDeps = WatchingDef.make({
       // Who the page follows marks an avatar and turns its press into a stop (owner round 40).
       Subscription.make('following', PageReads.followingChanges.pipe(Stream.map(participant => WatchingMessage.FollowingChanged({ participant })))),
       Subscription.make('visibility', PageReads.tabVisibility.pipe(Stream.map(hidden => (hidden ? WatchingMessage.Hidden() : WatchingMessage.Shown())))),
+      // The faces were resolved once; a picture changed since redraws with no reload (M44).
+      othersHere(model) !== '' && Subscription.make('presence-faces', othersHere(model), ids => AvatarPictures.changes(ids, WatchingMessage.FacesChanged())),
       HtmlSubscription.onMediaQuery(narrowQuery, narrow => WatchingMessage.WidthChanged({ narrow })),
       // Present (M12): the page's presenting, from any chip or the palette; Escape is listened to only while presenting.
       Subscription.make('presenting', PresentPage.changes.pipe(Stream.map(on => WatchingMessage.PresentingChanged({ on })))),

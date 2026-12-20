@@ -109,7 +109,8 @@ const peopleRows: Readonly<Record<string, readonly [string, string]>> = {
   members_invitations: ['organization invitation', 'organization invitations'],
   invites: ['invitation', 'invitations'],
   share_links: ['share link', 'share links'],
-  comments: ['comment', 'comments'],
+  // Only someone else's count (multiplayer D114): the owner's own comments never hold.
+  comments: ['comment by someone else', 'comments by other people'],
 }
 
 /** What to do about each kind of hold, in the order they are listed. */
@@ -119,7 +120,9 @@ const stopHint = (holds: ReadonlyArray<SharingHold>) => {
     kinds.has('data')
       ? 'Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations.'
       : null,
-    holds.some(each => each.id === 'comments') ? 'Comments are never deleted, so they keep a home shared.' : null,
+    holds.some(each => each.id === 'comments')
+      ? 'Comments other people wrote are never deleted, so they keep a home shared; your own comments do not hold it.'
+      : null,
     kinds.has('token') ? 'Take the other people’s tokens out of server.tokens in config.json.' : null,
     kinds.has('switch') ? 'Turn the listed switches off where they are written (`notre plugins disable <id> --scope project`), or pick another profile.' : null,
     kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,
@@ -1087,7 +1090,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         switch (hold.kind) {
           case 'data': {
             const [one, many] = peopleRows[hold.id] ?? ['row', 'rows']
-            return { kind: 'data', id: hold.id, label: `${hold.count} ${hold.count === 1 ? one : many}` }
+            const open = hold.open === undefined || hold.open === 0 ? '' : ` (${hold.open} open ${hold.open === 1 ? 'discussion' : 'discussions'})`
+            return { kind: 'data', id: hold.id, label: `${hold.count} ${hold.count === 1 ? one : many}${open}` }
           }
           case 'token':
             return { kind: 'token', id: hold.id, label: `${hold.id} signs in with a server token` }

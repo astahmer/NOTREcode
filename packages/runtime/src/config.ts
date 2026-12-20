@@ -277,8 +277,11 @@ export const InstallationConfigFile = Schema.Struct({
   ),
   /** The `notre` CLI: what bare `notre` opens on a terminal, and whether it attaches to the shared server. */
   cli: Schema.optionalKey(CliFileSettings),
-  /** `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it. */
-  tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean) })),
+  /**
+   * `notre tui`: `mouse` turns SGR mouse reporting on (the default) or off; `--mouse` / `--no-mouse` override it.
+   * `statusItems` names the status items offered hidden that the status line draws anyway (`plugin-manager.sharing-mode`).
+   */
+  tui: Schema.optionalKey(Schema.Struct({ mouse: Schema.optionalKey(Schema.Boolean), statusItems: Schema.optionalKey(Schema.Array(Schema.String)) })),
   /** `notre assist`: `releaseBaseUrl` is where the printed one-liner downloads `notre` and where this command reads SHA256SUMS; `--release-url` wins. */
   assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),

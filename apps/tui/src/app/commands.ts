@@ -130,6 +130,17 @@ const readCards = (connection: Connection, emit: Emit, thread: string) =>
 /** What `ui.statusItems` answers, decoded once per answer with a Schema hoisted here. */
 const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText))
 
+/** As much of `sharing.status` as the terminal reads: its mode. Spelled here, as the Sharing screen does, to load no contracts. */
+const decodeSharingMode = Schema.decodeUnknownEffect(Schema.Struct({ mode: Schema.Literals(['solo', 'shared', 'team']) }))
+
+/**
+ * What a command reads from the installation's own settings, fixed for the session: `statusItems` is `tui.statusItems`,
+ * the hidden status items this terminal draws anyway.
+ */
+export interface CommandSettings {
+  readonly statusItems?: ReadonlyArray<string> | undefined
+}
+
 /** The feature a command reads, so a failure from a missing plugin hides that feature instead of raising a banner. */
 type CommandFeatures = { readonly [Tag in Command['_tag']]?: Feature }
 const commandFeatures: CommandFeatures = {
@@ -162,7 +173,7 @@ const sendAndRun = (
     }),
   )
 
-const body = (connection: Connection, command: Command, emit: Emit): Effect.Effect<void, unknown> => {
+const body = (connection: Connection, command: Command, emit: Emit, settings: CommandSettings): Effect.Effect<void, unknown> => {
   return Match.valueTags(command, {
     Connect: (): Effect.Effect<void, unknown> => Effect.flatMap(connection.participant, participant => emit({ _tag: 'Connected', me: participant.id })),
     // The editor owns the terminal while it runs, so the loop opens it inline instead of forking a command here.
@@ -292,13 +303,26 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       ),
     // The plugins' status items as the layout reads them (`ui.statusItems`), by id, for the open thread: the budget and the
     // context share are items their plugins declare. A server without the layout serves none. An item offered hidden
-    // (`hiddenByDefault`) stays off the line, as on the web bar.
-    LoadStatusItems: (command): Effect.Effect<void, unknown> =>
-      connection.invokeEncoded('ui.statusItems', command.thread === null ? {} : { threadId: command.thread }).pipe(
+    // (`hiddenByDefault`) stays off the line, as on the web bar, unless `tui.statusItems` names it; only then are the
+    // hidden ones read at all, so a terminal that asked for none pays nothing for them.
+    LoadStatusItems: (command): Effect.Effect<void, unknown> => {
+      const shown = settings.statusItems ?? []
+      const input = { ...(command.thread === null ? {} : { threadId: command.thread }), ...(shown.length === 0 ? {} : { includeHidden: true }) }
+      return connection.invokeEncoded('ui.statusItems', input).pipe(
         Effect.flatMap(decodeStatusItems),
-        Effect.map(items => items.filter(item => item.hidden !== true)),
+        Effect.map(items => items.filter(item => item.hidden !== true || shown.includes(item.id))),
         Effect.orElseSucceed(() => []),
         Effect.flatMap(items => emit({ _tag: 'StatusItemsLoaded', thread: command.thread, items })),
+      )
+    },
+    // Solo, shared or team: a solo home offers the first Share. A server that does not say (no plugin manager, an older
+    // one, a remote that does not expose it) leaves it unknown, and nothing is offered on a guess.
+    LoadSharing: (): Effect.Effect<void, unknown> =>
+      connection.invokeEncoded('sharing.status', {}).pipe(
+        Effect.flatMap(decodeSharingMode),
+        Effect.map(status => status.mode),
+        Effect.orElseSucceed(() => null),
+        Effect.flatMap(mode => emit({ _tag: 'SharingRead', mode })),
       ),
     LoadCards: (command): Effect.Effect<void, unknown> => readCards(connection, emit, command.thread),
     // A contributed key or card action: the plugin's data names the operation, and the cards are read again after it.
@@ -475,8 +499,8 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
  * with the recovery hint, or a hidden feature when its plugin is missing); a defect (a local boot failure) is reported
  * the same way, so the UI never dies with the terminal in raw mode.
  */
-export const runCommand = (connection: Connection, command: Command, emit: Emit): Effect.Effect<void> =>
-  body(connection, command, emit).pipe(
+export const runCommand = (connection: Connection, command: Command, emit: Emit, settings: CommandSettings = {}): Effect.Effect<void> =>
+  body(connection, command, emit, settings).pipe(
     Effect.catchCause(cause => {
       if (Cause.hasInterruptsOnly(cause)) return Effect.void
       const error = Cause.squash(cause)

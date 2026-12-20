@@ -38,17 +38,26 @@ const environment = (tokenEnv: string) =>
     return Object.fromEntries(values)
   }).pipe(Effect.orElseSucceed((): Record.ReadonlyRecord<string, string | undefined> => ({})))
 
-/**
- * `tui.mouse` from the installation's config.json, read here rather than through `runtimePaths`/`loadInstallation`: those
- * live in `@notrecode/runtime`, which a thin client must not pull in (the import-graph test pins this).
- */
-const mouseSetting = Effect.gen(function* () {
-  const path = yield* Path.Path
-  const host = yield* Host
-  const read = yield* readFileSettings({ home: installationHomeOf({ env: yield* host.env, path }) })
+/** What `notre tui` reads from the installation's `tui` section before it draws: the mouse default and the extra status items. */
+export interface TuiFileSection {
+  readonly mouse: boolean | undefined
+  /** `tui.statusItems`: hidden status items this status line draws anyway (the sharing chip); empty when unset. */
+  readonly statusItems: ReadonlyArray<string>
+}
 
-  return read.settings.tui?.mouse
-}).pipe(Effect.orElseSucceed(() => undefined))
+/**
+ * `tui.mouse` and `tui.statusItems` from the installation's config.json, in one read, here rather than through
+ * `runtimePaths`/`loadInstallation`: those live in `@notrecode/runtime`, which a thin client must not pull in (the
+ * import-graph test pins this). Exported as a seam because `notre tui` is the TUI people run: a setting this read drops
+ * never reaches the loop, which is how `tui.statusItems` once worked only in `apps/tui`'s own entry. Unreadable means unset.
+ */
+export const tuiFileSection = (env: Readonly<Record<string, string | undefined>>) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const read = yield* readFileSettings({ home: installationHomeOf({ env, path }) })
+
+    return { mouse: read.settings.tui?.mouse, statusItems: read.settings.tui?.statusItems ?? [] } satisfies TuiFileSection
+  }).pipe(Effect.orElseSucceed((): TuiFileSection => ({ mouse: undefined, statusItems: [] })))
 
 /** An explicit `--url` server, or the slot this project may attach to: the address and token a thin client connects with. */
 interface TuiTarget {
@@ -109,7 +118,7 @@ const attach = Effect.fn('cli attach')(function* (options: {
   return Option.none<Connection>()
 })
 
-/** The TUI's own argv for these flags, its parse, and the mouse reporting they and `tui.mouse` ask for. */
+/** The TUI's own argv for these flags, its parse, the mouse reporting they and `tui.mouse` ask for, and `tui.statusItems`. */
 const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions) {
   const argv = [
     ...(options.url === undefined ? [] : ['--url', options.url]),
@@ -121,7 +130,12 @@ const tuiSettings = Effect.fn('tui settings')(function* (options: ThinTuiOptions
 
   const parsed = parseArguments(argv, settings)
   if (parsed._tag !== 'Run') return Option.none()
-  return Option.some({ options: parsed.options, mouse: mouseEnabled({ flag: parsed.options.mouse, setting: yield* mouseSetting, env: settings }) })
+  const file = yield* tuiFileSection(yield* (yield* Host).env)
+  return Option.some({
+    options: parsed.options,
+    mouse: mouseEnabled({ flag: parsed.options.mouse, setting: file.mouse, env: settings }),
+    statusItems: file.statusItems,
+  })
 })
 
 /**
@@ -151,6 +165,7 @@ export const runThinTui = Effect.fn('thin tui run')(function* (
         place: 'remote',
         color: settings.value.options.color,
         mouse: settings.value.mouse,
+        statusItems: settings.value.statusItems,
         input: processInput,
       })
       yield* tui.pipe(Effect.provide(rawTerminal))
@@ -230,6 +245,7 @@ export const runLocalTui = (
         place: 'local',
         color: settings.value.options.color,
         mouse: settings.value.mouse,
+        statusItems: settings.value.statusItems,
         input: processInput,
         onFrame: (frame, model) => Effect.andThen(Deferred.succeed(drew, undefined), remember(frame, model)),
       }).pipe(Effect.provide(rawTerminal))

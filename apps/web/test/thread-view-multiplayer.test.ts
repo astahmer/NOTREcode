@@ -1,4 +1,4 @@
-import type { Command } from '@effect/ui'
+import { type Command, Subscription } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
@@ -142,5 +142,49 @@ describe('the inline steer guard', () => {
     const queued = send(send(running(), arrived(fromLee(4, 5_000))).model, ThreadViewMessage.SubmittedQueue()).model
     const answered = send(queued, ThreadViewMessage.QueuedMessage()).model
     assert.strictEqual(send({ ...answered, draft: 'again' }, ThreadViewMessage.Submitted({})).commands[0]?.name, 'SteerTurn')
+  })
+})
+
+// M44: the timeline's author faces follow a new picture with no reload. The view reads its authors' profiles once;
+// it then follows `ProfilePictures.changes` for the people among them (an agent's face is its own tile), and each change
+// reads those profiles again, so a new hash loads its picture and a removed picture leaves the initials.
+describe('author faces follow a changed picture', () => {
+  const lee = (hash: string | null) => ({
+    participant: 'lee',
+    name: 'Lee',
+    kind: 'human' as const,
+    initials: 'LE',
+    color: 'cobalt' as const,
+    avatar: hash === null ? null : { hash },
+  })
+  const builder = { participant: 'builder', name: 'Builder', kind: 'agent' as const, initials: 'BU', color: 'ink' as const, avatar: null }
+
+  it('follows the people it names, reads their profiles again on a change, and loads the new picture', () => {
+    const named = send(shared(), ThreadViewMessage.ReceivedNames({ profiles: [lee('pic-1'), builder] })).model
+    const keys = ThreadViewPart.subscriptions(named, message => message).map(each => each.key)
+    assert.include(keys, Subscription.keyOf('faces', 'lee'), 'only the people: an agent wears its own tile')
+
+    const changed = send(named, ThreadViewMessage.ProfilesChanged())
+    assert.strictEqual(changed.commands[0]?.name, 'ResolveNames')
+    assert.deepStrictEqual(argsOf(changed.commands[0]), { ids: ['lee'] })
+
+    const renamed = send(changed.model, ThreadViewMessage.ReceivedNames({ profiles: [lee('pic-2')] }))
+    assert.deepStrictEqual(renamed.model.names['lee']?.avatar, { hash: 'pic-2' })
+    assert.deepStrictEqual(
+      renamed.commands.map(each => [each.name, argsOf(each)]),
+      [['LoadPicture', { hash: 'pic-2' }]],
+    )
+    const removed = send(renamed.model, ThreadViewMessage.ReceivedNames({ profiles: [lee(null)] })).model
+    assert.isNull(removed.names['lee']?.avatar ?? null, 'a removed picture leaves the initials')
+  })
+
+  it('follows nobody when only agents speak, and in a replay', () => {
+    const agents = send(shared(), ThreadViewMessage.ReceivedNames({ profiles: [builder] })).model
+    const faces = (model: ThreadViewModel) =>
+      ThreadViewPart.subscriptions(model, message => message).filter(each => each.key.startsWith(`${Subscription.keyOf('faces')}:`))
+    assert.deepStrictEqual(faces(agents), [])
+    const replay = { ...send(shared(), ThreadViewMessage.ReceivedNames({ profiles: [lee('pic-1')] })).model, replay: true }
+    assert.deepStrictEqual(faces(replay), [])
+    assert.deepStrictEqual(send(replay, ThreadViewMessage.ProfilesChanged()).commands, [])
   })
 })

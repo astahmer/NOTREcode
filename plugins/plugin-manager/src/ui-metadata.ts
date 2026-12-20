@@ -243,6 +243,24 @@ export const sharingStatusItem = {
 } satisfies UiContribution
 
 /**
+ * Solo, shared or team as one word on a status line (multiplayer M44): the TUI line and the web bar draw it only once a
+ * person adds it (`tui.statusItems`, the bar's menu), since most homes never change mode. The shared modes draw in the
+ * accent, so a home that lets other people in says so at a glance. `notre status` already prints the `sharing`
+ * sentence, so this item's `lines` names a field `sharing.status` never answers and it prints no second row there.
+ */
+export const sharingModeStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'plugin-manager',
+  id: 'sharing-mode',
+  title: 'Solo, shared or team',
+  query: { operation: 'sharing.status' },
+  label: ['{mode}'],
+  tones: { field: 'mode', values: { shared: 'accent', team: 'accent' } },
+  hiddenByDefault: true,
+  lines: 'statusLines',
+} satisfies UiContribution
+
+/**
  * A plugin row (`data-plugin`, Settings › Plugins and Discover): Mod+. lists the plugin manager's exposed operations that
  * take the plugin's `id`, Info on Enter and Disable on Mod+Enter.
  */

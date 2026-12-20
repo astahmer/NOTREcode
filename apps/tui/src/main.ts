@@ -70,10 +70,10 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
   const ready = yield* Deferred.make<void>()
   const timings: Record<string, number> = {}
   const path = yield* Path.Path
-  const read =
-    options.mouse === undefined ? yield* Effect.option(readFileSettings({ home: installationHomeOf({ env, path, home: options.home }) })) : Option.none()
-  const setting = Option.getOrUndefined(read)?.settings.tui?.mouse
-  const mouse = mouseEnabled({ flag: options.mouse, setting, env })
+  // One read for the whole `tui` section: `--mouse` wins over `tui.mouse`, and `tui.statusItems` has no flag to win over it.
+  const read = Option.getOrUndefined(yield* Effect.option(readFileSettings({ home: installationHomeOf({ env, path, home: options.home }) })))
+  const mouse = mouseEnabled({ flag: options.mouse, setting: read?.settings.tui?.mouse, env })
+  const statusItems = read?.settings.tui?.statusItems ?? []
   // The first frame comes from the file the previous session left: one file read, then a paint. Nothing has loaded a
   // screen, a transport or a kernel, so the terminal shows the app instead of holding a blank screen.
   // `target` is the server this start connects to: a remote session keeps its rows in its own file, so they never
@@ -94,6 +94,7 @@ const run = Effect.fn('tui run')(function* (options: TuiArguments, env: Readonly
     connection,
     color: options.color,
     mouse,
+    statusItems,
     input: processInput,
     editor: processEditor(env),
     onFrame: (frame: Frame, model: Model) =>
