@@ -107,7 +107,6 @@ const peopleRows: Readonly<Record<string, readonly [string, string]>> = {
   members_memberships: ['membership', 'memberships'],
   members_grants: ['thread grant', 'thread grants'],
   members_invitations: ['organization invitation', 'organization invitations'],
-  members_threads: ['thread visibility setting', 'thread visibility settings'],
   invites: ['invitation', 'invitations'],
   share_links: ['share link', 'share links'],
   comments: ['comment', 'comments'],
@@ -117,7 +116,9 @@ const peopleRows: Readonly<Record<string, readonly [string, string]>> = {
 const stopHint = (holds: ReadonlyArray<SharingHold>) => {
   const kinds = new Set(holds.map(each => each.kind))
   return [
-    kinds.has('data') ? 'Each listed row is shared with someone: revoke the invitations and share links, remove the members and organizations.' : null,
+    kinds.has('data')
+      ? 'Each listed row is shared with someone: revoke the invitations and share links, remove the thread grants, the members and organizations. Comments are never deleted, so they keep a home shared.'
+      : null,
     kinds.has('token') ? 'Take the other people’s tokens out of server.tokens in config.json.' : null,
     kinds.has('switch') ? 'Turn the listed switches off where they are written (`notre plugins disable <id> --scope project`), or pick another profile.' : null,
     kinds.has('unreadable') ? 'Check the database file and its permissions (`notre doctor`).' : null,

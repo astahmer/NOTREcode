@@ -279,6 +279,42 @@ describe('sharing: the team profile and back to solo', () => {
   )
 
   it.live(
+    'a revoked invitation no longer holds: the refusal’s own advice clears it, and stop then goes back to solo',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* fs.makeDirectory(dirs.home, { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ sharing: true, profile: { default: 'team' } }))
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = (yield* kernel.invokeEncoded('threads.create', { title: 'invited' }).pipe(owner)) as { readonly id: string }
+            const invite = (yield* kernel
+              .invokeEncoded('invites.create', { thread: thread.id, target: 'person', name: 'Bob', origin: 'https://notre.example' })
+              .pipe(owner)) as {
+              readonly invite: { readonly id: string }
+            }
+            const held = yield* kernel.invoke(sharingStatus, {})
+            assert.deepStrictEqual(
+              held.holds.map(each => each.label),
+              ['1 thread grant', '1 invitation'],
+            )
+            assert.strictEqual((yield* Effect.flip(kernel.invoke(sharingStop, {})))._tag, 'SharingStopRefused')
+
+            yield* kernel.invokeEncoded('invites.revoke', { id: invite.invite.id, confirm: true }).pipe(owner)
+            assert.deepStrictEqual((yield* kernel.invoke(sharingStatus, {})).holds, [], 'the revoked row stays for the audit, but shares nothing')
+            const stopped = yield* kernel.invoke(sharingStop, {})
+            assert.deepStrictEqual([stopped.status.on, stopped.status.mode], [false, 'solo'])
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'an owner’s live setup (people plugins switched on by hand, with data) reads Shared and cannot be switched back',
     () =>
       Effect.gen(function* () {

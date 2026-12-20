@@ -1,5 +1,5 @@
 import type { Participant } from '@notrecode/kernel/invocation'
-import { Effect, FileSystem, type Layer } from 'effect'
+import { Clock, Effect, FileSystem, type Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { BuiltinPlugin } from './builtins.ts'
 
@@ -118,15 +118,29 @@ export type SharingHold =
   | { readonly kind: 'unreadable'; readonly id: 'database' }
 
 /**
+ * Which rows of a people table still share something, where not every row does. Revoking an invitation or a share link
+ * and expiring one keep the row (for the audit trail), and Keep private writes a visibility row: counting those would
+ * refuse the way back for good after the very steps the refusal asks for. A thread's visibility shares nothing alone:
+ * the organization's memberships and the thread's grants do, and they are counted. `?` is the current time in ms.
+ */
+const stillShares: Partial<Record<(typeof peopleTables)[number], string | null>> = {
+  members_invitations: 'accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?',
+  members_threads: null,
+  invites: 'revoked_at IS NULL AND expires_at > ?',
+  share_links: 'revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)',
+}
+
+/**
  * Every hold, in `peopleTables` order then token order: unlike `resolveSharing`, which stops at the first signal, this
- * counts every table, so a refusal can list all of them at once. Read-only; a home that never opened its database holds
- * no row, and one that cannot be read is a hold, never a guess that it is empty.
+ * counts every table, so a refusal can list all of them at once. Only live rows count (`stillShares`). Read-only; a home
+ * that never opened its database holds no row, and one that cannot be read is a hold, never a guess that it is empty.
  */
 export const sharingHolds = Effect.fn('sharing holds')(function* (options: {
   readonly config: SharingConfig & { readonly sqlite: string }
   readonly database: Layer.Layer<SqlClient.SqlClient, unknown>
 }) {
   const fs = yield* FileSystem.FileSystem
+  const now = yield* Clock.currentTimeMillis
   const tokens = otherPeople(options.config).map((id): SharingHold => ({ kind: 'token', id }))
   if (!(yield* fs.exists(options.config.sqlite).pipe(Effect.orElseSucceed(() => false)))) return tokens
   const data = yield* Effect.gen(function* () {
@@ -136,8 +150,12 @@ export const sharingHolds = Effect.fn('sharing holds')(function* (options: {
     )
     const holds: Array<SharingHold> = []
     for (const table of peopleTables) {
-      if (!present.has(table)) continue
-      const [row] = yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}"`)
+      const live = stillShares[table]
+      if (!present.has(table) || live === null) continue
+      const [row] =
+        live === undefined
+          ? yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}"`)
+          : yield* sql.unsafe<{ readonly count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE ${live}`, [now])
       const count = Number(row?.count ?? 0)
       if (count > 0) holds.push({ kind: 'data', id: table, count })
     }
