@@ -116,6 +116,16 @@
           "test": "each guest of the link for anyone is a row with Remove, which asks, then removes that guest alone (D86)"
         },
         {
+          "kind": "system",
+          "file": "plugins/invites/test/remove-guest.system.test.ts",
+          "test": "Sam removes Ana alone: her page signs out and the same link refuses her browser, Bo keeps the thread"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/invites/artifacts/remove-guest/desktop-01-guests.webp",
+          "phone": "plugins/invites/artifacts/remove-guest/phone-02-removed.webp"
+        },
+        {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/scene-invites-link-guests-1280-dark.webp",
           "phone": "apps/web/artifacts/scene-invites-link-guests-phone-390-dark.webp"
