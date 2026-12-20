@@ -144,7 +144,7 @@
     {
       "id": "mentions",
       "title": "A mention or a reply in a comment reaches that person's inbox",
-      "summary": "The inbox records the mentions of each comment (comments.add, observed through the inbox's mentionObservers the runtime wires, so neither plugin imports the other): each participant the comment @mentions gets a mentioned row titled with the commenter's name; the commenter never gets one. A reply gives the discussion's first author and everyone who replied before (people only, once each) a replied row under its own Replies category; a person it also @mentions gets only the mention, and nobody who can no longer read the thread is told. Both rows open the thread at the message or tool call the discussion hangs on.",
+      "summary": "The inbox records the mentions of each comment (comments.add, observed through the inbox's mentionObservers the runtime wires, so neither plugin imports the other): each participant the comment @mentions gets a mentioned row titled with the commenter's name; the commenter never gets one. A reply gives the discussion's first author and everyone who replied before (people only, once each, never a guest, who has no inbox) a replied row under its own Replies category; a person it also @mentions gets only the mention, and nobody who can no longer read the thread is told, by a reply or by a comment's mention. Both rows open the thread at the message or tool call the discussion hangs on.",
       "surfaces": ["web"],
       "operations": ["comments.add", "inbox.list"],
       "settings": [],
@@ -158,21 +158,6 @@
           "kind": "unit",
           "file": "plugins/comments/test/comments.test.ts",
           "test": "a reply gives the discussion’s author and earlier repliers a replied row that opens at it; an @mention there gives only the mention"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/inbox/test/replies.test.ts",
-          "test": "reach each person in the discussion who still reads the thread, under the Replies category, never the replier"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/inbox/test/bell.effect.test.ts",
-          "test": "a reply’s row opens its thread at the discussion: the message or tool call it hangs on comes into view"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/inbox/test/notifications-ui.effect.test.ts",
-          "test": "a reply’s title opens its thread at the discussion here; in a new tab it opens the thread alone"
         },
         {
           "kind": "system",

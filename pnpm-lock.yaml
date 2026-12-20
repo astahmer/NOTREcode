@@ -6352,6 +6352,9 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../../federation
+      '@notrecode/inbox':
+        specifier: workspace:*
+        version: link:../../inbox
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test

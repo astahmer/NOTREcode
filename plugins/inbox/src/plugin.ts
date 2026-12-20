@@ -696,8 +696,28 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         })
 
       /**
+       * Whether `participant` may still read `thread` (multiplayer D83): the same `threads.get`, asked as them, that a
+       * notification recipient passes, without the writer's transport grant, which says what the writer's device may
+       * call, not what the person reads. A refusal or a failure is a no.
+       */
+      const readsThread = (participant: ParticipantRef, thread: string | null) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const actor =
+            participant.installation === null
+              ? { id: participant.id, kind: participant.kind }
+              : { id: participant.id, kind: participant.kind, installation: participant.installation }
+          return yield* threadVisible(thread).pipe(
+            withInvocation({ ...invocation, participant: actor }),
+            Effect.provideService(CallerGrant, undefined),
+            Effect.orElseSucceed(() => false),
+          )
+        })
+
+      /**
        * A mention row per mentioned participant, deduplicated by source (a message, a comment) and recipient, never for the
-       * author. Answers the ids it mentioned, so a reply's rows leave them out.
+       * author. `readers` (a comment's mentions) also leaves out whoever can no longer read the thread. Answers the ids it
+       * mentioned, so a reply's rows leave them out.
        */
       const recordMentions = (
         source: MentionSource & {
@@ -705,6 +725,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           readonly text: string
           readonly title: (thread: Thread) => string
           readonly anchor?: InboxAnchor | undefined
+          readonly readers?: boolean | undefined
         },
       ) =>
         Effect.gen(function* () {
@@ -719,17 +740,21 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             Effect.forEach(
               mentioned,
               candidate =>
-                record({
-                  participant: { id: candidate.id, kind: candidate.kind, installation: candidate.installation ?? null },
-                  thread: source.thread,
-                  runId: null,
-                  kind: 'mentioned',
-                  title,
-                  body,
-                  url: null,
-                  anchor: source.anchor,
-                  dedupeKey: `mention:${candidate.id}:${source.id}`,
-                  notify: true,
+                Effect.gen(function* () {
+                  const participant = { id: candidate.id, kind: candidate.kind, installation: candidate.installation ?? null }
+                  if (source.readers === true && !(yield* readsThread(participant, source.thread))) return
+                  yield* record({
+                    participant,
+                    thread: source.thread,
+                    runId: null,
+                    kind: 'mentioned',
+                    title,
+                    body,
+                    url: null,
+                    anchor: source.anchor,
+                    dedupeKey: `mention:${candidate.id}:${source.id}`,
+                    notify: true,
+                  })
                 }),
               { concurrency: 1, discard: true },
             ),
@@ -756,34 +781,23 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
 
       /**
        * A reply's rows (multiplayer M27): one `replied` row per person already in the discussion, never its author nor
-       * anyone its text mentioned (the mention stands for it), and only while that person may still read the thread, by
-       * the same `threads.get` as them a notification recipient passes. Asked without the replier's transport grant, which
-       * says what the replier's device may call, not what the person reads.
+       * anyone its text mentioned (the mention stands for it), never a guest (an invitation's browser has no inbox), and
+       * only while that person may still read the thread (`readsThread`).
        */
       const recordReplies = (mention: Mention, mentioned: ReadonlyArray<string>) =>
         Effect.gen(function* () {
           const told = new Set([mention.author.id, ...mentioned])
           const people = [...new Map((mention.discussion ?? []).map(entry => [entry.participant.id, entry])).values()].filter(
-            entry => !told.has(entry.participant.id),
+            entry => !told.has(entry.participant.id) && !entry.participant.id.startsWith('guest:'),
           )
           if (people.length === 0) return
-          const invocation = yield* CurrentInvocation
           const body = TextKit.clip({ text: mention.text, max: 500 })
           yield* withWrites(
             Effect.forEach(
               people,
               ({ participant, title }) =>
                 Effect.gen(function* () {
-                  const actor =
-                    participant.installation === null
-                      ? { id: participant.id, kind: participant.kind }
-                      : { id: participant.id, kind: participant.kind, installation: participant.installation }
-                  const reads = yield* threadVisible(mention.thread).pipe(
-                    withInvocation({ ...invocation, participant: actor }),
-                    Effect.provideService(CallerGrant, undefined),
-                    Effect.orElseSucceed(() => false),
-                  )
-                  if (!reads) return
+                  if (!(yield* readsThread(participant, mention.thread))) return
                   yield* record({
                     participant,
                     thread: mention.thread,
@@ -802,9 +816,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           )
         }).pipe(logFailure('could not record a reply'))
 
-      /** Another plugin's text (a person's comment) mentions like a message does, under the title it names, then replies. */
+      /**
+       * Another plugin's text (a person's comment) mentions like a message does, under the title it names, but only people
+       * who still read the thread; then its replies.
+       */
       const recordMention = (mention: Mention) =>
-        Effect.flatMap(recordMentions({ ...mention, title: () => mention.title }), mentioned => recordReplies(mention, mentioned))
+        Effect.flatMap(recordMentions({ ...mention, title: () => mention.title, readers: true }), mentioned => recordReplies(mention, mentioned))
 
       const threadVisible = (thread: string | null) => {
         if (thread === null) return Effect.succeed(true)

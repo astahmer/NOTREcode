@@ -45,7 +45,10 @@ const discussionOf = (reply: Comment) =>
     if (reply.parent === null) return []
     const kernel = yield* Kernel
     const listed = yield* kernel.invoke(commentsList, onSameAnchor(reply))
-    const earlier = listed.comments.filter(comment => comment.id !== reply.id && (comment.id === reply.parent || comment.parent === reply.parent))
+    // The observer runs after the write: a reply added since is listed too, and its author is not yet in this discussion.
+    const at = listed.comments.findIndex(comment => comment.id === reply.id)
+    const before = at < 0 ? listed.comments.filter(comment => comment.createdAt <= reply.createdAt) : listed.comments.slice(0, at)
+    const earlier = before.filter(comment => comment.id !== reply.id && (comment.id === reply.parent || comment.parent === reply.parent))
     const people = new Map<string, { readonly participant: ParticipantRef; readonly title: string }>()
     for (const comment of earlier) {
       if (comment.author.kind !== 'human' || people.has(comment.author.id)) continue
