@@ -423,6 +423,56 @@
           "recordings": ["plugins/members/artifacts/project-rules-session.txt"]
         }
       }
+    },
+    {
+      "id": "teams",
+      "title": "Every team this installation is in is an organization",
+      "summary": "Creating, joining or reading a team records it as the organization `team-<id>` with the roster's members (`orgs.teams.record`, internal to the team plugin), so `notre orgs list` and Settings › Members list a team as \"<name> · team\" beside the organizations people made. The team's signed roster stays the authority: such an organization never turns membership on, is never the default, its members change only with `notre team …`, and leaving the team forgets it. An organization people made is never taken over.",
+      "surfaces": ["server"],
+      "operations": ["orgs.teams.record", "orgs.teams.forget"],
+      "vision": ["6.27"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "is listed with its members, and never turns membership on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "a second record replaces its members with the new roster"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "the first organization people make is still the default one, and turns membership on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "its members are changed with the team, never here"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "an organization people made is never taken over or forgotten as a team"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/team-orgs.test.ts",
+          "test": "forgetting a team removes its organization and its members"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/members/test/members-ui.effect.test.ts",
+          "test": "scene: a team reads as a team, its members follow the roster, and an organization can still be made"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/members/artifacts/teams-desktop-01-orgs.png",
+          "phone": "plugins/members/artifacts/teams-phone-01-orgs.png"
+        }
+      ]
     }
   ]
 }

@@ -88,6 +88,8 @@ import { Store } from './store.ts'
 import { catalogEntries as catalogRows, installationUpdatesRender } from './exposures.ts'
 import {
   discoverPanel,
+  joinTeamCommand,
+  joinTeamPanel,
   packsPanel,
   pluginPanel,
   pluginRowKind,
@@ -923,6 +925,8 @@ export const makePluginManagerPlugin = (options: {
           updateChip,
           shareEntry,
           shareThreadCommand,
+          joinTeamPanel,
+          joinTeamCommand,
           sharingStatusItem,
           pluginRowKind,
         ],

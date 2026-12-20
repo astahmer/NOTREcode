@@ -38,6 +38,12 @@ export const Org = Schema.Struct({
   isDefault: Schema.Boolean,
   createdBy: Schema.String,
   createdAt: Millis,
+  /**
+   * The team this organization mirrors (M39, D104), absent on an organization people made. Its members follow the team's
+   * signed roster, so they are changed with `notre team …`, never here, and it never turns membership on: joining a team
+   * must not start refusing this installation's own threads to anyone.
+   */
+  team: Schema.optionalKey(Schema.String),
 })
 export type Org = typeof Org.Type
 
@@ -751,6 +757,40 @@ export const threadsDecide = defineOperation({
   error: MembersFailure,
 })
 
+/** One person or installation on a team's roster, as the organization that mirrors the team lists them. */
+const TeamOrgMember = Schema.Struct({
+  participant: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  role: Schema.Literals(['owner', 'admin', 'member']),
+  source: MemberSource,
+})
+
+/**
+ * Records a team as an organization (M39, D104): one join path, so Settings › Members, `notre orgs list` and the Team
+ * panel list the same teams. The team plugin calls it when it creates, joins or reads a team; nobody else may, so it has
+ * no exposure and no peer entry: only a plugin of this kernel reaches it. An id an organization people made already
+ * holds is left alone.
+ */
+export const orgsTeamsRecord = defineOperation({
+  id: 'orgs.teams.record',
+  kind: 'mutation',
+  description:
+    "Internal: records a team this installation belongs to as an organization whose members follow the team's signed roster. The team plugin calls it on create, join and list; it never turns membership on.",
+  input: Schema.Struct({ org: OrgId, team: Schema.String, name: Schema.String, members: Schema.Array(TeamOrgMember) }),
+  output: Schema.Struct({ org: OrgId, recorded: Schema.Boolean }),
+  error: MembersFailure,
+})
+
+/** Removes the organization a team was recorded as (M39), once this installation left or ended the team. */
+export const orgsTeamsForget = defineOperation({
+  id: 'orgs.teams.forget',
+  kind: 'mutation',
+  description: 'Internal: removes the organization a team was recorded as, once this installation left the team. An organization people made is never removed.',
+  input: Schema.Struct({ org: OrgId }),
+  output: Schema.Struct({ org: OrgId, removed: Schema.Boolean }),
+  error: MembersFailure,
+})
+
 export const operations = [
   orgsCreate,
   orgsList,
@@ -791,4 +831,6 @@ export const operations = [
   orgsRulesSet,
   orgsRulesRemove,
   threadsKeepPrivate,
+  orgsTeamsRecord,
+  orgsTeamsForget,
 ] as const

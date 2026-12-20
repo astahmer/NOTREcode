@@ -122,6 +122,11 @@ export type Overlay =
       readonly query: Field
       /** The user is typing into the filter line: keys edit it instead of moving through the rows. */
       readonly filtering: boolean
+      /**
+       * The words typed after the slash name (`/team 2`), kept while the screen's module loads: the spec says what they do
+       * (`ScreenSpec.argument`), and it is not known until then.
+       */
+      readonly argument?: string | undefined
     }
 
 /** What a status-line chip or a panel header opens: the agent and model picker, the mode form, the connection details, the thread list. */

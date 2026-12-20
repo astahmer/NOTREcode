@@ -117,6 +117,59 @@ const graceFaces = faceFixtures([
 const list = { operation: 'team.list', reply: { ok: true as const, output: [acme] } }
 const feed = { operation: 'team.feed', reply: { ok: true as const, output: { rows, problems: [unreachable], accepted: 0 } } }
 
+/**
+ * One person on two teams (M39, D105): acme, which Pat owns, and globex, which Pat joined and last picked, so the panel
+ * opens on globex with the switcher above it. Each team is an organization too (D104), named in `org`.
+ */
+const globexId = 'notre://z6MkLin/team/globex'
+const globex: TeamView = {
+  signed: {
+    roster: {
+      team: globexId,
+      name: 'globex',
+      repoKey: 'github.com/globex/site',
+      version: 2,
+      members: [
+        { ...member('Lin', 'admin', 60), installation: did('Lin'), url: 'https://lin.globex.dev:7340' },
+        { ...member('Pat', 'member', 2), installation: `did:key:${key}` },
+      ],
+      issuedAt: now - 2 * day,
+    },
+    signature: 'c2lnbmVk',
+  },
+  verified: true,
+  own: false,
+  project: '/home/pat/globex/site',
+  self: `did:key:${key}`,
+  picked: true,
+  org: 'team-globex',
+}
+const several = {
+  operation: 'team.list',
+  reply: { ok: true as const, output: [{ ...acme, org: 'team-acme' }, globex] },
+}
+const severalFeed = {
+  operation: 'team.feed',
+  reply: {
+    ok: true as const,
+    output: {
+      rows: [
+        ...rows,
+        row({ team: globexId, project: 'github.com/globex/site', thread: 'notre://z6MkLin/thread/g-12', title: 'Move the site to the new CDN', owner: 'Lin' }),
+      ],
+      problems: [],
+      accepted: 0,
+    },
+  },
+}
+const linFaces = faceFixtures([
+  { id: 'pat', installation: null, name: 'Pat' },
+  { id: 'ada', installation: did('Ada'), name: 'Ada' },
+  { id: 'grace', installation: did('Grace'), name: 'Grace' },
+  { id: 'lin', installation: did('Lin'), name: 'Lin' },
+])
+const pickGlobex = { operation: 'team.pick', reply: { ok: true as const, output: { team: globexId, name: 'globex' } } }
+
 export default defineScenes({
   plugin: 'team',
   scenes: [
@@ -155,5 +208,19 @@ export default defineScenes({
       ],
     },
     { id: 'team-phone', label: 'The team on a phone', state: 'phone', viewport: 'phone', fixtures: [list, feed, ...ownerFaces] },
+    {
+      id: 'team-several',
+      label: 'Two teams: the switcher, open on the one Pat last picked',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [several, severalFeed, pickGlobex, ...linFaces],
+    },
+    {
+      id: 'team-several-phone',
+      label: 'Two teams on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [several, severalFeed, pickGlobex, ...linFaces],
+    },
   ],
 })

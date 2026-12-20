@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AddRule, CreateOrg, LoadMembers, LoadRules, MembersMessage, MembersNoDeps, RemoveRule } from '../src/ui/members.ts'
+import { AddRule, CreateOrg, LoadMembers, LoadRules, MembersMessage, MembersNoDeps, orgLabel, RemoveRule } from '../src/ui/members.ts'
 import Island, { Members } from '../src/ui/members.ts'
 import { membersSettingsSection } from '../src/ui-metadata.ts'
 
@@ -131,4 +131,45 @@ describe('Settings › Members › Project rules', () => {
       s.expect(Locator.attr('data-members-action', 'add-rule')).toExist()
     }),
   )
+})
+
+describe('Settings › Members lists the teams this installation joined (M39, D104)', () => {
+  const alpha = { id: 'team-alpha', name: 'Alpha', isDefault: false, createdBy: 'local', createdAt: 1, team: 'notre://did:key:zOwner/team/alpha' }
+  const member = {
+    org: 'team-alpha',
+    participant: 'local',
+    name: null,
+    source: 'local' as const,
+    role: 'owner',
+    project: null,
+    reportsTo: null,
+    addedBy: 'local',
+    addedAt: 1,
+  }
+  const builtin = (name: string) => ({ name, builtin: true, operations: [] })
+
+  it.effect('scene: a team reads as a team, its members follow the roster, and an organization can still be made', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MembersNoDeps, {})
+      s.resolve(
+        LoadMembers,
+        MembersMessage.Loaded({ enforced: false, orgs: [alpha], org: 'team-alpha', members: [member], roles: [builtin('owner'), builtin('member')] }),
+      )
+      s.resolve(LoadRules, MembersMessage.RulesLoaded({ rules: [] }))
+
+      s.expect(Locator.attr('data-members-org', 'team-alpha')).toExist()
+      s.expect(Locator.attr('data-members-team-note', '')).toHaveText(/signed roster/)
+      // The roster decides who is in a team: nothing here adds, invites or removes.
+      s.expect(Locator.attr('data-members-action', 'add')).toBeAbsent()
+      s.expect(Locator.attr('data-members-action', 'invite')).toBeAbsent()
+      s.expect(Locator.attr('data-members-action', 'remove')).toBeAbsent()
+      // A team never turns membership on, so the first organization is still one press away.
+      s.expect(createOrganization).toExist()
+    }),
+  )
+
+  it('the organization picker says which one is a team', () => {
+    assert.strictEqual(orgLabel(alpha), 'Alpha · team')
+    assert.strictEqual(orgLabel({ id: 'acme', name: 'Acme', isDefault: alpha.isDefault, createdBy: alpha.createdBy, createdAt: alpha.createdAt }), 'acme')
+  })
 })

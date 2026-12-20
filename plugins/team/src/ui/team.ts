@@ -14,6 +14,7 @@ import {
   teamInvite,
   teamJoin,
   teamList,
+  teamPick,
   teamPromote,
   teamRemove,
   teamVisibility,
@@ -126,6 +127,8 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ClickedFilter: { owner: Schema.String },
   /** The team the panel shows: several teams per installation, one open at a time (`?team=`). */
   ClickedTeam: { team: Schema.String },
+  /** `team.pick` kept the choice for this person, so the next visit with no team in the link opens on it too. */
+  Picked: {},
   /** The address bar moved (Back or Forward): the owner and the team it names are the ones shown now. */
   FilteredByUrl: { owner: Schema.String, picked: Schema.String },
   /** The link field holds what was typed into it, unparsed. */
@@ -303,6 +306,24 @@ export class SetRole extends Command.Service<SetRole>()('team-island/SetRole', {
         (role === 'admin' ? client.invoke(teamPromote, { team, member }) : client.invoke(teamDemote, { team, member })).pipe(
           Effect.match({ onSuccess: () => TeamMessage.Changed(), onFailure: failed }),
         )
+    }),
+  )
+}
+
+/**
+ * `team.pick`: the team this person last opened is remembered by the installation, not the browser, so `/team` in a
+ * terminal and the panel on another device open on the same one (M39, D105).
+ */
+export class PickTeam extends Command.Service<PickTeam>()('team-island/PickTeam', {
+  args: { team: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ team }: { readonly team: string }) =>
+        client.invoke(teamPick, { team }).pipe(Effect.match({ onSuccess: () => TeamMessage.Picked(), onFailure: failed }))
     }),
   )
 }
@@ -803,11 +824,12 @@ const ownersOf = (rows: ReadonlyArray<TeamRow>): ReadonlyArray<string> => {
 }
 
 /**
- * The team the panel shows: the one the URL names, else the first this installation is in. A picker implies one team at a
- * time, and a team that is no longer in the list (left elsewhere) falls back to the first rather than an empty panel.
+ * The team the panel shows: the one the URL names, else the one this person picked last (`team.list` marks it), else the
+ * first this installation is in. A picker implies one team at a time, and a team that is no longer in the list (left
+ * elsewhere) falls back rather than showing an empty panel.
  */
 const shownOf = (teams: ReadonlyArray<TeamView>, selected: string): TeamView | undefined =>
-  teams.find(candidate => candidate.signed.roster.team === selected) ?? teams[0]
+  teams.find(candidate => candidate.signed.roster.team === selected) ?? teams.find(candidate => candidate.picked === true) ?? teams[0]
 
 /** Quiet text tabs (GitHub's): the teams of this installation, or the owners whose threads the list keeps. */
 const tabsView = (
@@ -867,8 +889,11 @@ export const TeamNoDeps = TeamDef.make({
     ClickedCopy: ($, { link }) => $.run(CopyCode.make({ link })),
     ClickedFilter: ($, { owner }) => $.evolve({ filter: owner }).run(teamUrl.save({ owner })),
     FilteredByUrl: ($, { owner, picked }) => $.evolve({ filter: owner, selected: picked }),
-    // A team's rows are its own: the owner the previous team was narrowed to is cleared, or the new one looks empty.
-    ClickedTeam: ($, { team }) => $.evolve({ selected: team, filter: '' }).run(teamUrl.save({ picked: team, owner: '' })),
+    // A team's rows are its own: the owner the previous team was narrowed to is cleared, or the new one looks empty, and
+    // the comments open on its row close with it. The link keeps this panel's pick; `team.pick` keeps the person's.
+    ClickedTeam: ($, { team }) =>
+      $.evolve({ selected: team, filter: '', commentsOf: '', comments: [], draft: '' }).run(teamUrl.save({ picked: team, owner: '' }), PickTeam.make({ team })),
+    Picked: $ => $.evolve({}),
     Linked: ($, { text }) => $.evolve({ link: text, error: '' }),
     Joining: $ => {
       const parsed = parseLink($.model.link)
@@ -971,7 +996,8 @@ export const TeamNoDeps = TeamDef.make({
               joinView(h, model, 'Join with a link'),
             ]
           : [
-              // Several teams on one installation: one of them open at a time, and the pick is the link's `?team=`.
+              // Several teams on one installation: one of them open at a time, the link's `?team=` or else the person's last pick
+              // (`team.pick`, D105), so a reload or another device opens on the team they work in.
               teams.length < 2
                 ? null
                 : tabsView(h, {
@@ -1055,6 +1081,7 @@ export const Team = TeamNoDeps.pipe(
     SetLevel.layer,
     SetRole.layer,
     RemoveMember.layer,
+    PickTeam.layer,
     AskRemoveMember.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

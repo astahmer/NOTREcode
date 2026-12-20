@@ -74,9 +74,21 @@ const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // The team an organization mirrors (M39, D104): `NULL` on every organization people made, so nothing existing changes.
+    id: '008-members-team-m39',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE members_orgs ADD COLUMN team TEXT`.pipe(Effect.asVoid)),
+  },
 ]
 
-const OrgRow = Schema.Struct({ id: Schema.String, name: Schema.String, is_default: Schema.Number, created_by: Schema.String, created_at: Schema.Number })
+const OrgRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  is_default: Schema.Number,
+  created_by: Schema.String,
+  created_at: Schema.Number,
+  team: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
 const MembershipRow = Schema.Struct({
   org: Schema.String,
   participant: Schema.String,
@@ -131,6 +143,7 @@ const toOrg = (row: typeof OrgRow.Type): Org => ({
   isDefault: row.is_default === 1,
   createdBy: row.created_by,
   createdAt: row.created_at,
+  ...(row.team === undefined || row.team === null ? {} : { team: row.team }),
 })
 
 const toMembership = (row: typeof MembershipRow.Type): Membership => ({
@@ -233,7 +246,7 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
     if (created.length === 0) return emptySnapshot
     yield* ready
     const rows = yield* sql`SELECT
-          (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at)
+          (SELECT json_group_array(json_object('id', id, 'name', name, 'is_default', is_default, 'created_by', created_by, 'created_at', created_at, 'team', team)
             ORDER BY created_at, id) FROM members_orgs) AS orgs,
           (SELECT json_group_array(json_object('org', org, 'participant', participant, 'project', project, 'name', name, 'source', source, 'role', role,
             'added_by', added_by, 'added_at', added_at, 'reports_to', reports_to) ORDER BY added_at, participant) FROM members_memberships) AS memberships,
@@ -296,8 +309,56 @@ export const makeStore = Effect.fn('store make')(function* (sql: SqlClient.SqlCl
             { discard: true },
           )
           // The oldest remaining organization becomes the default when the default one went.
-          yield* sql`UPDATE members_orgs SET is_default = 1 WHERE id = (SELECT id FROM members_orgs ORDER BY created_at, id LIMIT 1)
+          // A team's organization is never the default (M39): it never turns membership on.
+          yield* sql`UPDATE members_orgs SET is_default = 1 WHERE id = (SELECT id FROM members_orgs WHERE team IS NULL ORDER BY created_at, id LIMIT 1)
               AND NOT EXISTS (SELECT 1 FROM members_orgs WHERE is_default = 1)`
+        }),
+      ),
+    /**
+     * Records a team as an organization with exactly the members its roster lists (M39, D104), in one transaction. An
+     * id an organization people made holds is left alone and answers `false`, so a mirror never takes one over.
+     */
+    recordTeamOrg: (options: { readonly org: Org; readonly members: ReadonlyArray<Membership> }) =>
+      run(
+        'record the team as an organization',
+        Effect.gen(function* () {
+          const held = yield* sql`SELECT team FROM members_orgs WHERE id = ${options.org.id}`.pipe(
+            Effect.flatMap(rowsOf(Schema.Struct({ team: Schema.NullOr(Schema.String) }))),
+          )
+          if (held[0] !== undefined && held[0].team === null) return false
+          if (held[0] === undefined)
+            yield* sql`INSERT INTO members_orgs (id, name, is_default, created_by, created_at, team)
+                VALUES (${options.org.id}, ${options.org.name}, 0, ${options.org.createdBy}, ${options.org.createdAt}, ${options.org.team ?? ''})`
+          else yield* sql`UPDATE members_orgs SET name = ${options.org.name} WHERE id = ${options.org.id}`
+          yield* sql`DELETE FROM members_memberships WHERE org = ${options.org.id}`
+          yield* Effect.forEach(
+            options.members,
+            member =>
+              sql`INSERT INTO members_memberships (org, participant, project, name, source, role, added_by, added_at, reports_to)
+                  VALUES (${member.org}, ${member.participant}, '', ${member.name}, ${member.source}, ${member.role}, ${member.addedBy}, ${member.addedAt}, NULL)
+                  ON CONFLICT (org, participant, project) DO UPDATE SET role = excluded.role, name = excluded.name`,
+            { discard: true },
+          )
+          return true
+        }),
+      ),
+    /** Removes a team's organization and its memberships; one people made is never touched. */
+    forgetTeamOrg: (org: string) =>
+      run(
+        'forget the team organization',
+        Effect.gen(function* () {
+          const gone = yield* sql`DELETE FROM members_orgs WHERE id = ${org} AND team IS NOT NULL RETURNING id`
+          if (gone.length === 0) return false
+          yield* Effect.all(
+            [
+              sql`DELETE FROM members_memberships WHERE org = ${org}`,
+              sql`DELETE FROM members_project_rules WHERE org = ${org} OR project IN (SELECT project FROM members_projects WHERE org = ${org})`,
+              sql`DELETE FROM members_projects WHERE org = ${org}`,
+              sql`DELETE FROM members_roles WHERE org = ${org}`,
+            ],
+            { discard: true },
+          )
+          return true
         }),
       ),
     putMembership: (membership: Membership) => runStatement('store the membership', putMembership(membership)),

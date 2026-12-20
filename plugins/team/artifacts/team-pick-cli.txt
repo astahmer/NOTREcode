@@ -1,0 +1,21 @@
+$ notre team pick (one home in two teams, Alpha and Beta: pick by number or name, a wrong number says which there are)
+$ notre team pick 2
+{
+  "team": "notre://z6MkifH2aRjDgphqpfmqGV21LAzBViytmwYfzm2ivXthnFye/team/2f32b7f7-b17e-432d-b6dc-d54529e03539",
+  "name": "Beta"
+}
+
+$ notre team pick 3
+error: no team 3 on this installation
+hint: Pick one of 1 Alpha, 2 Beta.
+
+$ notre team pick alpha
+{
+  "team": "notre://z6MkifH2aRjDgphqpfmqGV21LAzBViytmwYfzm2ivXthnFye/team/1a1776c5-a29c-4acb-9421-8dd7df28fd3a",
+  "name": "Alpha"
+}
+
+$ notre orgs list
+org                                        name   default  created
+team-1a1776c5-a29c-4acb-9421-8dd7df28fd3a  Alpha           2026-12-20T21:56:50.532Z
+team-2f32b7f7-b17e-432d-b6dc-d54529e03539  Beta            2026-12-20T21:56:50.707Z

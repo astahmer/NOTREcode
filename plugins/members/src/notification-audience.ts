@@ -51,15 +51,18 @@ export class MembershipAudience {
   /**
    * The people who own this installation: the configured owners, and the owner of each organization (an installation
    * owner hears about every organization it runs). A project-scoped `owner` grant is a role in that project, not an owner
-   * of the installation, so it stays out.
+   * of the installation, so it stays out, and so does the owner of a team's organization (M39): that is the installation
+   * that signs the roster, not someone who owns this one.
    */
-  static readonly owners = (options: { readonly snapshot: Snapshot; readonly installationOwners: ReadonlySet<string> }): ReadonlyArray<string> =>
-    [
+  static readonly owners = (options: { readonly snapshot: Snapshot; readonly installationOwners: ReadonlySet<string> }): ReadonlyArray<string> => {
+    const teams = Policy.teamOrgs(options.snapshot)
+    return [
       ...new Set([
         ...options.installationOwners,
-        ...options.snapshot.memberships.filter(row => row.role === 'owner' && row.project === null).map(row => row.participant),
+        ...options.snapshot.memberships.filter(row => row.role === 'owner' && row.project === null && !teams.has(row.org)).map(row => row.participant),
       ]),
     ].sort()
+  }
 
   /**
    * The people who may read one thread now: its creator, every explicit grant of `read`, the members of the organization

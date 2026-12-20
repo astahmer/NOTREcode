@@ -44,6 +44,7 @@ import {
   teamLeave,
   teamLink,
   teamList,
+  teamPick,
   teamPeerAdmin,
   teamPeerFeed,
   teamPeerJoin,
@@ -77,6 +78,22 @@ import { Visibility } from './visibility.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const defaultInviteTtlMs = 7 * 24 * 60 * 60 * 1_000
+
+/** The members plugin's team mirror (M39, D104), called by id: the team plugin does not import another plugin's contracts. */
+const orgsTeamsRecordId = 'orgs.teams.record'
+const orgsTeamsForgetId = 'orgs.teams.forget'
+
+/**
+ * The organization id a team is recorded as: `team-` and the team's own id, the last segment of
+ * `notre://<owner>/team/<id>`, in the characters an organization id allows. Every installation on the team reads the same.
+ */
+export const orgIdOf = (team: string) =>
+  `team-${(
+    team
+      .slice(team.lastIndexOf('/') + 1)
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9._-]/gu, '-') || 'team'
+  ).slice(0, 58)}`
 
 const toHex = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 const hashCode = (code: string) => Effect.promise(() => crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))).pipe(Effect.map(toHex))
@@ -282,6 +299,38 @@ export const teamPlugin = definePlugin({
         return signed
       })
 
+    /**
+     * One join path (M39, D104): every team this installation created or joined is also an organization, so Settings ›
+     * Members and `notre orgs list` name the same teams the Team panel does. The roster stays the truth: the organization
+     * is written from it whenever this installation stores a new version, and its members are never edited there. A person
+     * of this installation is named as they joined; any other installation by its did. The installation that signs the
+     * roster owns the organization. Written by operation id, so an installation without the members plugin just skips it.
+     */
+    const recordedVersions = new Map<string, number>()
+    const recordOrg = (row: TeamRow) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(orgsTeamsRecordId)))) return
+        const members = yield* store.members(row.team)
+        const seen = new Set<string>()
+        const rows = members.flatMap(member => {
+          const participant = member.installation === local.identity.did ? member.participant : member.installation
+          if (seen.has(participant)) return []
+          seen.add(participant)
+          const role = member.installation === row.owner ? 'owner' : member.role === 'admin' ? 'admin' : 'member'
+          return [{ participant, name: member.name, role, source: member.installation === local.identity.did ? 'local' : 'peer' }]
+        })
+        yield* kernel.invokeEncoded(orgsTeamsRecordId, { org: orgIdOf(row.team), team: row.team, name: row.name, members: rows })
+        recordedVersions.set(row.team, row.version)
+      }).pipe(Effect.catchCause(cause => Effect.logWarning(`team ${row.team} could not be recorded as an organization; the next team list retries`, { cause })))
+    const forgetOrg = (team: string) =>
+      Effect.gen(function* () {
+        recordedVersions.delete(team)
+        const kernel = yield* Kernel
+        if (Option.isNone(yield* Effect.option(kernel.operation(orgsTeamsForgetId)))) return
+        yield* kernel.invokeEncoded(orgsTeamsForgetId, { org: orgIdOf(team) })
+      }).pipe(Effect.catchCause(cause => Effect.logWarning(`the organization of team ${team} could not be removed`, { cause })))
+
     const create = (input: typeof teamCreate.input.Type) =>
       Effect.gen(function* () {
         yield* requireLocal
@@ -336,6 +385,7 @@ export const teamPlugin = definePlugin({
               },
               members: signed.roster.members,
             })
+            yield* Effect.flatMap(teamRow(roster.team), recordOrg)
 
             return signed
           }),
@@ -496,6 +546,7 @@ export const teamPlugin = definePlugin({
             members: signed.roster.members,
           }),
         )
+        yield* Effect.flatMap(teamRow(signed.roster.team), recordOrg)
 
         return signed
       })
@@ -527,9 +578,12 @@ export const teamPlugin = definePlugin({
     const list = () =>
       Effect.gen(function* () {
         const rows = yield* store.teams()
+        const picked = yield* store.pickOf((yield* caller()).participant)
         return yield* Effect.forEach(rows, row =>
           Effect.gen(function* () {
             const roster = yield* rosterFrom(row)
+            // A team stored before M39, or a version a feed or a peer's join brought, is written to its organization here.
+            if (recordedVersions.get(row.team) !== row.version) yield* recordOrg(row)
 
             const signed = { roster, signature: row.signature }
             return {
@@ -540,9 +594,35 @@ export const teamPlugin = definePlugin({
               // One person's two installations read as one person: a roster groups by person, never by installation.
               people: Roster.people(roster.members),
               self: local.identity.did,
+              ...(row.team === picked ? { picked: true } : {}),
+              ...(recordedVersions.has(row.team) ? { org: orgIdOf(row.team) } : {}),
             }
           }),
         )
+      })
+
+    /**
+     * Remembers the team the caller works in (M39, D105): by id, by name (any case), or by its number in `team.list`
+     * order, so `/team 2` and `/team Beta` pick the same one the panel's switcher would.
+     */
+    const pick = (input: typeof teamPick.input.Type) =>
+      Effect.gen(function* () {
+        yield* requireLocal
+        const who = yield* caller()
+        const rows = yield* store.teams()
+        const wanted = input.team.trim()
+        const byNumber = /^\d+$/u.test(wanted) ? rows[Number(wanted) - 1] : undefined
+        const found = rows.find(row => row.team === wanted) ?? rows.find(row => row.name.toLowerCase() === wanted.toLowerCase()) ?? byNumber
+        if (found === undefined)
+          return yield* failure(
+            'not-found',
+            `no team ${wanted} on this installation`,
+            rows.length === 0
+              ? 'Create one with `notre team create`, or join one with `notre team join <link>`.'
+              : `Pick one of ${rows.map((row, index) => `${index + 1} ${row.name}`).join(', ')}.`,
+          )
+        yield* store.setPick({ participant: who.participant, team: found.team, at: yield* now })
+        return { team: found.team, name: found.name }
       })
 
     const leave = (input: typeof teamLeave.input.Type) =>
@@ -563,6 +643,7 @@ export const teamPlugin = definePlugin({
             // Forgetting a team takes back every share this installation issued for it, then drops its rows.
             yield* revokeTeam(row)
             yield* store.deleteTeam(row.team)
+            yield* forgetOrg(row.team)
 
             return { team: row.team, left: true }
           }),
@@ -1319,6 +1400,7 @@ export const teamPlugin = definePlugin({
       contribute(teamJoin).impl({ name: 'roster', strength: 'default', run: join }),
       contribute(teamLink).impl({ name: 'roster', strength: 'default', run: link }),
       contribute(teamList).impl({ name: 'roster', strength: 'default', run: list }),
+      contribute(teamPick).impl({ name: 'roster', strength: 'default', run: pick }),
       contribute(teamLeave).impl({ name: 'roster', strength: 'default', run: leave }),
       contribute(teamRemove).impl({ name: 'roster', strength: 'default', run: remove }),
       contribute(teamRepos).impl({ name: 'roster', strength: 'default', run: changeRepos }),
@@ -1448,6 +1530,7 @@ export const teamPlugin = definePlugin({
             { _tag: 'Tool', operation: teamJoin.id, cli: { path: ['team', 'join'], positional: ['link'] } },
             { _tag: 'Tool', operation: teamLink.id, cli: { path: ['team', 'link'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamList.id, cli: { path: ['team', 'list'] } },
+            { _tag: 'Tool', operation: teamPick.id, cli: { path: ['team', 'pick'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamLeave.id, cli: { path: ['team', 'leave'], positional: ['team'] } },
             { _tag: 'Tool', operation: teamRemove.id, destructive: true, cli: { path: ['team', 'remove'], positional: ['team', 'member'] } },
             { _tag: 'Tool', operation: teamRepos.id, cli: { path: ['team', 'repos'], positional: ['team'] } },

@@ -20,6 +20,9 @@ import type { InstallationVersion, MarketEntry, PluginSummary, UpdateStatus } fr
  *
  * Settings › People & sharing › Sharing (`src/ui/sharing-settings.ts`, multiplayer M36): a solo home with Turn on sharing,
  * on a desktop and on a phone. A scene answers `sharing.status`.
+ *
+ * Join a team (`src/ui/join-team.ts`, multiplayer M39): the palette's "Join with a code" form on a solo home, before Join,
+ * on a desktop and on a phone. A scene answers `sharing.status`; nothing else is read before Join.
  */
 
 const plugin = (over: Partial<PluginSummary> & Pick<PluginSummary, 'id' | 'name'>): PluginSummary => ({
@@ -324,6 +327,20 @@ export default defineScenes({
     {
       id: 'plugin-manager-sharing-settings-phone',
       label: 'Settings › Sharing on a solo home, on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-join-team-populated',
+      label: 'Join a team on a solo home, before Join',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],
+    },
+    {
+      id: 'plugin-manager-join-team-phone',
+      label: 'Join a team on a solo home, on a phone',
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'sharing.status', reply: answered(solo) }],

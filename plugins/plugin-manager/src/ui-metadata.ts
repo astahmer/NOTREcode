@@ -194,6 +194,39 @@ export const shareThreadCommand = {
 } satisfies UiContribution
 
 /**
+ * Join a team (multiplayer M39, D105): the form a teammate's invite link is pasted into, from any page. It lives here, not
+ * in the team plugin, because a solo home has no team plugin yet: Join turns sharing on and loads it first.
+ */
+export const joinTeamPanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'join-team',
+  title: 'Join a team',
+  category: 'people',
+  icon: 'users',
+  description: 'Join a team with the invite link a teammate sent. On an installation only you use, sharing and the Team plugin are turned on first.',
+  keywords: 'join team code invite link teammate',
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/join-team' },
+} satisfies UiContribution
+
+/**
+ * "Join with a code" from the palette (M39; D100 left it out because a solo home had no team plugin to join with): it
+ * opens the form above, so nothing is written until the person presses Join there.
+ */
+export const joinTeamCommand = {
+  _tag: 'PageCommand',
+  plugin: 'plugin-manager',
+  id: 'page.pluginmanager.join',
+  title: 'Join with a code',
+  description:
+    'Open the Join a team form, where the user pastes the invite link a teammate sent. On an installation only the user uses, Join turns sharing on and loads the Team plugin first; nothing changes until the user presses Join. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({})),
+  authority: 'human',
+  run: { _tag: 'OpenPanel', kind: 'join-team' },
+  palette: [{ label: 'Join with a code', icon: 'users', keywords: 'join team code invite link teammate', input: {} }],
+} satisfies UiContribution
+
+/**
  * Solo or shared (plans/work/solo-and-team.md M5): one line under `notre status` › Installation, the same sentence
  * Settings › People & sharing shows. Hidden on a bar: it changes once in an installation's life.
  */

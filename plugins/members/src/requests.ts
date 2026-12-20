@@ -279,17 +279,25 @@ export const requestsContributions = Effect.fn('requests contributions')(functio
   const isOwner = (known: Snapshot, org: string, subject: string) =>
     options.installationOwners.has(subject) || Policy.roleIn({ snapshot: known, org, subject }) === 'owner'
   const requireAdmin = (known: Snapshot, org: string, subject: string, fromPeer: boolean) =>
-    isAdmin(known, org, subject)
-      ? Effect.void
-      : Effect.fail(
+    Policy.teamOrgs(known).has(org)
+      ? Effect.fail(
           failure(
             'forbidden',
-            `${subject} is not an owner or admin of ${org}`,
-            fromPeer
-              ? `Only an owner or admin of ${org} answers this request, also when it reaches them from another installation: ask one to run it there (notre members requests ${org}).`
-              : `Ask an owner or admin of ${org} to decide it; \`notre members requests ${org}\` lists what waits.`,
+            `${org} is a team: who joins it follows the team's signed roster`,
+            'Ask for the team link or code (`notre team link <team>`) and join with `notre team join`; the organization follows.',
           ),
         )
+      : isAdmin(known, org, subject)
+        ? Effect.void
+        : Effect.fail(
+            failure(
+              'forbidden',
+              `${subject} is not an owner or admin of ${org}`,
+              fromPeer
+                ? `Only an owner or admin of ${org} answers this request, also when it reaches them from another installation: ask one to run it there (notre members requests ${org}).`
+                : `Ask an owner or admin of ${org} to decide it; \`notre members requests ${org}\` lists what waits.`,
+            ),
+          )
   const requireMember = (known: Snapshot, org: string, subject: string) =>
     options.installationOwners.has(subject) || known.memberships.some(row => row.org === org && row.participant === subject)
       ? Effect.void

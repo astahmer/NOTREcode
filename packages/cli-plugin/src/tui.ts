@@ -114,6 +114,12 @@ export interface ScreenSpec {
    * where the list is long (`config.search` over `config.diff`). An empty query shows the load's own rows again.
    */
   readonly filter?: ScreenFilter | undefined
+  /**
+   * What words after the slash name do (`/team 2`, `/team beta`): one operation the shell runs before the screen's first
+   * read, so the rows it draws already show the answer. A refusal goes to the status line and the screen still reads its
+   * rows. Without it, words after the name are ignored, as they always were.
+   */
+  readonly argument?: { readonly operation: string; readonly input: (argument: string) => Schema.Json } | undefined
   /** The screen shows only while this holds: one whose operation this installation does not expose stays out of the palette. */
   readonly when?: ((model: ScreenAvailability) => boolean) | undefined
   /**

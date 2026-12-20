@@ -108,6 +108,12 @@ const rosterV2Columns = [
 /** M37: where a comment's author came from, NULL on the comments written before, which stay without a face. */
 const commentInstallationColumns = [`ALTER TABLE team_comments ADD COLUMN installation TEXT`]
 
+/**
+ * M39 (D105): the team each person last picked in the Team panel or `/team`, so one person on several teams finds the
+ * one they work in again. One row per person; a team they left reads as no pick.
+ */
+const pickColumns = [`CREATE TABLE IF NOT EXISTS team_picks (participant TEXT PRIMARY KEY, team TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID`]
+
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-team',
@@ -137,6 +143,12 @@ const migrations: ReadonlyArray<Migration> = [
     id: '005-team-comment-installation',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.forEach(commentInstallationColumns, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
+    ),
+  },
+  {
+    id: '006-team-picks-m39',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.forEach(pickColumns, statement => sql.unsafe(statement), { discard: true, concurrency: 1 }),
     ),
   },
 ]
@@ -380,6 +392,18 @@ export const makeTeamStore = (options: { readonly sql: SqlClient.SqlClient }) =>
           Effect.map(Schema.decodeUnknownEffect(CommentRowSchema)(row).pipe(Effect.mapError(decodeFailure('a comment row'))), toComment),
         )
       }),
+    /** The team a person last picked (M39), if they picked one. */
+    pickOf: (participant: string) =>
+      sql`SELECT team FROM team_picks WHERE participant = ${participant}`.pipe(
+        Effect.mapError(failure('read a pick')),
+        Effect.map(rows => {
+          const team = rows[0]?.['team']
+          return typeof team === 'string' ? team : undefined
+        }),
+      ),
+    setPick: (options: { readonly participant: string; readonly team: string; readonly at: number }) =>
+      sql`INSERT INTO team_picks (participant, team, at) VALUES (${options.participant}, ${options.team}, ${options.at})
+        ON CONFLICT(participant) DO UPDATE SET team = excluded.team, at = excluded.at`.pipe(Effect.asVoid, Effect.mapError(failure('save a pick'))),
     putComment: (row: TeamCommentRow) =>
       sql`INSERT INTO team_comments (id, thread, author, installation, text, at) VALUES (${row.id}, ${row.thread}, ${row.author}, ${row.installation}, ${row.text}, ${row.at})`.pipe(
         Effect.asVoid,

@@ -4,7 +4,7 @@ import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { teamComments, teamFeed, teamList } from '../src/contracts.ts'
+import { teamComments, teamFeed, teamList, teamPick } from '../src/contracts.ts'
 import scenes from '../ui/scenes.ts'
 
 /** The Team panel's scenes (`plugins/team/ui/scenes.ts`) answer its reads through their Schemas. */
@@ -23,6 +23,8 @@ describe('the Team scenes', () => {
       'team-loading',
       'team-phone',
       'team-populated',
+      'team-several',
+      'team-several-phone',
     ])
   })
 
@@ -75,6 +77,27 @@ describe('the Team scenes', () => {
       ])
       assert.deepStrictEqual(Object.keys(authors).sort(), ['grace@', 'pat@did:key:z6MkPatKey'])
       assert.deepStrictEqual([...populated.refusedCalls(), ...commented.refusedCalls()], [])
+    }),
+  )
+
+  it.effect('the two-team scene decodes: acme and globex, each an organization, globex picked, and a feed row on each', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('team-several')
+      const teams = yield* kernel.client.invoke(teamList, {})
+      assert.deepStrictEqual(
+        teams.map(team => [team.signed.roster.name, team.org, team.picked === true]),
+        [
+          ['acme', 'team-acme', false],
+          ['globex', 'team-globex', true],
+        ],
+      )
+      const feed = yield* kernel.client.invoke(teamFeed, {})
+      assert.sameMembers(
+        [...new Set(feed.rows.map(row => row.team))],
+        teams.map(team => team.signed.roster.team),
+      )
+      assert.deepStrictEqual(yield* kernel.client.invoke(teamPick, { team: '2' }), { team: teams[1]?.signed.roster.team ?? '', name: 'globex' })
+      assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),
   )
 })

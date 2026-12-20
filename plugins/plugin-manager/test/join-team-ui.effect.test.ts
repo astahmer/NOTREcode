@@ -1,0 +1,155 @@
+// @vitest-environment happy-dom
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
+import { InvalidInput } from '@notrecode/kernel/errors'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { Effect, Schema } from 'effect'
+import { joinTeamCommand, joinTeamPanel } from '../src/ui-metadata.ts'
+import { JoinTeam, JoinTeamMessage, joinTeamComponent, joinTargetOf, joinTeam } from '../src/ui/join-team.ts'
+
+/**
+ * "Join with a code" from the palette (multiplayer M39, D105): one form joins a team from any page. On a solo home it
+ * turns sharing on and loads the team plugin before it joins; on a home that already has the team plugin it only joins.
+ * Nothing is written before Join.
+ */
+
+const owner = 'did:key:z6MkOwner'
+const invite = `notre://${owner}/team/t1?at=https://owner.example:7777#code=mt_abc123`
+
+/** A kernel that answers by operation id and keeps the order it was called in. */
+const recording = (answers: Record<string, Schema.Json | string>) => {
+  const calls: Array<{ readonly operation: string; readonly input: unknown }> = []
+  const reply = (operation: string, input: unknown) =>
+    Effect.suspend(() => {
+      calls.push({ operation, input })
+      const answer = answers[operation]
+      if (answer === undefined) return Effect.die(`${operation} is not answered here`)
+      // A string is the refusal the server would send for that operation, typed as the client types one.
+      return typeof answer === 'string' ? Effect.fail(new InvalidInput({ operationId: operation, by: 'server', message: answer })) : Effect.succeed(answer)
+    })
+  const client = {
+    invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I) =>
+      reply(operation.id, input).pipe(Effect.flatMap(answer => Effect.orDie(Schema.decodeUnknownEffect(operation.output)(answer)))),
+    invokeById: (operation: string, input: Schema.Json) => reply(operation, input),
+  }
+  return { client, calls }
+}
+
+const solo = { on: false, reason: 'solo', summary: 'Solo: only you use this installation', adds: [] }
+const shared = { on: true, reason: 'plugin', summary: 'Shared: the Members plugin is on', adds: [] }
+const generation = { generation: 2, added: [], removed: [], changed: [] }
+const started = { files: [], generation, status: { ...shared, reason: 'setting' } }
+const joined = { roster: { team: 'notre://did:key:z6MkOwner/team/t1', name: 'Alpha', version: 2 }, signature: 'sig' }
+
+describe('the invite link a teammate sends', () => {
+  it('reads a code into the address and the code, a bare link into the link, and anything else into a hint', () => {
+    assert.deepStrictEqual(joinTargetOf(`  ${invite} `), { url: 'https://owner.example:7777', code: 'mt_abc123' })
+    assert.deepStrictEqual(joinTargetOf(`notre://${owner}/team/t1?at=https://owner.example:7777`), {
+      link: `notre://${owner}/team/t1?at=https://owner.example:7777`,
+    })
+    assert.include(joinTargetOf('mt_abc123'), { hint: 'Paste the whole invite link your teammate sent: it starts with `notre://` and names a team.' })
+    assert.property(joinTargetOf(`notre://${owner}/team/t1#code=mt_abc123`), 'hint')
+  })
+})
+
+describe('Join on a solo home and on a shared one', () => {
+  it.effect('a solo home turns sharing on, loads federation and the team plugin, joins, then shows the team it joined', () =>
+    Effect.gen(function* () {
+      const { client, calls } = recording({
+        'sharing.status': solo,
+        'sharing.start': started,
+        'plugins.enable': { id: 'team', files: [], generation },
+        'team.join': joined,
+        'team.pick': {},
+      })
+      const result = yield* joinTeam(client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, false)
+      assert.deepStrictEqual(result, { team: joined.roster.team, name: 'Alpha', started: true, enabled: true })
+      assert.deepStrictEqual(
+        calls.map(call => call.operation),
+        ['sharing.status', 'sharing.start', 'plugins.enable', 'plugins.enable', 'team.join', 'team.pick'],
+      )
+      // The team plugin requires federation, and plugins.enable refuses it while federation is off.
+      assert.deepStrictEqual(calls[2]?.input, { id: 'federation' })
+      assert.deepStrictEqual(calls[3]?.input, { id: 'team' })
+      assert.deepStrictEqual(calls[4]?.input, { url: 'https://owner.example:7777', code: 'mt_abc123' })
+      assert.deepStrictEqual(calls[5]?.input, { team: joined.roster.team })
+    }),
+  )
+
+  it.effect('a home that already shares and has the team plugin only joins: no config is written', () =>
+    Effect.gen(function* () {
+      const { client, calls } = recording({ 'sharing.status': shared, 'team.join': joined, 'team.pick': {} })
+      const result = yield* joinTeam(client, { link: `notre://${owner}/team/t1?at=https://owner.example:7777` }, true)
+      assert.deepStrictEqual(result, { team: joined.roster.team, name: 'Alpha', started: false, enabled: false })
+      assert.deepStrictEqual(
+        calls.map(call => call.operation),
+        ['sharing.status', 'team.join', 'team.pick'],
+      )
+    }),
+  )
+
+  it.effect('a refused join stops there, and a refused pick still counts as joined', () =>
+    Effect.gen(function* () {
+      const refused = recording({ 'sharing.status': shared, 'team.join': 'the code was already used' })
+      const exit = yield* Effect.exit(joinTeam(refused.client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, true))
+      assert.isTrue(exit._tag === 'Failure')
+      assert.deepStrictEqual(
+        refused.calls.map(call => call.operation),
+        ['sharing.status', 'team.join'],
+      )
+
+      const unpicked = recording({ 'sharing.status': shared, 'team.join': joined, 'team.pick': 'no such team' })
+      assert.strictEqual((yield* joinTeam(unpicked.client, { url: 'https://owner.example:7777', code: 'mt_abc123' }, true)).name, 'Alpha')
+    }),
+  )
+})
+
+describe('the Join a team form', () => {
+  it('is a panel the palette opens as "Join with a code"', () => {
+    assert.deepStrictEqual(joinTeamCommand.run, { _tag: 'OpenPanel', kind: joinTeamPanel.id })
+    assert.strictEqual(joinTeamCommand.palette[0]?.label, 'Join with a code')
+    assert.strictEqual(joinTeamCommand.authority, 'human')
+  })
+
+  it.effect('Join runs one command with what the link carries, then offers the Team panel', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(joinTeamComponent, {})
+      s.type(HtmlLocator.label('Invite link'), invite)
+        .click(Locator.attr('data-join-team', 'join'))
+        .expectExact(JoinTeam.make({ url: 'https://owner.example:7777', code: 'mt_abc123', link: '' }))
+        .expect(Locator.attr('data-join-team', 'join'))
+        .toHaveText('Joining…')
+        .resolve(JoinTeam, JoinTeamMessage.Joined({ team: joined.roster.team, name: 'Alpha', started: true, enabled: true }))
+        .expect(Locator.attr('role', 'status'))
+        .toHaveText('Joined Alpha. Sharing is on. The Team plugin is on.')
+        .click(Locator.attr('data-join-team', 'open'))
+        .emitted(IslandEvents.OpenPanel({ kind: 'team', params: {} }))
+    }),
+  )
+
+  it.effect('a line that is not an invite link says what to paste and calls nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(joinTeamComponent, {})
+      s.type(HtmlLocator.label('Invite link'), 'mt_abc123')
+        .click(Locator.attr('data-join-team', 'join'))
+        .expectExact()
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText(/starts with/)
+    }),
+  )
+
+  it.effect('a refused join keeps the link and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(joinTeamComponent, {})
+      s.type(HtmlLocator.label('Invite link'), invite)
+        .click(Locator.attr('data-join-team', 'join'))
+        .resolve(JoinTeam, JoinTeamMessage.Failed({ message: 'the code was already used' }))
+        .expect(Locator.attr('role', 'alert'))
+        .toHaveText('the code was already used')
+        .expect(Locator.attr('data-join-team', 'join'))
+        .toHaveText('Join')
+    }),
+  )
+})
