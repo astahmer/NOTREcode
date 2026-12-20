@@ -476,4 +476,15 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     assert.isTrue(refused?.isError)
     assert.lengthOf(dispatched, 1)
   })
+
+  it('appends a paragraph to the draft: a blank line after what is there, nothing before an empty draft', async () => {
+    const draft = (value: string) =>
+      ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: { _tag: 'UpdatedDraft', value } }) })
+    const written = tools(() => withThread('see this:  \n'))
+    await written.byName('page.composer.type')?.execute({ text: '> **Lee** commented:\n> why?\n\n', append: true, paragraph: true })
+    assert.deepStrictEqual(written.dispatched, [draft('see this:\n\n> **Lee** commented:\n> why?\n\n')])
+    const empty = tools(() => withThread(''))
+    await empty.byName('page.composer.type')?.execute({ text: '> quoted\n\n', append: true, paragraph: true })
+    assert.deepStrictEqual(empty.dispatched, [draft('> quoted\n\n')])
+  })
 })

@@ -103,14 +103,26 @@ export const Comment = Schema.Struct({
   text: Schema.String,
   /** Epoch milliseconds. */
   createdAt: Schema.Number,
+  /** When its author last changed its words (epoch milliseconds), so it reads edited; null on a comment never edited. */
+  editedAt: Schema.NullOr(Schema.Number),
   /** Set on a discussion's first comment while the discussion is resolved; always null on a reply. */
   resolvedAt: Schema.NullOr(Schema.Number),
   resolvedBy: Schema.NullOr(CommentAuthor),
 })
 export type Comment = typeof Comment.Type
 
-/** A thread's comments, oldest first, and whether the caller may comment there (`threads.access`; unknown is yes). */
-export const ThreadComments = Schema.Struct({ thread: Schema.String, comments: Schema.Array(Comment), canComment: Schema.Boolean })
+/**
+ * A thread's comments, oldest first, and what the caller may do with them (`threads.access`; unknown rights refuse
+ * nothing): comment there, edit which of them (their own, while they may comment), and write in the thread's composer,
+ * where Quote puts a comment (`queue`; a commenter or a viewer has no composer).
+ */
+export const ThreadComments = Schema.Struct({
+  thread: Schema.String,
+  comments: Schema.Array(Comment),
+  canComment: Schema.Boolean,
+  editable: Schema.Array(Schema.String),
+  canSend: Schema.Boolean,
+})
 export type ThreadComments = typeof ThreadComments.Type
 
 export class CommentNotFound extends Schema.TaggedError<CommentNotFound>()('CommentNotFound', {
@@ -119,6 +131,12 @@ export class CommentNotFound extends Schema.TaggedError<CommentNotFound>()('Comm
 }) {}
 
 /** The message, tool call or line a comment names is not in the thread or its workspace (or it is not readable). */
+/** Only a comment's author changes its words: anyone else, the installation's owner included, is refused. */
+export class CommentNotYours extends Schema.TaggedError<CommentNotYours>()('CommentNotYours', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class CommentAnchorUnknown extends Schema.TaggedError<CommentAnchorUnknown>()('CommentAnchorUnknown', {
   message: Schema.String,
   hint: Schema.String,
@@ -199,4 +217,19 @@ export const commentsResolve = defineOperation({
   error: Schema.Union([CommentNotFound, CommentStorageFailure]),
 })
 
-export const operations = [commentsList, commentsWatch, commentsAdd, commentsResolve] as const
+export const commentsEdit = defineOperation({
+  id: 'comments.edit',
+  kind: 'mutation',
+  exposure: ['default', 'guest'],
+  description:
+    'Change the words of a comment you wrote: only its author may, and it then reads edited (`editedAt`). The words it had before are kept, never overwritten. An edit mentions nobody anew and never reaches the agent. Runs only when the user asked. Returns the comment.',
+  input: Schema.Struct({
+    thread: ThreadId,
+    comment: CommentId,
+    text: Text,
+  }),
+  output: Comment,
+  error: Schema.Union([CommentNotFound, CommentNotYours, CommentStorageFailure]),
+})
+
+export const operations = [commentsList, commentsWatch, commentsAdd, commentsResolve, commentsEdit] as const

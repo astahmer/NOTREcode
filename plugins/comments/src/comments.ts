@@ -11,7 +11,9 @@ import {
   type CommentAuthor,
   CommentLimit,
   CommentNotFound,
+  CommentNotYours,
   type commentsAdd,
+  type commentsEdit,
   type commentsList,
   type commentsResolve,
   type ThreadComments,
@@ -39,6 +41,16 @@ const FileText = Schema.Struct({ text: Schema.String })
 /** `fs.readText`'s refusals that mean the file is not there (any more): its line comments read Outdated. */
 const FileGone = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Struct({ _tag: Schema.Literals(['FileNotFound', 'NotAFile']) }) })
 const isFileGone = Schema.is(FileGone)
+
+const notYours = (id: string) =>
+  new CommentNotYours({
+    message: `comment ${id} is someone else’s: only its author changes its words`,
+    hint: 'Reply in its discussion instead (`notre comments add <thread> --reply-to <comment>`).',
+  })
+
+/** Whether the comment was written by this participant: the same id on the same installation. */
+const wroteIt = (comment: StoredComment, who: { readonly id: string; readonly installation: string | null }) =>
+  comment.author.id === who.id && comment.author.installation === who.installation
 
 const notFound = (id: string) =>
   new CommentNotFound({
@@ -127,15 +139,28 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     return { id: participant.id, kind: participant.kind, installation: participant.installation ?? null, name } satisfies CommentAuthor
   })
 
-  /** Whether the caller holds `comment` on the thread: unknown rights (no members plugin) refuse nothing. */
-  const canComment = (thread: string) =>
+  /** The caller as a comment's author names it, without the name: what an edit is checked against. */
+  const who = Effect.map(CurrentInvocation, invocation => ({
+    id: invocation.participant.id,
+    installation: invocation.participant.installation ?? null,
+  }))
+
+  /**
+   * What the caller may do on the thread: comment (`comment`) and write in its composer (`queue`). Unknown rights (no
+   * members plugin) refuse nothing.
+   */
+  const mayOn = (thread: string) =>
     Effect.flatMap(Kernel, kernel =>
       kernel.invokeEncoded('threads.access', { thread }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Access)),
-        Effect.map(access => access.rights.includes('comment')),
-        Effect.orElseSucceed(() => true),
+        Effect.map(access => ({ comment: access.rights.includes('comment'), send: access.rights.includes('queue') })),
+        Effect.orElseSucceed(() => ({ comment: true, send: true })),
       ),
     )
+
+  /** What a snapshot says the caller may do: worked out once per read, or once per watch. */
+  type May = { readonly comment: boolean; readonly send: boolean; readonly author: { readonly id: string; readonly installation: string | null } }
+  const may = (thread: string) => Effect.map(Effect.all([mayOn(thread), who]), ([rights, author]): May => ({ ...rights, author }))
 
   /**
    * One workspace file of the thread, read as the caller through `fs.readText`, so no file tool is imported here. A
@@ -201,12 +226,13 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     )
   })
 
-  const snapshot = (thread: string, may: boolean, keep: (comment: StoredComment) => boolean = () => true) =>
+  const snapshot = (thread: string, allowed: May, keep: (comment: StoredComment) => boolean = () => true) =>
     Effect.gen(function* () {
       const stored = (yield* store.list(thread)).filter(keep)
       const comments = yield* withStates(thread, stored)
+      const editable = allowed.comment ? stored.filter(comment => wroteIt(comment, allowed.author)).map(comment => comment.id) : []
 
-      return { thread, comments, canComment: may } satisfies ThreadComments
+      return { thread, comments, canComment: allowed.comment, editable, canSend: allowed.send } satisfies ThreadComments
     })
 
   /** Whether the caller may read the thread's messages: an empty thread is readable, a refused list is not. */
@@ -269,7 +295,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
   })
 
   const list = Effect.fn('comments list')(function* (request: typeof commentsList.input.Type) {
-    const may = yield* canComment(request.thread)
+    const allowed = yield* may(request.thread)
     const named =
       request.message !== undefined
         ? { kind: 'message', id: request.message }
@@ -283,7 +309,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
         : linePrefix === undefined ||
           (comment.anchor.kind === 'diffLine' && (request.line === undefined ? comment.anchor.id.startsWith(linePrefix) : comment.anchor.id === linePrefix))
 
-    return yield* snapshot(request.thread, may, keep)
+    return yield* snapshot(request.thread, allowed, keep)
   })
 
   const add = Effect.fn('comments add')(function* (request: typeof commentsAdd.input.Type) {
@@ -316,6 +342,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
       text: request.text.trim(),
       // Strictly after the newest comment, so two added in one millisecond keep the order they were made in.
       createdAt: Math.max(yield* Clock.currentTimeMillis, (existing.at(-1)?.createdAt ?? 0) + 1),
+      editedAt: null,
       resolvedAt: null,
       resolvedBy: null,
     }
@@ -347,22 +374,45 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     return stated ?? unknown
   })
 
+  /**
+   * New words for a comment its caller wrote: the earlier ones are kept (`comment_edits`), the comment reads edited and
+   * keeps its place, its discussion and its anchor. The members guard has already asked for `comment` on the thread.
+   */
+  const edit = Effect.fn('comments edit')(function* (request: typeof commentsEdit.input.Type) {
+    const existing = yield* store.list(request.thread)
+    const named = existing.find(comment => comment.id === request.comment)
+    if (named === undefined) return yield* notFound(request.comment)
+    if (!wroteIt(named, yield* who)) return yield* notYours(request.comment)
+    const text = request.text.trim()
+    // Unchanged words are no edit: nothing is kept twice and the comment does not read edited.
+    const at = yield* Clock.currentTimeMillis
+    if (text !== named.text) {
+      yield* store.edit({ thread: request.thread, id: named.id, text, at })
+      yield* PubSub.publish(changes, request.thread)
+    }
+    const after = text === named.text ? named : { ...named, text, editedAt: at }
+    const [stated] = yield* withStates(request.thread, [after])
+    const unknown: Comment = { ...after, anchorState: 'unknown' }
+
+    return stated ?? unknown
+  })
+
   const watch = (request: { readonly thread: string }) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(changes)
-        const may = yield* canComment(request.thread)
-        const first = yield* snapshot(request.thread, may)
+        const allowed = yield* may(request.thread)
+        const first = yield* snapshot(request.thread, allowed)
 
         return Stream.concat(
           Stream.make(first),
           Stream.fromSubscription(subscription).pipe(
             Stream.filter(thread => thread === request.thread),
-            Stream.mapEffect(() => snapshot(request.thread, may)),
+            Stream.mapEffect(() => snapshot(request.thread, allowed)),
           ),
         )
       }),
     )
 
-  return { list, add, resolve, watch }
+  return { list, add, resolve, edit, watch }
 }

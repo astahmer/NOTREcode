@@ -9,7 +9,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { linkNodes } from '@notrecode/web-plugin/link-nodes'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
-import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
+import { Comment, commentsAdd, commentsEdit, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
 /**
  * Comment, beside a message's Copy (`timeline.message.meta`) and at the end of a tool call's row (`timeline.tool.meta`,
@@ -20,7 +20,9 @@ import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } 
  * (Linear, Figma) and, once, who reads comments. With no discussion the card is the quote and the field: the field's
  * "Add a comment…" is the empty state (Notion). A person who may not comment (`canComment`) reads them and gets no field;
  * with no discussion they get no button at all. A discussion whose anchor changed since reads Outdated (GitHub). Every
- * message and call of a thread follows one shared `comments.watch`.
+ * message and call of a thread follows one shared `comments.watch`. A comment's author edits it in place (Slack's and
+ * GitHub's Edit, then an "edited" mark); a person who may write in the thread's message box quotes a comment there as a
+ * markdown blockquote (Slack's and GitHub's Quote reply), which sends nothing.
  */
 
 /** What this island's discussions hang on: the slot it is drawn in says which. */
@@ -42,6 +44,15 @@ export const CommentsMessage = UiSchema.TaggedEnum({
   Resolved: { root: Schema.String, resolved: Schema.Boolean },
   Answered: { cleared: Schema.Boolean },
   Failed: { message: Schema.String },
+  /** Edit pressed on a comment the server says the caller wrote: its words open in a field in its place. */
+  Editing: { comment: Schema.String },
+  EditTyped: { value: Schema.String },
+  EditSaved: {},
+  EditCancelled: {},
+  /** The edit was kept: the field closes, and the watch brings the new words and the edited mark. */
+  Edited: {},
+  /** Quote pressed: the comment goes into the thread's message box as a blockquote, and the card closes. */
+  Quoted: { comment: Schema.String },
 })
 export type CommentsMessage = typeof CommentsMessage.Type
 
@@ -78,6 +89,7 @@ const Write = Schema.Union([
     replyTo: Schema.NullOr(Schema.String),
   }),
   Schema.TaggedStruct('Resolve', { comment: Schema.String, resolved: Schema.Boolean }),
+  Schema.TaggedStruct('Edit', { comment: Schema.String, text: Schema.String }),
 ])
 
 /** One write through the page's connection: its result comes back through the watch, so success only clears the field. */
@@ -89,18 +101,27 @@ export class WriteComment extends Command.Service<WriteComment>()('comments/Writ
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ threadId, write }) =>
-        (write._tag === 'Add'
-          ? client.invoke(commentsAdd, {
+      // Each write fails its own way; the island only says why, so the answer and the failure are read as anything.
+      const invoke = (threadId: string, write: typeof Write.Type): Effect.Effect<unknown, unknown> => {
+        switch (write._tag) {
+          case 'Add':
+            return client.invoke(commentsAdd, {
               thread: threadId,
               ...(write.anchorKind === 'toolCall' ? { toolCall: write.anchorId } : { message: write.anchorId }),
               text: write.text,
               ...(write.replyTo === null ? {} : { replyTo: write.replyTo }),
             })
-          : client.invoke(commentsResolve, { thread: threadId, comment: write.comment, resolved: write.resolved })
-        ).pipe(
+          case 'Resolve':
+            return client.invoke(commentsResolve, { thread: threadId, comment: write.comment, resolved: write.resolved })
+          case 'Edit':
+            return client.invoke(commentsEdit, { thread: threadId, comment: write.comment, text: write.text })
+        }
+      }
+
+      return ({ threadId, write }) =>
+        invoke(threadId, write).pipe(
           Effect.match({
-            onSuccess: () => CommentsMessage.Answered({ cleared: write._tag === 'Add' }),
+            onSuccess: () => (write._tag === 'Edit' ? CommentsMessage.Edited() : CommentsMessage.Answered({ cleared: write._tag === 'Add' })),
             onFailure: error => CommentsMessage.Failed({ message: `${describeError(error)}. Try again.` }),
           }),
         )
@@ -134,6 +155,10 @@ const Model = Schema.Struct({
   /** This message's (or call's) comments, oldest first; `null` until the watch answered: unknown, never "none". */
   comments: Schema.NullOr(Schema.Array(Comment)),
   canComment: Schema.Boolean,
+  /** The comments the caller wrote and may still edit, as the server says (`editable`): Edit shows on these only. */
+  editable: Schema.Array(Schema.String),
+  /** Whether the caller may write in the thread's message box (`canSend`): Quote shows only then. */
+  canSend: Schema.Boolean,
   now: Schema.Number,
   open: Schema.Boolean,
   draft: Schema.String,
@@ -143,6 +168,9 @@ const Model = Schema.Struct({
   expanded: Schema.Array(Schema.String),
   sending: Schema.Boolean,
   error: Schema.String,
+  /** The comment being edited in place, and its words as they are being changed. */
+  editing: Schema.NullOr(Schema.String),
+  editDraft: Schema.String,
 })
 type Model = typeof Model.Type
 
@@ -318,6 +346,9 @@ const styles = {
     borderInlineStartColor: 'border',
   }),
   byline: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }),
+  // Edit and Quote at the byline's end, quiet as the discussion's Reply and Resolve.
+  commentActions: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, marginInlineStart: 'auto' }),
+  editor: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   author: css.class({ fontWeight: 'medium', color: 'fg', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
   age: css.class({ color: 'fg-subtle', fontSize: 'xs', whiteSpace: 'nowrap' }),
   text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 'normal' }),
@@ -395,14 +426,64 @@ const fieldRows = (draft: string) => Math.min(6, Math.max(1, draft.split('\n').l
 
 const nameOf = (comment: Comment) => comment.author.name ?? comment.author.id
 
+/**
+ * A comment as the thread's message box takes it (Quote): a markdown blockquote under its author, a blank line after so
+ * the person writes below it. Nothing about the comment but its words and author: no ids, no link.
+ */
+export const quoteOf = (comment: Comment) => {
+  const lines = comment.text.trim().split(/\r?\n/u)
+  return `> **${nameOf(comment)}** commented:\n${lines.map(line => (line.trim() === '' ? '>' : `> ${line.trimEnd()}`)).join('\n')}\n\n`
+}
+
 /** A message's discussions: each first comment with its replies, in the order they started. */
 const discussionsOf = (comments: ReadonlyArray<Comment>) =>
   comments.filter(comment => comment.parent === null).map(root => ({ root, replies: comments.filter(comment => comment.parent === root.id) }))
 
 const openCount = (comments: ReadonlyArray<Comment>) => comments.filter(comment => comment.parent === null && comment.resolvedAt === null).length
 
-const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment, reply: boolean) =>
-  h.div
+/** A comment's words being changed in its place: Enter saves (Shift+Enter breaks the line), Cancel keeps them. */
+const editorView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment) =>
+  h.div.class(styles.editor).children(
+    h.div.class(styles.composer).children(
+      h.textarea
+        .class(styles.field)
+        .attr('data-comment-editor', comment.id)
+        .attr('rows', String(fieldRows(model.editDraft)))
+        .attr('aria-label', 'Edit your comment')
+        .value(model.editDraft)
+        .on('input', ({ value }) => CommentsMessage.EditTyped({ value }))
+        .on(
+          'keydown',
+          ({ key, shift, composing }) => {
+            if (composing) return undefined
+            if (key === 'Enter' && !shift) return CommentsMessage.EditSaved()
+            return undefined
+          },
+          { preventDefault: true },
+        ),
+    ),
+    h.div.class(styles.actions).children(
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.ghostXs)
+        .attr('data-comment-edit-save', comment.id)
+        .attr('data-tip', 'Save · Enter')
+        .attr('disabled', model.sending || model.editDraft.trim() === '' ? '' : undefined)
+        .on('click', CommentsMessage.EditSaved())
+        .children('Save'),
+      h.button
+        .attr('type', 'button')
+        .class(buttonClasses.ghostXs)
+        .attr('data-comment-edit-cancel', comment.id)
+        .on('click', CommentsMessage.EditCancelled())
+        .children('Cancel'),
+    ),
+  )
+
+const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment, reply: boolean) => {
+  const editable = model.editable.includes(comment.id)
+  const editing = editable && model.editing === comment.id
+  return h.div
     .key(comment.id)
     .class(reply ? `${styles.comment} ${styles.reply}` : styles.comment)
     .attr('data-comment', comment.id)
@@ -413,12 +494,43 @@ const commentView = (h: Html.H<CommentsMessage>, model: Model, comment: Comment,
           .class(styles.age)
           .attr('datetime', new Date(comment.createdAt).toISOString())
           .children(TextKit.age({ now: model.now, at: comment.createdAt, style: 'detail' })),
+        // Slack's and GitHub's mark: the words changed since they were written; when, on hover.
+        comment.editedAt !== null &&
+          h.span
+            .class(styles.age)
+            .attr('data-comment-edited', '')
+            .attr('data-tip', `Edited ${TextKit.age({ now: model.now, at: comment.editedAt, style: 'detail' })}`)
+            .children('edited'),
+        (editable || model.canSend) &&
+          !editing &&
+          h.span.class(styles.commentActions).children(
+            editable &&
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.ghostXs)
+                .attr('data-comment-edit', comment.id)
+                .attr('aria-label', 'Edit your comment')
+                .on('click', CommentsMessage.Editing({ comment: comment.id }))
+                .children('Edit'),
+            model.canSend &&
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.ghostXs)
+                .attr('data-comment-quote', comment.id)
+                .attr('aria-label', `Quote ${nameOf(comment)} in the message box`)
+                .attr('data-tip', 'Quote in the message box')
+                .on('click', CommentsMessage.Quoted({ comment: comment.id }))
+                .children('Quote'),
+          ),
       ),
-      h.p
-        .class(styles.text)
-        .attr('data-comment-text', '')
-        .children(...linkNodes(h, comment.text)),
+      editing
+        ? editorView(h, model, comment)
+        : h.p
+            .class(styles.text)
+            .attr('data-comment-text', '')
+            .children(...linkNodes(h, comment.text)),
     )
+}
 
 const discussionView = (h: Html.H<CommentsMessage>, model: Model, discussion: { readonly root: Comment; readonly replies: ReadonlyArray<Comment> }) => {
   const root = discussion.root
@@ -572,6 +684,8 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       excerpt: '',
       comments: null,
       canComment: false,
+      editable: [],
+      canSend: false,
       now: 0,
       open: false,
       draft: '',
@@ -579,6 +693,8 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       expanded: [],
       sending: false,
       error: '',
+      editing: null,
+      editDraft: '',
     }).run(Configure.make()),
   subscriptions: () => [Subscription.make('comments', watched)],
   update: {
@@ -587,11 +703,16 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
       const comments = answer.comments.filter(comment => comment.anchor.kind === $.model.anchorKind && comment.anchor.id === $.model.anchorId)
       const replyTo =
         $.model.replyTo !== null && comments.some(comment => comment.id === $.model.replyTo && comment.resolvedAt === null) ? $.model.replyTo : null
-      return $.evolve({ comments, canComment: answer.canComment, now, replyTo })
+      // An edit stays open only on a comment still shown and still the caller's.
+      const editing =
+        $.model.editing !== null && answer.editable.includes($.model.editing) && comments.some(comment => comment.id === $.model.editing)
+          ? $.model.editing
+          : null
+      return $.evolve({ comments, canComment: answer.canComment, editable: answer.editable, canSend: answer.canSend, now, replyTo, editing })
     },
     WatchFailed: ($, { message }) => $.evolve({ error: message }),
     Toggled: $ => $.evolve({ open: !$.model.open, error: '' }),
-    Closed: $ => $.evolve({ open: false, replyTo: null, error: '' }),
+    Closed: $ => $.evolve({ open: false, replyTo: null, error: '', editing: null, editDraft: '' }),
     Typed: ($, { value }) => $.evolve({ draft: value }),
     Sent: $ => {
       const text = $.model.draft.trim()
@@ -610,6 +731,30 @@ export const commentsComponent = Html.component({ name: 'MessageComments', model
     Resolved: ($, { root, resolved }) => $.run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Resolve', comment: root, resolved } })),
     Answered: ($, { cleared }) => (cleared ? $.evolve({ sending: false, draft: '', replyTo: null, error: '' }) : $.evolve({ error: '' })),
     Failed: ($, { message }) => $.evolve({ sending: false, error: message }),
+    Editing: ($, { comment }) => {
+      const named = $.model.comments?.find(entry => entry.id === comment)
+      if (named === undefined || !$.model.editable.includes(comment)) return $.evolve({})
+      return $.evolve({ editing: comment, editDraft: named.text, error: '' })
+    },
+    EditTyped: ($, { value }) => $.evolve({ editDraft: value }),
+    EditCancelled: $ => $.evolve({ editing: null, editDraft: '', error: '' }),
+    EditSaved: $ => {
+      const comment = $.model.editing
+      const text = $.model.editDraft.trim()
+      if (comment === null || text === '' || $.model.sending) return $.evolve({})
+      // The same words are no edit: the field closes and nothing is written, so the comment never reads edited for it.
+      if (text === $.model.comments?.find(entry => entry.id === comment)?.text) return $.evolve({ editing: null, editDraft: '' })
+      return $.evolve({ sending: true, error: '' }).run(WriteComment.make({ threadId: $.model.threadId, write: { _tag: 'Edit', comment, text } }))
+    },
+    Edited: $ => $.evolve({ sending: false, editing: null, editDraft: '', error: '' }),
+    Quoted: ($, { comment }) => {
+      const named = $.model.comments?.find(entry => entry.id === comment)
+      if (named === undefined || !$.model.canSend) return $.evolve({})
+      // The card closes so the message box, where the quote now stands, is in view; nothing is sent.
+      return $.evolve({ open: false, replyTo: null, error: '', editing: null, editDraft: '' }).emit(
+        IslandEvents.RunCommand({ command: 'composer.type', input: { text: quoteOf(named), append: true, paragraph: true } }),
+      )
+    },
   },
   view: (h, model) => {
     const comments = model.comments

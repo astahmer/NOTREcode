@@ -1306,12 +1306,25 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     paletteless: 'the palette has no text of its own; the message box is where typing happens',
     webmcpLocal: true,
     title: 'Type into the message box',
-    description: "Writes `text` into the focused thread's message box (after what is there with `append: true`), as typing does; nothing is sent.",
-    input: Schema.Struct({ text: Schema.String.check(Schema.isMaxLength(100_000)), append: Schema.optionalKey(Schema.Boolean) }),
+    description:
+      "Writes `text` into the focused thread's message box (after what is there with `append: true`, as its own paragraph with `paragraph: true` too), as typing does; nothing is sent.",
+    input: Schema.Struct({
+      text: Schema.String.check(Schema.isMaxLength(100_000)),
+      append: Schema.optionalKey(Schema.Boolean),
+      paragraph: Schema.optionalKey(Schema.Boolean),
+    }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
-      const value = call.input.append === true ? `${thread.threadView.draft}${call.input.text}` : call.input.text
+      const draft = thread.threadView.draft
+      // A paragraph (a comment's Quote) never glues onto the last line: one blank line after what is written, none before nothing.
+      const joined =
+        call.input.paragraph === true && draft.trim() !== ''
+          ? `${draft.trimEnd()}\n\n${call.input.text}`
+          : call.input.paragraph === true
+            ? call.input.text
+            : `${draft}${call.input.text}`
+      const value = call.input.append === true ? joined : call.input.text
       return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
     },
   }),

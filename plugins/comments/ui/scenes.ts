@@ -4,8 +4,8 @@ import type { Comment, ThreadComments } from '../src/contracts.ts'
 /**
  * Comment beside a message (`plugins/comments/src/ui/message.ts`), opened: a commenter on a message nobody discussed yet,
  * the watch still in flight, a refused watch (the island draws nothing, as the page does), and two discussions — one open
- * with a reply and an @mention, one resolved — on a desktop and on a phone. The commenter's Comment bar has two scenes of
- * its own.
+ * with a reply and an @mention, one resolved — on a desktop and on a phone, read by Sam, the owner: his edited reply offers
+ * Edit, and every comment Quote. The commenter's Comment bar has two scenes of its own.
  */
 
 const at = 1_796_490_000_000
@@ -26,6 +26,7 @@ const comment = (id: string, over: Partial<Comment>): Comment => ({
   author: lee,
   text: '',
   createdAt: at - 3_600_000,
+  editedAt: null,
   resolvedAt: null,
   resolvedBy: null,
   ...over,
@@ -34,9 +35,17 @@ const comment = (id: string, over: Partial<Comment>): Comment => ({
 const discussed: ThreadComments = {
   thread: 't1',
   canComment: true,
+  editable: ['c2'],
+  canSend: true,
   comments: [
     comment('c1', { text: '@Sam should the queue keep the file on disk, or only its path?', createdAt: at - 3_600_000 }),
-    comment('c2', { parent: 'c1', author: sam, text: 'Only the path: the workspace already holds the file.', createdAt: at - 1_800_000 }),
+    comment('c2', {
+      parent: 'c1',
+      author: sam,
+      text: 'Only the path: the workspace already holds the file.',
+      createdAt: at - 1_800_000,
+      editedAt: at - 1_500_000,
+    }),
     comment('c3', { text: 'The retry count belongs in settings.', createdAt: at - 7_200_000, resolvedAt: at - 600_000, resolvedBy: sam }),
   ],
 }
@@ -51,7 +60,7 @@ export default defineScenes({
       label: 'A commenter opens Comment on a message nobody discussed yet',
       state: 'empty',
       viewport: 'desktop',
-      fixtures: [watch({ thread: 't1', canComment: true, comments: [] })],
+      fixtures: [watch({ thread: 't1', canComment: true, editable: [], canSend: false, comments: [] })],
     },
     { id: 'comments-loading', label: 'The comments are still being read: no button yet', state: 'loading', viewport: 'desktop', fixtures: [] },
     {

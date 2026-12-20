@@ -1,6 +1,6 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { commentsAdd, commentsList, commentsResolve, commentsWatch } from './contracts.ts'
+import { commentsAdd, commentsEdit, commentsList, commentsResolve, commentsWatch } from './contracts.ts'
 
 const comments = {
   _tag: 'Text',
@@ -17,7 +17,7 @@ const one = { _tag: 'Text', lines: ['{id|head:8}\t{anchor.id|head:8}\t{text|firs
 
 const threadArgument = [{ field: 'thread', env: 'NOTRE_THREAD_ID' }]
 
-/** The comments on every channel: agent tools, MCP tools, `notre comments list|add|resolve` and the web palette. */
+/** The comments on every channel: agent tools, MCP tools, `notre comments list|add|resolve|edit` and the web palette. */
 export const exposures = whenLoaded(
   exposeTools({
     name: 'comments',
@@ -25,6 +25,7 @@ export const exposures = whenLoaded(
       { _tag: 'Tool', operation: commentsList.id, cli: { positional: threadArgument, capabilities: [] }, render: comments },
       { _tag: 'Tool', operation: commentsAdd.id, cli: { positional: threadArgument }, render: one },
       { _tag: 'Tool', operation: commentsResolve.id, cli: { positional: threadArgument }, render: one },
+      { _tag: 'Tool', operation: commentsEdit.id, cli: { positional: threadArgument }, render: one },
       {
         _tag: 'Internal',
         operation: commentsWatch.id,

@@ -5,7 +5,7 @@ import { migrate } from '@notrecode/storage'
 import { Effect, PubSub } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { makeComments } from './comments.ts'
-import { commentsAdd, commentsList, commentsResolve, commentsWatch, operations } from './contracts.ts'
+import { commentsAdd, commentsEdit, commentsList, commentsResolve, commentsWatch, operations } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
 import { commentBar, messageComments, pageCommands, toolComments } from './ui-metadata.ts'
@@ -32,6 +32,7 @@ export const commentsPlugin = () =>
         contribute(commentsList).impl({ name: 'sqlite', strength: 'default', run: comments.list }),
         contribute(commentsAdd).impl({ name: 'sqlite', strength: 'default', run: comments.add }),
         contribute(commentsResolve).impl({ name: 'sqlite', strength: 'default', run: comments.resolve }),
+        contribute(commentsEdit).impl({ name: 'sqlite', strength: 'default', run: comments.edit }),
         contribute(commentsWatch).impl({ name: 'pubsub', strength: 'default', run: comments.watch }),
         exposures,
         contributeUi({ plugin: 'comments', entries: [messageComments, toolComments, commentBar, ...pageCommands] }),

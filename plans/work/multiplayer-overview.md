@@ -43,7 +43,7 @@ Alone, it should cost nothing: multiplayer is a profile you switch on with your 
 4. **Comment depth** (VISION 30, M13–M16):
    - anchors on diff lines and tool calls, with an Outdated mark;
    - notifications for replies;
-   - editing a comment and quoting one into your own message;
+   - editing a comment and quoting one into your own message (built as M27, D84–D85 proposed);
    - annotating any message, not only an agent reply;
    - removing one guest of a link without revoking it for the others.
 5. **Seeing each other across threads** (M11, M12). Coloured avatars and presence on thread rows, and Present

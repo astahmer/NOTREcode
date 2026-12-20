@@ -97,6 +97,7 @@ code.rename
 code.renamePreview
 code.symbols
 comments.add
+comments.edit
 comments.list
 comments.resolve
 comments.watch

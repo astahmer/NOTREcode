@@ -7,8 +7,8 @@ import { Schema } from 'effect'
  */
 
 /**
- * What a participant may do on one thread. `comment` adds and resolves people-only comments (`comments.add`,
- * `comments.resolve`); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
+ * What a participant may do on one thread. `comment` adds, resolves and edits (its own) people-only comments
+ * (`comments.add`, `comments.resolve`, `comments.edit`); `queue` sends messages; `steer` runs, steers and stops agents; `manage` renames, archives and shares.
  */
 export const Right = Schema.Literals(['read', 'comment', 'queue', 'steer', 'approve', 'manage'])
 export type Right = typeof Right.Type
